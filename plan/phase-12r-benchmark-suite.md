@@ -186,9 +186,8 @@ for each core. For the owner: point it at any server and read the table.
           in 3 s from the image under QEMU, once in one run; by HTTP/2 after it, it worked.
           Not explained.
     - [ ] `--machine` with `image.py` loses connections that come at once: QEMU's own
-          network lets one wait at a port. 28 of its 142 cells failed so, most of them by
-          h2c or with 2,000 connections. Over a cable (`beside_the_image.py`) no request
-          went wrong in the 16 cells tried, 2,000 connections among them.
+          network lets one wait at a port. 28 of its 142 cells failed so, most by h2c or
+          with 2,000 connections. Over a cable (`beside_the_image.py`) none did of 16.
     - [ ] `tools/hyperv/` cannot bind the machine to processors, nor end one that hangs
           ([detail](adhoc/phase-12r-details.md#what-the-check-does-not-show-yet)).
   - [x] The long run, as a trial of 3 minutes (`suite_long.py --try`), with each server on
@@ -320,9 +319,9 @@ for each core. For the owner: point it at any server and read the table.
   - [ ] What the system computes for the server outside of its threads (0285 item 5; at
         most about 2 points on loopback, by a reader's measurement), and a container that
         may use less than its processors, which has to be said with `--server-processors`.
-  - [ ] `load_machine_share_test` can fail on a busy computer (it did 3 times, then 0 of
-        12, run with `nice`, 2026-12-30, load 6 to 37). `load_no_share_test`, which failed
-        6 of 12, passed 12 of 12 at a load of 10 to 28.
+  - [ ] `load_machine_share_test` can fail on a busy computer (3 times, then 0 of 12, with
+        `nice`, 2026-12-30, load 6 to 37). `load_no_share_test` failed 6 of 12, then 0 of
+        12. `load_server_cpu_test` takes 53 s of its 60 and ran out once.
 - [x] It says when it is the limit itself (0285 item 6): threads busy for over 70 % of the
       time, a delay of its own over half of a P50, P90 or P99 (`<`), or a wait for a
       processor that another program had.
@@ -491,7 +490,8 @@ for each core. For the owner: point it at any server and read the table.
         the end by a call, on 1 core and on 4.
     - [ ] Its wait of 60 s without an address has no test there.
   - [x] busy_ns of /counters has each core's busy time (net::watched_board), and load takes a machine's... (done: plan/done/phase-12r-benchmark-suite.md)
-    - [ ] The shares by the machine on a real Hyper-V are not tried.
+    - [ ] Its shares on Hyper-V, of 4 and 8 cores with [more
+          threads](adhoc/phase-12r-details.md#more-threads-for-a-machine) of the tool.
   - [ ] Unexplained: [a SYN](adhoc/phase-12r-details.md#a-syn-that-was-sent-again), [a
         second](adhoc/phase-12r-details.md#a-second-without-calls-on-4-cores).
   - [ ] That `conformance.py` sees when a machine listens has no test but its own runs.

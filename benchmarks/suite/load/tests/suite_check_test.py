@@ -24,6 +24,7 @@ import database  # noqa: E402
 import on_hyperv  # noqa: E402
 import on_windows  # noqa: E402
 import programs  # noqa: E402
+import share_cell  # noqa: E402
 import suite  # noqa: E402
 import suite_check  # noqa: E402
 import suite_rows  # noqa: E402
@@ -882,6 +883,116 @@ class Test(unittest.TestCase):
         self.assertNotIn(suite_check.IN_WSL[0], page)
         self.assertIn(suite.on_hyperv.PLACED, page)
 
+    def as_a_machine(self, own, threads=None, does=None):
+        """Its part, whose load tool says of 75 % that it was busy, or does what `does` does."""
+        self.addCleanup(setattr, suite, 'LOAD', suite.LOAD)
+        suite.LOAD = on_windows.LOAD
+        self.addCleanup(suite.SERVERS.pop, suite.take_machine(), None)
+
+        def busy(file):
+            loads = [right()['loads'][0] for _ in range(3)]
+            for load, share in zip(loads, (25, 50, 75), strict=True):
+                load['asked']['server_cpu'] = share
+            loads[2].update(missing=share_cell.TOOL_BUSY, runs=[])
+            suite.keep_json(file, {**right(), 'loads': loads})
+        part = MadeUp(self.folder, 'hyperv', does=does or busy)
+        part.own, part.threads, part.made.strayed = own, threads, lambda shop: False
+        call, part.given = part.call_load, []
+
+        def noted(shop, way, said, options, patience):
+            part.given.append((part.made.division.server, part.made.division.tool,
+                               options[options.index('--threads') + 1]))
+            call(shop, way, said, options, patience)
+            said.write('  as many requests as are answered, 812,345 a second: 66 % of 8 '
+                       'processors\nload: the server does not stay at 75 %. The most was 66.8 % '
+                       "of 8 processors. The tool's own threads were busy for 91 % of the time: "
+                       'give it more --threads\n')
+        part.made.call_load = noted
+        return part
+
+    def test_a_full_tool_is_a_result_when_somebody_chose_its_threads(self):
+        there = list(range(0, 32, 2))
+        for threads, tool, right_way in ((6, there[8:14], True), (None, there[8:11], False)):
+            part = self.as_a_machine(there, threads)
+            part.run(['shares-eight'], ['h2'])
+            self.assertEqual(part.given[0], (there[:8], tool, str(len(tool))))
+            lines, good = suite_check.tables_of(self.folder, True, 'hyperv', ['hyperv'],
+                                                ['shares-eight'], ['h2'])
+            page = '\n'.join(lines)
+            self.assertEqual(good, right_way)
+            self.assertIn('cached-queries of 35 rows at 25,50,75 %, 8 processors', page)
+            if right_way:
+                self.assertIn('2 of 3: not reached: 75 %, the load tool was the limit with 6 '
+                              'threads', page)
+                self.assertIn('The load tool was the limit: its threads were busy', page)
+                self.assertEqual(len(part.calls), 1)  # it is not looked for again
+            else:
+                self.assertEqual(part.cells['shares-eight h2'], share_cell.TOOL_BUSY)
+                self.assertNotIn('The load tool was the limit', page)
+
+    def test_threads_for_which_there_are_no_cores_are_refused_before_anything_starts(self):
+        def refused(many, machine, rows, cores):
+            try:
+                suite_check.look_at_threads(many, machine, rows, list(range(cores)))
+            except suite.Cannot as why:
+                return str(why)
+            return ''
+        self.assertEqual(refused(None, None, ['me'], 2), '')
+        self.assertIn('is for a machine alone', refused(3, None, ['shares'], 16))
+        self.assertIn('takes 1 or more', refused(0, 'hyperv', ['shares'], 16))
+        self.assertEqual(refused(8, 'hyperv', ['shares-eight', 'shares'], 16), '')
+        self.assertEqual(
+            refused(9, 'hyperv', ['shares', 'shares-eight', 'shares-four'], 16),
+            'shares-eight has 8 of the processors, and with 9 threads of the load tool, each on a '
+            'core of its own, that is 17: this shell has 16 for them (taskset says which it may '
+            'use)')
+        self.assertEqual(refused(12, 'hyperv', ['shares-four'], 16), '')
+        # The parent asks it of all cores when the databases have a machine, as its part will.
+        self.addCleanup(suite.SERVERS.pop, 'hyperv', None)
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM))
+        for many, says in (('8', 'mended first'), ('9', '9 threads of the load tool')):
+            with mock.patch.object(suite_check, 'take_windows'), \
+                    mock.patch.object(suite_check, 'stale_of', lambda *_: ['it']), \
+                    mock.patch.object(suite, 'one_of_each_core', lambda _: list(range(16))), \
+                    mock.patch.object(sys, 'argv', [
+                        'suite_check.py', self.folder, '--hyperv', '--databases', 'vtr-databases',
+                        '--rows', 'shares-eight', '--tool-threads', many]), \
+                    self.assertRaisesRegex(suite.Cannot, says):
+                suite_check.main()
+
+    def test_the_shares_of_eight_are_tried_by_their_name_alone(self):
+        self.assertEqual([row for row in suite_check.ROWS if row not in suite_check.USUAL],
+                         ['shares-eight'])
+        self.assertEqual(suite_check.row_of('vtr', 'shares-eight').ways, ())
+        self.addCleanup(suite.SERVERS.pop, suite.take_machine())
+        page = '\n'.join(suite_check.tables_of(self.folder, True, 'hyperv')[0])
+        self.assertNotIn(', 8 processors', page)
+        self.assertNotIn('more rows, which nobody asked for', page)
+
+    def test_the_page_has_what_a_machine_said_of_each_cores_network(self):
+        its = ['network adapter: 2 channels for 4 cores; core:channel 0:0 1:1 2:0 3:1',
+               'network adapter: frames of each core: 0:52 1:48 2:9 3:11; the fullest has 173% of '
+               'the mean']
+        head = 'What each machine said of its network'
+
+        def page(said):
+            part = self.as_a_machine(list(range(0, 32, 2)), 3,
+                                     lambda file: suite.keep_json(file, right()))
+            running = part.made.running
+
+            @contextlib.contextmanager
+            def ends(name):
+                with running(name) as shop:
+                    yield shop
+                shop.server.of_each_core = said  # at its end, as on_hyperv.Machine does
+            part.made.running = ends
+            part.run(['me', 'browse'], ['h2', 'h3'])
+            lines = suite_check.tables_of(self.folder, True, 'hyperv')[0]
+            self.assertEqual(sum(line.startswith(head) for line in lines), bool(said))
+            return ' '.join(' '.join(lines).split())
+        self.assertIn('vtr on Hyper-V, browse by h2, h3; me by h2, h3: ' + ' '.join(its), page(its))
+        page([])  # an image that has none, and the older lines are gone
+
     def test_only_a_machine_behind_the_network_of_qemu_gets_time_for_its_connections(self):
         self.addCleanup(setattr, suite, 'LOAD', suite.LOAD)
         suite.LOAD = on_windows.LOAD
@@ -1022,9 +1133,9 @@ class Test(unittest.TestCase):
                     [line for line in lines if 'nobody asked for' in line])
         self.assertEqual(table(['me', 'db']), (['me', 'buy', 'db'], [
             'There are %d more rows, which nobody asked for: --list names all.' % (
-                len(suite_check.ROWS) - 3)]))
+                len(suite_check.USUAL) - 3)]))
         titles = [suite_check.row_of('vtr', row).title for row in suite_check.ROWS]
-        self.assertEqual(table([]), (titles, []))
+        self.assertEqual(table([]), (titles[:-1], []))  # without the one that is asked by name
         self.assertEqual(table(list(suite_check.ROWS)), (titles, []))
 
     def test_only_the_asked_column_has_to_work_for_a_machine(self):

@@ -36,6 +36,9 @@ START, END = 90, 30  # seconds; the image itself waits 60 for an address, and sa
 ADDRESS = re.compile(r'^address (\S+) at \d+ ms', re.M)  # once all its ports listen
 FAILED = re.compile(r'^shop: (?!ended)(.*)', re.M)
 ENDED = 'shop: ended'
+# Of a machine with several cores (hal/hyperv-board): which channel each core has, once it has an
+# address, and before ENDED how many frames came and went on each core's.
+OF_EACH_CORE = re.compile(r'^network adapter: (?:.*; core:channel |frames of each core: ).*', re.M)
 # The last is where a connection ends the machine: nobody can send it a signal.
 NAMES = ('--listen', '--listen-h2c', '--listen-tls', '--end-at')
 
@@ -174,6 +177,7 @@ class Machine:
     def __init__(self, start, files, settings, cores, log):
         self.machine, self.log, self.http3 = start, log, start.http3
         self.told = False
+        self.of_each_core = []  # the lines of OF_EACH_CORE, once it was waited for
         words = [text for name, port in zip(NAMES, start.ports)
                  for text in (name, '%s:%d' % (start.listens, port))]
         start.start([*words, *(text for pair in files.items() for text in pair), *settings], files,
@@ -229,3 +233,5 @@ class Machine:
             self.machine.process.wait(END if self.told else START + END)
         except subprocess.TimeoutExpired:
             print('suite: ' + self.machine.give_up(), file=sys.stderr)
+        # An adapter that starts again says its channels again.
+        self.of_each_core = list(dict.fromkeys(OF_EACH_CORE.findall(self.machine.console())))
