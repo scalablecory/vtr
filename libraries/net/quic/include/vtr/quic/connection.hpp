@@ -245,7 +245,7 @@ public:
   // stay ours until acknowledged). With io::end the FIN is set once all
   // of `data` is taken; a partial write does not shut down.
   [[nodiscard]] std::expected<std::size_t, stream_error>
-  write(stream_id id, std::span<const std::byte> data, io::write_mode mode = io::more) noexcept;
+  write(stream_id id, std::span<const std::byte> data, io::write_mode mode = io::write) noexcept;
   // Reads in-order bytes; `fin` turns true when the end has been read. 0 bytes and no fin:
   // nothing yet.
   [[nodiscard]] std::expected<std::size_t, stream_error>

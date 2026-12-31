@@ -263,7 +263,8 @@ No length is set. Three rows fit one buffer, so they go out with a `Content-Leng
 million go out chunked, and `finish()` writes the last chunk, so a client that gets none
 knows the report is cut short. What a handler writes waits in the response's buffer until
 that is full or the handler returns; `flush()` sends it now, for a reader who shall see
-the first rows while the handler looks for the next. To an HTTP/1.0 client a long body
+the first rows while the handler looks for the next, and so does `out.write(row,
+io::flush)` with its row. To an HTTP/1.0 client a long body
 ends with the connection instead, and a cut cannot be told from the end. The number of
 rows is a stranger's, so it has a limit of its own. A slow reader is bounded only per
 buffer: one that takes a buffer just inside each `write_timeout` keeps the handler going

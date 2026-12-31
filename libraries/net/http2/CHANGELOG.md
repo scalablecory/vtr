@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: a streamed response's writes take a level: with `io::write` or `io::flush` a
+  write is followed by what `flush()` does. Without one it is `io::more`, as before
+  (decision 0293).
 - A connection looks only at the places up to the last one that a stream is in, not at all
   100 for each frame and each turn. For that `connection` and `server_connection` have 8
   bytes more each: 16 for a served connection.

@@ -91,6 +91,12 @@ struct streamed_acts : resting {
         (void)out.add_trailer("X-Sum", "3");
       if (path == "/rests/piece")
         (void)co_await out.write(std::string(100, 'p'));
+      else if (path == "/rests/more")
+        (void)co_await out.write(std::string(100, 'p'), io::more);
+      else if (path == "/rests/write")
+        (void)co_await out.write(std::string(100, 'p'), io::write);
+      else if (path == "/rests/flush")
+        (void)co_await out.write(std::string(100, 'p'), io::flush);
       else if (path == "/rests/abort")
         out.abort();
       else if (path == "/rests/finish" || path == "/rests/trailers")
@@ -205,10 +211,10 @@ TEST_CASE("http3 server: whatever a streaming handler does goes out while it res
     CHECK(a.ask(get("/head"), [](const auto& x) { return x.received != 0; }) <= soon);
     CHECK_EQ(a.sc.server.running(), 1u);
   }
-  {
+  for (const char* path : {"/rests/piece", "/rests/more", "/rests/write", "/rests/flush"}) {
     alone<streamed_acts> a;
     // More than the head and the first piece have.
-    CHECK(a.ask(get("/rests/piece"), [](const auto& x) { return x.received > 100; }) <= soon);
+    CHECK(a.ask(get(path), [](const auto& x) { return x.received > 100; }) <= soon);
     CHECK_EQ(a.sc.server.running(), 1u);
   }
   alone<streamed_acts> a;

@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: a `connection::write` that names no mode is sent at the connection's next turn.
+  It was held until a packet was full, and for good when nothing followed; that is
+  `io::more`, which a caller names (decision 0293).
 - Changed: `connection::write` takes an `io::write_mode` (decision 0293). A write that was
   held until a packet was full, `write_option::none`, is `io::more`.
 - Fixed: when a datagram came to a server from a client's new address with a repeated

@@ -194,6 +194,18 @@ public:
     }
     co_return !failed_;
   }
+  // Any of the writes with a level of its own (the others are io::more: more of this response
+  // comes). io::write and io::flush do what flush() does. The end is finish(): `| io::end`
+  // does not compile. Mirrored in http's detail/server_response.hpp and http3's
+  // detail/server_stream.hpp: change all three.
+  template <class Bytes>
+  vtr::task<bool> write(Bytes bytes, io::write_level level) {
+    if (!co_await write(std::move(bytes)))
+      co_return false;
+    if (level == io::more)
+      co_return true;
+    co_return co_await flush();
+  }
   // As write(span): the bytes are copied (HTTP/2's DATA is written into the connection's
   // output buffer in any case).
   vtr::task<bool> write(vtr::lease piece) {

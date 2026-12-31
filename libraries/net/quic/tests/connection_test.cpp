@@ -347,6 +347,20 @@ TEST_CASE("quic streams: a connection that is reset gives the lent rings back, a
   CHECK(std::ranges::all_of(slots, [](const auto& s) { return s.tx.cap == own_ring; }));
 }
 
+TEST_CASE("quic write modes: a small write that names no mode goes at the next turn") {
+  harness h;
+  REQUIRE(h.handshake());
+  const auto id = *h.client.open_stream(stream_kind::uni);
+  REQUIRE(h.client.write(id, pattern(100, 3)).value() == 100);
+  std::byte got[200]; // no write follows
+  bool fin = false;
+  std::size_t count = 0;
+  const auto came = [&] { return (count += h.server.read(id, got, fin).value_or(0)) != 0; };
+  CHECK(h.run_until(came, time::seconds(1)));
+  CHECK_EQ(count, 100u);
+  CHECK(!fin);
+}
+
 TEST_CASE("quic write modes: io::end puts FIN on the last STREAM frame") {
   harness h;
   REQUIRE(h.handshake());
@@ -359,9 +373,9 @@ TEST_CASE("quic write modes: io::end puts FIN on the last STREAM frame") {
     return true;
   };
   const auto id = *h.client.open_stream(stream_kind::uni);
-  // No mode: a small write waits for more (a packet's worth) and is not sent.
+  // io::more: a small write waits for more (a packet's worth) and is not sent.
   const auto first = pattern(100, 3);
-  REQUIRE(h.client.write(id, first).value() == 100);
+  REQUIRE(h.client.write(id, first, io::more).value() == 100);
   h.flush();
   for (const auto& p : seen)
     CHECK(!p.has(frame_type::stream));

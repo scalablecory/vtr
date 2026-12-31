@@ -49,6 +49,18 @@ public:
       co_return false;
     co_return co_await copy_in(data);
   }
+  // Any of the writes with a level of its own (the others are io::more: more of this response
+  // comes). io::write sends what is buffered with it, io::flush does what flush() does. The
+  // end is finish(): `| io::end` does not compile. Mirrored in http2's and http3's
+  // detail/server_stream.hpp: change all three.
+  template <class Bytes>
+  vtr::task<bool> write(Bytes bytes, io::write_level level) {
+    if (!co_await write(std::move(bytes)))
+      co_return false;
+    if (level == io::more)
+      co_return true;
+    co_return co_await send_pending(level);
+  }
   // Sends an owned buffer as the next piece of the body, without copying it when it has
   // room for chunk framing (18 bytes of headroom, 2 of tailroom).
   vtr::task<bool> write(vtr::lease l) {

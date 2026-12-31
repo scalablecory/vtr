@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Added: a streamed response's writes take a level, as in HTTP/1.1 and HTTP/2. None
+  changes anything: every piece goes to QUIC at once (decision 0293).
 - `server::serve(endpoint, ending, cut, watch)`: the watch of the other overload, also for
   a handler with an object for each request.
 - A watch with `may_go_on(connection)` is asked before each turn, and can refuse a client

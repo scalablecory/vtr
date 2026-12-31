@@ -314,7 +314,7 @@ waits only for its own bytes. HEAD gets the fields alone, without the handler wr
 row. A client that does not trust the certificate gets no answer at all: curl refuses the
 handshake (exit 60) before a request is sent. What a handler writes goes at the
 connection's next turn, when this handler and those ready before it wait for something.
-`out.flush()` makes that no sooner.
+Neither `out.flush()` nor `io::flush` beside a write makes that sooner.
 
 What it costs. The four connection slots are held from the start, each 369,552 bytes with
 GCC 14 for this program: a QUIC connection's storage (16 streams' rings of 8 KiB each way,

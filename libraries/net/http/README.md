@@ -167,18 +167,19 @@ between two per request:
   gather write, `io::write_all_gather`, which is one send on a stream with `write_gather`
   and three on one without). A response after which the connection closes goes out with
   `io::end` on its last send (over TCP the FIN rides on the last segment); a handler's
-  `flush()` passes `io::flush`
-  (sends of full buffers do not); `http_test` counts the sends per response.
-  `100 Continue` goes out only when the handler first reads; an unread body is drained (or
-  the connection closed if the client still waits for 100). A body that fails (408, 413,
-  431, 400 for one the client closed before its end, 503; or the peer gone: no answer),
-  under the handler or in that drain, gives the response up at once (`out`'s writes,
-  flushes and finish return false and send nothing): the failure's status answers if
-  nothing of the response went out, else the connection closes with it cut short, so a
-  body not received whole is never answered with the handler's success (RFC 9112 section
-  8). The status of a client gone before the body's end stands over a handler's throw.
-  `out.stop()` is the token a handler waiting on a source of its own awaits with: the
-  server's stop, and for a mixed handler's request (below) the peer's drop too.
+  `flush()` passes `io::flush` (sends of full buffers do not); `http_test` counts the
+  sends per response. A write takes a level too (`write(piece, io::flush)`); without one
+  it is `io::more`. `100 Continue` goes out only when the handler first reads; an unread
+  body is drained (or the connection closed if the client still waits for 100). A body
+  that fails (408, 413, 431, 400 for one the client closed before its end, 503; or the
+  peer gone: no answer), under the handler or in that drain, gives the response up at once
+  (`out`'s writes, flushes and finish return false and send nothing): the failure's status
+  answers if nothing of the response went out, else the connection closes with it cut
+  short, so a body not received whole is never answered with the handler's success (RFC
+  9112 section 8). The status of a client gone before the body's end stands over a
+  handler's throw. `out.stop()` is the token a handler waiting on a source of its own
+  awaits with: the server's stop, and for a mixed handler's request (below) the peer's
+  drop too.
 - **Mixed** (`mixed_handler`, decision 0117 item 1): an awaited handler that also has
   `stream()` and `bool streams(const request_head&) const noexcept` is asked once the
   head is parsed; a request it claims takes the streaming path, the others the awaited (or

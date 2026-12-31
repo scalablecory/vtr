@@ -820,8 +820,16 @@ struct mixed_t {
     if (head.target == "/s/now") {
       (void)co_await out.write(std::string_view("streamed"));
     } else {
-      (void)co_await out.write(std::string_view("a"));
-      (void)co_await out.flush();
+      if (head.target == "/s/more")
+        (void)co_await out.write("a", io::more);
+      else if (head.target == "/s/write")
+        (void)co_await out.write("a", io::write);
+      else if (head.target == "/s/flush")
+        (void)co_await out.write("a", io::flush);
+      else
+        (void)co_await out.write(std::string_view("a"));
+      if (head.target == "/s/wait")
+        (void)co_await out.flush();
       const auto slept = co_await ex->sleep_for(seconds(60), out.stop());
       stopped = !slept.has_value();
       (void)co_await out.write(std::string_view("b"));
@@ -859,6 +867,24 @@ TEST_CASE("h2 mixed: a mixed handler that pulls bodies streams the requests it c
   CHECK_EQ(text(post), "awaited /a 300000");
   CHECK_EQ(text(now), "streamed");
   CHECK_EQ(f.h.streamed_calls, 1);
+}
+
+TEST_CASE("h2 mixed: a streamed write goes before the handler's rest only with io::write or "
+          "io::flush") {
+  struct expected {
+    const char* path;
+    const char* first; // what comes first: before the handler's rest, or after it
+  };
+  for (const expected& e :
+       {expected{"/s/plain", "ab"}, {"/s/more", "ab"}, {"/s/write", "a"}, {"/s/flush", "a"}}) {
+    stream_fixture<mixed_h> f;
+    f.start();
+    peer_stream& asked = open(f.st, "GET", e.path, 0);
+    REQUIRE(f.until([&] { return !asked.got.empty(); }, seconds(70)));
+    CHECK_EQ(asked.got, e.first);
+    REQUIRE(f.until([&] { return asked.ended; }, seconds(70)));
+    CHECK_EQ(text(asked), "ab");
+  }
 }
 
 TEST_CASE("h2 mixed: a streamed request's stop is requested at its RST_STREAM") {
