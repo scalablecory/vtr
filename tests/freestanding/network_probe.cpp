@@ -10,6 +10,7 @@
 
 #include <vtr/dns/over_tls.hpp>
 #include <vtr/net/connect.hpp>
+#include <vtr/net/receive_spread.hpp>
 #include <vtr/net/run.hpp>
 #include <vtr/net/told_time.hpp>
 #include <vtr/ntp/ask.hpp>
@@ -48,6 +49,12 @@ task<std::size_t> visit_in_private(board& plain, roots_type roots) {
 }
 
 } // namespace network_freestanding
+
+// The core of a frame by a card's rule.
+std::size_t spread_probe(const vtr::net::receive_spread& rule, std::span<const std::byte> frame);
+std::size_t spread_probe(const vtr::net::receive_spread& rule, std::span<const std::byte> frame) {
+  return vtr::net::steer(rule, frame).core;
+}
 
 std::size_t private_probe(network_freestanding::board& net, network_freestanding::roots_type roots);
 std::size_t private_probe(network_freestanding::board& net,

@@ -299,8 +299,25 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
 - [ ] A neighbor's mDNS answer to this machine alone reaches one of the cores with port
       5353, so a browser on another finds it a second later.
 - [ ] `pc_board` does not say what the processor has for AES-GCM, so its HTTPS is slow.
-- [ ] Subchannels in `hal/hyperv`, a channel for each core, tried on the simulated host,
-      then on the real one. Begun only if a page shows that the one channel was the limit.
+- [ ] Subchannels in `hal/hyperv`, a channel for each core (decision 0292), tried on the
+      simulated host, then on the real one.
+  - [x] Step 1: a probe image and core 0's cycles on the real host. One channel is full
+        at some 102,000 requests a second, two carry 1.7 to 1.8 times that.
+  - [x] An interrupt to another core goes through Hyper-V's MSRs where it recommends them:
+        some 40 % fewer cycles each, two runs by turns.
+  - [ ] Why such an interrupt still takes 27,000 cycles, when a signal to the host takes
+        5,000 to 12,000.
+  - [x] Step 2: a card's hash and table in `netstack` (`receive_spread`).
+  - [x] Step 3: `netvsc` in two parts, the adapter and `netvsc_lane`, a move.
+  - [x] Step 4: the simulated host with several channels, and a guest by hand that shows
+        each of its faults.
+  - [x] The bus closes an adapter's first channel after its further ones, though all are
+        given up at one moment.
+  - [ ] Step 5: the driver with several lanes on it, from the table of [each wait against
+        each failure](adhoc/phase-13g-details.md), which a fresh reader has seen twice.
+  - [ ] Step 6: a lane for each core in `net-config`, and ports for what a core opens. Its
+        tests have one with a thread for each core under ThreadSanitizer.
+  - [ ] Step 8: the signal once a pass, with decision 0293's levels.
 
 ### On the owner's Windows machine (from phase 15)
 

@@ -12,6 +12,7 @@
 //   - any other local port (services, which every core listens on): a keyed hash of the
 //     addresses, ports and protocol, % cores. The key comes from entropy and is the same
 //     on every core; it keeps a peer from aiming every flow at one core.
+// receive_spread.hpp has another rule, that of a card which spreads frames itself.
 // Then by kind of frame:
 //   - IPv4 and IPv6 TCP and UDP: the flow's owner.
 //   - ICMP and ICMPv6 errors (unreachable, too big, time exceeded, parameter problem,
@@ -76,6 +77,8 @@ inline std::uint64_t steer_be64(const std::byte* p) noexcept {
 }
 } // namespace detail
 
+inline std::uint16_t steered_cores(const flow_steering& rule) noexcept { return rule.cores; }
+
 // The owner of the flow between our side (`local`, `lport`) and theirs, both addresses
 // `alen` bytes (4 or 16), `proto` 6 or 17.
 inline std::uint16_t flow_owner(const flow_steering& s, const std::byte* local,
@@ -125,7 +128,8 @@ inline std::uint16_t fragment_owner(const flow_steering& s, const std::byte* src
 namespace detail {
 // TCP or UDP ports at `l4` (`avail` bytes there), with our side the destination when
 // `inbound`, else the source (a quoted datagram we sent).
-inline steer_result steer_ports(const flow_steering& s, const std::byte* src, const std::byte* dst,
+template <class Rule>
+inline steer_result steer_ports(const Rule& s, const std::byte* src, const std::byte* dst,
                                 std::size_t alen, const std::byte* l4, std::size_t avail,
                                 std::uint8_t proto, bool inbound) noexcept {
   if (avail < 4)
@@ -137,7 +141,8 @@ inline steer_result steer_ports(const flow_steering& s, const std::byte* src, co
 }
 
 // An IPv4 datagram at `ip` (`n` bytes): `quoted` for the one inside an ICMP error.
-inline steer_result steer_ipv4(const flow_steering& s, const std::byte* ip, std::size_t n,
+template <class Rule>
+inline steer_result steer_ipv4(const Rule& s, const std::byte* ip, std::size_t n,
                                bool quoted) noexcept {
   if (n < 20 || (std::to_integer<unsigned>(ip[0]) >> 4) != 4)
     return {};
@@ -167,7 +172,8 @@ inline steer_result steer_ipv4(const flow_steering& s, const std::byte* ip, std:
 }
 
 // An IPv6 datagram at `ip` (`n` bytes): `quoted` for the one inside an ICMPv6 error.
-inline steer_result steer_ipv6(const flow_steering& s, const std::byte* ip, std::size_t n,
+template <class Rule>
+inline steer_result steer_ipv6(const Rule& s, const std::byte* ip, std::size_t n,
                                bool quoted) noexcept {
   if (n < 40 || (std::to_integer<unsigned>(ip[0]) >> 4) != 6)
     return {};
@@ -235,7 +241,10 @@ inline steer_result steer_ipv6(const flow_steering& s, const std::byte* ip, std:
 } // namespace detail
 
 // Which core `frame` (an Ethernet frame as received) belongs to: see the top of the file.
-inline steer_result steer(const flow_steering& s, std::span<const std::byte> frame) noexcept {
+// `Rule` is flow_steering, or another type with a steered_cores(), a flow_owner() and a
+// fragment_owner() (receive_spread.hpp).
+template <class Rule>
+inline steer_result steer(const Rule& s, std::span<const std::byte> frame) noexcept {
   if (frame.size() < 14)
     return {};
   const std::byte* p = frame.data();
@@ -254,7 +263,7 @@ inline steer_result steer(const flow_steering& s, std::span<const std::byte> fra
       return {steer_to::every_core, 0};
     return {};
   }
-  if (s.cores <= 1)
+  if (steered_cores(s) <= 1)
     return {};
   if (type == 0x0800)
     return detail::steer_ipv4(s, p + 14, frame.size() - 14, false);

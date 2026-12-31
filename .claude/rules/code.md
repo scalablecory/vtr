@@ -99,7 +99,8 @@ Advice, but for the bullets that name their check.
   when it throws? For each member destroyed: who can still be woken, and what do they
   need? For each loop in a destructor: what ends it if a resumed coroutine starts anew?
   And for each thing whose address a device, a list or a callback holds: a row for each
-  object that it lies in, with what happens when that object goes first. Something of the
+  object that it lies in, with what happens when that object goes first, and one for each
+  core or thread that takes part, with what happens when that one ends first. Something of the
   library's that lies in a place borrowed from the caller (a task's own handle) has a row
   for each public call of that place's type, not only for its destruction. Beside it stands
   a table of silences: each way in which the program can stand still, for how long, and

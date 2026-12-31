@@ -10,18 +10,25 @@ namespace vtr::hyperv::testing {
 inline netvsp::netvsp(vmbus_host& host) : host_(&host) {
   device.type = vtr::hyperv::network_class;
   device.instance.bytes[0] = 7;
-  device.on_open = [this](vmbus_host&, host_channel&) { forget(); };
-  device.on_close = [this](vmbus_host&, host_channel&) { forget(); };
-  device.on_packet = [this](vmbus_host&, host_channel&, const host_packet& packet) {
-    take(packet);
-  };
-  device.on_space = [this](vmbus_host&, host_channel&) { flush(); };
+  serve(device, 0);
 }
 
 inline void netvsp::arrive(std::vector<frame_bytes> frames) {
   frames = through_link(std::move(frames));
   if (filter == 0 && !ignore_filter)
     return;
+  std::map<std::uint32_t, std::vector<frame_bytes>> by_channel;
+  for (frame_bytes& frame : frames)
+    by_channel[spread.channel_of(frame)].push_back(std::move(frame));
+  for (const auto& [number, own] : by_channel)
+    arrive_on(number, own);
+}
+
+inline void netvsp::arrive_on(std::uint32_t number, const std::vector<frame_bytes>& frames) {
+  if (const host_channel* const to = channel(number); number != 0 && (to == nullptr || !to->open)) {
+    no_channel += frames.size();
+    return;
+  }
   for (std::size_t i = 0; i < frames.size();) {
     std::vector<std::array<std::uint32_t, 2>> ranges;
     std::vector<std::size_t> used;
@@ -33,7 +40,7 @@ inline void netvsp::arrive(std::vector<frame_bytes> frames) {
         bytes.insert(bytes.end(), message.begin(), message.end());
         ++i;
       }
-      const auto section = lend(bytes);
+      const auto section = lend(bytes, number);
       if (!section) {
         no_section += static_cast<int>(i - first);
         continue;
@@ -43,14 +50,14 @@ inline void netvsp::arrive(std::vector<frame_bytes> frames) {
       ranges.push_back({length, static_cast<std::uint32_t>(*section * part_)});
     }
     if (!used.empty())
-      transfer(ranges, std::move(used), 0);
+      transfer(ranges, std::move(used), 0, 0xcafe, std::nullopt, number);
   }
 }
 
 inline void netvsp::say_rndis(const words& message, std::size_t outside) {
   std::vector<std::byte> bytes(message.size() * 4 + outside, std::byte{0x5a});
   std::memcpy(bytes.data(), message.data(), message.size() * 4);
-  const auto section = lend(bytes);
+  const auto section = lend(bytes, 0);
   if (!section) {
     ++no_section;
     return;
@@ -62,7 +69,8 @@ inline void netvsp::say_rndis(const words& message, std::size_t outside) {
 
 inline void netvsp::transfer(const std::vector<std::array<std::uint32_t, 2>>& ranges,
                              std::vector<std::size_t> used, std::uint32_t kind,
-                             std::uint16_t buffer, std::optional<std::uint32_t> count) {
+                             std::uint16_t buffer, std::optional<std::uint32_t> count,
+                             std::uint32_t number) {
   // As OpenVMM, whose transaction id is that of the packet's first section, 0 included.
   const std::uint64_t id = used.empty() ? next_id_++ : used.front();
   std::vector<std::uint32_t> descriptor = {
@@ -70,11 +78,14 @@ inline void netvsp::transfer(const std::vector<std::array<std::uint32_t, 2>>& ra
   for (const auto& range : ranges)
     descriptor.insert(descriptor.end(), range.begin(), range.end());
   lent_count_ += used.size();
-  transfers_[id] = std::move(used);
-  say(7, 1, id, descriptor, {107, kind, 0xffffffff, 0});
+  transfers_[id] = {.channel = number, .sections = std::move(used)};
+  say(7, 1, id, descriptor, {107, kind, 0xffffffff, 0}, number);
 }
 
 inline void netvsp::forget() {
+  ++guest_;
+  gave_channels_ = false;
+  spread.forget();
   version = filter = 0;
   mtu = 1514;
   initialized = revoked_ = false;
@@ -131,10 +142,18 @@ inline std::vector<std::byte> netvsp::packet_message(const frame_bytes& frame) c
   return out;
 }
 
-inline std::optional<std::size_t> netvsp::lend(std::span<const std::byte> bytes) {
+inline std::optional<std::size_t> netvsp::lend(std::span<const std::byte> bytes,
+                                               std::uint32_t number) {
   const auto found = std::ranges::find(sections_, false);
   if (found == sections_.end() || bytes.size() > part_)
     return std::nullopt;
+  if (divides_buffer) {
+    std::size_t own = 0;
+    for (const auto& [id, each] : transfers_)
+      own += each.channel == number ? each.sections.size() : 0;
+    if (own >= sections_.size() / (1 + offered_further_.size()))
+      return std::nullopt;
+  }
   *found = true;
   const auto section = static_cast<std::size_t>(found - sections_.begin());
   for (std::size_t i = 0; i < bytes.size(); ++i)
@@ -142,9 +161,9 @@ inline std::optional<std::size_t> netvsp::lend(std::span<const std::byte> bytes)
   return section;
 }
 
-inline void netvsp::take(const host_packet& packet) {
+inline void netvsp::take(const host_packet& packet, std::uint32_t number) {
   if (packet.type == 11)
-    return completed(packet);
+    return completed(packet, number);
   if (packet.payload.size() < 32)
     return violation("a message too short to be answered");
   words message(10);
@@ -154,8 +173,10 @@ inline void netvsp::take(const host_packet& packet) {
   if (revoked_)
     return violation("a message after the receive buffer was revoked");
   const bool answered = (packet.flags & 1) != 0;
+  if (number != 0 && (message[0] != 107 || message[1] != 0))
+    return violation("a message of the adapter's on a further channel");
   if (packet.type == 9 && message[0] == 107)
-    return rndis(packet, message, answered);
+    return rndis(packet, message, answered, number);
   if (packet.type != 6)
     return violation("a packet of the wrong type");
   nvsp(packet.transaction, message, answered);
@@ -202,6 +223,8 @@ inline void netvsp::nvsp(std::uint64_t id, const words& message, bool answered) 
       violation("a revoke out of place");
     revoked_ = true; // and nothing after it is read
     return;
+  case 133:
+    return ask_channels(id, message, answered);
   default:
     violation("an unknown NVSP message");
   }
@@ -238,9 +261,10 @@ inline auto netvsp::ranges_of(const host_packet& packet) -> std::vector<std::vec
   return out;
 }
 
-inline void netvsp::rndis(const host_packet& packet, const words& carrier, bool answered) {
+inline void netvsp::rndis(const host_packet& packet, const words& carrier, bool answered,
+                          std::uint32_t number) {
   const auto ranges = ranges_of(packet);
-  send_type sending{.id = packet.transaction, .memory = {}, .copy = {}};
+  send_type sending{.id = packet.transaction, .memory = {}, .copy = {}, .channel = number};
   for (const auto& range : ranges)
     sending.memory.insert(sending.memory.end(), range.begin(), range.end());
   sending.copy = gather(sending.memory);
@@ -267,19 +291,40 @@ inline void netvsp::rndis(const host_packet& packet, const words& carrier, bool 
     if (one_range_headers && first < header)
       status = 2; // dropped, as Hyper-V does
     else
-      frame(message, bytes);
+      frame(message, bytes, number);
     if (hold_sends) {
       held_.push_back(std::move(sending));
       return;
     }
   }
   if (message[0] == 1 || !keep_control)
-    say(11, 0, packet.transaction, {}, {108, status});
-  if (message[0] != 1 && status == 1 && !mute_rndis.contains(message[0]))
+    say(11, 0, packet.transaction, {}, {108, status}, number);
+  if (message[0] == 1 || status != 1)
+    return;
+  asked_ = {message[0], message[0] == 4 || message[0] == 5 ? message[3] : 0};
+  if (!mute_rndis.contains(asked_[0]) && !mute_rndis.contains(asked_[1]))
     control(message, bytes);
 }
 
-inline void netvsp::frame(const words& message, std::span<const std::byte> bytes) {
+inline void netvsp::reply(words message) {
+  if (edit)
+    edit(message);
+  vtr::time::duration delay{0};
+  bool twice = false;
+  for (const std::uint32_t each : asked_) {
+    if (const auto found = late_rndis.find(each); found != late_rndis.end())
+      delay = found->second;
+    twice = twice || twice_rndis.contains(each);
+  }
+  later(delay, [this, twice, message = std::move(message)] {
+    say_rndis(message);
+    if (twice)
+      say_rndis(message);
+  });
+}
+
+inline void netvsp::frame(const words& message, std::span<const std::byte> bytes,
+                          std::uint32_t number) {
   const std::size_t at = message[2] + std::size_t{8}, length = message[3];
   if (!initialized || length == 0 || at + length != bytes.size() || length > mtu ||
       message[4] != 0 || message[5] != 0 || message[6] != 0 || message[9] != 0)
@@ -302,17 +347,13 @@ inline void netvsp::frame(const words& message, std::span<const std::byte> bytes
     wire.insert(wire.begin() + 12, tag.begin(), tag.end());
   }
   sent.push_back(std::move(wire));
+  sent_on.push_back(number);
 }
 
 inline void netvsp::control(const words& message, std::span<const std::byte> bytes) {
   const auto status_for = [this](std::uint32_t object) {
     const auto found = rndis_status.find(object);
     return found == rndis_status.end() ? 0 : found->second;
-  };
-  const auto reply = [this](words out) {
-    if (edit)
-      edit(out);
-    say_rndis(out);
   };
   const std::uint32_t id = message[2];
   switch (message[0]) {
@@ -329,8 +370,11 @@ inline void netvsp::control(const words& message, std::span<const std::byte> byt
     return;
   case 4: {
     const std::uint32_t object = message[3];
+    if (initialized && object == switch_spread::capabilities_object && status_for(object) == 0)
+      return capabilities_asked(id, message, bytes);
     // Hyper-V refuses the offset 0 that the specification has for a query without input.
-    if (!initialized || message[4] != 0 || message[5] != 20)
+    if (!initialized || message[5] != 20 ||
+        (message[4] != 0 && object != switch_spread::capabilities_object))
       return reply({0x80000004, 24, id, 0xc0010015, 0, 0});
     if (status_for(object) != 0)
       return reply({0x80000004, 24, id, status_for(object), 0, 0});
@@ -352,6 +396,8 @@ inline void netvsp::control(const words& message, std::span<const std::byte> byt
       filter = message[7];
     else if (object == 0xfc01020c)
       offloads.assign(value.begin(), value.end());
+    else if (object == switch_spread::parameters_object && status_for(object) == 0)
+      return reply({0x80000005, 16, id, take_table(value)});
     return reply({0x80000005, 16, id, status_for(object)});
   }
   case 8:
@@ -366,16 +412,18 @@ inline void netvsp::control(const words& message, std::span<const std::byte> byt
   }
 }
 
-inline void netvsp::completed(const host_packet& packet) {
+inline void netvsp::completed(const host_packet& packet, std::uint32_t number) {
   const auto found = transfers_.find(packet.transaction);
   std::array<std::uint32_t, 2> message{};
   if (packet.payload.size() >= 8)
     std::memcpy(message.data(), packet.payload.data(), 8);
   if (found == transfers_.end() || message[0] != 108)
     return violation("a completion of nothing");
+  if (found->second.channel != number)
+    return violation("a completion on another channel than the packet's");
   completions.push_back(message[1]);
-  lent_count_ -= found->second.size();
-  for (const std::size_t section : found->second) {
+  lent_count_ -= found->second.sections.size();
+  for (const std::size_t section : found->second.sections) {
     sections_[section] = false;
     for (std::size_t i = 0; i < part_; ++i)
       *receive_byte(section * part_ + i) = std::byte{0xee};

@@ -31,7 +31,9 @@ extern "C" void vtr_local_apic_fallback(detail::core_block& core,
 
 // For a fallback: enables this core's local APIC with its own timer masked, in x2APIC mode if
 // `x2apic` (the CPU has it), else through its registers at 0xfee00000, and fills in `core`'s
-// APIC id and MSI address. x86_64::idle_source does not work after it: nothing arms its timer.
+// APIC id and MSI address. Without the x2APIC interrupts are sent and ended through Hyper-V's
+// MSRs where it recommends them, and the boot core prints which way it is.
+// x86_64::idle_source does not work after it: nothing arms its timer.
 // Panics if the APIC's registers are anywhere else (the page tables map only that address
 // uncached), if they are asked for while the APIC is in x2APIC mode, or in the cases setup_cpu
 // documents for the x2APIC. Called again, the last mode asked for holds; every core uses the

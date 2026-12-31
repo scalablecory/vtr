@@ -38,7 +38,8 @@ VMBus:
   back with the channel's rings, however late.
 - `hyperv_vmbus_host_test`: that the simulated host notices memory lent twice, that of a
   withdrawn channel it never answered about included, and is content once it gave the
-  memory back or refused it.
+  memory back or refused it. Also that memory released while a core has it is reported,
+  and a frame released on another core than its pool's.
 - `hyperv_vmbus_growth_test`: offers and shared memory beyond the caller's slots, over three
   pages of the bus's own; no slots of the caller's at all; and no memory for more.
 - `hyperv_vmbus_channel_test`: 5000 packets there and back; signals, and those that are
@@ -65,6 +66,26 @@ OpenVMM:
 - `hyperv_netvsc_keepalive_test`: the driver's own keepalives: what puts one off and what
   does not; the answer in time, late, to another question, a failure or missing; no room
   for it in the ring; and the timer gone after a stop, an end or a destroyed device.
+
+The same port with several channels (decision 0292), which no driver uses yet. A guest by
+hand (`hand_guest.hpp`) shows that the model does what a driver's tests will rest on:
+
+- `hyperv_switch_spread_test`: how the switch spreads frames, without a host
+  (`switch_spread.hpp`): Microsoft's published values of the hash, over IPv4 and IPv6;
+  tags and fragments; the kinds that the guest named; UDP by its ports, as asked, or
+  never; what the switch says that it can do, byte for byte as one real Hyper-V said it;
+  the table's entry obeyed, ignored, missed by one, or missed now and then; malformed
+  parameters.
+- `hyperv_netvsp_channels_test`: channels asked for and given, refused, too few, promised
+  and never offered, late, or never answered; an OPEN refused or not answered; a GPADL or
+  a teardown of one channel not answered; one RNDIS question answered late, twice or
+  never; offers that outlive the first channel; everything on the first channel before the
+  table, and by the table after it; a table refused, not answered or not obeyed; UDP by
+  its ports though the host names no hash of it; the host's own table for sending, after
+  each of the guest's, twice, or at any time; frames sent and completed on each channel;
+  the receive buffer shared or divided; one channel or the whole adapter taken away; all
+  given up together, of which the bus closes the first last; the next guest after a close
+  or a leave of the bus; and each thing that a guest must not do, as a violation.
 
 StorVSC, on a SCSI controller with disks (`storvsp_model.hpp`) of that host, which checks
 every packet, reads and writes the guest's memory when it carries a command out, and
@@ -102,6 +123,8 @@ Booted on QEMU/KVM (`platforms/x86_64-uefi/hyperv.cmake`):
 - `hyperv_direct_qemu` and `hyperv_message_qemu` (timers by vector and by message) run
   every part but VMBus against `hyperv-testdev`; `hyperv_no_apic_features_qemu` and its
   variants the same without the x2APIC, the TSC-deadline timer or both;
+  `hyperv_apic_msrs_qemu` and `hyperv_smp_apic_msrs_qemu` with interrupts sent and ended
+  through the hypervisor's MSRs;
   `hyperv_no_kvm_leaves_qemu` without KVM's own leaves; `hyperv_smp_qemu` and its variants
   on four cores.
 - `hyperv_timer_direct_qemu` and `hyperv_timer_message_qemu`: the idle source's timer, left
@@ -119,8 +142,9 @@ Booted on QEMU/KVM (`platforms/x86_64-uefi/hyperv.cmake`):
 
 The mutations that the hosted tests kill are in `mutations.json` here, with
 `vmbus_mutations.json`, `netvsc_mutations.json`, `storvsc_mutations.json` and
-`time_sync_mutations.json` for the parts of those names, and `guest_mutations.json` for a
-program's machine, `kept_adapter` and the shutdown service (`tools/mutate.py --spec`).
+`time_sync_mutations.json` for the parts of those names, `netvsp_mutations.json` for the
+simulated switch port with several channels, and `guest_mutations.json` for a program's
+machine, `kept_adapter` and the shutdown service (`tools/mutate.py --spec`).
 
 The time service, on `time_sync_model.hpp`, which speaks either version of a reading and
 checks that each answer is one:
