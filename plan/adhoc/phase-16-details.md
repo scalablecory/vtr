@@ -457,7 +457,18 @@ delays a lone answer isn't one.
         (`libraries/net/http2/examples/rooms.hpp`): the owner's sketch, lines from one
         room, a file whose parts are read at once. `io::send_ring` is in the stream
         contract's own files. Left:
-    - [ ] A fresh reader takes the code.
+    - [x] A fresh reader took the code (2026-12-31): nine findings, all repaired, each
+          with a test (`http2_rooms_ends_test`, `http_room_test`), and a random test of
+          the whole server (`http2_rooms_random_test`).
+    - [ ] The same reader looks at the repairs.
+    - [ ] Text without rooms has two of the same faults, older than rooms. A finished
+          answer whose last piece waits behind another is reset by a graceful stop: 1,000
+          of 80,000 bytes arrived with a window of 1,000 (HTTP/2, `post(end)` hears the
+          stop). And a text handler without an end keeps the core at a HEAD, whose writes
+          say true and never wait; read in the code of all three versions, not run.
+    - [ ] A handler that writes nothing at a HEAD and declares nothing is given
+          `content-length: 0` in all three versions, whatever its GET has. It can declare
+          the length; RFC 9110 8.6 would rather have none.
     - [ ] Over `web-server` too: it takes no streaming handler of a program's own, so the
           examples run on `http2` itself. With step 3.
     - [ ] New mutation entries for the rooms and for the signature's checks, after the
@@ -465,7 +476,8 @@ delays a lone answer isn't one.
   - [ ] Step 2, HTTP/1.1: a pass that alone writes to the stream while it lives. A small
         answer keeps its Content-Length and its one send.
   - [ ] Step 3, HTTP/3. From here one handler works the same over all three.
-  - [ ] Step 4, the packet's numbers (`next_packets()`, `fill()`), counting what all
+  - [ ] Step 4, the packet's numbers (`next_packets()` too, which 0293's step 4 does not
+        build, and `fill()`), counting what all
         streams of a connection have waiting, with a stream of small rows as their user.
 - [ ] Fewer copies below a response: [phase-16-copies.md](phase-16-copies.md), after
       0293's step 3. A baseline of cycles for one answer sets the marks; then TCP's send
