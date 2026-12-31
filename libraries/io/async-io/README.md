@@ -39,6 +39,8 @@ Every header is in `include/vtr/io/`; the library is header-only.
 
 - `concepts.hpp`: the I/O concepts (streams, listeners, datagram sockets, packet and
   block devices, event sources).
+- `write_mode.hpp`: `io::more`, `io::write`, `io::flush` and `io::end`, what a write says
+  to the stream, and `write_mode`, the byte that carries it.
 - `address.hpp`: MAC, IPv4 and IPv6 addresses and endpoints, the `endpoint` concept,
   their text forms, into a buffer (`format`) or as an object (`text`).
 - `block.hpp`: the block-device geometry, write option and shared argument checks;
@@ -340,7 +342,7 @@ what the loop does next.
 
 ## Verification
 
-- `async_io_test` (one executable of ten sources): cancellation, op tables and
+- `async_io_test` (one executable of eleven sources): cancellation, op tables and
   generations, the slot awaiter, addresses, `pause_until`, the kinds of every code, the
   growing table (7 cases), the accept gate (8 cases), `within` (17 cases), `link_change`
   (3 cases), `must` (5 cases), the legacy forms, the `stream` prototype and the adapters

@@ -254,7 +254,7 @@ TEST_CASE("sim: stream contract: the peer's close gives EOF or a reset") {
   CHECK(stream_case("peer_close_gives_eof"));
 }
 TEST_CASE("sim: stream contract: flush, and a write that shuts down after its data") {
-  CHECK(stream_case("write_options"));
+  CHECK(stream_case("write_modes"));
 }
 TEST_CASE("sim: stream contract: a shutdown write with no data gives EOF") {
   CHECK(stream_case("shutdown_alone"));
@@ -336,26 +336,26 @@ TEST_CASE("sim: an abort gives the peer a reset, not EOF, read after it arrived"
   CHECK(err == io::error::connection_reset);
 }
 namespace {
-task<void> three_options(stream_fixture& f, sim::stream& s, bool& done) {
-  auto l = f.buffer();
-  l.append(3);
-  (void)co_await s.write(std::move(l), {}, io::write_option::flush);
-  (void)co_await s.write(f.buffer(), {}, io::write_option::none);
-  (void)co_await s.write(f.buffer(), {}, io::write_option::flush_and_shutdown_write);
+task<void> each_mode(stream_fixture& f, sim::stream& s, bool& done) {
+  auto three = f.buffer();
+  three.append(3);
+  (void)co_await s.write(std::move(three), {}, io::flush);
+  (void)co_await s.write(f.buffer(), {}, io::write);
+  (void)co_await s.write(f.buffer(), {}, io::flush | io::end);
   done = true;
 }
 } // namespace
 
-TEST_CASE("sim: the stream records each write's option") {
+TEST_CASE("sim: the stream records each write's mode") {
   stream_fixture f(1, {});
   auto [a, b] = sim::make_stream_pair(f.b, {});
   bool done = false;
-  CHECK(f.run(three_options(f, a, done)));
+  CHECK(f.run(each_mode(f, a, done)));
   CHECK(done);
-  const auto o = a.write_options();
-  CHECK_EQ(o.flush, 1u);
-  CHECK_EQ(o.none, 1u);
-  CHECK_EQ(o.flush_and_shutdown_write, 1u);
+  const auto counts = a.write_modes();
+  CHECK_EQ(counts.flush, 1u);
+  CHECK_EQ(counts.write, 1u);
+  CHECK_EQ(counts.ended, 1u);
 }
 TEST_CASE("sim: stream contract: an unknown case name is reported, not passed") {
   stream_fixture f(1, {});

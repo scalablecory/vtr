@@ -211,8 +211,7 @@ struct parsed {
 };
 
 task<void> write_message(sim::exchange_stream& writer, std::string_view message) {
-  (void)co_await writer.write(io::testing::exchange_cases::text(message),
-                              io::write_option::flush_and_shutdown_write);
+  (void)co_await writer.write(io::testing::exchange_cases::text(message), io::flush | io::end);
 }
 
 task<void> parse_message(sim::exchange_stream& from, parsed& out) {

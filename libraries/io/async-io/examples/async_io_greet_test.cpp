@@ -47,7 +47,7 @@ int main() {
     s.complete_write(4); // the stream takes 4 bytes; write_all writes the rest
     s.poll();
     check(s.pending_bytes() == "o, Ada\n", "write_all goes on with the rest");
-    check(s.pending_option() == io::write_option::flush_and_shutdown_write,
+    check(s.pending_mode() == (io::flush | io::end),
           "the end of the stream rides with the last bytes");
     s.complete_write();
     s.poll();

@@ -127,7 +127,7 @@ TEST_CASE("quic ack timing: an in-order ack-eliciting packet is acknowledged max
     });
     timeline t(peers);
     const instant from = peers.h.now;
-    REQUIRE(peers.h.client.write(0, hex("05"), io::write_option::flush).has_value());
+    REQUIRE(peers.h.client.write(0, hex("05"), io::flush).has_value());
     REQUIRE(peers.h.settle(time::milliseconds(200)));
     std::uint64_t pn = 0;
     const auto* sent = t.first(dir::to_server, from, [&](const frame& f, const opened_packet& p) {
@@ -263,7 +263,7 @@ TEST_CASE("quic ack timing: the peer's ACK Delay is read with the peer's ack_del
   const duration before = peers.h.client.rtt().smoothed();
   REQUIRE(before <= time::milliseconds(21));
   const auto packets = peers.h.client.statistics().packets_sent;
-  REQUIRE(peers.h.client.write(0, hex("05"), io::write_option::flush).has_value());
+  REQUIRE(peers.h.client.write(0, hex("05"), io::flush).has_value());
   REQUIRE(peers.h.settle(time::milliseconds(200)));
   REQUIRE(peers.h.client.statistics().packets_sent > packets);
   // The server held its ACK 25 ms: the sample is 45 ms, less 24 << 10 microseconds.
@@ -288,7 +288,7 @@ TEST_CASE("quic rtt: a sample only when the largest acknowledged is new and ack-
   peers.to_client(ack_of(ack_only.pn));
   CHECK(h.client.rtt().latest() == latest);
   // An ack-eliciting one: a sample, of the time since it left.
-  REQUIRE(h.client.write(0, hex("05"), io::write_option::flush).has_value());
+  REQUIRE(h.client.write(0, hex("05"), io::flush).has_value());
   REQUIRE(h.flush());
   const auto data_pn = t.up.packets.back().pn;
   REQUIRE(eliciting(t.up.packets.back()));
@@ -318,7 +318,7 @@ std::vector<opened_packet> data_then_ack_only(E& peers, timeline& t, std::size_t
                                               duration step) {
   auto& h = peers.h;
   const std::size_t from = t.up.packets.size();
-  REQUIRE(h.client.write(0, hex("05"), io::write_option::flush).has_value());
+  REQUIRE(h.client.write(0, hex("05"), io::flush).has_value());
   REQUIRE(h.flush());
   REQUIRE(t.up.packets.size() == from + 1);
   REQUIRE(eliciting(t.up.packets.back()));
@@ -406,12 +406,12 @@ TEST_CASE("quic recovery: a packet is lost by time when a later one is acknowled
     lose_next = lose_next && !lost;
     return lost;
   };
-  REQUIRE(h.client.write(id, hex("0a"), io::write_option::flush).has_value());
+  REQUIRE(h.client.write(id, hex("0a"), io::flush).has_value());
   REQUIRE(h.flush());
   const instant first = h.now;
   REQUIRE(!lose_next);
   h.now = h.now + time::milliseconds(1);
-  REQUIRE(h.client.write(id, hex("0b"), io::write_option::flush).has_value());
+  REQUIRE(h.client.write(id, hex("0b"), io::flush).has_value());
   const auto before = h.client.statistics();
   REQUIRE(h.run_until([&] { return h.client.statistics().lost_packets > before.lost_packets; },
                       time::seconds(1)));
@@ -438,7 +438,7 @@ TEST_CASE("quic recovery: the PTO doubles while unanswered and starts again afte
   t.lose = [&](const timeline::entry& x) { return dark && x.way == dir::to_server; };
   const duration base = h.client.rtt().pto_base() + time::milliseconds(25);
   const instant start = h.now;
-  REQUIRE(h.client.write(0, hex("05"), io::write_option::flush).has_value());
+  REQUIRE(h.client.write(0, hex("05"), io::flush).has_value());
   std::vector<instant> sends;
   const auto sent_since = [&](instant from, std::size_t at) {
     std::vector<instant> out;
@@ -459,7 +459,7 @@ TEST_CASE("quic recovery: the PTO doubles while unanswered and starts again afte
   const duration again = h.client.rtt().pto_base() + time::milliseconds(25);
   const instant resume = h.now;
   const std::size_t seen = t.all.size();
-  REQUIRE(h.client.write(0, hex("06"), io::write_option::flush).has_value());
+  REQUIRE(h.client.write(0, hex("06"), io::flush).has_value());
   std::vector<instant> after;
   REQUIRE(h.run_until([&] { return (after = sent_since(resume, seen)).size() >= 2; },
                       time::seconds(5)));
@@ -476,10 +476,10 @@ TEST_CASE("quic idle: the timer restarts on a packet received and on the first a
   t.lose = [](const timeline::entry& x) { return x.way == dir::to_client; };
   h.now = h.now + time::milliseconds(300);
   const instant first_send = h.now;
-  REQUIRE(h.client.write(0, hex("05"), io::write_option::flush).has_value());
+  REQUIRE(h.client.write(0, hex("05"), io::flush).has_value());
   REQUIRE(h.flush());
   h.now = h.now + time::milliseconds(300);
-  REQUIRE(h.client.write(0, hex("06"), io::write_option::flush).has_value());
+  REQUIRE(h.client.write(0, hex("06"), io::flush).has_value());
   REQUIRE(h.run_until([&] { return h.client.state() == conn_state::closed; }, time::seconds(5)));
   CHECK(h.now == first_send + time::seconds(1));
   CHECK(h.client.close_reason().idle);

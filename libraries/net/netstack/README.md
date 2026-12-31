@@ -202,10 +202,10 @@ retransmissions included, until the peer acknowledged it. The write waits until
 waits unsent is less than a segment (decision 0117 amendment A1), so a reader that stops
 reading holds one unsent lease plus what its window took, and a stream of small flushes
 (an event stream's) holds none in flight. Closing or resetting the connection releases
-them. Write options (decision 0027): `flush` sends what Nagle's algorithm holds at once
-(`tcp::connection::push`); `flush_and_shutdown_write` queues the FIN before the data goes
-out, so a response and its FIN leave in one segment when the peer's window has room
-(`netstack_test` counts the frames: one, against two for a write then `shutdown_write()`).
+them. Write modes: `io::flush` sends what Nagle's algorithm holds at once
+(`tcp::connection::push`); `io::end` queues the FIN before the data goes out, so a
+response and its FIN leave in one segment when the peer's window has room (`netstack_test`
+counts the frames: one, against two for a write then `shutdown_write()`).
 
 ### What a connect or write waits on
 

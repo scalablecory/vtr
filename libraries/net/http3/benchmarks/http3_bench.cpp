@@ -71,7 +71,7 @@ BENCHMARK("http3: a GET answered and read back over the in-memory QUIC link", n)
   if (!link.handshake())
     failed("the handshake did not complete");
   const auto control = link.client.open_stream(quic::stream_kind::uni);
-  (void)link.client.write(*control, client_control, io::write_option::flush);
+  (void)link.client.write(*control, client_control, io::flush);
   constexpr std::string_view body = "hello over HTTP/3\n";
   const http::field fields[] = {{"content-type", "text/plain"}};
   for (std::uint64_t i = 0; i < n; ++i) {
@@ -82,7 +82,7 @@ BENCHMARK("http3: a GET answered and read back over the in-memory QUIC link", n)
       else if (!link.step())
         failed("no request stream came back");
     }
-    (void)link.client.write(*stream, request, io::write_option::flush_and_shutdown_write);
+    (void)link.client.write(*stream, request, io::flush | io::end);
     bool done = false;
     const bool answered = link.run_until([&] {
       quic::event e;

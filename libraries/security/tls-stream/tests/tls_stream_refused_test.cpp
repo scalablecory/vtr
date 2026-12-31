@@ -53,7 +53,7 @@ task<void> talk(State& s, outcome* o) {
     bytes text(3000, std::byte{'t'});
     auto out = lease::borrow(text);
     out.set_region(0, 3000);
-    (void)co_await s.write(std::move(out), {}, io::write_option::flush_and_shutdown_write);
+    (void)co_await s.write(std::move(out), {}, io::flush | io::end);
     bytes room(4096);
     std::size_t got = 0;
     for (;;) {

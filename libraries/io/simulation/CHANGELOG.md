@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: `write_options()`, `peer_write_options()` and `option_counts` are
+  `write_modes()`, `peer_write_modes()` and `mode_counts`, which counts `more`, `write`,
+  `flush` and `ended` (decision 0293).
+  Usage guide unchanged: its tests count no writes.
 - New: `packet_port::tx_places` and `tx_in_flight`, as the network cards have them that
   the cores of a machine share.
   Usage guide unchanged: a network under test calls them, no test does.

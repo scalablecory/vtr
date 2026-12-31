@@ -285,9 +285,7 @@ struct server_app {
       while (s.answered && s.live) {
         const auto piece = next(s, chunk);
         const bool last = s.sent + piece.size() == s.size;
-        auto r =
-            c.write(s.id, piece,
-                    last ? io::write_option::flush_and_shutdown_write : io::write_option::none);
+        auto r = c.write(s.id, piece, last ? io::flush | io::end : io::more);
         if (!r)
           break;
         s.sent += *r;
@@ -403,7 +401,7 @@ struct client_app {
     }
     if (!sent) {
       auto r = c.write(id, std::as_bytes(std::span(request.data(), request.size())),
-                       io::write_option::flush_and_shutdown_write);
+                       io::flush | io::end);
       sent = r.has_value() && *r == request.size();
     }
     std::array<std::byte, 4096> b{};
@@ -458,8 +456,7 @@ struct crowd_app {
       if (!r)
         return;
       ids[opened] = *r;
-      (void)c.write(*r, std::as_bytes(std::span(line.data(), line.size())),
-                    io::write_option::flush);
+      (void)c.write(*r, std::as_bytes(std::span(line.data(), line.size())), io::flush);
     }
     if (!reset_seen || !stop_seen)
       return;
@@ -467,7 +464,7 @@ struct crowd_app {
       ended = true;
       for (const stream_id id : ids)
         if (id != refused)
-          (void)c.write(id, {}, io::write_option::flush_and_shutdown_write);
+          (void)c.write(id, {}, io::flush | io::end);
     }
     std::array<std::byte, 4096> b{};
     for (std::size_t i = 0; i < count; ++i) {

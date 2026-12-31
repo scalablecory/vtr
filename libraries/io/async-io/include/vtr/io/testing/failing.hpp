@@ -65,7 +65,7 @@ struct failing_stream {
     return {{std::unexpected(err), std::move(l)}};
   }
   ready_raising<completion<std::size_t>> write(vtr::lease l, cancel_token = {},
-                                               write_option = write_option::none) {
+                                               write_mode = io::write) {
     ++writes;
     return {{std::unexpected(err), std::move(l)}};
   }

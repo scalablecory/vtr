@@ -137,7 +137,7 @@ vtr::task<void> cut_while(office& o, std::string_view what, bool writing) {
       if (data.empty())
         co_return; // out of memory
       data.append("this never arrives");
-      (void)co_await io::write_all(link, std::move(data), late.token(), io::write_option::flush);
+      (void)co_await io::write_all(link, std::move(data), late.token(), io::flush);
     }
     vtr::lease room = o.buffers.try_acquire();
     if (room.empty())

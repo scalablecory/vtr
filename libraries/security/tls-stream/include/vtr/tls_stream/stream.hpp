@@ -24,13 +24,14 @@
 // when there is something to send and none is running) seals `plain` into records and
 // writes them to the transport, so with the transport idle a write leaves at once and
 // writes made while it is busy are coalesced (Nagle's algorithm, a record at a time).
-// The options (decision 0027) take effect when the whole region is accepted:
-//   none     as above: the bytes leave once the transport has taken what went before.
-//   flush    the write completes once everything written so far has been sealed and
-//            accepted by the transport, the last transport write carrying `flush`.
-//   flush_and_shutdown_write  as flush, then close_notify (RFC 8446 6.1) in the same
-//            transport write as the last record, with flush_and_shutdown_write (TCP: the
-//            FIN rides with it). Later writes throw state_conflict (closed); reading goes
+// The modes take effect when the whole region is accepted:
+//   io::write  as above: the bytes leave once the transport has taken what went before
+//              (io::more too).
+//   io::flush  the write completes once everything written so far has been sealed and
+//              accepted by the transport, the last transport write carrying io::flush.
+//   io::end    as io::flush, then close_notify (RFC 8446 6.1) in the same transport write
+//              as the last record, which carries io::end (TCP: the FIN rides with it). Later writes
+//              throw state_conflict (closed); reading goes
 //            on (TLS 1.3 half-close).
 // shutdown_write() does the same without data: the pump sends what is held, then
 // close_notify, then the transport's shutdown. A write waits while `plain` is full.
@@ -77,7 +78,7 @@
 // close() closes the transport at once: operations in flight throw state_conflict
 // (closed), and without a prior shutdown the peer sees the transport end without
 // close_notify (which it detects as a truncation). A graceful end is shutdown_write() or a
-// write with flush_and_shutdown_write first. abort(), when the transport has one
+// write with io::end first. abort(), when the transport has one
 // (io::abortable_stream), does the same through the transport's abort() (TCP: a reset):
 // no close_notify and no alert are sent, what `plain` and `out` hold is dropped, and the
 // peer's reads fail rather than end. The state must outlive every operation and the pump:
@@ -327,9 +328,8 @@ public:
   op_type read(vtr::lease buffer, io::cancel_token token = {}) {
     return s_->read(std::move(buffer), token);
   }
-  op_type write(vtr::lease buffer, io::cancel_token token = {},
-                io::write_option option = io::write_option::none) {
-    return s_->write(std::move(buffer), token, option);
+  op_type write(vtr::lease buffer, io::cancel_token token = {}, io::write_mode mode = io::write) {
+    return s_->write(std::move(buffer), token, mode);
   }
   // Throws: state_conflict (closed) on a handle that refers to no state; else as
   // stream_state::shutdown_write().
@@ -429,8 +429,7 @@ public:
   // The byte_stream's read and write (the file comment).
   // Throws: the file comment's "Errors"; what the transport throws.
   op_type read(vtr::lease buffer, io::cancel_token token = {});
-  op_type write(vtr::lease buffer, io::cancel_token token = {},
-                io::write_option option = io::write_option::none);
+  op_type write(vtr::lease buffer, io::cancel_token token = {}, io::write_mode mode = io::write);
 
   // No more writes: the pump sends what is held, close_notify, then the transport's
   // shutdown. A second call does nothing.
@@ -471,16 +470,16 @@ private:
   vtr::task<io::outcome<void>> run_handshake(io::cancel_token token);
   vtr::task<io::completion<std::size_t>> run_read(vtr::lease buffer, io::cancel_token token);
   vtr::task<io::completion<std::size_t>> run_write(vtr::lease buffer, io::cancel_token token,
-                                                   io::write_option option);
+                                                   io::write_mode mode);
 
   // The transport's read and write, through the boundary (detail::transport_op).
   auto transport_read(vtr::lease buffer, io::cancel_token token) {
     return detail::transport_op<decltype(inner_.read(std::move(buffer), token))>(
         std::in_place, [&] { return inner_.read(std::move(buffer), token); });
   }
-  auto transport_write(vtr::lease buffer, io::cancel_token token, io::write_option option) {
-    return detail::transport_op<decltype(inner_.write(std::move(buffer), token, option))>(
-        std::in_place, [&] { return inner_.write(std::move(buffer), token, option); });
+  auto transport_write(vtr::lease buffer, io::cancel_token token, io::write_mode mode) {
+    return detail::transport_op<decltype(inner_.write(std::move(buffer), token, mode))>(
+        std::in_place, [&] { return inner_.write(std::move(buffer), token, mode); });
   }
   // The transport's shutdown, through the same boundary: its failure is not kept (the
   // stream is then closed or failed, which the next operation finds).

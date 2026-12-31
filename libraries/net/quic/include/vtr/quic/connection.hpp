@@ -8,9 +8,10 @@
 // Output: send(out, now) writes the next datagram to send (0 when there is nothing), with
 // the path it goes on; the caller loops until it returns 0. Datagrams coalesce Initial,
 // Handshake and 1-RTT packets.
-// Streams: open_stream, write (io::write_option: none buffers until a full packet's worth
-// is waiting, flush sends now, flush_and_shutdown_write sends now with FIN on the last
-// STREAM frame), read, reset_stream, stop_sending. poll_event reports what changed.
+// Streams: open_stream, write (io::write_mode: io::more buffers until a full packet's worth
+// is waiting, io::write and io::flush send at the connection's next turn, io::end puts the
+// FIN on the last STREAM frame), read, reset_stream, stop_sending. poll_event reports what
+// changed.
 // TLS: a tls_session (tls.hpp) the caller made; the connection drives it.
 //
 // Errors in what the peer sends close the connection with the transport error RFC 9000
@@ -241,11 +242,10 @@ public:
 
   [[nodiscard]] std::expected<stream_id, stream_error> open_stream(stream_kind k) noexcept;
   // Takes what fits of `data` (the send ring and the peer's credit decide; the bytes
-  // stay ours until acknowledged). With flush_and_shutdown_write the FIN is set once all
+  // stay ours until acknowledged). With io::end the FIN is set once all
   // of `data` is taken; a partial write does not shut down.
   [[nodiscard]] std::expected<std::size_t, stream_error>
-  write(stream_id id, std::span<const std::byte> data,
-        io::write_option opt = io::write_option::none) noexcept;
+  write(stream_id id, std::span<const std::byte> data, io::write_mode mode = io::more) noexcept;
   // Reads in-order bytes; `fin` turns true when the end has been read. 0 bytes and no fin:
   // nothing yet.
   [[nodiscard]] std::expected<std::size_t, stream_error>

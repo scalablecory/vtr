@@ -226,8 +226,7 @@ vtr::task<visit_end> greet(S& stream, vtr::buffer_pool& buffers, io::cancel_toke
   answer.append(name);
   answer.append("\n");
   // The whole answer, however many writes the stream takes, then the end of the stream.
-  auto sent = co_await io::write_all(stream, std::move(answer), stop,
-                                     io::write_option::flush_and_shutdown_write);
+  auto sent = co_await io::write_all(stream, std::move(answer), stop, io::flush | io::end);
   if (!sent.status)
     co_return ended_by(sent.status.error());
   co_return visit_end::greeted;
@@ -236,12 +235,12 @@ vtr::task<visit_end> greet(S& stream, vtr::buffer_pool& buffers, io::cancel_toke
 
 A read gives back the buffer that it filled, in `read.buffer`, and its byte count in
 `read.status`, 0 when the other side has finished sending; `write_all` writes until the
-stream has taken all of it, and `flush_and_shutdown_write` sends the end of the stream
-with the last bytes. Nobody calls `close()`: a stream closes when it is destroyed, here at
-the end of `welcome`. When the visitor sent more than `greet` read, that close is a reset
-rather than an end of stream. The buffers have to hold the longest name with its line end
-and the answer; `try_acquire` gives an empty one when memory is out, and `greet` then
-hangs up at once rather than wait.
+stream has taken all of it, and `io::end` sends the end of the stream with the last bytes.
+Nobody calls `close()`: a stream closes when it is destroyed, here at the end of
+`welcome`. When the visitor sent more than `greet` read, that close is a reset rather than
+an end of stream. The buffers have to hold the longest name with its line end and the
+answer; `try_acquire` gives an empty one when memory is out, and `greet` then hangs up at
+once rather than wait.
 
 The server takes each visitor into a task of its own (`loop.spawn`), so a visitor who is
 slow holds up no other. An accept's refusals are values: `closed` is the listener's end
@@ -371,7 +370,7 @@ text of how it ended, and `check` prints `ok` or `FAILED`:
   s.complete_write(4); // the stream takes 4 bytes; write_all writes the rest
   s.poll();
   check(s.pending_bytes() == "o, Ada\n", "write_all goes on with the rest");
-  check(s.pending_option() == io::write_option::flush_and_shutdown_write,
+  check(s.pending_mode() == (io::flush | io::end),
         "the end of the stream rides with the last bytes");
   s.complete_write();
   s.poll();

@@ -133,7 +133,7 @@ void transmit(exchange_end& e) {
       continue;
     io::write_list::erase(op);
     e.sim->trace("exchange.write", e.tag, op.bytes().size());
-    const bool shuts = op.option() == io::write_option::flush_and_shutdown_write;
+    const bool shuts = op.mode().ends();
     // Ended before the reader runs: its coroutine may drop the write (one nobody awaits).
     const std::coroutine_handle<> waiter = op.end(io::error{});
     if (shuts) {
@@ -210,7 +210,7 @@ void exchange_write_ops::issue(exchange_end& e, io::lent_write& op) {
   const instant when = e.arrival();
   e.sim->at(when, [&e] { transmit(e); }); // may throw: nothing is linked yet
   op.stream_word = static_cast<std::uint64_t>(when.since_epoch().ns);
-  if (op.option() == io::write_option::flush_and_shutdown_write)
+  if (op.mode().ends())
     e.write_shut = true;
   e.writes.push_back(op);
 }

@@ -281,10 +281,9 @@ public:
     return make(wire_use::reads, count, buffer,
                 [&](auto& stream) { return stream.read(std::move(buffer), token); });
   }
-  auto write(vtr::lease buffer, io::cancel_token token = {},
-             io::write_option option = io::write_option::none) {
+  auto write(vtr::lease buffer, io::cancel_token token = {}, io::write_mode mode = io::write) {
     return make(wire_use::writes, swallows ? buffer.size() : 0, buffer,
-                [&](auto& stream) { return stream.write(std::move(buffer), token, option); });
+                [&](auto& stream) { return stream.write(std::move(buffer), token, mode); });
   }
   // A read beside a write, by one who gives what comes back with `hear_first`.
   auto listen(vtr::lease buffer, io::cancel_token token) {

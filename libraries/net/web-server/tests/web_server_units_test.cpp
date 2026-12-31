@@ -377,7 +377,7 @@ counted asked_over_h3() {
 // `count` writes of 100 bytes in one turn, from the client's machine to a program that only
 // listens.
 template <class Stream>
-task<void> writes(Stream& to, std::size_t count, io::write_option how) {
+task<void> writes(Stream& to, std::size_t count, io::write_mode how) {
   paged_buffer_pool<> buffers(2048);
   // The beginning of a request, which gets no answer.
   const std::string text = "GET /small HTTP/1.1\r\nHost: x\r\nPadding: " + std::string(1000, 'p');
@@ -390,7 +390,7 @@ task<void> writes(Stream& to, std::size_t count, io::write_option how) {
     CHECK_EQ(wrote.status.value_or(0), 100u);
   }
 }
-task<void> writes_tcp(world& here, std::size_t count, io::write_option how, counted& out) {
+task<void> writes_tcp(world& here, std::size_t count, io::write_mode how, counted& out) {
   auto way = co_await here.client.connect({here.server_address(), 443});
   REQUIRE(way.has_value());
   co_await here.settle();
@@ -401,14 +401,14 @@ task<void> writes_tcp(world& here, std::size_t count, io::write_option how, coun
   out = {{0, 0, sent.segments.size(), sent.told}, sent.bytes.size()};
   print("tcp", out.now, sent);
 }
-counted wrote_to_tcp(std::size_t count, io::write_option how) {
+counted wrote_to_tcp(std::size_t count, io::write_mode how) {
   world here;
   counted out;
   here.run(listens(here), writes_tcp(here, count, how, out));
   CHECK_EQ(out.plain, count * 100);
   return out;
 }
-task<void> writes_tls(world& here, std::size_t count, io::write_option how, counted& out) {
+task<void> writes_tls(world& here, std::size_t count, io::write_mode how, counted& out) {
   noted_stream way = co_await connects(here, "http/1.1");
   co_await here.settle();
   here.forget();
@@ -416,7 +416,7 @@ task<void> writes_tls(world& here, std::size_t count, io::write_option how, coun
   co_await here.settle();
   out = count_of(here.at_client.sent, 0, "tls");
 }
-counted wrote_to_tls(std::size_t count, io::write_option how) {
+counted wrote_to_tls(std::size_t count, io::write_mode how) {
   world here;
   counted out;
   here.run(serves(here), writes_tls(here, count, how, out));
@@ -455,14 +455,12 @@ TEST_CASE("web server units: an answer of 200 bytes over HTTP/3") {
   check(table::h3_small, asked_over_h3());
 }
 TEST_CASE("web server units: writes of 100 bytes in one turn to TCP") {
-  using enum io::write_option;
-  check(table::tcp_one, wrote_to_tcp(1, none));
-  check(table::tcp_three, wrote_to_tcp(3, none));
-  check(table::tcp_three_flushed, wrote_to_tcp(3, flush));
+  check(table::tcp_one, wrote_to_tcp(1, io::write));
+  check(table::tcp_three, wrote_to_tcp(3, io::write));
+  check(table::tcp_three_flushed, wrote_to_tcp(3, io::flush));
 }
 TEST_CASE("web server units: writes of 100 bytes in one turn through TLS") {
-  using enum io::write_option;
-  check(table::tls_one, wrote_to_tls(1, none));
-  check(table::tls_three, wrote_to_tls(3, none));
-  check(table::tls_three_flushed, wrote_to_tls(3, flush));
+  check(table::tls_one, wrote_to_tls(1, io::write));
+  check(table::tls_three, wrote_to_tls(3, io::write));
+  check(table::tls_three_flushed, wrote_to_tls(3, io::flush));
 }

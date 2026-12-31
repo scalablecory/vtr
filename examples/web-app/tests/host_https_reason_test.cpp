@@ -91,7 +91,7 @@ struct transport {
     }
     return immediate<io::completion<std::size_t>>{{result, std::move(buffer)}};
   }
-  auto write(lease buffer, io::cancel_token = {}, io::write_option = {}) {
+  auto write(lease buffer, io::cancel_token = {}, io::write_mode = io::write) {
     const auto size = buffer.size();
     if (sent)
       sent->append(reinterpret_cast<const char*>(buffer.bytes().data()), size);

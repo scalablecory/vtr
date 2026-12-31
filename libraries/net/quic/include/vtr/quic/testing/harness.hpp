@@ -376,7 +376,7 @@ struct transfer {
   connection& rx;
   stream_id id;
   std::vector<std::byte> data;
-  io::write_option last = io::write_option::flush_and_shutdown_write;
+  io::write_mode last = io::flush | io::end;
   std::size_t chunk = 4096;
   std::size_t sent = 0;
   std::vector<std::byte> got{};
@@ -387,7 +387,7 @@ struct transfer {
     while (sent < data.size()) {
       const std::size_t n = std::min(chunk, data.size() - sent);
       const bool end = sent + n == data.size();
-      auto r = tx.write(id, std::span(data.data() + sent, n), end ? last : io::write_option::none);
+      auto r = tx.write(id, std::span(data.data() + sent, n), end ? last : io::more);
       if (!r || *r == 0)
         break;
       sent += *r;

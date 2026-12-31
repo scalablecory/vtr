@@ -109,7 +109,7 @@
   "to": "const bool fin = false;",
   "test": "quic_connection_test",
   "why": "FIN on the last STREAM frame (write options)",
-  "filter": "write options"
+  "filter": "write modes"
  },
  {
   "file": "libraries/net/quic/src/send.cpp",
@@ -117,7 +117,7 @@
   "to": "(void)limit;",
   "test": "quic_connection_test",
   "why": "a small write without flush waits for a packet's worth (coalescing)",
-  "filter": "write options"
+  "filter": "write modes"
  },
  {
   "file": "libraries/net/quic/src/send.cpp",

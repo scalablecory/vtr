@@ -94,7 +94,7 @@ task<void> says_slowly(scene& on) {
 task<void> stream_say(made_up_network::stream_type& stream, std::string text) {
   auto out = lease::borrow(std::as_writable_bytes(std::span(text)));
   out.set_region(0, static_cast<std::uint32_t>(text.size()));
-  (void)co_await stream.write(std::move(out), {}, io::write_option::flush);
+  (void)co_await stream.write(std::move(out), {}, io::flush);
 }
 // Takes at most 64 KiB every half second, until all of /film and /porch is there.
 task<void> take_slowly(scene& on, made_up_network::stream_type& stream, std::string& got) {

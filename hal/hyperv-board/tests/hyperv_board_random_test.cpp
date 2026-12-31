@@ -186,7 +186,7 @@ task<void> life(world& in, machine_type& on, time::duration span, bool fails) {
       for (int i = 0; stream && i < 3; ++i) {
         auto out = lease::borrow(room);
         out.commit(room.size());
-        const auto sent = co_await stream->write(std::move(out), {}, io::write_option::flush);
+        const auto sent = co_await stream->write(std::move(out), {}, io::flush);
         if (!sent.status)
           break;
       }

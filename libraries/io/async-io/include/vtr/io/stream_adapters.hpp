@@ -71,9 +71,9 @@ public:
   read_awaiter read(cancel_token token = {}) { return {*this, token}; }
   // Issues the write: it takes its place in the order now. The write pump uses the default
   // frame allocator, whose allocation failure panics.
-  write_awaiter write(std::span<const std::byte> bytes, write_option option = write_option::none,
+  write_awaiter write(std::span<const std::byte> bytes, write_mode mode = io::write,
                       cancel_token token = {}) {
-    return {*this, bytes, option, token};
+    return {*this, bytes, mode, token};
   }
   P& buffers() noexcept { return *source_; }
   // Closes B; outstanding operations end as B ends them (state_conflict (closed)), and
@@ -109,8 +109,8 @@ private:
 template <stream S>
 class stream_as_byte_stream {
   using inner_read = decltype(std::declval<S&>().read(cancel_token{}));
-  using inner_write = decltype(std::declval<S&>().write(std::span<const std::byte>{},
-                                                        write_option::none, cancel_token{}));
+  using inner_write =
+      decltype(std::declval<S&>().write(std::span<const std::byte>{}, io::write, cancel_token{}));
   struct state;
   // Keeps the native stream alive until the operation's native awaiter is destroyed.
   struct state_ref {
@@ -140,9 +140,8 @@ public:
   read_awaiter read(vtr::lease buffer, cancel_token token = {}) {
     return {*this, std::move(buffer), token};
   }
-  write_awaiter write(vtr::lease buffer, cancel_token token = {},
-                      write_option option = write_option::none) {
-    return {*this, std::move(buffer), token, option};
+  write_awaiter write(vtr::lease buffer, cancel_token token = {}, write_mode mode = io::write) {
+    return {*this, std::move(buffer), token, mode};
   }
   // Issues S's shutdown write once. A repeated call consumes a cached shutdown exception.
   // Throws: state_conflict (closed) after close(); the cached native exception, unchanged.

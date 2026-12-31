@@ -147,7 +147,7 @@ TEST_CASE("quic handshake: client and server confirm over a clean link") {
   auto id = h.client.open_stream(stream_kind::bidi);
   REQUIRE(id.has_value());
   const auto ping = hex("68656c6c6f");
-  REQUIRE(h.client.write(*id, ping, io::write_option::flush).has_value());
+  REQUIRE(h.client.write(*id, ping, io::flush).has_value());
   h.flush();
   for (const auto& [d, bytes] : h.log)
     CHECK(!is_long_header(bytes[0]));
@@ -347,7 +347,7 @@ TEST_CASE("quic streams: a connection that is reset gives the lent rings back, a
   CHECK(std::ranges::all_of(slots, [](const auto& s) { return s.tx.cap == own_ring; }));
 }
 
-TEST_CASE("quic write options: flush_and_shutdown_write puts FIN on the last STREAM frame") {
+TEST_CASE("quic write modes: io::end puts FIN on the last STREAM frame") {
   harness h;
   REQUIRE(h.handshake());
   auto ev = app_eavesdropper(h.ctls, true, cipher_suite::aes128_gcm_sha256);
@@ -359,7 +359,7 @@ TEST_CASE("quic write options: flush_and_shutdown_write puts FIN on the last STR
     return true;
   };
   const auto id = *h.client.open_stream(stream_kind::uni);
-  // No option: a small write waits for more (a packet's worth) and is not sent.
+  // No mode: a small write waits for more (a packet's worth) and is not sent.
   const auto first = pattern(100, 3);
   REQUIRE(h.client.write(id, first).value() == 100);
   h.flush();
@@ -367,7 +367,7 @@ TEST_CASE("quic write options: flush_and_shutdown_write puts FIN on the last STR
     CHECK(!p.has(frame_type::stream));
   // Not even when another stream's flush builds a packet with room for it.
   const auto other = *h.client.open_stream(stream_kind::uni);
-  REQUIRE(h.client.write(other, pattern(10, 6), io::write_option::flush).value() == 10);
+  REQUIRE(h.client.write(other, pattern(10, 6), io::flush).value() == 10);
   h.flush();
   bool other_sent = false;
   for (const auto& p : seen)
@@ -376,9 +376,9 @@ TEST_CASE("quic write options: flush_and_shutdown_write puts FIN on the last STR
       other_sent = other_sent || (f.type == frame_type::stream && f.stream == other);
     }
   CHECK(other_sent);
-  // flush_and_shutdown_write: both writes leave in one STREAM frame with FIN.
+  // With io::end: both writes leave in one STREAM frame with FIN.
   const auto second = pattern(100, 4);
-  REQUIRE(h.client.write(id, second, io::write_option::flush_and_shutdown_write).value() == 100);
+  REQUIRE(h.client.write(id, second, io::flush | io::end).value() == 100);
   seen.clear();
   h.flush();
   std::size_t stream_frames = 0;
@@ -394,11 +394,11 @@ TEST_CASE("quic write options: flush_and_shutdown_write puts FIN on the last STR
   // A write after the shutdown fails.
   CHECK(h.client.write(id, first).error() == stream_error::finished);
 
-  // 5000 bytes with flush_and_shutdown_write: as few packets as fit (5 of 1200 bytes),
+  // 5000 bytes with io::end: as few packets as fit (5 of 1200 bytes),
   // FIN on the last frame, no FIN-only frame.
   const auto id2 = *h.client.open_stream(stream_kind::uni);
   const auto big = pattern(5000, 5);
-  REQUIRE(h.client.write(id2, big, io::write_option::flush_and_shutdown_write).value() == 5000);
+  REQUIRE(h.client.write(id2, big, io::flush | io::end).value() == 5000);
   seen.clear();
   h.flush();
   std::size_t packets = 0, fins = 0, bytes = 0;
@@ -424,7 +424,7 @@ TEST_CASE("quic write options: flush_and_shutdown_write puts FIN on the last STR
 
   // flush without shutdown: sent now, no FIN.
   const auto id3 = *h.client.open_stream(stream_kind::uni);
-  REQUIRE(h.client.write(id3, first, io::write_option::flush).value() == 100);
+  REQUIRE(h.client.write(id3, first, io::flush).value() == 100);
   seen.clear();
   h.flush();
   std::size_t n3 = 0;
@@ -436,8 +436,8 @@ TEST_CASE("quic write options: flush_and_shutdown_write puts FIN on the last STR
         CHECK_EQ(f.data.size(), 100u);
       }
   CHECK_EQ(n3, 1u);
-  // An empty flush_and_shutdown_write later sends a FIN-only frame.
-  REQUIRE(h.client.write(id3, {}, io::write_option::flush_and_shutdown_write).value() == 0);
+  // An empty write with io::end later sends a FIN-only frame.
+  REQUIRE(h.client.write(id3, {}, io::flush | io::end).value() == 0);
   seen.clear();
   h.flush();
   std::size_t fin_only = 0;
@@ -556,13 +556,13 @@ TEST_CASE("quic stream limits: opening beyond the peer's MAX_STREAMS fails until
   }
   CHECK_EQ(blocked, 1u);
   // Finish stream a both ways: the server frees it and sends MAX_STREAMS.
-  REQUIRE(h.client.write(*a, hex("01"), io::write_option::flush_and_shutdown_write).has_value());
+  REQUIRE(h.client.write(*a, hex("01"), io::flush | io::end).has_value());
   REQUIRE(h.run_until([&] {
     std::array<std::byte, 16> buf{};
     bool fin = false;
     (void)h.server.read(*a, buf, fin);
     if (fin)
-      (void)h.server.write(*a, {}, io::write_option::flush_and_shutdown_write);
+      (void)h.server.write(*a, {}, io::flush | io::end);
     bool cfin = false;
     (void)h.client.read(*a, buf, cfin);
     return h.client.open_stream(stream_kind::bidi).has_value();
@@ -573,7 +573,7 @@ TEST_CASE("quic streams: RESET_STREAM and STOP_SENDING reach the peer as events"
   harness h;
   REQUIRE(h.handshake());
   const auto id = *h.client.open_stream(stream_kind::bidi);
-  REQUIRE(h.client.write(id, pattern(500), io::write_option::flush).has_value());
+  REQUIRE(h.client.write(id, pattern(500), io::flush).has_value());
   REQUIRE(h.run_until([&] {
     for (const auto& e : h.events(h.server))
       if (e.kind == event_kind::stream_opened && e.stream == id)
@@ -596,7 +596,7 @@ TEST_CASE("quic streams: RESET_STREAM and STOP_SENDING reach the peer as events"
   // STOP_SENDING from the server: the client answers with RESET_STREAM (3.5) and reports
   // the event.
   const auto id2 = *h.client.open_stream(stream_kind::bidi);
-  REQUIRE(h.client.write(id2, pattern(10), io::write_option::flush).has_value());
+  REQUIRE(h.client.write(id2, pattern(10), io::flush).has_value());
   REQUIRE(h.run_until([&] {
     for (const auto& e : h.events(h.server))
       if (e.kind == event_kind::stream_opened && e.stream == id2)
@@ -759,7 +759,7 @@ TEST_CASE("quic stateless reset: a server that lost the connection resets the cl
   REQUIRE(h.handshake());
   h.server.reset(); // the server lost its state (a restart with the same static key)
   const auto id = *h.client.open_stream(stream_kind::bidi);
-  REQUIRE(h.client.write(id, pattern(100), io::write_option::flush).has_value());
+  REQUIRE(h.client.write(id, pattern(100), io::flush).has_value());
   REQUIRE(h.run_until([&] {
     return h.client.state() == conn_state::draining || h.client.state() == conn_state::closed;
   }));
@@ -880,7 +880,7 @@ TEST_CASE("quic migration: a server whose validation of a new peer address fails
     return d == dir::to_server || !dark || !(h.tap_to == rebound);
   };
   const auto id = *h.client.open_stream(stream_kind::bidi);
-  REQUIRE(h.client.write(id, pattern(10), io::write_option::flush).has_value());
+  REQUIRE(h.client.write(id, pattern(10), io::flush).has_value());
   REQUIRE(h.run_until([&] { return h.server.peer_address() == h.client_addr[0]; }));
   REQUIRE(h.run_until([&] { return h.server.statistics().path_failures > 0; }, time::seconds(10)));
   CHECK(h.server.peer_address() == old); // 9.3.2: back to the last validated address
@@ -900,7 +900,7 @@ TEST_CASE("quic migration: a server that disabled active migration does not foll
   const auto old = h.client_addr[0];
   h.client_addr[0] = addr(9, 40000);
   const auto id = *h.client.open_stream(stream_kind::bidi);
-  REQUIRE(h.client.write(id, pattern(10), io::write_option::flush).has_value());
+  REQUIRE(h.client.write(id, pattern(10), io::flush).has_value());
   REQUIRE(
       h.run_until([&] { return h.server.statistics().migration_refused > 0; }, time::seconds(2)));
   CHECK(h.server.peer_address() == old);
@@ -916,7 +916,7 @@ TEST_CASE("quic migration: NAT rebinding keeps the connection ID; a new one need
     REQUIRE(h.handshake());
     h.client_addr[0] = addr(9, 40000);
     const auto id = *h.client.open_stream(stream_kind::bidi);
-    REQUIRE(h.client.write(id, pattern(10), io::write_option::flush).has_value());
+    REQUIRE(h.client.write(id, pattern(10), io::flush).has_value());
     REQUIRE(h.run_until([&] { return h.server.peer_address() == h.client_addr[0]; }));
     CHECK(h.server.state() == conn_state::established);
   }

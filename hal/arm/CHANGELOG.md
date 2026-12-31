@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Changed: `pl011_stream` takes an `io::write_mode`.
+  Usage guide unchanged: no program of it names one.
 - `pl011::receiver` (`vtr/arm/pl011_receiver.hpp`): the PL011 for `serial::port`, which
   gives a program whole lines and sends its texts (decision 0273). The register model
   says that it is busy until the last character is out.

@@ -86,7 +86,7 @@ struct op {
 struct mem_stream {
   mem_state* st;
   op read(lease l, io::cancel_token = {}) noexcept { return {st, std::move(l), false}; }
-  op write(lease l, io::cancel_token = {}, io::write_option = io::write_option::none) noexcept {
+  op write(lease l, io::cancel_token = {}, io::write_mode = io::write) noexcept {
     return {st, std::move(l), true};
   }
   io::result<void> shutdown_write() noexcept { return {}; }

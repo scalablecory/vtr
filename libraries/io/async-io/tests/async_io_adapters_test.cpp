@@ -41,9 +41,9 @@ struct ended {
 };
 
 vtr::task<void> write_of(as_stream& s, std::string_view chars, cancel_token token, ended& out,
-                         write_option option = write_option::none) {
+                         write_mode mode = vtr::io::write) {
   try {
-    outcome<void> done = co_await s.write(bytes_of(chars), option, token);
+    outcome<void> done = co_await s.write(bytes_of(chars), mode, token);
     if (!done)
       out.value = done.error();
   } catch (const vtr::failure& e) {
@@ -69,22 +69,22 @@ vtr::task<void> read_of(as_stream& s, cancel_token token, ended& out) {
 
 } // namespace
 
-TEST_CASE("async-io borrowed write cursor: chunks preserve logical progress and final option") {
+TEST_CASE("async-io borrowed write cursor: chunks preserve logical progress and final mode") {
   detail::borrowed_write_cursor cursor{
-      .remaining = 8, .limit = 3, .option = write_option::flush_and_shutdown_write};
+      .remaining = 8, .limit = 3, .mode = vtr::io::flush | vtr::io::end};
   CHECK_EQ(cursor.size(), 3U);
-  CHECK(cursor.next_option() == write_option::none);
+  CHECK(cursor.next_mode() == vtr::io::write);
   cursor.advance(2);
   CHECK_EQ(cursor.sent, 2U);
   CHECK_EQ(cursor.size(), 3U);
-  CHECK(cursor.next_option() == write_option::none);
+  CHECK(cursor.next_mode() == vtr::io::write);
   cursor.advance(3);
   CHECK_EQ(cursor.sent, 5U);
   CHECK_EQ(cursor.size(), 3U);
-  CHECK(cursor.next_option() == write_option::flush_and_shutdown_write);
+  CHECK(cursor.next_mode() == (vtr::io::flush | vtr::io::end));
   cursor.advance(1);
   CHECK_EQ(cursor.size(), 2U);
-  CHECK(cursor.next_option() == write_option::flush_and_shutdown_write);
+  CHECK(cursor.next_mode() == (vtr::io::flush | vtr::io::end));
   cursor.advance(2);
   CHECK_EQ(cursor.sent, 8U);
   CHECK_EQ(cursor.remaining, 0U);
@@ -93,26 +93,26 @@ TEST_CASE("async-io borrowed write cursor: chunks preserve logical progress and 
 TEST_CASE("async-io borrowed write cursor: lease width never truncates the logical span") {
   for (std::size_t n :
        {std::size_t{0}, std::size_t{1}, std::size_t{4294967294ULL}, std::size_t{4294967295ULL}}) {
-    detail::borrowed_write_cursor cursor{.remaining = n, .option = write_option::flush};
+    detail::borrowed_write_cursor cursor{.remaining = n, .mode = vtr::io::flush};
     CHECK_EQ(cursor.size(), n);
-    CHECK(cursor.next_option() == write_option::flush);
+    CHECK(cursor.next_mode() == vtr::io::flush);
   }
   if constexpr (sizeof(std::size_t) > 4) {
     detail::borrowed_write_cursor cursor{.remaining = static_cast<std::size_t>(4294967296ULL),
-                                         .option = write_option::flush_and_shutdown_write};
+                                         .mode = vtr::io::flush | vtr::io::end};
     CHECK_EQ(cursor.size(), 4294967295U);
-    CHECK(cursor.next_option() == write_option::none);
+    CHECK(cursor.next_mode() == vtr::io::write);
     cursor.advance(4294967295U);
     CHECK_EQ(cursor.size(), 1U);
-    CHECK(cursor.next_option() == write_option::flush_and_shutdown_write);
+    CHECK(cursor.next_mode() == (vtr::io::flush | vtr::io::end));
     detail::borrowed_write_cursor largest{.remaining = std::numeric_limits<std::size_t>::max(),
-                                          .option = write_option::flush};
+                                          .mode = vtr::io::flush};
     CHECK_EQ(largest.size(), 4294967295U);
-    CHECK(largest.next_option() == write_option::none);
+    CHECK(largest.next_mode() == vtr::io::write);
     largest.advance(4294967295U);
     CHECK_EQ(largest.sent, std::size_t{4294967295U});
     CHECK_EQ(largest.remaining, std::numeric_limits<std::size_t>::max() - 4294967295U);
-    CHECK(largest.next_option() == write_option::none);
+    CHECK(largest.next_mode() == vtr::io::write);
   }
 }
 
@@ -120,13 +120,13 @@ TEST_CASE("async-io byte_stream_as_stream: partial final write retains shutdown 
   vtr::fixed_buffer_pool<64, 4> pool;
   as_stream s(scripted{}, pool);
   ended done;
-  vtr::start_detached(write_of(s, "final", {}, done, write_option::flush_and_shutdown_write));
-  CHECK(s.inner().pending_option() == write_option::flush_and_shutdown_write);
+  vtr::start_detached(write_of(s, "final", {}, done, vtr::io::flush | vtr::io::end));
+  CHECK(s.inner().pending_mode() == (vtr::io::flush | vtr::io::end));
   s.inner().complete_write(2);
   s.inner().poll();
   CHECK(!done.done);
   CHECK_EQ(s.inner().pending_bytes(), std::string_view("nal"));
-  CHECK(s.inner().pending_option() == write_option::flush_and_shutdown_write);
+  CHECK(s.inner().pending_mode() == (vtr::io::flush | vtr::io::end));
   s.inner().complete_write();
   s.inner().poll();
   CHECK(done.done && done.thrown == error{});
@@ -216,16 +216,16 @@ TEST_CASE("async-io byte_stream_as_stream: a read takes a source buffer; the end
           "lease and its buffer goes back") {
   vtr::fixed_buffer_pool<64, 4> pool;
   as_stream s(scripted{}, pool);
-  ended data, end;
+  ended data, last;
   vtr::start_detached(read_of(s, {}, data));
   CHECK_EQ(pool.available(), 3u);
   s.inner().feed("data");
   s.inner().poll();
   CHECK_EQ(data.bytes, std::string("data"));
-  vtr::start_detached(read_of(s, {}, end));
+  vtr::start_detached(read_of(s, {}, last));
   s.inner().feed_eof();
   s.inner().poll();
-  CHECK(end.done && end.end);
+  CHECK(last.done && last.end);
   CHECK_EQ(pool.available(), 4u);
 }
 
@@ -404,7 +404,7 @@ TEST_CASE("async-io stream_as_byte_stream: shutdown_write issues one empty shutd
   s.shutdown_write();
   CHECK_EQ(state.writes_issued, 1);
   CHECK(state.writes.front().bytes().empty());
-  CHECK(state.writes.front().option() == write_option::flush_and_shutdown_write);
+  CHECK(state.writes.front().mode() == (vtr::io::flush | vtr::io::end));
   s.close(); // ends it; the adapter drops it without a panic
   CHECK(state.writes.empty());
   state.poll();
@@ -465,13 +465,13 @@ class immediate_shutdown_stream : public queue_stream {
 public:
   explicit immediate_shutdown_stream(queue_state& state) : queue_stream(state), state_(&state) {}
   write_awaiter<immediate_write_ops> write(std::span<const std::byte> bytes,
-                                           write_option option = write_option::none,
+                                           write_mode mode = vtr::io::write,
                                            cancel_token token = {}) {
     if constexpr (Mode == 1)
       throw native_marker{73};
     if constexpr (Mode == 2)
       throw std::bad_alloc{};
-    return {*state_, bytes, option, token};
+    return {*state_, bytes, mode, token};
   }
 
 private:
@@ -538,7 +538,7 @@ TEST_CASE("async-io stream_as_byte_stream: issued native awaiters outlive adapte
       auto* s = new adapted{terminal_close_stream(state, handles)};
       auto read = s->read(pool.try_acquire());
       {
-        auto write = s->write(pool.try_acquire());
+        auto writing = s->write(pool.try_acquire());
         delete s;
         if (handles != 1)
           vtr::testing::exit_child(1); // check actual S before later operations or cleanup
@@ -549,7 +549,7 @@ TEST_CASE("async-io stream_as_byte_stream: issued native awaiters outlive adapte
           read_closed = failure.code() == error::closed;
         }
         try {
-          (void)write.await_resume();
+          (void)writing.await_resume();
         } catch (const vtr::state_conflict& failure) {
           write_closed = failure.code() == error::closed;
         }
@@ -623,7 +623,7 @@ TEST_CASE("async-io stream_as_byte_stream: moved shutdown survives queued send c
       stream_as_byte_stream<delayed_close_stream> source{delayed_close_stream(state, handles)};
       auto buffer = pool.try_acquire();
       std::memcpy(buffer.append(4).data(), "send", 4);
-      auto write = source.write(std::move(buffer));
+      auto writing = source.write(std::move(buffer));
       source.shutdown_write();
       stream_as_byte_stream<delayed_close_stream> moved{std::move(source)};
       if (abort)
@@ -635,7 +635,7 @@ TEST_CASE("async-io stream_as_byte_stream: moved shutdown survives queued send c
       state.complete_write(error::closed);
       bool closed = false;
       try {
-        (void)write.await_resume();
+        (void)writing.await_resume();
       } catch (const vtr::state_conflict& failure) {
         closed = failure.code() == error::closed;
       }
@@ -718,14 +718,14 @@ TEST_CASE("async-io stream_as_byte_stream: close preserves already-terminal nati
   auto read = s.read(pool.try_acquire());
   auto buffer = pool.try_acquire();
   std::memcpy(buffer.append(4).data(), "sent", 4);
-  auto write = s.write(std::move(buffer));
+  auto writing = s.write(std::move(buffer));
   state.feed("read");
   state.complete_write();
   s.shutdown_write();
   s.close();
   state.poll(); // hidden shutdown consumes closed, both user operations were already terminal
   auto received = read.await_resume();
-  auto sent = write.await_resume();
+  auto sent = writing.await_resume();
   REQUIRE(received.status);
   REQUIRE(sent.status);
   CHECK_EQ(chars_of(received.buffer.bytes()), std::string_view("read"));
@@ -773,7 +773,7 @@ TEST_CASE("async-io stream_as_byte_stream: postclose operations reject before ca
   state.poll();
   s.close();
   auto read = s.read(pool.try_acquire());
-  auto write = s.write(pool.try_acquire());
+  auto writing = s.write(pool.try_acquire());
   bool read_closed = false, write_closed = false;
   try {
     (void)read.await_resume();
@@ -781,7 +781,7 @@ TEST_CASE("async-io stream_as_byte_stream: postclose operations reject before ca
     read_closed = failure.code() == error::closed;
   }
   try {
-    (void)write.await_resume();
+    (void)writing.await_resume();
   } catch (const vtr::state_conflict& failure) {
     write_closed = failure.code() == error::closed;
   }

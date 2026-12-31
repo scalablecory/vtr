@@ -505,7 +505,7 @@ task<void> waits_for_more(scene& at) {
   std::string asks = "GET /me HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n";
   auto out = lease::borrow(std::as_writable_bytes(std::span(asks)));
   out.set_region(0, static_cast<std::uint32_t>(asks.size()));
-  (void)co_await line->write(std::move(out), {}, io::write_option::flush);
+  (void)co_await line->write(std::move(out), {}, io::flush);
   std::string answer;
   time::instant asked = at.net.loop().now();
   while (true) {

@@ -99,8 +99,7 @@ vtr::task<void> talk(vtr::uring::ring& ring, vtr::exec::executor& loop, io::ipv4
         char line[] = "hello from vtr\n";
         auto out = vtr::lease::borrow(std::as_writable_bytes(std::span(line, sizeof line - 1)));
         out.set_region(0, sizeof line - 1);
-        (void)co_await io::write_all(stream, std::move(out), give_up.token(),
-                                     io::write_option::flush);
+        (void)co_await io::write_all(stream, std::move(out), give_up.token(), io::flush);
         std::byte answer[1024];
         bool whole = false;
         for (;;) {
@@ -117,7 +116,7 @@ vtr::task<void> talk(vtr::uring::ring& ring, vtr::exec::executor& loop, io::ipv4
         else {
           // Our close_notify: the server's side ends as cleanly as ours.
           (void)co_await stream.write(vtr::lease::borrow(std::span(answer, 0)), give_up.token(),
-                                      io::write_option::flush_and_shutdown_write);
+                                      io::flush | io::end);
           std::puts("the server closed the connection with close_notify, and so did we");
           status = 0;
         }
@@ -212,7 +211,7 @@ What to notice:
   runs the handshake; it cannot move, so it is built where it lives. `handle()` is the
   `io::byte_stream` you read and write, and hand to code that takes a stream by
   reference: a handle that is destroyed or assigned over closes the connection. The state
-  goes last, in three steps: end the write side (a write with `flush_and_shutdown_write`,
+  goes last, in three steps: end the write side (a write with `io::end`,
   or `shutdown_write()`: that is our close_notify), `close()`, then `co_await quiesce()`;
   then the client and the buffers may go. `close()` alone ends like an abort: the peer
   sees a cut connection.
@@ -271,7 +270,7 @@ const tls::server_config<provider, signer> scfg{
 
 Once the handshake is done, it reads and writes as the client does. Here it reads to the
 client's close_notify, then answers and sends its own in the same transport write as the
-answer (`flush_and_shutdown_write`), so the client knows the answer is whole. The test's
+answer (`io::flush | io::end`), so the client knows the answer is whole. The test's
 client sends close_notify; a server facing strangers bounds what it keeps of a request and
 how long it waits (a size limit, and a deadline's token to the handshake and each read):
 
@@ -284,7 +283,7 @@ task<void> server_side(S& s, bool* ok, std::string* got, bool* eof) {
       co_return; // canceled
     std::printf("server: connected\n");
     co_await hear(s, got, eof); // to the client's close_notify
-    co_await say(s, "hello back\n", io::write_option::flush_and_shutdown_write, ok);
+    co_await say(s, "hello back\n", io::flush | io::end, ok);
   } catch (const vtr::failure& f) {
     std::printf("server: failed: %s\n", f.what());
   }

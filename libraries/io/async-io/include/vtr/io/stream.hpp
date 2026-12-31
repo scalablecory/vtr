@@ -16,7 +16,7 @@
 //   receiving, once the queue is full.
 //
 // Writing:
-// - write(bytes, option, token) sends all of `bytes` or fails. The bytes stay the
+// - write(bytes, mode, token) sends all of `bytes` or fails. The bytes stay the
 //   caller's: they must stay valid and unchanged until the write completes, and the
 //   stream touches none of them after it completes. Completion means reusable, not
 //   delivered.
@@ -24,8 +24,8 @@
 //   then. Any number may be outstanding, from one coroutine or several; they are sent, and
 //   they complete, in the order issued. Each pending write is its own awaiter, linked into
 //   a list on the stream: the stream stores nothing per write.
-// - The option keeps decision 0027's meaning, per write: none may be held, flush sends
-//   what is pending, flush_and_shutdown_write also ends the output after these bytes (an
+// - The mode keeps decision 0027's meaning, per write: io::write may be held, io::flush
+//   sends what is pending, io::end beside it also ends the output after these bytes (an
 //   empty write with it is a shutdown alone).
 // - Cancellation is a request. A write not yet started completes `canceled` with nothing
 //   sent; one in progress completes when the stream has let go of its bytes, sent whole
@@ -76,14 +76,14 @@ concept buffer_source = requires(P& p, std::uint32_t headroom) {
 
 // A reliable, ordered byte stream under decision 0054's contract (the header comment).
 //  read(token): the next received bytes as a lease (empty: the end of the stream).
-//  write(bytes, option, token): sends `bytes`, lent until the write completes.
+//  write(bytes, mode, token): sends `bytes`, lent until the write completes.
 //  buffers(): a reference to the source of memory the stream sends best (and receives
 //    into); bytes from anywhere else are accepted at the backend's cost for foreign memory.
 //  close(): ends the stream and its outstanding operations (state_conflict (closed)).
 template <class S>
-concept stream = requires(S& s, std::span<const std::byte> bytes, write_option o, cancel_token t) {
+concept stream = requires(S& s, std::span<const std::byte> bytes, write_mode mode, cancel_token t) {
   { s.read(t) } -> awaiter_of<outcome<vtr::lease>>;
-  { s.write(bytes, o, t) } -> awaiter_of<outcome<void>>;
+  { s.write(bytes, mode, t) } -> awaiter_of<outcome<void>>;
   { s.buffers() } -> buffer_source;
   { s.close() } -> std::same_as<void>;
 };

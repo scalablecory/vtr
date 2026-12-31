@@ -50,7 +50,7 @@ task<void> exchange(net::stack& client, buffer_pool& pool, std::string request, 
     const std::size_t n = std::min<std::size_t>(req.tailroom(), request.size() - at);
     std::memcpy(req.append(static_cast<std::uint32_t>(n)).data(), request.data() + at, n);
     at += n;
-    const auto sent = co_await io::write_all(*s, std::move(req), {}, io::write_option::flush);
+    const auto sent = co_await io::write_all(*s, std::move(req), {}, io::flush);
     if (!sent.status)
       co_return;
   }

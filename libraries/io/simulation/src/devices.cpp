@@ -73,9 +73,9 @@ void end_writers(stream_end& e, io::error why);
 struct waiting_write {
   io::op_id id;
   std::vector<std::byte> data;
-  std::size_t sent;        // of `data`: more than none only when it is sent whole
-  io::write_option option; // for when all of it is sent
-  bool whole;              // completes when all of it is sent, not when some is
+  std::size_t sent;    // of `data`: more than none only when it is sent whole
+  io::write_mode mode; // for when all of it is sent
+  bool whole;          // completes when all of it is sent, not when some is
 };
 
 struct stream_end final : endpoint {
@@ -90,7 +90,7 @@ struct stream_end final : endpoint {
   bool write_shut = false; // shutdown_write called
   instant last_delivery{}; // keeps deliveries to the peer in order
   std::uint64_t tag = 0;
-  stream_option_counts options;
+  stream_mode_counts modes;
   // With a cfg.capacity: the bytes written here that the peer is not known to have read, and
   // the writes that wait for room.
   std::size_t in_pipe = 0;
@@ -155,18 +155,22 @@ struct stream_end final : endpoint {
       });
   }
 
-  // A write was accepted whole: what its option asks for.
-  void apply(io::write_option option) {
-    switch (option) {
-    case io::write_option::none:
-      ++options.none;
-      break;
-    case io::write_option::flush:
-      ++options.flush;
-      break;
-    case io::write_option::flush_and_shutdown_write:
-      ++options.flush_and_shutdown_write;
+  // A write was accepted whole: what its mode asks for.
+  void apply(io::write_mode mode) {
+    if (mode.ends()) {
+      ++modes.ended;
       shut_write(); // after the data: deliveries to the peer stay in order
+      return;
+    }
+    switch (mode.level()) {
+    case io::more:
+      ++modes.more;
+      break;
+    case io::write:
+      ++modes.write;
+      break;
+    case io::flush:
+      ++modes.flush;
       break;
     }
   }
@@ -215,12 +219,12 @@ void serve_writers(stream_end& e) {
     const bool all = w.sent == w.data.size();
     if (w.whole && !all)
       return;
-    const io::write_option option = w.option;
+    const io::write_mode mode = w.mode;
     e.b->w().trace("stream.write", e.tag, w.sent);
     e.b->complete_later(w.id, static_cast<std::int64_t>(w.sent));
     e.writers.pop_front();
     if (all)
-      e.apply(option);
+      e.apply(mode);
   }
 }
 
@@ -243,10 +247,10 @@ std::pair<stream_end*, stream_end*> make_stream_ends(io_backend& b, stream_confi
   return {x, y};
 }
 
-stream_option_counts stream_options(const stream_end* e, bool peer) noexcept {
+stream_mode_counts stream_modes(const stream_end* e, bool peer) noexcept {
   if (e == nullptr)
     return {};
-  return peer ? e->peer->options : e->options;
+  return peer ? e->peer->modes : e->modes;
 }
 
 io::result<bool> stream_read_ops::submit(io_backend& b, table_type::slot& s, stream_end* const& e) {
@@ -347,7 +351,7 @@ io::result<bool> stream_write_ops::send(io_backend& b, table_type::slot& s, cons
     if (room < n && (room == 0 || !allow_partial)) {
       s.payload = {.object = self, .peer = {}, .since = b.w().now()};
       self->writers.push_back(
-          {b.table().id_of(s), {data.begin(), data.end()}, room, p.option, !allow_partial});
+          {b.table().id_of(s), {data.begin(), data.end()}, room, p.mode, !allow_partial});
       self->put(data.first(room));
       return false;
     }
@@ -356,8 +360,8 @@ io::result<bool> stream_write_ops::send(io_backend& b, table_type::slot& s, cons
   self->put(data.first(n));
   s.result = static_cast<std::int64_t>(n);
   b.w().trace("stream.write", self->tag, n);
-  if (n == data.size()) // a partial write ignores the option
-    self->apply(p.option);
+  if (n == data.size()) // a partial write ignores the mode
+    self->apply(p.mode);
   return true;
 }
 

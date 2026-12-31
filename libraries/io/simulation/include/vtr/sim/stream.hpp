@@ -54,9 +54,10 @@ struct stream_config {
   cable* through = nullptr; // what both directions run through; null: nothing to pull out
 };
 
-// The options of the writes an end accepted so far, for tests to assert on.
-struct stream_option_counts {
-  std::uint32_t none = 0, flush = 0, flush_and_shutdown_write = 0;
+// The modes of the writes an end accepted whole so far, for tests to assert on. A write with
+// io::end counts under `ended` alone.
+struct stream_mode_counts {
+  std::uint32_t more = 0, write = 0, flush = 0, ended = 0;
 };
 
 namespace detail {
@@ -78,10 +79,10 @@ struct stream_read_ops {
   }
 };
 struct stream_write_ops : stream_read_ops {
-  // What a write needs: the end and the write's option.
+  // What a write needs: the end and the write's mode.
   struct params_type {
     stream_end* end;
-    io::write_option option;
+    io::write_mode mode;
   };
   static io::result<bool> submit(io_backend& b, table_type::slot& s, const params_type& p);
   static void cancel(io_backend& b, table_type::slot& s); // of one that waits for room
@@ -106,7 +107,7 @@ bool shutdown_stream(stream_end* e);
 void close_stream(io_backend* b, stream_end*& e) noexcept;
 // Closes as close_stream does, but the peer gets a reset instead of EOF.
 void abort_stream(io_backend* b, stream_end*& e) noexcept;
-stream_option_counts stream_options(const stream_end* e, bool peer) noexcept;
+stream_mode_counts stream_modes(const stream_end* e, bool peer) noexcept;
 } // namespace detail
 
 // One end of a simulated byte stream: io::owned_write_stream, io::gather_write_stream and
@@ -123,7 +124,7 @@ public:
   using write_ops = raising_ops<detail::stream_write_ops>;
   using owned_write_ops = raising_ops<detail::stream_owned_write_ops>;
   using gather_write_ops = raising_ops<detail::stream_gather_write_ops>;
-  using option_counts = stream_option_counts;
+  using mode_counts = stream_mode_counts;
 
   stream() noexcept = default;
   // `backend` must outlive the stream; `end` is the backend's.
@@ -142,23 +143,22 @@ public:
   io::slot_awaiter<read_ops> read(vtr::lease buffer, io::cancel_token token = {}) {
     return {*b_, std::move(buffer), e_, token};
   }
-  // The option (decision 0027) applies when the whole region is accepted: the stream does
-  // not buffer, so flush is none; flush_and_shutdown_write delivers EOF after the data.
+  // The mode applies when the whole region is accepted: the stream does not buffer, so
+  // io::flush is io::write; io::end delivers EOF after the data.
   io::slot_awaiter<write_ops> write(vtr::lease buffer, io::cancel_token token = {},
-                                    io::write_option option = io::write_option::none) {
-    return {*b_, std::move(buffer), {e_, option}, token};
+                                    io::write_mode mode = io::write) {
+    return {*b_, std::move(buffer), {e_, mode}, token};
   }
   // io::owned_write_stream: the whole region is sent (never partly) and the lease released.
   io::slot_awaiter<owned_write_ops> write_owned(vtr::lease buffer, io::cancel_token token = {},
-                                                io::write_option option = io::write_option::none) {
-    return {*b_, std::move(buffer), {e_, option}, token};
+                                                io::write_mode mode = io::write) {
+    return {*b_, std::move(buffer), {e_, mode}, token};
   }
   // io::gather_write_stream: the table's unsent ranges, flattened and sent as one write
   // (partial writes as for write()).
-  io::slot_awaiter<gather_write_ops>
-  write_gather(vtr::lease buffer, io::cancel_token token = {},
-               io::write_option option = io::write_option::none) {
-    return {*b_, std::move(buffer), {e_, option}, token};
+  io::slot_awaiter<gather_write_ops> write_gather(vtr::lease buffer, io::cancel_token token = {},
+                                                  io::write_mode mode = io::write) {
+    return {*b_, std::move(buffer), {e_, mode}, token};
   }
   // Sends EOF after the data written so far. Repeating it is a no-op.
   // Throws: state_conflict (closed) after close().
@@ -173,12 +173,10 @@ public:
   // EOF: after the data already written (the latency later), its reads fail with
   // connection_reset.
   void abort() noexcept { detail::abort_stream(b_, e_); }
-  [[nodiscard]] option_counts write_options() const noexcept {
-    return detail::stream_options(e_, false);
-  }
+  [[nodiscard]] mode_counts write_modes() const noexcept { return detail::stream_modes(e_, false); }
   // The other end's, for a test that handed that end to the code under test.
-  [[nodiscard]] option_counts peer_write_options() const noexcept {
-    return detail::stream_options(e_, true);
+  [[nodiscard]] mode_counts peer_write_modes() const noexcept {
+    return detail::stream_modes(e_, true);
   }
 
 private:
@@ -197,7 +195,7 @@ namespace legacy {
 // callers use beside it.
 using stream = io::legacy_stream<sim::stream>;
 using vtr::sim::stream_config;
-using vtr::sim::stream_option_counts;
+using vtr::sim::stream_mode_counts;
 inline std::pair<stream, stream> make_stream_pair(io_backend& backend, stream_config cfg = {}) {
   auto [x, y] = sim::make_stream_pair(backend, cfg);
   return {stream(std::move(x)), stream(std::move(y))};

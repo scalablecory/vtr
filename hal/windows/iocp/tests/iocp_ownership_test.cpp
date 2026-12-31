@@ -46,7 +46,7 @@ task<void> read(tcp_stream& s, lease buffer, seen* out, io::cancel_token t = {})
   out->done = true;
 }
 task<void> write(tcp_stream& s, lease buffer, seen* out, io::cancel_token t = {},
-                 io::write_option o = io::write_option::none) {
+                 io::write_mode o = io::write) {
   try {
     note(out, co_await s.write(std::move(buffer), t, o));
   } catch (const vtr::failure& failed) {
@@ -372,7 +372,7 @@ TEST_CASE("iocp: a shutdown write that waits for the peer sends every byte, then
   f.fill();
   seen sent;
   std::optional<std::size_t> total;
-  auto t = write(f.near, streams::full(), &sent, {}, io::write_option::flush_and_shutdown_write);
+  auto t = write(f.near, streams::full(), &sent, {}, io::flush | io::end);
   t.handle().resume();
   REQUIRE(f.events.in_flight() == 1);
   CHECK(drive(f.events, read_all(f.far, big_pool.try_acquire(), &total)));
@@ -384,7 +384,7 @@ TEST_CASE("iocp: a shutdown write abandoned after Windows took it still shuts do
   streams f;
   {
     seen sent;
-    auto t = write(f.near, f.letter(), &sent, {}, io::write_option::flush_and_shutdown_write);
+    auto t = write(f.near, f.letter(), &sent, {}, io::flush | io::end);
     t.handle().resume();
     REQUIRE(f.events.in_flight() == 0);
   }
@@ -396,7 +396,7 @@ TEST_CASE("iocp: a shutdown write abandoned after Windows took it still shuts do
 TEST_CASE("iocp: a shutdown write whose stream closes before the shutdown throws closed") {
   streams f;
   seen sent;
-  auto t = write(f.near, f.letter(), &sent, {}, io::write_option::flush_and_shutdown_write);
+  auto t = write(f.near, f.letter(), &sent, {}, io::flush | io::end);
   t.handle().resume();
   REQUIRE(f.events.in_flight() == 0); // the byte is out, the shutdown is due at the next poll
   f.near.close();

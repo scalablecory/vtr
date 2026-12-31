@@ -277,7 +277,7 @@ struct thermometer {
       }
       if (fin) // a new stream's send ring takes the six bytes whole
         (void)c.write(e.stream, std::as_bytes(std::span(std::string_view("21.5 C"))),
-                      vtr::io::write_option::flush_and_shutdown_write);
+                      vtr::io::flush | vtr::io::end);
     }
   }
 };
@@ -300,7 +300,7 @@ struct asker {
       stream = *opened;
       // A new stream's send ring takes the twelve bytes whole, and the FIN with them.
       (void)c.write(*stream, std::as_bytes(std::span(std::string_view("temperature?"))),
-                    vtr::io::write_option::flush_and_shutdown_write);
+                    vtr::io::flush | vtr::io::end);
     }
     std::array<std::byte, 256> got{};
     bool fin = false;
@@ -330,8 +330,8 @@ What each call gives:
 
 A write keeps the bytes until the peer acknowledges them, so the span you pass may change
 as soon as `write` returns. To send a stream in pieces, write each with
-`io::write_option::flush` (or `none`, to let the next piece share its packet), and end it
-with an empty write and `flush_and_shutdown_write`. `readable` comes when new bytes or the
+`io::flush` (or `io::more`, to let the next piece share its packet), and end it with an
+empty write and `io::flush | io::end`. `readable` comes when new bytes or the
 end arrive, not again for bytes left unread: read until `read` gives 0, as both handlers
 do. A handler never runs on two connections at once, and the driver's single thread runs
 every handler: nothing they share needs a lock.

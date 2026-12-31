@@ -78,7 +78,7 @@ task<std::string> ask(net::stack& from, std::string_view request) {
   std::string out(request);
   auto bytes = lease::borrow(std::as_writable_bytes(std::span(out)));
   bytes.set_region(0, static_cast<std::uint32_t>(out.size()));
-  (void)co_await line->write(std::move(bytes), {}, io::write_option::flush);
+  (void)co_await line->write(std::move(bytes), {}, io::flush);
   std::string all;
   while (true) {
     std::array<std::byte, 500> room;

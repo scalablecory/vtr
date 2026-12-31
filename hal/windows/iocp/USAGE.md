@@ -76,7 +76,7 @@ vtr::task<void> say(iocp::tcp_stream& to, vtr::lease buffer, std::string_view te
   buffer.clear();
   std::memcpy(buffer.append(static_cast<std::uint32_t>(text.size())).data(), text.data(),
               text.size());
-  (void)co_await to.write(std::move(buffer), {}, io::write_option::flush_and_shutdown_write);
+  (void)co_await to.write(std::move(buffer), {}, io::flush | io::end);
 }
 
 // The soup in "GET /soup HTTP/1.1", or nothing. Half an order is none.

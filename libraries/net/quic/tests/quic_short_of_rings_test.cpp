@@ -51,7 +51,7 @@ effect effect_of(bool client, bytes (*make)(std::uint64_t), bool twice) {
     return false; // neither hears the other
   };
   (void)both.h.events(side);
-  REQUIRE(side.write(0, pattern(10, 2), io::write_option::flush).has_value());
+  REQUIRE(side.write(0, pattern(10, 2), io::flush).has_value());
   both.h.flush();
   REQUIRE(!from.packets.empty());
   // Two streams: the frame may free the ring of stream 0, which serves the first of them.
@@ -93,7 +93,7 @@ effect effect_of(bool client, bytes (*make)(std::uint64_t), bool twice) {
   out.state = side.state();
   while (out.opens < 100 && side.open_stream(stream_kind::uni).has_value())
     ++out.opens;
-  const auto wrote = side.write(0, pattern(ring, 3), io::write_option::none);
+  const auto wrote = side.write(0, pattern(ring, 3), io::more);
   out.writes = wrote ? *wrote : 0;
   return out;
 }

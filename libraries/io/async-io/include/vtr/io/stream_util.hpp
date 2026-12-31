@@ -15,23 +15,22 @@
 namespace vtr::io {
 
 // Writes the whole active region of the lease, looping over partial writes. The lease is
-// returned with its region restored on success. The option goes with every write, so it
+// returned with its region restored on success. The mode goes with every write, so it
 // takes effect with the last bytes (a partial write ignores it). An empty region is still
-// written once when the option is not none, so a flush or shutdown with no data happens.
+// written once when the mode is not io::write, so a flush or shutdown with no data happens.
 template <byte_stream S, vtr::frame_allocator_source A>
 vtr::task<completion<std::size_t>> write_all(std::allocator_arg_t, A&, S& s, vtr::lease l,
-                                             cancel_token t = {},
-                                             write_option o = write_option::none) {
+                                             cancel_token t = {}, write_mode mode = io::write) {
   const std::uint32_t off = l.offset(), size = l.size();
   std::size_t done = 0;
-  if (size == 0 && o != write_option::none) {
-    auto c = co_await s.write(std::move(l), t, o);
+  if (size == 0 && mode != io::write) {
+    auto c = co_await s.write(std::move(l), t, mode);
     if (!c.status)
       co_return completion<std::size_t>{std::unexpected(c.status.error()), std::move(c.buffer)};
     co_return completion<std::size_t>{std::size_t{0}, std::move(c.buffer)};
   }
   while (done < size) {
-    auto c = co_await s.write(std::move(l), t, o);
+    auto c = co_await s.write(std::move(l), t, mode);
     l = std::move(c.buffer);
     if (!c.status) {
       if (!l.empty()) // io::legacy_stream returns a failure's lease empty (legacy.hpp)
@@ -50,23 +49,22 @@ vtr::task<completion<std::size_t>> write_all(std::allocator_arg_t, A&, S& s, vtr
 }
 template <byte_stream S>
 vtr::task<completion<std::size_t>> write_all(S& s, vtr::lease l, cancel_token t = {},
-                                             write_option o = write_option::none) {
-  return write_all(std::allocator_arg, vtr::default_frames, s, std::move(l), t, o);
+                                             write_mode mode = io::write) {
+  return write_all(std::allocator_arg, vtr::default_frames, s, std::move(l), t, mode);
 }
 
 // Sends the lease and gives it up: through write_owned when the stream can take ownership
 // (no copy into the stream's buffer), otherwise through write_all, after which the lease
-// is released here. Either way the returned lease is empty on success. The option applies
+// is released here. Either way the returned lease is empty on success. The mode applies
 // as for write_all.
 template <byte_stream S, vtr::frame_allocator_source A>
 vtr::task<completion<std::size_t>> send_owned(std::allocator_arg_t, A& a, S& s, vtr::lease l,
-                                              cancel_token t = {},
-                                              write_option o = write_option::none) {
+                                              cancel_token t = {}, write_mode mode = io::write) {
   if constexpr (owned_write_stream<S>) {
     (void)a;
-    co_return co_await s.write_owned(std::move(l), t, o);
+    co_return co_await s.write_owned(std::move(l), t, mode);
   } else {
-    auto c = co_await write_all(std::allocator_arg, a, s, std::move(l), t, o);
+    auto c = co_await write_all(std::allocator_arg, a, s, std::move(l), t, mode);
     if (c.status)
       c.buffer.reset();
     co_return c;
@@ -74,23 +72,23 @@ vtr::task<completion<std::size_t>> send_owned(std::allocator_arg_t, A& a, S& s, 
 }
 template <byte_stream S>
 vtr::task<completion<std::size_t>> send_owned(S& s, vtr::lease l, cancel_token t = {},
-                                              write_option o = write_option::none) {
-  return send_owned(std::allocator_arg, vtr::default_frames, s, std::move(l), t, o);
+                                              write_mode mode = io::write) {
+  return send_owned(std::allocator_arg, vtr::default_frames, s, std::move(l), t, mode);
 }
 
 // Sends every unsent range of a gather table (gather.hpp): through write_gather when the
 // stream has it, looping over partial writes, otherwise range by range through write_all
-// (the option with the last). Status is the bytes sent; the lease comes back with the
+// (the mode with the last). Status is the bytes sent; the lease comes back with the
 // table advanced past them (on an error, past what was sent before it). A table with
-// nothing to send is still written once, empty, when the option is not none, so a flush
+// nothing to send is still written once, empty, when the mode is not io::write, so a flush
 // or shutdown with no data happens (as write_all does; M3 review M3N-4).
 template <byte_stream S, vtr::frame_allocator_source A>
 vtr::task<completion<std::size_t>> write_all_gather(std::allocator_arg_t, A& a, S& s, vtr::lease l,
                                                     cancel_token t = {},
-                                                    write_option o = write_option::none) {
-  if (gather::remaining(l) == 0 && o != write_option::none) {
-    std::byte spare{}; // an empty region to carry the option
-    auto c = co_await write_all(std::allocator_arg, a, s, vtr::lease::borrow({&spare, 1}), t, o);
+                                                    write_mode mode = io::write) {
+  if (gather::remaining(l) == 0 && mode != io::write) {
+    std::byte spare{}; // an empty region to carry the mode
+    auto c = co_await write_all(std::allocator_arg, a, s, vtr::lease::borrow({&spare, 1}), t, mode);
     if (!c.status)
       co_return completion<std::size_t>{std::unexpected(c.status.error()), std::move(l)};
     co_return completion<std::size_t>{std::size_t{0}, std::move(l)};
@@ -98,7 +96,7 @@ vtr::task<completion<std::size_t>> write_all_gather(std::allocator_arg_t, A& a, 
   std::size_t done = 0;
   if constexpr (gather_write_stream<S>) {
     while (gather::remaining(l) > 0) {
-      auto c = co_await s.write_gather(std::move(l), t, o);
+      auto c = co_await s.write_gather(std::move(l), t, mode);
       l = std::move(c.buffer);
       if (!c.status)
         co_return completion<std::size_t>{std::unexpected(c.status.error()), std::move(l)};
@@ -119,7 +117,7 @@ vtr::task<completion<std::size_t>> write_all_gather(std::allocator_arg_t, A& a, 
       auto b = vtr::lease::borrow({const_cast<std::byte*>(tb.r[i].data), tb.r[i].size});
       b.commit(static_cast<std::uint32_t>(tb.r[i].size));
       while (b.size() > 0) {
-        auto c = co_await s.write(std::move(b), t, i + 1 == last ? o : write_option::none);
+        auto c = co_await s.write(std::move(b), t, i + 1 == last ? mode : io::write);
         b = std::move(c.buffer);
         if (!c.status)
           co_return completion<std::size_t>{std::unexpected(c.status.error()), std::move(l)};
@@ -135,8 +133,8 @@ vtr::task<completion<std::size_t>> write_all_gather(std::allocator_arg_t, A& a, 
 }
 template <byte_stream S>
 vtr::task<completion<std::size_t>> write_all_gather(S& s, vtr::lease l, cancel_token t = {},
-                                                    write_option o = write_option::none) {
-  return write_all_gather(std::allocator_arg, vtr::default_frames, s, std::move(l), t, o);
+                                                    write_mode mode = io::write) {
+  return write_all_gather(std::allocator_arg, vtr::default_frames, s, std::move(l), t, mode);
 }
 
 } // namespace vtr::io

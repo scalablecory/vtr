@@ -796,27 +796,27 @@ private:
       io::result<std::size_t> st;
       if (!g.empty()) {
         if constexpr (io::gather_write_stream<Stream>) {
-          auto c = co_await s_->write_gather(std::move(g), src.token(), io::write_option::flush);
+          auto c = co_await s_->write_gather(std::move(g), src.token(), io::flush);
           g = std::move(c.buffer);
           st = c.status;
           if (st)
             io::gather::advance(g, *st);
         } else {
           auto c = co_await io::write_all_gather(std::allocator_arg, f, *s_, std::move(g),
-                                                 src.token(), io::write_option::flush);
+                                                 src.token(), io::flush);
           g = std::move(c.buffer);
           st = c.status;
         }
       } else if constexpr (io::owned_write_stream<Stream>) {
         // The stream takes the buffer and releases it when acknowledged.
         const std::size_t want = l.size();
-        auto c = co_await s_->write_owned(std::move(l), src.token(), io::write_option::flush);
+        auto c = co_await s_->write_owned(std::move(l), src.token(), io::flush);
         l = std::move(c.buffer); // empty on success; on error the bytes come back
         st = c.status;
         if (st && *st != want) // the contract: all of it or an error
           st = std::unexpected(io::error::io_failure);
       } else {
-        auto c = co_await s_->write(std::move(l), src.token(), io::write_option::flush);
+        auto c = co_await s_->write(std::move(l), src.token(), io::flush);
         l = std::move(c.buffer);
         st = c.status;
         if (st && *st <= l.size())

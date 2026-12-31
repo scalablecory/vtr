@@ -391,8 +391,8 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask_tcp(
     co_return a;
   }
   auto&& f = coroutine_frame_allocator();
-  auto w = co_await io::write_all(std::allocator_arg, f, *conn, std::move(l), src.token(),
-                                  io::write_option::flush);
+  auto w =
+      co_await io::write_all(std::allocator_arg, f, *conn, std::move(l), src.token(), io::flush);
   if (!w.status) {
     a.kind = ran_short(w.status.error()) ? outcome::no_resources : tcp_failed(src, stop);
     co_return a;

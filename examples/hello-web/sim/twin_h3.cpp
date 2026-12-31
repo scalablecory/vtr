@@ -63,8 +63,8 @@ task<void> get_plain(net::stack& client, buffer_pool& pool, Endpoint to, std::st
   auto s = co_await hello_tls::connect_to(client, to);
   if (!s)
     co_return;
-  const auto sent = co_await io::write_all(*s, hello_tls::request_of(pool, path),
-                                           io::cancel_token{}, io::write_option::flush);
+  const auto sent =
+      co_await io::write_all(*s, hello_tls::request_of(pool, path), io::cancel_token{}, io::flush);
   if (!sent.status)
     co_return;
   std::string text;

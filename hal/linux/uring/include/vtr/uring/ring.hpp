@@ -307,16 +307,16 @@ struct transfer_ops : ops_base {
 struct recv_ops : transfer_ops {
   static io::result<bool> submit(ring& r, table_type::slot& s, const int& fd) noexcept;
 };
-// Stream sends with a write option (decision 0027). Kernel sockets do not buffer on our
-// side, so flush is none. flush_and_shutdown_write sends the whole region (MSG_WAITALL)
-// with IORING_OP_SHUTDOWN linked after it (IOSQE_IO_LINK): a send that fails or comes up
-// short cancels the shutdown, and the completion reports the first failure.
+// Stream sends with a write mode. Kernel sockets do not buffer on our side, so io::flush is
+// io::write. io::end sends the whole region (MSG_WAITALL) with IORING_OP_SHUTDOWN linked after it
+// (IOSQE_IO_LINK): a send that fails or comes up short cancels the shutdown, and the completion
+// reports the first failure.
 struct send_params {
   int fd;
-  io::write_option o;
+  io::write_mode o;
   bool shut;              // the stream's writes are shut down: fail with closed
   bool zero_copy = false; // owned whole-region sends as IORING_OP_SEND_ZC where available
-  // flush_and_shutdown_write: set to true once the send and shutdown are submitted (a
+  // With io::end: set to true once the send and shutdown are submitted (a
   // failure before that leaves the stream writable). The stream outlives the submission.
   bool* shut_on_submit = nullptr;
 };
@@ -338,7 +338,7 @@ struct read_ops : transfer_ops {
 };
 // io::gather_write_stream: one IORING_OP_SENDMSG over the lease's gather table (its iovecs
 // in the table's scratch, the msghdr in the slot, both alive until the terminal
-// completion). A partial send is a partial write; flush_and_shutdown_write sends it all
+// completion). A partial send is a partial write; one with io::end sends it all
 // (MSG_WAITALL) and links the shutdown, as send_ops does.
 struct gather_send_ops : transfer_ops {
   using params_type = send_params;

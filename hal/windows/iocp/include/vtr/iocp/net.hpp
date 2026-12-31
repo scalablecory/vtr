@@ -52,10 +52,10 @@ struct receive_ops : transfer_ops {
 // What the send policies take.
 struct send_params {
   socket_handle* socket;
-  io::write_option option;
+  io::write_mode mode;
 };
 // WSASend of the whole region: Windows takes all of it or fails. With
-// flush_and_shutdown_write the port shuts the write side down once the send succeeded.
+// io::end the port shuts the write side down once the send succeeded.
 struct send_ops : transfer_ops {
   using params_type = send_params;
   static io::result<bool> submit(port& on, op_slot& slot, const send_params& params) noexcept;
@@ -78,7 +78,7 @@ struct gather_send_ops : transfer_ops {
 // buffer. A larger write completes when the peer has taken enough of it. One canceled then
 // may have sent some of its bytes, and Windows does not say how many: the write reports
 // canceled, and every later write throws state_conflict (closed), as after a failed
-// flush_and_shutdown_write. Close the stream.
+// write with io::end. Close the stream.
 template <io::endpoint E>
 class basic_tcp_stream {
 public:
@@ -95,20 +95,18 @@ public:
   io::slot_awaiter<read_ops> read(vtr::lease buffer, io::cancel_token token = {}) noexcept {
     return {socket_.owner(), std::move(buffer), &socket_, token};
   }
-  // The option (decision 0027): flush is none (Windows does not hold our bytes back).
+  // The mode: io::flush is io::write (Windows does not hold our bytes back).
   io::slot_awaiter<write_ops> write(vtr::lease buffer, io::cancel_token token = {},
-                                    io::write_option option = io::write_option::none) noexcept {
-    return {socket_.owner(), std::move(buffer), {&socket_, option}, token};
+                                    io::write_mode mode = io::write) noexcept {
+    return {socket_.owner(), std::move(buffer), {&socket_, mode}, token};
   }
-  io::slot_awaiter<owned_write_ops>
-  write_owned(vtr::lease buffer, io::cancel_token token = {},
-              io::write_option option = io::write_option::none) noexcept {
-    return {socket_.owner(), std::move(buffer), {&socket_, option}, token};
+  io::slot_awaiter<owned_write_ops> write_owned(vtr::lease buffer, io::cancel_token token = {},
+                                                io::write_mode mode = io::write) noexcept {
+    return {socket_.owner(), std::move(buffer), {&socket_, mode}, token};
   }
-  io::slot_awaiter<gather_write_ops>
-  write_gather(vtr::lease buffer, io::cancel_token token = {},
-               io::write_option option = io::write_option::none) noexcept {
-    return {socket_.owner(), std::move(buffer), {&socket_, option}, token};
+  io::slot_awaiter<gather_write_ops> write_gather(vtr::lease buffer, io::cancel_token token = {},
+                                                  io::write_mode mode = io::write) noexcept {
+    return {socket_.owner(), std::move(buffer), {&socket_, mode}, token};
   }
   // Ends the write side now; repeating it does nothing.
   // Throws: state_conflict (closed) on a closed stream or after a write was canceled in

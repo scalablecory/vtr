@@ -122,7 +122,7 @@ private:
       co_return true;
     auto out = vtr::lease::borrow(std::as_writable_bytes(std::span(text)));
     out.commit(static_cast<std::uint32_t>(text.size()));
-    const auto done = co_await io::write_all(to, std::move(out), {}, io::write_option::flush);
+    const auto done = co_await io::write_all(to, std::move(out), {}, io::flush);
     co_return done.status.has_value();
   }
   task<void> give_up(std::uint32_t number, io::cancel_token over) {

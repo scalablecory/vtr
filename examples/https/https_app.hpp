@@ -280,7 +280,7 @@ vtr::task<void> exchange(Transport t, slot& sl, Timers& timers, vtr::buffer_pool
     // The graceful end: close_notify (and the FIN), then the transport closes.
     std::array<std::byte, 1> none{};
     auto w = co_await s.write(vtr::lease::borrow(std::span(none).first(0)), {},
-                              vtr::io::write_option::flush_and_shutdown_write);
+                              vtr::io::flush | vtr::io::end);
     out->clean_close = w.status.has_value();
     s.close();
   }

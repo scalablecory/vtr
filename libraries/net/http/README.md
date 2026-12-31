@@ -47,19 +47,18 @@ and the `async-io` concepts: no executor, TCP, `uring`, TLS or platform code.
   kept alive when the server allows. The request head is buffered (no I/O) and sent with
   the first content: copied writes, owned leases (the head in the first one's headroom:
   one send), borrowed spans (what is buffered, the chunk framing and the caller's bytes as
-  one gather write, decision 0052); Content-Length when declared or when the whole body was buffered,
-  chunked otherwise; `flush()` passes `write_option::flush`. `begin(prepared_request)`
+  one gather write, decision 0052); Content-Length when declared or when the whole body
+  was buffered, chunked otherwise; `flush()` passes `io::flush`. `begin(prepared_request)`
   takes a request line and a prepared field set (decision 0028), `add_field` adds per
   request fields. Responses are parsed strictly by `response_parser` (`parser.hpp`:
   framing by RFC 9112 6.3, a response that could be read two ways refused, 1xx skipped)
-  and bodies read in pieces borrowed from the connection buffer, with trailers. Every
-  read and send has a deadline, and the response head and body each have a whole
-  deadline (`head_timeout`, 30 s; `body_timeout`, unbounded unless set), so a server
-  sending a byte now and then is cut off. A request head over `max_request_head` (1024)
-  is refused by `begin()` or `add_field()`; body bytes beyond a declared Content-Length
-  are refused before any is sent (they would be a second request to the server). A
-  failure of the connection breaks the client (close the stream). Fuzzed by
-  `http_response_fuzz`.
+  and bodies read in pieces borrowed from the connection buffer, with trailers. Every read
+  and send has a deadline, and the response head and body each have a whole deadline
+  (`head_timeout`, 30 s; `body_timeout`, unbounded unless set), so a server sending a byte
+  now and then is cut off. A request head over `max_request_head` (1024) is refused by
+  `begin()` or `add_field()`; body bytes beyond a declared Content-Length are refused
+  before any is sent (they would be a second request to the server). A failure of the
+  connection breaks the client (close the stream). Fuzzed by `http_response_fuzz`.
 - `vtr/http/pipeline.hpp` (decision 0052): `http::pipelined_client<Stream, Timers, Waits,
   MaxOutstanding = 8, Clock = void>`, HTTP/1.1 pipelining (RFC 9112 9.3.2) for many
   coroutines sharing one connection. `co_await begin(...)` returns a move-only `request`
@@ -167,8 +166,8 @@ between two per request:
   does not fit a response buffer (chunked: the size line, the bytes and the CR LF as one
   gather write, `io::write_all_gather`, which is one send on a stream with `write_gather`
   and three on one without). A response after which the connection closes goes out with
-  the write option `flush_and_shutdown_write` on its last send (decision 0027: over TCP
-  the FIN rides on the last segment); a handler's `flush()` passes `write_option::flush`
+  `io::end` on its last send (over TCP the FIN rides on the last segment); a handler's
+  `flush()` passes `io::flush`
   (sends of full buffers do not); `http_test` counts the sends per response.
   `100 Continue` goes out only when the handler first reads; an unread body is drained (or
   the connection closed if the client still waits for 100). A body that fails (408, 413,

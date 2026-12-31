@@ -52,16 +52,16 @@ struct outcome {
 };
 
 task<void> put(sim::stream& to, lease data, outcome& out, io::cancel_token stop = {},
-               io::write_option option = io::write_option::none) {
+               io::write_mode mode = io::write) {
   try {
-    const auto done = co_await to.write(std::move(data), stop, option);
+    const auto done = co_await to.write(std::move(data), stop, mode);
     out.text = done.status ? std::to_string(*done.status) : "canceled";
   } catch (const vtr::failure& e) {
     out.text = e.what();
   }
 }
-task<void> put_owned(sim::stream& to, lease data, outcome& out, io::write_option option) {
-  const auto done = co_await to.write_owned(std::move(data), {}, option);
+task<void> put_owned(sim::stream& to, lease data, outcome& out, io::write_mode mode) {
+  const auto done = co_await to.write_owned(std::move(data), {}, mode);
   out.text = done.status ? std::to_string(*done.status) : "canceled";
 }
 // Reads at most `most` bytes.
@@ -113,8 +113,7 @@ TEST_CASE("sim pipe: a write of an owned buffer ends when all of it is sent, the
   lab all({.capacity = 4});
   auto [a, b] = sim::make_stream_pair(all.devices, all.config);
   outcome written, read;
-  start_detached(
-      put_owned(a, all.holding("0123456789"), written, io::write_option::flush_and_shutdown_write));
+  start_detached(put_owned(a, all.holding("0123456789"), written, io::flush | io::end));
   std::string got;
   for (const char* const expected : {"0123", "4567", "89"}) {
     CHECK_EQ(written.text, got.size() < 6 ? "waits" : "10");
@@ -125,7 +124,7 @@ TEST_CASE("sim pipe: a write of an owned buffer ends when all of it is sent, the
     all.pass();
   }
   CHECK_EQ(written.text, "10");
-  CHECK_EQ(a.write_options().flush_and_shutdown_write, 1u);
+  CHECK_EQ(a.write_modes().ended, 1u);
   start_detached(take(b, all, 64, read));
   CHECK_EQ(read.text, "0"); // the end
 }
@@ -173,8 +172,7 @@ TEST_CASE("sim cable: nothing arrives while it is out, and everything in its ord
   wire.unplug();
   CHECK(!wire.plugged_in());
   all.pass();
-  start_detached(
-      put(a, all.holding("then more"), sent, {}, io::write_option::flush_and_shutdown_write));
+  start_detached(put(a, all.holding("then more"), sent, {}, io::flush | io::end));
   start_detached(take(b, all, 64, read));
   all.pass();
   CHECK_EQ(read.text, "waits");

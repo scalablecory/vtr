@@ -182,7 +182,7 @@ struct hall {
     const auto id = g.client.open_stream(stream_kind::uni);
     REQUIRE(id.has_value());
     const std::array byte{std::byte{1}};
-    REQUIRE(g.client.write(*id, byte, io::write_option::flush).has_value());
+    REQUIRE(g.client.write(*id, byte, io::flush).has_value());
     post(g.client);
   }
   // The same in the middle of a turn, without the executor, which would send it after that.
@@ -190,7 +190,7 @@ struct hall {
     const auto id = g.client.open_stream(stream_kind::uni);
     REQUIRE(id.has_value());
     const std::array byte{std::byte{1}};
-    REQUIRE(g.client.write(*id, byte, io::write_option::flush).has_value());
+    REQUIRE(g.client.write(*id, byte, io::flush).has_value());
     std::array<std::byte, 1500> d{};
     const std::size_t n = g.client.send(d, world.now()).size;
     start_detached(send(*this, {d.begin(), d.begin() + static_cast<std::ptrdiff_t>(n)}));
@@ -211,7 +211,7 @@ struct hall {
     const auto id = g.server.open_stream(stream_kind::uni);
     REQUIRE(id.has_value());
     const std::array byte{std::byte{2}};
-    REQUIRE(g.server.write(*id, byte, io::write_option::flush).has_value());
+    REQUIRE(g.server.write(*id, byte, io::flush).has_value());
   }
 
   static task<void> serve(hall& h) {
@@ -390,7 +390,7 @@ TEST_CASE("quic turns: while many timers are due the socket is looked at, and a 
     const auto id = g->client.open_stream(stream_kind::uni);
     REQUIRE(id.has_value());
     const std::array byte{std::byte{1}};
-    REQUIRE(g->client.write(*id, byte, io::write_option::flush).has_value());
+    REQUIRE(g->client.write(*id, byte, io::flush).has_value());
     std::array<std::byte, 1500> d{}, reply{};
     const std::size_t size = g->client.send(d, h.world.now()).size;
     REQUIRE(size != 0);
@@ -769,7 +769,7 @@ TEST_CASE("quic turns: a socket without room for a datagram gets no second one i
   const auto id = c.open_stream(stream_kind::bidi);
   REQUIRE(id);
   const std::vector<std::byte> data(8000); // seven datagrams, within the first window
-  REQUIRE(c.write(*id, data, io::write_option::flush));
+  REQUIRE(c.write(*id, data, io::flush));
   const std::uint64_t before = h.stats.no_buffer;
   h.serving->wake(c);
   h.run(time::microseconds(1));
@@ -919,7 +919,7 @@ TEST_CASE("quic turns: a connection with more than 64 datagrams to send has anot
   const std::vector<std::byte> bytes(100'000, std::byte{3});
   std::vector<std::byte> in(bytes.size());
   for (int round = 0; round < 12; ++round) { // the congestion window grows
-    REQUIRE(g.server.write(*id, bytes, io::write_option::flush) == bytes.size());
+    REQUIRE(g.server.write(*id, bytes, io::flush) == bytes.size());
     std::size_t got = 0;
     for (int step = 0; step < 40 && got < bytes.size(); ++step) {
       h.talk(g);
@@ -935,7 +935,7 @@ TEST_CASE("quic turns: a connection with more than 64 datagrams to send has anot
   }
   h.begin();
   const std::uint64_t before = g.server.statistics().datagrams_sent;
-  REQUIRE(g.server.write(*id, bytes, io::write_option::flush) == bytes.size());
+  REQUIRE(g.server.write(*id, bytes, io::flush) == bytes.size());
   h.serving->wake(g.server);
   h.run(time::milliseconds(1));
   CHECK(g.server.statistics().datagrams_sent - before > 80);

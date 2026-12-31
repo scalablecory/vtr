@@ -194,7 +194,7 @@ vtr::task<void> bulk_reader_eof(F& f, S& s, std::size_t total, std::uint32_t see
   VTR_CONTRACT(r, eof.status.has_value() && *eof.status == 0);
 }
 
-// One gather with flush_and_shutdown_write whose borrowed range is larger than a send
+// One gather with io::flush | io::end whose borrowed range is larger than a send
 // buffer, so it is taken in parts: every byte arrives, then EOF (the shutdown goes with
 // the last part, not the first; M3 review M3N-6).
 template <class F, class S>
@@ -212,7 +212,7 @@ vtr::task<void> big_gather_writer(S& s, std::size_t big, std::uint32_t seed, rep
   VTR_CONTRACT(r, gather::add_copy(g, head));
   VTR_CONTRACT(r, gather::add_borrowed(g, store.first(big)));
   VTR_CONTRACT(r, gather::add_copy(g, tail));
-  auto c = co_await write_all_gather(s, std::move(g), {}, write_option::flush_and_shutdown_write);
+  auto c = co_await write_all_gather(s, std::move(g), {}, io::flush | io::end);
   VTR_CONTRACT(r, c.status && *c.status == big + 5);
 }
 
@@ -227,7 +227,7 @@ vtr::task<void> gather_shutdown(F& f, report& r) {
   b.close();
 }
 
-// A gather with nothing to send still carries its option: the shutdown happens (M3 review
+// A gather with nothing to send still carries its mode: the shutdown happens (M3 review
 // M3N-4, as write_all does with an empty region).
 template <class F>
 vtr::task<void> gather_shutdown_empty(F& f, report& r) {
@@ -235,7 +235,7 @@ vtr::task<void> gather_shutdown_empty(F& f, report& r) {
   auto g = f.buffer();
   VTR_CONTRACT(r, gather::begin(g));
   VTR_CONTRACT(r, gather::add_copy(g, {}));
-  auto w = co_await write_all_gather(a, std::move(g), {}, write_option::flush_and_shutdown_write);
+  auto w = co_await write_all_gather(a, std::move(g), {}, io::flush | io::end);
   VTR_CONTRACT(r, w.status && *w.status == 0);
   auto eof = co_await b.read(f.buffer());
   VTR_CONTRACT(r, eof.status.has_value() && *eof.status == 0);
@@ -249,7 +249,7 @@ template <class S>
 struct plain_stream {
   S* s;
   auto read(vtr::lease l, cancel_token t = {}) { return s->read(std::move(l), t); }
-  auto write(vtr::lease l, cancel_token t = {}, write_option o = write_option::none) {
+  auto write(vtr::lease l, cancel_token t = {}, write_mode o = io::write) {
     return s->write(std::move(l), t, o);
   }
   decltype(auto) shutdown_write() { return s->shutdown_write(); }
@@ -320,32 +320,32 @@ vtr::task<void> eof_and_half_close(F& f, report& r) {
   b.close();
 }
 
-// After flush_and_shutdown_write a write throws state_conflict (closed) (decision 0096's
+// After io::flush | io::end a write throws state_conflict (closed) (decision 0096's
 // R10: misuse throws), copied and owned alike, and its lease goes back to the pool.
 template <class F, class S>
-vtr::task<void> write_after_shutdown(F& fixture, S& end, report& rep) {
-  auto more = fixture.buffer();
-  more.append(1);
+vtr::task<void> write_after_shutdown(F& fixture, S& shut, report& rep) {
+  auto late = fixture.buffer();
+  late.append(1);
   const std::size_t free_before = fixture.buffers_free();
-  VTR_CONTRACT_THROWS(rep, co_await end.write(std::move(more)), vtr::state_conflict, error::closed);
+  VTR_CONTRACT_THROWS(rep, co_await shut.write(std::move(late)), state_conflict, error::closed);
   VTR_CONTRACT(rep, fixture.buffers_free() == free_before + 1);
   if constexpr (owned_write_stream<typename F::stream_type>) {
     auto owned = fixture.buffer();
     owned.append(1);
-    VTR_CONTRACT_THROWS(rep, co_await end.write_owned(std::move(owned)), vtr::state_conflict,
+    VTR_CONTRACT_THROWS(rep, co_await shut.write_owned(std::move(owned)), vtr::state_conflict,
                         error::closed);
     VTR_CONTRACT(rep, fixture.buffers_free() == free_before + 1);
   }
 }
 
-// Decision 0027: a flushed write arrives; flush_and_shutdown_write delivers its data, then
+// Decision 0027: a flushed write arrives; io::flush | io::end delivers its data, then
 // EOF, and later writes are refused (write_after_shutdown). The other direction stays open.
 template <class F>
-vtr::task<void> write_options(F& f, report& r) {
+vtr::task<void> write_modes(F& f, report& r) {
   auto [a, b] = co_await f.connect();
   auto out = f.buffer();
   std::memcpy(out.append(5).data(), "flush", 5);
-  auto w = co_await write_all(a, std::move(out), {}, write_option::flush);
+  auto w = co_await write_all(a, std::move(out), {}, io::flush);
   VTR_CONTRACT(r, w.status && *w.status == 5);
   auto in = f.buffer();
   co_await read_exact(b, in, 5, r);
@@ -353,7 +353,7 @@ vtr::task<void> write_options(F& f, report& r) {
     co_return;
   auto last = f.buffer();
   std::memcpy(last.append(4).data(), "last", 4);
-  auto s = co_await write_all(a, std::move(last), {}, write_option::flush_and_shutdown_write);
+  auto s = co_await write_all(a, std::move(last), {}, io::flush | io::end);
   VTR_CONTRACT(r, s.status && *s.status == 4);
   auto in2 = f.buffer();
   co_await read_exact(b, in2, 4, r);
@@ -376,11 +376,11 @@ vtr::task<void> write_options(F& f, report& r) {
   b.close();
 }
 
-// flush_and_shutdown_write with no data: the peer reads EOF.
+// io::flush | io::end with no data: the peer reads EOF.
 template <class F>
 vtr::task<void> shutdown_alone(F& f, report& r) {
   auto [a, b] = co_await f.connect();
-  auto w = co_await write_all(a, f.buffer(), {}, write_option::flush_and_shutdown_write);
+  auto w = co_await write_all(a, f.buffer(), {}, io::flush | io::end);
   VTR_CONTRACT(r, w.status && *w.status == 0);
   auto eof = co_await b.read(f.buffer());
   VTR_CONTRACT(r, eof.status.has_value() && *eof.status == 0);
@@ -388,14 +388,14 @@ vtr::task<void> shutdown_alone(F& f, report& r) {
   b.close();
 }
 
-// An owned write with flush_and_shutdown_write: the lease is given up and EOF follows.
+// An owned write with io::flush | io::end: the lease is given up and EOF follows.
 template <class F>
 vtr::task<void> owned_shutdown(F& f, report& r) {
   if constexpr (owned_write_stream<typename F::stream_type>) {
     auto [a, b] = co_await f.connect();
     auto out = f.buffer();
     std::memcpy(out.append(3).data(), "end", 3);
-    auto w = co_await a.write_owned(std::move(out), {}, write_option::flush_and_shutdown_write);
+    auto w = co_await a.write_owned(std::move(out), {}, io::flush | io::end);
     VTR_CONTRACT(r, w.status && *w.status == 3);
     VTR_CONTRACT(r, w.buffer.empty());
     auto in = f.buffer();
@@ -613,7 +613,7 @@ inline constexpr const char* stream_case_names[] = {"transfer",           "bulk"
                                                     "full_duplex",        "owned_sends",
                                                     "eof_and_half_close", "cancel_pending_read",
                                                     "precanceled",        "peer_close_gives_eof",
-                                                    "write_options",      "shutdown_alone",
+                                                    "write_modes",        "shutdown_alone",
                                                     "owned_shutdown",     "gather_sends",
                                                     "gather_shutdown",    "gather_shutdown_empty",
                                                     "gather_sends_plain", "gather_shutdown_plain",
@@ -636,7 +636,7 @@ report run_stream_case(F& f, std::string_view name) {
       {"cancel_pending_read", &cancel_pending_read<F>},
       {"precanceled", &precanceled<F>},
       {"peer_close_gives_eof", &peer_close_gives_eof<F>},
-      {"write_options", &write_options<F>},
+      {"write_modes", &write_modes<F>},
       {"shutdown_alone", &shutdown_alone<F>},
       {"owned_shutdown", &owned_shutdown<F>},
       {"gather_sends", &gather_sends<F>},

@@ -124,9 +124,7 @@ task<void> serve_once(net::stack& machine, exec::executor& loop, after_words the
       guest->abort();
       co_return;
     }
-    (void)co_await guest->write(std::move(out), stop,
-                                last ? io::write_option::flush_and_shutdown_write
-                                     : io::write_option::flush);
+    (void)co_await guest->write(std::move(out), stop, last ? io::flush | io::end : io::flush);
   }
 }
 

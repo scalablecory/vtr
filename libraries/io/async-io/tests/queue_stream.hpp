@@ -171,9 +171,8 @@ public:
   explicit queue_stream(queue_state& state) noexcept : state_(&state) {}
   read_awaiter<queue_read_ops> read(cancel_token token = {}) { return {*state_, token}; }
   write_awaiter<queue_write_ops> write(std::span<const std::byte> bytes,
-                                       write_option option = write_option::none,
-                                       cancel_token token = {}) {
-    return {*state_, bytes, option, token};
+                                       write_mode mode = vtr::io::write, cancel_token token = {}) {
+    return {*state_, bytes, mode, token};
   }
   vtr::buffer_pool& buffers() noexcept { return *state_->source; }
   void close() noexcept { state_->close(); }

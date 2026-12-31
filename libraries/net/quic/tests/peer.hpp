@@ -46,14 +46,14 @@ struct established {
     REQUIRE(h.handshake());
     // One exchange each way in 1-RTT.
     const auto id = *h.client.open_stream(stream_kind::bidi);
-    REQUIRE(h.client.write(id, hex("01"), vtr::io::write_option::flush).has_value());
+    REQUIRE(h.client.write(id, hex("01"), vtr::io::flush).has_value());
     REQUIRE(h.run_until([&] {
       std::array<std::byte, 8> b{};
       bool fin = false;
       auto r = h.server.read(id, b, fin);
       return r && *r == 1;
     }));
-    REQUIRE(h.server.write(id, hex("02"), vtr::io::write_option::flush).has_value());
+    REQUIRE(h.server.write(id, hex("02"), vtr::io::flush).has_value());
     REQUIRE(h.run_until([&] {
       std::array<std::byte, 8> b{};
       bool fin = false;

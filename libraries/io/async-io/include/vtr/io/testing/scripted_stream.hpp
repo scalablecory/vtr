@@ -46,15 +46,15 @@ public:
       n += o.used && o.write && !o.ready;
     return n;
   }
-  // The bytes of the oldest pending write (what is left of it) and its option.
+  // The bytes of the oldest pending write (what is left of it) and its mode.
   [[nodiscard]] std::string_view pending_bytes() const noexcept {
     const op* o = oldest_write();
     return o ? std::string_view(reinterpret_cast<const char*>(o->buf.bytes().data()), o->buf.size())
              : std::string_view{};
   }
-  [[nodiscard]] write_option pending_option() const noexcept {
+  [[nodiscard]] write_mode pending_mode() const noexcept {
     const op* o = oldest_write();
-    return o ? o->opt : write_option::none;
+    return o ? o->opt : io::write;
   }
   // Completes the oldest pending write with `n` bytes accepted (all of them by default;
   // an owned write takes all or nothing).
@@ -133,7 +133,7 @@ public:
 
   class awaiter : cancel_registration {
   public:
-    awaiter(scripted_stream* s, vtr::lease l, cancel_token t, write_option o, bool write,
+    awaiter(scripted_stream* s, vtr::lease l, cancel_token t, write_mode o, bool write,
             bool owned) noexcept
         : s_(s), l_(std::move(l)), t_(t), o_(o), write_(write), owned_(owned) {}
     awaiter(const awaiter&) = delete;
@@ -207,19 +207,19 @@ public:
     scripted_stream* s_;
     vtr::lease l_;
     cancel_token t_;
-    write_option o_;
+    write_mode o_;
     bool write_, owned_;
     int idx_ = -1;
     error early_{};
   };
 
   awaiter read(vtr::lease l, cancel_token t = {}) {
-    return {this, std::move(l), t, write_option::none, false, false};
+    return {this, std::move(l), t, io::write, false, false};
   }
-  awaiter write(vtr::lease l, cancel_token t = {}, write_option o = write_option::none) {
+  awaiter write(vtr::lease l, cancel_token t = {}, write_mode o = io::write) {
     return {this, std::move(l), t, o, true, false};
   }
-  awaiter write_owned(vtr::lease l, cancel_token t = {}, write_option o = write_option::none)
+  awaiter write_owned(vtr::lease l, cancel_token t = {}, write_mode o = io::write)
     requires Owned
   {
     return {this, std::move(l), t, o, true, true};
@@ -243,7 +243,7 @@ private:
   struct op {
     bool used = false, write = false, owned = false, ready = false, resumed = false,
          abandoned = false, holding = false;
-    write_option opt = write_option::none;
+    write_mode opt = io::write;
     vtr::lease buf;
     result<std::size_t> res{std::size_t{0}};
     std::coroutine_handle<> h{};

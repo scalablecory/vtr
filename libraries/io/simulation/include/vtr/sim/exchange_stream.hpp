@@ -97,10 +97,9 @@ public:
 
   // Panics on a moved-from stream: there is no state to issue on.
   read_awaiter read(io::cancel_token token = {}) { return {end(), token}; }
-  write_awaiter write(std::span<const std::byte> bytes,
-                      io::write_option option = io::write_option::none,
+  write_awaiter write(std::span<const std::byte> bytes, io::write_mode mode = io::write,
                       io::cancel_token token = {}) {
-    return {end(), bytes, option, token};
+    return {end(), bytes, mode, token};
   }
   // The source this end receives into (and the one writes are best sent from).
   vtr::buffer_pool& buffers() noexcept { return detail::exchange_buffers(end()); }

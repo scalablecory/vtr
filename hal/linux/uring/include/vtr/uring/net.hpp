@@ -102,14 +102,13 @@ public:
   io::slot_awaiter<read_ops> read(vtr::lease l, io::cancel_token t = {}) noexcept {
     return {h_.owner(), std::move(l), h_.fd(), t};
   }
-  // The option (decision 0027): flush is none (the kernel does not hold our bytes);
-  // flush_and_shutdown_write links IORING_OP_SHUTDOWN after a whole-region send. Writes
-  // after a shutdown (either form, issued) throw state_conflict (closed), including after
-  // a flush_and_shutdown_write that failed once submitted: its output is not resumable,
-  // close the stream. One that was never submitted (canceled before, no slot or SQE)
-  // leaves the stream writable, as the native stack's does.
+  // The mode: io::flush is io::write (the kernel does not hold our bytes); io::end links
+  // IORING_OP_SHUTDOWN after a whole-region send. Writes after a shutdown (either form, issued)
+  // throw state_conflict (closed), including after a write with io::end that failed once submitted:
+  // its output is not resumable, close the stream. One that was never submitted (canceled before,
+  // no slot or SQE) leaves the stream writable, as the native stack's does.
   io::slot_awaiter<write_ops> write(vtr::lease l, io::cancel_token t = {},
-                                    io::write_option o = io::write_option::none) noexcept {
+                                    io::write_mode o = io::write) noexcept {
     return {h_.owner(), std::move(l), params(o), t};
   }
   // Owned writes as zero-copy sends (IORING_OP_SEND_ZC, Linux 6.0) where the kernel has
@@ -119,15 +118,13 @@ public:
   // send with a linked shutdown stays ordinary. Without the opcode, ordinary sends.
   void set_zero_copy(bool on) noexcept { zero_copy_ = on; }
   // io::owned_write_stream: the kernel takes the whole region, then the lease is released.
-  io::slot_awaiter<owned_write_ops>
-  write_owned(vtr::lease l, io::cancel_token t = {},
-              io::write_option o = io::write_option::none) noexcept {
+  io::slot_awaiter<owned_write_ops> write_owned(vtr::lease l, io::cancel_token t = {},
+                                                io::write_mode o = io::write) noexcept {
     return {h_.owner(), std::move(l), params(o), t};
   }
   // io::gather_write_stream: the gather table's ranges in one sendmsg.
-  io::slot_awaiter<gather_write_ops>
-  write_gather(vtr::lease l, io::cancel_token t = {},
-               io::write_option o = io::write_option::none) noexcept {
+  io::slot_awaiter<gather_write_ops> write_gather(vtr::lease l, io::cancel_token t = {},
+                                                  io::write_mode o = io::write) noexcept {
     return {h_.owner(), std::move(l), params(o), t};
   }
   // shutdown(SHUT_WR) now, synchronously; later writes throw state_conflict (closed).
@@ -145,12 +142,12 @@ public:
   [[nodiscard]] int release() noexcept { return h_.release(); }
 
 private:
-  send_params params(io::write_option o) noexcept {
+  send_params params(io::write_mode o) noexcept {
     return {h_.fd(), o, write_shut_, zero_copy_, &write_shut_};
   }
   fd_handle h_;
-  // Writes are shut down: set by shutdown_write and by a submitted
-  // flush_and_shutdown_write (through send_params::shut_on_submit).
+  // Writes are shut down: set by shutdown_write and by a submitted write with io::end
+  // (through send_params::shut_on_submit).
   bool write_shut_ = false;
   bool zero_copy_ = false; // set_zero_copy
 };

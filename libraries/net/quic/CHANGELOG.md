@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: `connection::write` takes an `io::write_mode` (decision 0293). A write that was
+  held until a packet was full, `write_option::none`, is `io::more`.
 - Fixed: when a datagram came to a server from a client's new address with a repeated
   Handshake packet in front, the 1-RTT packet behind it was dropped (RFC 9000 12.2).
 - Added: `endpoint::refuse(connection)`, which ends a connection as one that a server

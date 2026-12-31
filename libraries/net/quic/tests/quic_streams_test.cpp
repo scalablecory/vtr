@@ -201,7 +201,7 @@ TEST_CASE("quic streams: a frame for stream N opens the lower-numbered streams o
   CHECK(!opened(es, 14));
   // The streams it opened are usable: the server may send on stream 8, which no frame
   // named, and stream 6 is receive-only for it.
-  CHECK(*e.h.server.write(8, hex("aa"), io::write_option::flush) == 1u);
+  CHECK(*e.h.server.write(8, hex("aa"), io::flush) == 1u);
   const auto uni = e.h.server.write(6, hex("aa"));
   REQUIRE(!uni);
   CHECK(uni.error() == stream_error::wrong_direction);
@@ -252,8 +252,7 @@ TEST_CASE("quic streams: a stream we stop gives its unread bytes' credit back at
   std::size_t sent = 0;
   REQUIRE(e.h.run_until([&] {
     if (sent < data.size()) {
-      auto r = e.h.client.write(0, std::span(data.data() + sent, data.size() - sent),
-                                io::write_option::flush);
+      auto r = e.h.client.write(0, std::span(data.data() + sent, data.size() - sent), io::flush);
       if (r)
         sent += *r;
     }
@@ -283,7 +282,7 @@ TEST_CASE("quic streams: MAX_DATA or MAX_STREAM_DATA below the current limit is 
     write_max_data(w, 10);
     write_max_stream_data(w, 0, 10);
   });
-  REQUIRE(e.h.server.write(0, hex("05"), io::write_option::flush).has_value());
+  REQUIRE(e.h.server.write(0, hex("05"), io::flush).has_value());
   REQUIRE(e.h.settle(time::milliseconds(100)));
   REQUIRE(s.add.empty());
   CHECK(e.h.client.state() == conn_state::established);
@@ -340,9 +339,9 @@ TEST_CASE("quic streams: a lost MAX_STREAMS is sent again") {
     // The client's one stream of the kind ends: the server frees it and owes the client one.
     const auto id = uni ? e.h.client.open_stream(kind) : stream_id{0};
     REQUIRE(id.has_value());
-    REQUIRE(e.h.client.write(*id, hex("03"), io::write_option::flush_and_shutdown_write));
+    REQUIRE(e.h.client.write(*id, hex("03"), io::flush | io::end));
     if (!uni)
-      REQUIRE(e.h.server.write(*id, hex("04"), io::write_option::flush_and_shutdown_write));
+      REQUIRE(e.h.server.write(*id, hex("04"), io::flush | io::end));
     REQUIRE(e.h.run_until(
         [&] {
           (void)drain(e.h.server, *id);
@@ -387,17 +386,16 @@ struct four_streams : established<> {
   stream_id open() {
     const auto id = h.client.open_stream(kind);
     REQUIRE(id.has_value());
-    REQUIRE(h.client.write(*id, hex("05"), io::write_option::flush).has_value());
+    REQUIRE(h.client.write(*id, hex("05"), io::flush).has_value());
     rest();
     return *id;
   }
   // `id` ends both ways, and everything about it is acknowledged.
   void end(stream_id id) {
-    REQUIRE(h.client.write(id, {}, io::write_option::flush_and_shutdown_write).has_value());
+    REQUIRE(h.client.write(id, {}, io::flush | io::end).has_value());
     rest();
     if (kind == stream_kind::bidi)
-      REQUIRE(
-          h.server.write(id, hex("06"), io::write_option::flush_and_shutdown_write).has_value());
+      REQUIRE(h.server.write(id, hex("06"), io::flush | io::end).has_value());
     for (int i = 0; i < 4; ++i) {
       rest();
       (void)drain(h.server, id);
@@ -424,8 +422,7 @@ TEST_CASE("quic streams: an ended stream costs no packet while the peer has half
     CHECK_EQ(e.told(), 0u); // an ACK alone does not carry it
     // The server answers on the first stream or on the one that is still open.
     const std::size_t acks = e.down.packets.size();
-    REQUIRE(e.h.server.write(kind == stream_kind::bidi ? 4 : 0, hex("07"), io::write_option::flush)
-                .has_value());
+    REQUIRE(e.h.server.write(kind == stream_kind::bidi ? 4 : 0, hex("07"), io::flush).has_value());
     e.rest();
     REQUIRE(e.told() == 1);
     CHECK_EQ(e.down.of(e.credit)[0].second.value, 5u);
@@ -482,14 +479,14 @@ TEST_CASE("quic streams: credit that is due behind a full congestion window wait
   const std::vector<std::byte> much(20'000);
   std::size_t written = 0;
   while (written < much.size()) {
-    const auto n = e.h.server.write(0, std::span(much).subspan(written), io::write_option::flush);
+    const auto n = e.h.server.write(0, std::span(much).subspan(written), io::flush);
     REQUIRE(n.has_value());
     if (*n == 0)
       break;
     written += *n;
   }
   e.rest();
-  REQUIRE(e.h.client.write(first, {}, io::write_option::flush_and_shutdown_write).has_value());
+  REQUIRE(e.h.client.write(first, {}, io::flush | io::end).has_value());
   e.rest();
   (void)drain(e.h.server, first);
   const instant from = e.h.now;
@@ -563,7 +560,7 @@ TEST_CASE("quic streams: a reset stream stops sending its data; RESET_STREAM goe
   };
   e.h.tap = std::ref(wire);
   const auto data = pattern(3000);
-  REQUIRE(*e.h.client.write(0, data, io::write_option::flush) > 0u);
+  REQUIRE(*e.h.client.write(0, data, io::flush) > 0u);
   REQUIRE(e.h.settle(time::milliseconds(50)));
   REQUIRE(!wire.of(frame_type::stream).empty()); // sent, and lost
   REQUIRE(e.h.client.reset_stream(0, 5).has_value());
@@ -603,8 +600,7 @@ std::size_t push(established<>& e, std::size_t size, duration period, bool read,
     if (read)
       (void)drain(e.h.server, 0);
     if (sent < data.size()) {
-      auto r = e.h.client.write(0, std::span(data.data() + sent, data.size() - sent),
-                                io::write_option::flush);
+      auto r = e.h.client.write(0, std::span(data.data() + sent, data.size() - sent), io::flush);
       if (r)
         sent += *r;
     }
@@ -737,7 +733,7 @@ TEST_CASE("quic streams: a lost NEW_CONNECTION_ID is sent again") {
   e.h.tap = [&](dir d, std::vector<std::byte>& b) { return c(d, b) && s(d, b); };
   // The client retires the server's sequence 1: the server issues a replacement.
   c.add = frames([](writer& w) { write_retire_connection_id(w, 1); });
-  REQUIRE(e.h.client.write(0, hex("05"), io::write_option::flush).has_value());
+  REQUIRE(e.h.client.write(0, hex("05"), io::flush).has_value());
   REQUIRE(e.h.run_until([&] { return s.of(frame_type::new_connection_id).size() >= 2; },
                         time::seconds(5)));
   const auto ids = s.of(frame_type::new_connection_id);
@@ -761,7 +757,7 @@ TEST_CASE("quic streams: a stream whose first packet is declared lost by the ACK
   };
   e.h.tap = std::ref(wire);
   const auto data = pattern(6000); // five or more packets: the first is lost by threshold
-  REQUIRE(*e.h.client.write(id, data, io::write_option::flush_and_shutdown_write) == data.size());
+  REQUIRE(*e.h.client.write(id, data, io::flush | io::end) == data.size());
   CHECK(!e.h.client.send_acknowledged(id));
   CHECK_EQ(e.h.client.unacknowledged(id), data.size());
   const std::uint64_t lost = e.h.client.statistics().lost_packets;
@@ -785,14 +781,14 @@ TEST_CASE("quic streams: a stream without its FIN is never acknowledged, though 
   const stream_id open = *e.h.client.open_stream(stream_kind::bidi);
   const auto data = pattern(1000);
   CHECK(!e.h.client.send_acknowledged(open)); // nothing written yet: Ready
-  REQUIRE(*e.h.client.write(open, data, io::write_option::flush) == data.size());
+  REQUIRE(*e.h.client.write(open, data, io::flush) == data.size());
   CHECK_EQ(e.h.client.unacknowledged(open), data.size());
   REQUIRE(e.h.settle(time::milliseconds(200)));
   CHECK_EQ(e.h.client.unacknowledged(open), 0u); // all of it arrived
   CHECK(!e.h.client.send_acknowledged(open));    // but no FIN
   // Another: written, then reset before its data goes; acknowledged with its RESET_STREAM.
   const stream_id reset = *e.h.client.open_stream(stream_kind::bidi);
-  REQUIRE(e.h.client.write(reset, data, io::write_option::none).has_value());
+  REQUIRE(e.h.client.write(reset, data, io::more).has_value());
   REQUIRE(e.h.client.reset_stream(reset, 9).has_value());
   CHECK_EQ(e.h.client.unacknowledged(reset), 0u);
   CHECK(!e.h.client.send_acknowledged(reset)); // Reset Sent
@@ -814,21 +810,21 @@ TEST_CASE("quic streams: streams_acknowledged waits for every octet and FIN writ
   CHECK(bidi_acked()); // open, nothing written
   const stream_id sent = *client.open_stream(stream_kind::bidi);
   const auto data = pattern(1000);
-  REQUIRE(*client.write(sent, data, io::write_option::flush) == data.size());
+  REQUIRE(*client.write(sent, data, io::flush) == data.size());
   CHECK(!bidi_acked()); // octets in flight
   CHECK(uni_acked());   // of the other kind
   REQUIRE(pair.h.settle(time::milliseconds(200)));
   CHECK_EQ(client.unacknowledged(sent), 0u);
   CHECK(bidi_acked());
   // Its FIN alone: every octet acknowledged, the end not yet.
-  REQUIRE(client.write(sent, {}, io::write_option::flush_and_shutdown_write).has_value());
+  REQUIRE(client.write(sent, {}, io::flush | io::end).has_value());
   CHECK_EQ(client.unacknowledged(sent), 0u);
   CHECK(!bidi_acked());
   REQUIRE(pair.h.run_until([&] { return bidi_acked(); }, time::seconds(5)));
   CHECK(client.send_acknowledged(sent));
   // Written, not sent, then reset: not asked about, though its octets never went.
   const stream_id reset = *client.open_stream(stream_kind::bidi);
-  REQUIRE(*client.write(reset, data, io::write_option::none) == data.size());
+  REQUIRE(*client.write(reset, data, io::more) == data.size());
   CHECK(!bidi_acked());
   REQUIRE(client.reset_stream(reset, 9).has_value());
   CHECK(bidi_acked());

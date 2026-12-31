@@ -1,7 +1,7 @@
 // io_uring descriptor lifetime (ring::close_fd): closing a stream while an operation that
 // names its descriptor is still in the kernel must not let that operation act on the next
 // socket the process opens, which the kernel gives the lowest free number. A send with
-// flush_and_shutdown_write links IORING_OP_SHUTDOWN after it, and some kernels (6.14
+// io::end links IORING_OP_SHUTDOWN after it, and some kernels (6.14
 // among them; not 7.0) resolve the linked operation's descriptor only when an io-wq worker
 // issues it, after the send completes: a close in between shut down the new socket's sending
 // side, a FIN its client saw before sending anything. So the descriptor stays open until
@@ -60,10 +60,10 @@ bool drive(uring::ring& r, task<void> t) {
   return true;
 }
 
-// A write with flush_and_shutdown_write; `done` once it ends, whatever its result.
+// A write with io::end; `done` once it ends, whatever its result.
 task<void> write_and_shut(uring::tcp_stream& s, lease bytes, bool* done) {
   try {
-    (void)co_await s.write(std::move(bytes), {}, io::write_option::flush_and_shutdown_write);
+    (void)co_await s.write(std::move(bytes), {}, io::flush | io::end);
   } catch (const vtr::failure&) { // closed under it: only the descriptor's fate is checked
   }
   *done = true;
@@ -157,7 +157,7 @@ namespace {
 // Whether `fd` is an open descriptor of the process.
 bool open_fd(int fd) noexcept { return ::fcntl(fd, F_GETFD) >= 0; }
 
-// A connected pair on `r` and a write with flush_and_shutdown_write started on `server`
+// A connected pair on `r` and a write with io::end started on `server`
 // (queued, not yet submitted); `old` is the server's descriptor.
 struct closing_pair {
   uring::tcp_stream client, server;
@@ -216,7 +216,7 @@ task<void> read_and_note(uring::tcp_stream& s, lease room, int fd, end_seen* me,
 task<void> shut_and_note(uring::tcp_stream& s, lease bytes, int fd, end_seen* me,
                          const end_seen* other) {
   try {
-    (void)co_await s.write(std::move(bytes), {}, io::write_option::flush_and_shutdown_write);
+    (void)co_await s.write(std::move(bytes), {}, io::flush | io::end);
   } catch (const vtr::failure&) {
   }
   note_end(fd, *me, *other);

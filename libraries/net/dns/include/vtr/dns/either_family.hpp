@@ -245,10 +245,10 @@ class either_family_stream {
   using op = detail::either_op<io::completion<std::size_t>, A, B, detail::as_ipv6>;
   using read_six = decltype(std::declval<Six&>().read(vtr::lease{}, io::cancel_token{}));
   using read_four = decltype(std::declval<Four&>().read(vtr::lease{}, io::cancel_token{}));
-  using write_six = decltype(std::declval<Six&>().write(vtr::lease{}, io::cancel_token{},
-                                                        io::write_option::none));
-  using write_four = decltype(std::declval<Four&>().write(vtr::lease{}, io::cancel_token{},
-                                                          io::write_option::none));
+  using write_six =
+      decltype(std::declval<Six&>().write(vtr::lease{}, io::cancel_token{}, io::write));
+  using write_four =
+      decltype(std::declval<Four&>().write(vtr::lease{}, io::cancel_token{}, io::write));
 
 public:
   // NOLINTNEXTLINE(google-explicit-constructor): either stream is one of these
@@ -263,11 +263,11 @@ public:
             [&] { return std::get_if<1>(&stream_)->read(std::move(buffer), stop); }};
   }
   op<write_six, write_four> write(vtr::lease buffer, io::cancel_token stop = {},
-                                  io::write_option option = io::write_option::none) {
+                                  io::write_mode mode = io::write) {
     if (Six* six = std::get_if<0>(&stream_))
-      return {std::in_place_index<0>, [&] { return six->write(std::move(buffer), stop, option); }};
+      return {std::in_place_index<0>, [&] { return six->write(std::move(buffer), stop, mode); }};
     return {std::in_place_index<1>,
-            [&] { return std::get_if<1>(&stream_)->write(std::move(buffer), stop, option); }};
+            [&] { return std::get_if<1>(&stream_)->write(std::move(buffer), stop, mode); }};
   }
   auto shutdown_write() {
     return std::visit([](auto& each) { return each.shutdown_write(); }, stream_);

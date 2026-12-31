@@ -46,7 +46,7 @@ task<std::string> ask_trusting(auto& net, const x509::certificate_list& whom) {
 task<void> say(auto& stream, std::string text) {
   auto out = lease::borrow(std::as_writable_bytes(std::span(text)));
   out.set_region(0, static_cast<std::uint32_t>(text.size()));
-  (void)co_await stream.write(std::move(out), {}, io::write_option::flush);
+  (void)co_await stream.write(std::move(out), {}, io::flush);
 }
 
 // All that http://lab.example sends for `text`, until it is silent for a minute.

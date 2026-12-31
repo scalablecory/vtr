@@ -819,8 +819,7 @@ struct unread_stream {
     ~stalled_write() { ex->unpost(node); }
   };
   auto read(vtr::lease l, io::cancel_token t = {}) { return s.read(std::move(l), t); }
-  stalled_write write(vtr::lease l, io::cancel_token t = {},
-                      io::write_option = io::write_option::none) {
+  stalled_write write(vtr::lease l, io::cancel_token t = {}, io::write_mode = io::write) {
     return {{}, ex, t, std::move(l), blocked};
   }
   io::result<void> shutdown_write() { return s.shutdown_write(); }
@@ -1077,10 +1076,10 @@ TEST_CASE("http: streaming keeps one connection buffer; owned buffers are sent a
 // --- sends per response (decision 0027 options; the buffering item of phase 7) -------------
 
 namespace {
-// As exchange(), also reporting the writes the server made on its end, by option.
+// As exchange(), also reporting the writes the server made on its end, by mode.
 template <class F>
 task<void> exchange_counting(F& f, std::string text, std::string* reply,
-                             sim::legacy::stream::option_counts* writes) {
+                             sim::legacy::stream::mode_counts* writes) {
   auto [client, server] = sim::legacy::make_stream_pair(f.b);
   f.ex.spawn(http::serve_connection(std::move(server), f.ex, f.conn_pool, f.resp_pool, f.h, f.cfg,
                                     f.stats, f.stop.token()));
@@ -1089,31 +1088,31 @@ task<void> exchange_counting(F& f, std::string text, std::string* reply,
                        std::string_view(text).substr(at, 4000));
   (void)client.shutdown_write();
   co_await read_all(f, client, reply);
-  *writes = client.peer_write_options();
+  *writes = client.peer_write_modes();
 }
-std::uint32_t total(const sim::legacy::stream::option_counts& w) {
-  return w.none + w.flush + w.flush_and_shutdown_write;
+std::uint32_t total(const sim::legacy::stream::mode_counts& w) {
+  return w.more + w.write + w.flush + w.ended;
 }
 } // namespace
 
 TEST_CASE("http: a response that closes the connection is one send, shutting down with it") {
   fixture f;
   std::string close, keep;
-  sim::legacy::stream::option_counts wc{}, wk{};
+  sim::legacy::stream::mode_counts wc{}, wk{};
   REQUIRE(f.run(exchange_counting(f, "GET /close HTTP/1.1\r\nHost: a\r\n\r\n", &close, &wc)));
   CHECK(close.find("Connection: close\r\n") != std::string::npos);
-  CHECK_EQ(wc.flush_and_shutdown_write, 1u); // the FIN can ride with the response
+  CHECK_EQ(wc.ended, 1u); // the FIN can ride with the response
   CHECK_EQ(total(wc), 1u);
   // Kept alive, the response is a plain send; the close comes later with the client's EOF.
   REQUIRE(f.run(exchange_counting(f, "GET / HTTP/1.1\r\nHost: a\r\n\r\n", &keep, &wk)));
-  CHECK_EQ(wk.none, 1u);
+  CHECK_EQ(wk.write, 1u);
   CHECK_EQ(total(wk), 1u);
   // An error response closes too.
   std::string bad;
-  sim::legacy::stream::option_counts wb{};
+  sim::legacy::stream::mode_counts wb{};
   REQUIRE(f.run(exchange_counting(f, "GET / HTTP/9.9\r\nHost: a\r\n\r\n", &bad, &wb)));
   CHECK(bad.starts_with("HTTP/1.1 505"));
-  CHECK_EQ(wb.flush_and_shutdown_write, 1u);
+  CHECK_EQ(wb.ended, 1u);
   CHECK_EQ(total(wb), 1u);
 }
 
@@ -1121,7 +1120,7 @@ TEST_CASE("http: pipelined responses leave together when the next request is alr
   { // three requests in one read: three responses in one send
     fixture f;
     std::string reply;
-    sim::legacy::stream::option_counts w{};
+    sim::legacy::stream::mode_counts w{};
     REQUIRE(f.run(exchange_counting(f,
                                     "GET /a HTTP/1.1\r\nHost: a\r\n\r\n"
                                     "POST /b HTTP/1.1\r\nHost: a\r\nContent-Length: 2\r\n\r\nhi"
@@ -1138,7 +1137,7 @@ TEST_CASE("http: pipelined responses leave together when the next request is alr
     const std::string query(1000, 'q');
     const std::string get = "GET /e?" + query + " HTTP/1.1\r\nHost: a\r\n\r\n";
     std::string reply;
-    sim::legacy::stream::option_counts w{};
+    sim::legacy::stream::mode_counts w{};
     REQUIRE(
         f.run(exchange_counting(f, get + get + "GET /z HTTP/1.1\r\nHost: a\r\n\r\n", &reply, &w)));
     CHECK_EQ(count(reply, "HTTP/1.1 200 OK\r\n"), 3u);
@@ -1156,7 +1155,7 @@ TEST_CASE("http: pipelined responses leave together when the next request is alr
         "POST /b HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n"}) {
     fixture f;
     std::string reply;
-    sim::legacy::stream::option_counts w{};
+    sim::legacy::stream::mode_counts w{};
     REQUIRE(f.run(exchange_counting(f, std::string("GET /a HTTP/1.1\r\nHost: a\r\n\r\n") + rest,
                                     &reply, &w)));
     CHECK(reply.find("GET /a 0 ") != std::string::npos);
@@ -1185,7 +1184,7 @@ TEST_CASE("http: a forwarded body leaves with its head in one send when they fit
            run_case{"POST /echo HTTP/1.1\r\nHost: a\r\nContent-Length: 5000\r\n\r\n" + big, 2},
        }) {
     std::string reply;
-    sim::legacy::stream::option_counts w{};
+    sim::legacy::stream::mode_counts w{};
     REQUIRE(f.run(exchange_counting(f, c.request, &reply, &w)));
     const std::string body = c.request.substr(c.request.find("\r\n\r\n") + 4);
     CHECK(reply.ends_with("\r\n\r\n" + body)); // the head, then the body, intact
@@ -1199,22 +1198,22 @@ TEST_CASE("http: a streamed owned buffer with headroom carries the head in its s
   sfixture f;
   f.h.resp = &f.resp_pool;
   std::string reply, trailers;
-  sim::legacy::stream::option_counts w{};
+  sim::legacy::stream::mode_counts w{};
   REQUIRE(f.run(exchange_counting(
       f, "GET /headroom HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n", &reply, &w)));
   CHECK_EQ(dechunk(reply, &trailers), std::string(1000, 'h'));
   CHECK_EQ(total(w), 2u); // head and content, then the last chunk
-  CHECK_EQ(w.flush_and_shutdown_write, 1u);
+  CHECK_EQ(w.ended, 1u);
   CHECK_EQ(f.resp_pool.available(), 8u);
 }
 
 TEST_CASE("http: a handler's flush reaches the stream as a flush; full buffers do not") {
   sfixture f;
   std::string reply;
-  sim::legacy::stream::option_counts w{};
+  sim::legacy::stream::mode_counts w{};
   REQUIRE(f.run(exchange_counting(f, "GET /trailers HTTP/1.1\r\nHost: a\r\n\r\n", &reply, &w)));
   CHECK_EQ(w.flush, 1u); // the handler's one flush(), after "s"
-  CHECK(w.none >= 1u);   // the rest
+  CHECK(w.write >= 1u);  // the rest
 }
 
 TEST_CASE("http: borrowed content is sent from the handler's memory, chunked or with a length") {
@@ -1233,10 +1232,10 @@ TEST_CASE("http: borrowed content is sent from the handler's memory, chunked or 
   // The chunk around the borrowed bytes is one gather write: the head with "<", the
   // size line, bytes and CRLF together, then ">" with the last chunk.
   std::string again;
-  sim::legacy::stream::option_counts w{};
+  sim::legacy::stream::mode_counts w{};
   REQUIRE(f.run(exchange_counting(f, "GET /borrowed HTTP/1.1\r\nHost: a\r\n\r\n", &again, &w)));
   CHECK_EQ(again, chunked);
-  CHECK_EQ(w.none + w.flush + w.flush_and_shutdown_write, 3u);
+  CHECK_EQ(w.more + w.write + w.flush + w.ended, 3u);
   CHECK_EQ(f.resp_pool.available(), 8u);
 }
 
@@ -1360,7 +1359,7 @@ struct watched_stream {
     }
   };
   counting_read read(vtr::lease l, io::cancel_token t = {}) { return {s.read(std::move(l), t), w}; }
-  auto write(vtr::lease l, io::cancel_token t = {}, io::write_option o = io::write_option::none) {
+  auto write(vtr::lease l, io::cancel_token t = {}, io::write_mode o = io::write) {
     return s.write(std::move(l), t, o);
   }
   io::result<void> shutdown_write() {

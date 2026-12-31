@@ -120,7 +120,7 @@ task<void> h2_frames(net::stack& client, Tls& tls_side, Endpoint to, std::vector
     vtr::lease bytes = vtr::lease::borrow(std::span(sent.data(), used));
     bytes.commit(static_cast<std::uint32_t>(used));
     const auto sent_all =
-        co_await io::write_all(hs, std::move(bytes), io::cancel_token{}, io::write_option::flush);
+        co_await io::write_all(hs, std::move(bytes), io::cancel_token{}, io::flush);
     bool open = sent_all.status.has_value();
     std::size_t have = 0, ended = 0;
     std::vector<std::pair<std::uint32_t, std::uint64_t>> data_of; // each stream's DATA bytes
@@ -164,8 +164,8 @@ task<void> h2_frames(net::stack& client, Tls& tls_side, Endpoint to, std::vector
         const std::size_t n = http2::write_window_update(update.data(), h.stream, reopen);
         vtr::lease frame = vtr::lease::borrow(std::span(update.data(), n));
         frame.commit(static_cast<std::uint32_t>(n));
-        const auto updated = co_await io::write_all(hs, std::move(frame), io::cancel_token{},
-                                                    io::write_option::flush);
+        const auto updated =
+            co_await io::write_all(hs, std::move(frame), io::cancel_token{}, io::flush);
         open = updated.status.has_value();
       }
     }

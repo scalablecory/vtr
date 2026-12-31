@@ -229,7 +229,7 @@ TEST_CASE("netstack: TCP stream contract: the peer's close gives EOF or a reset"
   CHECK(tcp_case("peer_close_gives_eof"));
 }
 TEST_CASE("netstack: TCP stream contract: flush, and a write that shuts down after its data") {
-  CHECK(tcp_case("write_options"));
+  CHECK(tcp_case("write_modes"));
 }
 TEST_CASE("netstack: TCP stream contract: a shutdown write with no data gives EOF") {
   CHECK(tcp_case("shutdown_alone"));
@@ -349,7 +349,7 @@ TEST_CASE("netstack: queued direct delivery survives cancellation and local clos
       REQUIRE(receiving.await_suspend(std::noop_coroutine()));
       auto message = fixture.buffer();
       std::memcpy(message.append(5).data(), "hello", 5);
-      auto sending = left.write(std::move(message), {}, io::write_option::flush);
+      auto sending = left.write(std::move(message), {}, io::flush);
       REQUIRE(sending.await_ready());
       auto sent = sending.await_resume();
       REQUIRE(sent.status.has_value());
@@ -388,7 +388,7 @@ void send_flushed(stream_fixture& f, net::tcp_stream& from, std::string_view tex
   auto message = f.buffer();
   const auto size = static_cast<std::uint32_t>(text.size());
   std::memcpy(message.append(size).data(), text.data(), size);
-  auto sending = from.write(std::move(message), {}, io::write_option::flush);
+  auto sending = from.write(std::move(message), {}, io::flush);
   REQUIRE(sending.await_ready());
   auto sent = sending.await_resume();
   REQUIRE(sent.status.has_value());
@@ -487,8 +487,7 @@ task<void> last_write(stream_fixture& f, bool option, std::uint64_t* frames) {
   auto out = f.buffer();
   out.append(100);
   if (option) {
-    auto w =
-        co_await io::write_all(a, std::move(out), {}, io::write_option::flush_and_shutdown_write);
+    auto w = co_await io::write_all(a, std::move(out), {}, io::flush | io::end);
     VTR_ASSERT(w.status.has_value());
   } else {
     auto w = co_await io::write_all(a, std::move(out));
@@ -514,14 +513,14 @@ task<void> last_write(stream_fixture& f, bool option, std::uint64_t* frames) {
 namespace {
 // Three one-byte writes with Nagle on; the third with `last`. frames[i]: host 1's frames
 // sent by the time write i returned (no ACK can have arrived: the network has not run).
-task<void> tinygram_writes(stream_fixture& f, io::write_option last, std::uint64_t* frames) {
+task<void> tinygram_writes(stream_fixture& f, io::write_mode last, std::uint64_t* frames) {
   auto [a, b] = co_await f.connect();
   auto& st = f.n.hosts[0]->net;
   const auto before = st.stats().tx_frames;
   for (int i = 0; i < 3; ++i) {
     auto out = f.buffer();
     out.append(1);
-    auto w = co_await a.write(std::move(out), {}, i == 2 ? last : io::write_option::none);
+    auto w = co_await a.write(std::move(out), {}, i == 2 ? last : io::write);
     VTR_ASSERT(w.status && *w.status == 1);
     frames[i] = st.stats().tx_frames - before;
   }
@@ -532,11 +531,11 @@ TEST_CASE("netstack: a flushed write sends what Nagle holds without waiting for 
   std::uint64_t none[3]{}, flushed[3]{};
   {
     stream_fixture f;
-    REQUIRE(f.run(tinygram_writes(f, io::write_option::none, none)));
+    REQUIRE(f.run(tinygram_writes(f, io::write, none)));
   }
   {
     stream_fixture f;
-    REQUIRE(f.run(tinygram_writes(f, io::write_option::flush, flushed)));
+    REQUIRE(f.run(tinygram_writes(f, io::flush, flushed)));
   }
   CHECK_EQ(none[0], 1u); // the first byte goes (nothing outstanding)
   CHECK_EQ(none[2], 1u); // the next two are held for its ACK

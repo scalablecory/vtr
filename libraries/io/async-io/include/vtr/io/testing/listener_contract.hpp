@@ -30,7 +30,7 @@ template <class F, class Stream>
 vtr::task<bool> send_byte(F& fixture, Stream& stream, std::uint8_t value) {
   auto out = fixture.buffer();
   out.append(1)[0] = std::byte{value};
-  auto w = co_await stream.write(std::move(out), cancel_token{}, write_option::flush);
+  auto w = co_await stream.write(std::move(out), cancel_token{}, io::flush);
   co_return w.status && *w.status == 1;
 }
 

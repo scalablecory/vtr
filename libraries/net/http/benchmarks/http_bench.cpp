@@ -203,7 +203,7 @@ struct mem_stream {
   }
   std::uint64_t* sends = nullptr; // writes made, when counted
   ready<io::completion<std::size_t>> write(lease l, io::cancel_token = {},
-                                           io::write_option = io::write_option::none) noexcept {
+                                           io::write_mode = io::write) noexcept {
     const std::size_t n = l.size();
     *written += n;
     if (sends)

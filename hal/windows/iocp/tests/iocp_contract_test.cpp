@@ -81,7 +81,7 @@ TEST_CASE("iocp: stream contract: the peer's close gives EOF or a reset") {
   CHECK(stream_case("peer_close_gives_eof"));
 }
 TEST_CASE("iocp: stream contract: flush, and a write that shuts down after its data") {
-  CHECK(stream_case("write_options"));
+  CHECK(stream_case("write_modes"));
 }
 TEST_CASE("iocp: stream contract: a shutdown write with no data gives EOF") {
   CHECK(stream_case("shutdown_alone"));
@@ -113,7 +113,7 @@ TEST_CASE("iocp: stream contract: a read into a full lease and a write after shu
   CHECK(stream_case("misuse_throws"));
 }
 TEST_CASE("iocp: with 4 KiB socket buffers, sends that shut down deliver every byte, then EOF") {
-  for (const char* name : {"gather_shutdown", "write_options", "owned_shutdown", "bulk"})
+  for (const char* name : {"gather_shutdown", "write_modes", "owned_shutdown", "bulk"})
     CHECK(stream_case(name, true));
 }
 

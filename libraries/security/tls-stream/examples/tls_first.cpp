@@ -71,8 +71,7 @@ vtr::task<void> talk(vtr::uring::ring& ring, vtr::exec::executor& loop, io::ipv4
         char line[] = "hello from vtr\n";
         auto out = vtr::lease::borrow(std::as_writable_bytes(std::span(line, sizeof line - 1)));
         out.set_region(0, sizeof line - 1);
-        (void)co_await io::write_all(stream, std::move(out), give_up.token(),
-                                     io::write_option::flush);
+        (void)co_await io::write_all(stream, std::move(out), give_up.token(), io::flush);
         std::byte answer[1024];
         bool whole = false;
         for (;;) {
@@ -89,7 +88,7 @@ vtr::task<void> talk(vtr::uring::ring& ring, vtr::exec::executor& loop, io::ipv4
         else {
           // Our close_notify: the server's side ends as cleanly as ours.
           (void)co_await stream.write(vtr::lease::borrow(std::span(answer, 0)), give_up.token(),
-                                      io::write_option::flush_and_shutdown_write);
+                                      io::flush | io::end);
           std::puts("the server closed the connection with close_notify, and so did we");
           status = 0;
         }

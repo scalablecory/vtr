@@ -120,14 +120,14 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   if (!id)
     __builtin_trap();
   const std::byte one[] = {std::byte{1}};
-  (void)pair.client.write(*id, one, io::write_option::flush);
+  (void)pair.client.write(*id, one, io::flush);
   const bool read = pair.run_until([&] {
     std::array<std::byte, 8> b{};
     bool fin = false;
     const auto r = pair.server.read(*id, b, fin);
     return r && *r == 1;
   });
-  (void)pair.server.write(*id, one, io::write_option::flush);
+  (void)pair.server.write(*id, one, io::flush);
   const bool answered = pair.run_until([&] {
     std::array<std::byte, 8> b{};
     bool fin = false;

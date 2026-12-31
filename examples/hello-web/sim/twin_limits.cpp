@@ -46,7 +46,7 @@ task<void> slow_get(net::stack& client, exec::executor& ex, buffer_pool& pool, d
     vtr::lease out = pool.try_acquire();
     std::memcpy(out.append(static_cast<std::uint32_t>(part.size())).data(), part.data(),
                 part.size());
-    if (!(co_await io::write_all(*s, std::move(out), {}, io::write_option::flush)).status)
+    if (!(co_await io::write_all(*s, std::move(out), {}, io::flush)).status)
       co_return;
   }
   std::string text;
@@ -69,7 +69,7 @@ task<void> get_text(net::stack& client, buffer_pool& pool, std::string_view path
   vtr::lease out = pool.try_acquire();
   std::memcpy(out.append(static_cast<std::uint32_t>(request.size())).data(), request.data(),
               request.size());
-  if (!(co_await io::write_all(*s, std::move(out), {}, io::write_option::flush)).status)
+  if (!(co_await io::write_all(*s, std::move(out), {}, io::flush)).status)
     co_return;
   co_await hello_twin::read_all(*s, pool, text);
 }
