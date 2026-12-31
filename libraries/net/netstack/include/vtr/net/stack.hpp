@@ -360,7 +360,7 @@ private:
     vtr::lease lent[tcp::send_buffer::max_ranges];
     // Its receive and send buffers, from tcp_pools while it is taken (alloc_conn).
     detail::held_buffer rx_buffer, tx_buffer;
-    wait_node* connector = nullptr;
+    wait_node* connector = nullptr; // the connect that waits, and then tcp_stream::changed's
     // Its places in the stack's lists (classify, slot_list.hpp): `kind` and `silent` (none:
     // silent_lists) name its links' lists; `draining`: counted in slot_lists::draining.
     detail::slot_link<conn_slot> kind_link, silent_link, output_link;

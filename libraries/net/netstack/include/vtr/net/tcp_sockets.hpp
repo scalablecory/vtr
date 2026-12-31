@@ -88,8 +88,18 @@ public:
     std::uint32_t written = 0;
     std::uint32_t sent = 0;
     std::uint32_t acknowledged = 0;
+    // What is unsent waits for no window and no card: only for more to be written (io::more), or
+    // for the end of the stack's turn.
+    bool held = false;
   };
   [[nodiscard]] std::optional<marks> send_marks() const noexcept;
+  // Waits until the stack has sent something of this connection, heard from its peer or ended
+  // it: `true`, and send_marks() says what is so then. Several changes before the caller runs
+  // are one. What the caller's own flush sends isn't told: look at the marks after a write, then
+  // wait. `false` at once on a closed stream, when it is closed meanwhile, and when `token`
+  // is canceled. One waits at a time; the stream may move meanwhile.
+  class change_awaiter;
+  change_awaiter changed(io::cancel_token token = {}) const noexcept;
   // What a write that found no room would wait on now (tcp_waits.hpp): the peer's window when
   // it is 0, until the next zero-window probe, else acknowledgments, until the retransmission
   // timer. Empty on a closed stream.
@@ -154,6 +164,28 @@ private:
   bool closed_ = false; // local detach ended this still-pending TCP write
   std::size_t written_ = 0;
 };
+
+// What tcp_stream::changed gives to `co_await`. It holds the connection's number, not the stream.
+class tcp_stream::change_awaiter {
+public:
+  change_awaiter(stack* owner, detail::handle_id id, io::cancel_token token) noexcept
+      : s_(owner), id_(id), token_(token) {}
+  change_awaiter(const change_awaiter&) = delete;
+  ~change_awaiter();
+  bool await_ready() const noexcept { return !open(); }
+  bool await_suspend(std::coroutine_handle<> waiter) noexcept;
+  bool await_resume() const noexcept { return !w_.canceled && open(); }
+
+private:
+  bool open() const noexcept; // the stream isn't closed
+  stack* s_;
+  detail::handle_id id_;
+  io::cancel_token token_;
+  wait_node w_{};
+};
+inline tcp_stream::change_awaiter tcp_stream::changed(io::cancel_token token) const noexcept {
+  return {s_, id_, token};
+}
 
 static_assert(io::owned_write_stream<tcp_stream>);
 static_assert(io::gather_write_stream<tcp_stream> && io::abortable_stream<tcp_stream>);
@@ -252,6 +284,9 @@ public:
   }
   [[nodiscard]] std::optional<tcp_stream::marks> send_marks() const noexcept {
     return s_.send_marks();
+  }
+  [[nodiscard]] tcp_stream::change_awaiter changed(io::cancel_token token = {}) const noexcept {
+    return s_.changed(token);
   }
   [[nodiscard]] stack* owner() const noexcept { return s_.owner(); }
   // The same connection as a tcp_stream (IPv4 endpoints, any() for an IPv6 one).

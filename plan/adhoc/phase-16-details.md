@@ -597,6 +597,39 @@ only on request).
 frames instead), the time of real handshakes, and an empty flush or a close on io_uring,
 IOCP and RIO, which steps 4 and 5 test on their own systems.
 
+**Who sees that an answer has left.** The event log ends a request when its answer's last
+byte is with the card, and says when the client has acknowledged it. It asked all
+connections with an answer on its way, for each frame sent and each one received. Since an
+answer waits for the turn's end, all answers of a turn are on their way together, so that
+work grew with their square. Now each connection waits for itself:
+`co_await stream.changed()` returns after the stack sent something of that connection,
+heard from its peer, or ended it.
+
+| Event | What the waiting coroutine sees |
+|---|---|
+| A turn's end, a retry or a timer sends its bytes; the peer acknowledges; the connection ends | wakes at the next poll, at the same time on the stack's clock |
+| Its own program writes with `flush`, or a full segment, and nothing waits any more | nothing is told: who wrote looks at `send_marks()` |
+| Nobody waits | no test and no field: the place is the one in which a connect waits, which an open connection has no use for |
+| A second coroutine waits on the same connection | a panic, as with a second writer |
+| The stream is moved | nothing: the wait holds the connection's number, not the stream |
+| The stream is closed or aborted, by whomever | wakes with `false`; asked again, `false` at once |
+| The coroutine is destroyed while it waits, or when it is woken already | it leaves the place, or the list of the woken |
+| The slot gets a new connection | nothing: a slot is given back only after its waiter was woken, and the number has a generation |
+| Two changes before it runs | one wake-up; it reads the marks then |
+| It is canceled | wakes with `false` |
+
+The log's side: a connection with an answer on its way has one small coroutine that waits.
+
+| State of an answer | Said in the log | Looked at |
+|---|---|---|
+| Written, and all with the card | its end | at once |
+| Written, waits for the turn's end or the next answer alone (`marks::held`) | nothing | when its connection changes |
+| Written, waits for a window, a card or its TLS stream | "sending", once | when its connection changes, or its TLS stream seals or writes |
+| Sent, not acknowledged | nothing more | when its connection changes |
+| Acknowledged | "acked at" | then over |
+| Its connection closes | its end, and no "acked at" | then over |
+| No memory for its record or for the coroutine | its end, when the handler answers | never |
+
 ## The installs on the Linux computer (PostgreSQL, memcached, Rust, MsQuic)
 
 The installs on the Linux computer (PostgreSQL, memcached, Rust, MsQuic). Unlock its

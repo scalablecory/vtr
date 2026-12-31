@@ -23,12 +23,16 @@ virtual time (twelve retransmissions), then every lease comes back; an 8 MiB dow
 the admission changed. Send marks (`tests/netstack_watch_test.cpp`) show a write sent with
 it, its acknowledgment a round trip later, the sent mark behind the written one past the
 window, and none once closed; a function put in front by `swap_transmitter` sees each
-frame after its segment moved the sent mark, and is given back when taken out. Local close
-and abort end pending empty reads and blocked writes while the peer stays open; queued
-direct-read delivery survives cancellation and local detach. A read woken by direct
-delivery also takes the ring's bytes, up to its lease's room. Close markers are stored
-only in TCP reads and writes; UDP and other shared waiters retain their original
-initialization.
+frame after its segment moved the sent mark, and is given back when taken out. A wait for
+a connection's changes (`tests/netstack_changed_test.cpp`) ends as the turn sends, also
+when a flush took the bytes along before, when the peer acknowledges or resets, and with
+`false` at a local close, an abort or a cancellation. It outlasts its stream's move, may
+be destroyed while it waits or once it is woken, hears nothing of the connection that gets
+its slot, and a second one panics. Local close and abort end pending empty reads and
+blocked writes while the peer stays open; queued direct-read delivery survives
+cancellation and local detach. A read woken by direct delivery also takes the ring's
+bytes, up to its lease's room. Close markers are stored only in TCP reads and writes; UDP
+and other shared waiters retain their original initialization.
 
 ## netstack_levels_test
 

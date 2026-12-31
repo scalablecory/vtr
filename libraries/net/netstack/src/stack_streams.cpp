@@ -167,7 +167,8 @@ std::optional<tcp_stream::marks> tcp_stream::send_marks() const noexcept {
     return std::nullopt;
   return marks{.written = c->c.written_mark(),
                .sent = c->c.sent_mark(),
-               .acknowledged = c->c.acknowledged_mark()};
+               .acknowledged = c->c.acknowledged_mark(),
+               .held = c->c.held()};
 }
 
 namespace {

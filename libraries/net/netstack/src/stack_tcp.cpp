@@ -498,9 +498,8 @@ void stack::end_turn() noexcept {
     conn_slot& c = *turn.front();
     leave_output_list(c);
     c.c.release();
-    if (!c.c.data_due())
-      continue; // a flush, an end or an acknowledgment's output took it along
-    flush_conn(c);
+    if (c.c.data_due()) // else a flush, an end or an acknowledgment's output took it along
+      flush_conn(c);
     after_change(c);
   }
 }

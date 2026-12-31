@@ -153,6 +153,8 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
   ports, output, the connection index and the timer heap.
 - `src/stack_streams.cpp`: binding and listening, `tcp_stream`, `tcp_listener` and
   connect.
+- `src/stack_changes.cpp`: `tcp_stream::changed`, which waits for what the stack does next
+  with a connection, linked only by a call of it.
 - `src/stack_udp.cpp`: UDP send (one body, `send_as`, that `send_to` and `send_from`
   share; `send_from`'s check of the source, linked only by a program that calls it, a
   DHCP client over the native stack), receive and close.
@@ -775,7 +777,7 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
 
 ## Verification
 
-- `netstack_test` (77 cases), `netstack_levels_test` (18: which bytes `io::more`,
+- `netstack_test` (84 cases), `netstack_levels_test` (18: which bytes `io::more`,
   `io::write` and `io::flush` hold), `netstack_orphan_test` (2), `netstack_unpinged_test`
   (6), `netstack_ipv4_test`, `netstack_ipv6_test` (with their `_minimal_cubic` builds, the
   TCP features off), `netstack_udp_memory_test` (2: full UDP sockets leave memory to a

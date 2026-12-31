@@ -10,6 +10,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `next_deadline()` is "now" while short writes wait. `tcp_stream::send_marks().sent`
   moves when the turn ends. A program that writes and then computes without an await sends
   after that: `io::flush` is for it.
+- Added: `tcp_stream::changed()` and `tcp6_stream`'s, a wait until the stack has sent
+  something of a connection, heard from its peer or ended it, and `marks::held`: unsent
+  bytes that wait only for more to be written or for the turn's end. A log that follows its
+  answers waits for each connection by itself.
+Usage guide unchanged: only a log of answers on their way asks for it.
 - `tcp_stream`, `tcp_listener`, `tcp6_stream` and `tcp6_listener` moved, unchanged, from
   `stack.hpp` into `tcp_sockets.hpp`, which `stack.hpp` includes.
 Usage guide unchanged: the guide includes `stack.hpp`, which still gives them.
