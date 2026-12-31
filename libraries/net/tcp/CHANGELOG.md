@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: a fast retransmission of a short last segment took bytes with it that waited
+  unsent behind it. The peer's acknowledgment was then past what had been sent and was
+  refused, and both ends answered each other until the retransmission timeout. A
+  retransmission ends at SND.MAX.
+  Usage guide unchanged: no call is another.
 - Fixed: a window probe was counted as unanswered when its timer ran out, also when no
   segment could leave (no frame, or a device that refused it), so a live peer with a closed
   window could be reset without having been asked. A probe counts once it goes, and one

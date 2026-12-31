@@ -246,6 +246,42 @@ TEST_CASE("tcp: a lost segment is recovered by fast retransmit") {
   CHECK(h.c[1].stats().out_of_order > 0u);
 }
 
+TEST_CASE("tcp: a retransmission takes no bytes with it that were never sent") {
+  // A full segment and the short last one are lost, and Nagle's algorithm holds 200 bytes
+  // behind them. Resent with the short one they would draw an acknowledgment past SND.MAX,
+  // which is refused (RFC 9293 3.10.7.4), and both ends would answer each other until the
+  // retransmission timeout.
+  for (const bool selective : {false, true}) {
+    tcp::config cfg = test_config();
+#if VTR_TCP_SACK
+    cfg.sack = selective;
+#else
+    (void)selective;
+#endif
+    harness h(cfg, cfg);
+    h.connect();
+    h.w.drop_set = {1, 5};
+    const auto d = pattern(4500, 11);
+    const std::span all(d);
+    REQUIRE(h.c[0].write(all.first(4000)) == 4000u);
+    h.flush(0);
+    REQUIRE(h.c[0].write(all.subspan(4000, 300)) == 300u);
+    h.c[0].push();
+    h.flush(0);
+    REQUIRE(h.c[0].write(all.subspan(4300)) == 200u);
+    h.flush(0);
+    REQUIRE(h.w.sent_data == 5u); // the 200 are held
+    REQUIRE(h.run_until([&] { return h.c[0].unsent_or_unacked() == 0; }));
+    CHECK_EQ(h.w.dropped, 2u);
+    CHECK_EQ(h.c[0].stats().fast_retransmits, 1u);
+    CHECK_EQ(h.c[0].stats().challenge_acks, 0u);
+    CHECK_EQ(h.c[0].stats().timeouts, 0u);
+    std::vector<std::byte> g(d.size());
+    REQUIRE(h.c[1].read(g) == d.size());
+    CHECK(g == d);
+  }
+}
+
 TEST_CASE("tcp: random loss and reordering still deliver every byte in order") {
   // Even seeds with timestamps: PAWS must not take reordered segments (each carries a
   // TSval no older than the ones the receiver has acknowledged past) for old duplicates.

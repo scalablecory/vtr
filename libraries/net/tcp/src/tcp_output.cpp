@@ -234,18 +234,20 @@ std::optional<outgoing> connection::output_handshake(time::instant now) noexcept
 
 // The retransmission owed (retransmit_one_, cleared by next_output): in SACK recovery the
 // next lost hole, else the segment at SND.UNA, else a FIN sent and unacknowledged. Nothing
-// if none is due (the caller goes on to new data).
+// if none is due (the caller goes on to new data). It ends at SND.MAX: bytes that wait behind
+// it unsent would draw an acknowledgment that process_ack refuses as one of data never sent.
 std::optional<outgoing>
 connection::output_retransmission(seq end, [[maybe_unused]] time::instant now) noexcept {
+  const seq sent_end = snd_max_ < end ? snd_max_ : end;
 #if VTR_TCP_SACK
-  if (sack_on_ && in_recovery_ && snd_una_ < end) {
+  if (sack_on_ && in_recovery_ && snd_una_ < sent_end) {
     // The next lost hole (RFC 6675 NextSeg rule 1); without one, SND.UNA if this
     // recovery has not resent it yet (NewReno's rule, for the first loss and after a
     // partial ACK); otherwise nothing: the segment goes as new data, if any.
     auto [at, n] = next_hole(rxt_next_, now);
     if (n == 0 && !(snd_una_ < rxt_next_)) {
       at = snd_una_;
-      n = std::min(static_cast<std::uint32_t>(end - snd_una_), payload_max());
+      n = std::min(static_cast<std::uint32_t>(sent_end - snd_una_), payload_max());
     }
     if (n > 0) {
       auto o = make(flag::ack | flag::psh, at);
@@ -268,9 +270,9 @@ connection::output_retransmission(seq end, [[maybe_unused]] time::instant now) n
     }
   } else
 #endif
-      if (snd_una_ < end) {
+      if (snd_una_ < sent_end) {
     const auto n =
-        std::min<std::uint32_t>(static_cast<std::uint32_t>(end - snd_una_), payload_max());
+        std::min<std::uint32_t>(static_cast<std::uint32_t>(sent_end - snd_una_), payload_max());
     auto o = make(flag::ack | flag::psh, snd_una_);
     o.payload_offset = static_cast<std::size_t>(snd_una_ - data_seq_);
     o.payload_length = n;
