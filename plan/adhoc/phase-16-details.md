@@ -356,15 +356,19 @@ network driver to do exactly what is optimal for it. Your distinction between me
 data a ride on the same i/o. This is very interesting. Maybe this is the distinction between
 'write' and 'flush'."
 
-Claude's reading and proposals; the end without a flush is confirmed, the rest is not. They
-change decision 0027 (`write_option`: none, flush, flush_and_shutdown_write), so they need a
-record. The three levels, each by whom the bytes wait for:
+Against Claude's proposal that `write` closes a packet through all layers: "Write allows it to
+go to the next layer. That is all."
 
-| Level | Waits for | What happens |
-|---|---|---|
-| `more` | this caller | held until a unit is full, or until this caller goes on |
-| `write` (or `push`) | others with data ready | closed into a frame, record and packet all the way down; the packet shares the device's next batch |
-| `flush` | nobody | the same, and the device is notified at once; packets that are ready ride along |
+Claude's reading and proposals; the end without a flush and what `write` means are the
+owner's, the rest is not confirmed. They change decision 0027 (`write_option`: none, flush,
+flush_and_shutdown_write), so they need a record. The three levels, each by what it says to
+the layer that it is given to:
+
+| Level | Says |
+|---|---|
+| `more` | hold it if you like, I'm not done |
+| `write` | don't hold it, pass it to the next layer |
+| `flush` | get it to the wire now, through all layers |
 
 - **`flush` waits for nobody:** through every layer and the device's notification before
   anything else is done, and never put off for a batch. What a flush can't pass is the peer's
@@ -387,11 +391,12 @@ record. The three levels, each by whom the bytes wait for:
   to the driver with `more` while others may have some, and the driver notifies when no
   connection has packets ready or a batch is full: `write` ends there. The batch has a bound,
   so that a busy server doesn't hold the first packet for long.
-- **`write` goes through all layers,** where the owner's first list had it end at the next one.
-  Else TCP would hold what TLS was told to give away. "Only this layer" is left out until
-  somebody needs it.
-- Names: `more`, `flush`, and for the middle one `write` (the owner's) or `push` (TCP's word
-  for the same); `close()` exists and ends both directions.
+- **`write` ends at the next layer** (the owner). With which level a layer passes the bytes on
+  is that layer's own choice, and it uses `more` only when it knows that more is coming. So
+  when HTTP/2 has run dry and writes, TLS seals a record and, holding nothing else, writes to
+  TCP, which makes a packet and gives it to the driver. Nothing stays behind, and no level
+  has to promise it.
+- Names: `more`, `write`, `flush`; `close()` exists and ends both directions.
 - The simulated stream reports one with a single caller that is destroyed, or idle, while it
   holds promised bytes.
 
