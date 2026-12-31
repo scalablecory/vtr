@@ -98,6 +98,44 @@ class Test(unittest.TestCase):
         self.assertEqual(share_cell.limits_text([none(75, 'the tool was busy')]), '')
         self.assertTrue(share_cell.text_of([load(25, 25, 20, 9), *loads[1:]]).startswith('open: '))
 
+    def test_a_tool_that_was_the_limit_is_named_with_its_threads_and_its_rate(self):
+        # As load/shares.cpp writes them, of a machine with 8 cores and of one with 1.
+        said = (
+            '  as many requests as are answered, 734,158 a second: 58 % of 8 processors\n'
+            '  as many requests as are answered, 812,345 a second: 66 % of 8 processors\n'
+            '  900,001 requests a second: 61.0 %\n'
+            'load: the server does not stay at 75 %. The most was 66.8 % of 8 processors, core 3 '
+            "at 71.2 %, the load tool at 90.1 %, Windows' processor 5 at 60.0 % for devices. The "
+            "tool's own threads were busy for 91 % of the time, and one of them for 97 %: give it "
+            'more --threads, or processors that the server does not use\n')
+        loads = [load(25, 25, 1), load(50, 50, 1), none(75, share_cell.TOOL_BUSY)]
+        share_cell.name_the_tool(loads, 6, said)
+        why = share_cell.text_of(loads)
+        self.assertEqual(why, (
+            '2 of 3: not reached: 75 %, the load tool was the limit with 6 threads, busy for 91 % '
+            'of the time, and one of them for 97 %, at 812,345 requests a second; the server was '
+            'at 66.8 % of 8 processors at most'))
+        self.assertEqual(share_cell.word_of(why), '2 of 3')
+        self.assertIn(share_cell.suite_page.TOOL_LIMIT, share_cell.suite_page.NOT_THE_SERVERS)
+        one = ('  as many requests as are answered, 38,134 a second: 67 % of 1 processor\n'
+               'load: the server does not stay at 75 %. The most was 66.8 % of 1 processor. The '
+               "tool's own threads were busy for 79 % of the time: give it more --threads\n")
+        loads = [none(75, share_cell.TOOL_BUSY)]
+        share_cell.name_the_tool(loads, 1, one)
+        self.assertIn('with 1 thread, busy for 79 % of the time, at 38,134 requests a second; the '
+                      'server was at 66.8 % of 1 processor at most', loads[0]['missing'])
+
+    def test_a_busy_tool_that_said_no_numbers_and_every_other_reason_stay_faults(self):
+        rate = '  as many requests as are answered, 5,000 a second: 20 % of 1 processor\n'
+        why = ('load: the server does not stay at %d %%. The most was 20.0 %% of 1 processor. The '
+               "tool's own threads were busy for 90 %% of the time: give it more --threads\n")
+        for reason, said in ((share_cell.TOOL_BUSY, rate), (share_cell.TOOL_BUSY, why % 75),
+                             (share_cell.TOOL_BUSY, rate + why % 50),
+                             ('it was held up, and is not full', rate + why % 75), ('', '')):
+            loads = [none(75, reason)]
+            share_cell.name_the_tool(loads, 4, said)
+            self.assertEqual(loads[0]['missing'], reason)
+
     def test_a_reason_without_a_word_is_a_fault(self):
         for why in ('75 % was asked for and 92.4 % measured',
                     '3 of 80 requests never had an answer', 'not reached: 75 %', 'opened no page'):
