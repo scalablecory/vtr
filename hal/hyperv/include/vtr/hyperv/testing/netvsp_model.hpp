@@ -115,6 +115,15 @@ public:
   [[nodiscard]] std::size_t sections_lent() const { return lent_count_; }
   [[nodiscard]] std::size_t sections() const { return sections_.size(); }
   [[nodiscard]] std::size_t sends_held() const { return held_.size(); }
+  // Whether a part of `memory` is of a packet that the guest sent and that is not completed.
+  [[nodiscard]] bool reads(std::span<const std::byte> memory) const {
+    return std::ranges::any_of(held_, [memory](const send_type& each) {
+      return std::ranges::any_of(each.memory, [memory](const part& piece) {
+        return std::less<>{}(piece.from, memory.data() + memory.size()) &&
+               std::less<>{}(memory.data(), piece.from + piece.bytes);
+      });
+    });
+  }
   host_channel* channel(std::uint32_t number = 0) {
     if (number == 0)
       return host_->channel_of(device);

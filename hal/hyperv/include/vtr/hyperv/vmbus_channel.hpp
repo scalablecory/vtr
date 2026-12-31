@@ -109,6 +109,10 @@ public:
         *ex_, [this, bytes]() noexcept { return request_space(bytes); }, deadline, token);
   }
 
+  // Whether the host has put something in the ring that was not read. For whoever has the channel,
+  // or had it last, until it is closed.
+  [[nodiscard]] bool unread() noexcept { return in_->readable(); }
+
   // Whether the hypervisor refused a signal and the host has had none since: it may sleep on what
   // it would find in the rings. try_send and try_receive signal again, and so does signal_again():
   // true when nothing is owed any more. Between two tries the caller lets time pass.

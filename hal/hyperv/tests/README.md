@@ -67,8 +67,8 @@ OpenVMM:
   does not; the answer in time, late, to another question, a failure or missing; no room
   for it in the ring; and the timer gone after a stop, an end or a destroyed device.
 
-The same port with several channels (decision 0292), which no driver uses yet. A guest by
-hand (`hand_guest.hpp`) shows that the model does what a driver's tests will rest on:
+The same port with several channels (decision 0292). A guest by hand (`hand_guest.hpp`)
+shows that the model does what the driver's tests rest on:
 
 - `hyperv_switch_spread_test`: how the switch spreads frames, without a host
   (`switch_spread.hpp`): Microsoft's published values of the hash, over IPv4 and IPv6;
@@ -86,7 +86,26 @@ hand (`hand_guest.hpp`) shows that the model does what a driver's tests will res
   the receive buffer shared or divided; one channel or the whole adapter taken away; the
   further ones given up without a wait, to a host with and without room for the messages,
   and to one that has forgotten the guest; the newest offer of a channel found; the next
-  guest after a close or a leave of the bus; and each thing that a guest must not do, as a violation.
+  guest after a close or a leave of the bus; and each thing that a guest must not do, as a
+  violation.
+
+The driver with a channel for each core on that port (`lanes_fixture.hpp`). One thread
+plays all the cores, so nothing here shows what two of them do at the same moment. The
+fixture reports memory that goes back while the host has it, while a core has the lane, or
+on another core than its pool's, and a change of a lane without its ring to the other
+core:
+
+- `hyperv_netvsc_lanes_test`: the packet-device contract on a further lane; the core of
+  each table entry and the channel of each core; and the start, wait by wait: a core that
+  comes late or stays out; hosts that cannot spread, refuse, give fewer, promise more, are
+  late, or say nothing to one question, after which the next start asks none; a channel
+  without memory, refused or withdrawn; a start canceled at each moment.
+- `hyperv_netvsc_lanes_end_test`: the end, step by step: a core that computes, or
+  never looked; a canceled stop; frames under way, completed late or never; a
+  host that sends without a pause; one channel withdrawn or broken, all withdrawn, the bus
+  left; and memory that the host keeps, of a further channel or of the first.
+- `hyperv_netvsc_lanes_random_test`: random machines with one to eight channels, 24 kinds
+  of fault, cores that stand still and ends at any moment, through four lives each.
 
 StorVSC, on a SCSI controller with disks (`storvsp_model.hpp`) of that host, which checks
 every packet, reads and writes the guest's memory when it carries a command out, and
@@ -117,7 +136,8 @@ any moment), `hyperv_netvsc_fuzz` and `hyperv_storvsc_fuzz` (the message parsers
 driver on a port that says anything at any time; StorVSC's also swaps disks, and checks
 that no flush answers for writes to another). On 2026-12-22, two minutes each and two and
 a half for the last: 16.5 million, 34.2 million, 179 thousand and 682 thousand runs, no
-finding.
+finding. `hyperv_lanes_fuzz` (the driver with three channels and three cores, one of which
+may stand still, on such a port): one minute on 2026-12-31, 38,865 runs, no finding.
 
 Booted on QEMU/KVM (`platforms/x86_64-uefi/hyperv.cmake`):
 

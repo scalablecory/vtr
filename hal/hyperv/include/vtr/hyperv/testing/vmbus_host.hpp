@@ -381,6 +381,9 @@ public:
   vtr::lease take_of(std::uint32_t of, std::size_t pages) { return take_block(pages, of); }
   int out = 0;            // leases not released
   std::uint32_t core = 0; // the core that runs now
+  // Whether a device still reads memory that no GPADL names, as what a packet points to. It may
+  // not be released either.
+  std::function<bool(std::span<const std::byte>)> read_by_device = {};
   // Core `by` may look at this memory until done(by).
   void in_use(std::uint32_t by, std::span<const std::byte> memory) {
     used_.emplace_back(by, memory);

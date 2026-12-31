@@ -134,7 +134,10 @@ the measurements said of it):
   of this. The driver becomes a template of its set of lanes, with `netvsc` as the name of
   the form for one; each form is an object file of its own. A pointer or an `if` in
   today's class is ruled out, for it would add a field. The check is +0 bytes on
-  `kvm-x86_64-1core` and on `hello_web` for Hyper-V.
+  `kvm-x86_64-1core` and on `hello_web` for Hyper-V. As built, `netvsc_lanes` is a class
+  on top of `netvsc`, and the start and the end are one body for both, a template. The
+  order of the closes (item 14) is a call of `netvsc_lanes`' and no rule of the bus, which
+  would have cost each image with the bus some 200 bytes.
 
 **Which frames go where**
 
@@ -200,7 +203,7 @@ the measurements said of it):
 | core 0, start | key and table | 10 s | refused: the channels stay, for sending; core 0 passes on what it receives. Silent: as above |
 | core 0, end | core k to end its lane | no limit; a line after 5 s | a core that computes has the rings, so nobody may have the memory. There is no network meanwhile |
 | core k, end | its ring to be empty, "sent" for its frames | 1 s for all | detaches; the bus holds the rings, and the lane its frames, until the host lets go |
-| core 0, end | the closes of the further channels | 10 s for all | the bus keeps what is not back, and the next starts ask for one channel until it is. The first channel's or the receive buffer: no network any more, as today |
+| core 0, end | the closes of the further channels | 11 s for all | the bus keeps what is not back, and the next starts ask for one channel until it is. The first channel's or the receive buffer: no network any more, as today |
 | core k, its own end | its lane's memory | 1 s after the adapter's end | core 0 leaves the bus, so that the host forgets all; if that fails, a panic |
 
 **The seam for the flush levels** (`plan/adhoc/phase-16-details.md`, "Writes in the
@@ -254,7 +257,7 @@ here tests any of it but the interrupts (`hyperv_vmbus_smp_demo`).
 | 2. Toeplitz and the table in `netstack` | Microsoft's published values; beside a plain bit-by-bit one; fuzz | | not above SipHash's time |
 | 3. `netvsc` into adapter and lane, a move | today's tests, unchanged | | +0 bytes on one core |
 | 4. The simulated host with N channels: refuses, gives fewer, late or never, ignores the table, no UDP kinds, takes one away | each as a case with its fault planted | | |
-| 5. The driver with N lanes on that host | the packet contract on each lane; each row of the waits; random machines with "no memory back while the host may write" | | |
+| 5. The driver with N lanes on that host | the packet contract on a further lane; each row of the waits; random machines with "no memory back while the host may write" | | |
 | 6. SynIC on each core, `core_card` with lanes, fewer channels than cores; ports for what a core opens, which have their first user here | `with_cores`, 2, 3, 4 and 8 cores and 1 to 8 channels, no more than cores: every frame once and in order; the adapter taken away; ThreadSanitizer on the hand-over | the ferry on 4 and 8 | the counts below |
 | 7. A faster way for item 9 | | | falls away: the host spreads UDP by its ports |
 | 8. The signal once a pass, with the flush levels | signals counted in the model | exits for each packet | P50 of one connection not above today's |

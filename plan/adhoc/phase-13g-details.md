@@ -8,7 +8,8 @@ The whole text of open items that are too long for
 For step 5 of decision 0292 (the driver with a channel for each core), written before its
 code. A fresh reader found 16 faults in the first form by reading and 8 in the second
 (N1 to N8); this is the third, and "What the reader changed" says where each went. The
-driver can be written from it. Nothing here is built.
+driver is written from it (`netvsc_lanes.hpp`). R2, the notes on S0, on the size of the
+receive buffer, on the key and on a core's own end are for step 6, which is not built.
 
 **Who takes part.** *A*: the adapter's coroutine, on core 0, with the bus. *H*: the host.
 *Lane k*: channel k, its rings, slots and counts; *core k* has it while it is attached.
@@ -88,7 +89,7 @@ Each row is one wait of A's. "Alone" is a start as today's, with one channel.
 | S1. Today's steps to the offloads, 10 s each | as today | as today | as today | as today | as today | none yet | as today |
 | S2. What the switch can spread, 10 s | alone | alone, counted | start fails, the next is alone | the start is over; the bus had its channel closed | start fails | none yet | end from E1 |
 | S3. The request for channels, 10 s | alone | more than asked: as many as asked. None: alone | start fails, the next is alone | as S2; if the host does not withdraw the offers, their serial is old | start fails | none yet | end |
-| S4. The offers, 1 s for all | - | a number not asked for: ignored, counted. A number twice: the newest that is not rescinded | goes on with those that came; none: alone | stays unopened until the adapter ends | start fails | as one that never came | end |
+| S4. The offers, 1 s for all | - | a number not asked for: never looked at. A number twice: the newest that is not rescinded | goes on with those that came; none: alone | stays unopened until the adapter ends | start fails | as one that never came | end |
 | S5. Ring memory, no wait | no page: that lane is left out | - | - | - | - | - | - |
 | S6. OPEN of channel k, 10 s | left out | as today (the bus) | start fails, the next is alone; its rings stay with the bus | the bus answers a late yes with a CLOSE | start fails | left out, whether its own OPEN had its answer or not: no lane is "open" yet | end |
 | S7. Key and table, 10 s | with UDP's kinds: once more without them. Again: see below | as refused | start fails, the next is alone | as S2 | start fails | start fails | end |
@@ -150,7 +151,7 @@ that failure (`farewell`) and says what it can, as today (N8).
 | E4. Each further lane "detached". Core k reads, completes and waits for "sent" for 1 s together, or not at all when its channel has ended or failed; then it detaches whatever is left | each core | none; a line after 5 s | see below | detaches at once | detaches at once | done |
 | E5. HALT | the completion of its packet | 1 s | goes on | - | goes on | left out |
 | E6. Revoke, only if no lane owes the host a part of the buffer | nothing | - | - | left out | left out | left out |
-| E7. CLOSE of the further channels, begun together, and their memory | the bus | 10 s for all, 1 s more after a rescind | the bus keeps that lane's memory; goes on | - | the bus has it | done |
+| E7. CLOSE of the further channels, begun together, and their memory | the bus | 11 s for all: 10, and the 1 that a rescind adds | the bus keeps that lane's memory; goes on | - | the bus has it | done |
 | E8. CLOSE of channel 0 | the bus | 10 s | "lost" if the offer still stands, as today | - | as today | done |
 | E9. The receive buffer | the bus | 10 s; none if E8 had no answer | as E8 | - | - | done |
 | E10. "returned" to each lane whose memory is back or that has no frame under way, "none" to one that never attached | no answer here; S0, or the core's own end, waits for "none" | - | a lane with a frame whose memory the host still has stays "detached", and R5 looks again | - | - | done |
@@ -175,9 +176,9 @@ that failure (`farewell`) and says what it can, as today (N8).
     one when a late yes comes.
 - **A CLOSE that is due from an earlier connection** holds nobody up: the bus has
   forgotten that offer, posts nothing about it, and the call says that all is posted.
-- **"Begun together":** A makes the tasks of all closes before E1, so a lack of memory for
-  their frames comes while nothing has begun, and starts all before it waits for one. One
-  after another, 7 silent lanes would take 70 s.
+- **"Begun together":** A gives all the channels up (`vmbus::give_up`), which takes no
+  task and no memory, and waits once until the bus holds none of them. One after another,
+  7 silent lanes would take 70 s.
 - **"Lost"** is only for the rings of channel 0 or the receive buffer, unanswered on an
   offer that still stands. `kept_adapter` then gives up for good, as today. A further
   lane's memory never leads there.
@@ -188,9 +189,9 @@ that failure (`farewell`) and says what it can, as today (N8).
 - **A stop that is canceled:** the states only go forward, and the next stop goes on from
   E2. `netvsc::stop` returns at once today for a "lost" adapter while the bus holds
   anything; that short way is allowed only after E4.
-- **A second stop** while one runs finds "stopping" and gets nothing. A task that waits to
-  receive is told `closed` by its own core, in "ending".
-- **The sum at worst:** 1 + 1 + 1 + 10 + 10 + 10 s with a silent host, and the time that a
+- **A second stop** while one runs is not allowed, as today: the adapter's one coroutine
+  calls it. A task that waits to receive is told `closed` by its own core, in "ending".
+- **The sum at worst:** 1 + 1 + 1 + 11 + 10 + 10 s with a silent host, and the time that a
   core computes. Today: 3 times 1 s and 2 times 10 s.
 
 ### What nobody can see

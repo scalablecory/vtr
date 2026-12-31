@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0
 
+- `netvsc_lanes`: a network adapter with a channel for each core (decision 0292), on
+  Hyper-V hosts that spread what they receive. Each other core has a `netvsc_further`, an
+  `io::packet_device` of its own. New hazard: "A core that computes holds up the end of an
+  adapter with several channels". `netvsc` is unchanged; its start and stop are templates
+  that both share. No image uses it yet.
+Usage guide unchanged: a machine's network does not use it yet.
+- `vmbus_channel::unread()`: whether the host left something in the ring.
+Usage guide unchanged: for the driver with several channels.
 - The bus has calls for a driver with several channels: `find_further`, `give_up`,
   `post_further_closes` (before the first channel is given up, whose CLOSE ends the whole
   device for a host) and `holds`. A program without such a driver links none of them.
@@ -14,7 +22,8 @@ Usage guide unchanged: a program closes its devices as before.
   or keep offering it. RNDIS answers can come late or twice, by the message or its object.
   A `host_device` can leave messages about its own channel unanswered (`mute`).
   `guest_memory` reports memory released while a core has it, and a frame released on
-  another core than its pool's. The driver still uses one channel.
+  another core than its pool's, or while a frame in it is on its way. `netvsc` still uses
+  one channel.
 Usage guide unchanged: only tests see it.
 - `netvsc_lane.hpp`: the frames of a network adapter's channel are a class of their own,
   `netvsc_lane`, on which `netvsc` is built. `netvsc` does what it did.
