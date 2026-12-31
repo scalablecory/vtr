@@ -111,9 +111,8 @@ runner is written so as not to be one way more.
 
 ## What the installed runner cannot do
 
-On this PC (Windows build 26300) the runner installed on 2026-12-22 is an earlier one,
-whose sha256 begins 4971ee14: it has `vtr-test` alone. What follows was seen with that
-one.
+On this PC (Windows build 26300) the runners of this directory are installed since
+2026-12-30. What follows was seen with the one before them, which had `vtr-test` alone.
 
 - **The first text after a reset** is lost, until the runner has found the pipe again. In
   a run with five resets each boot after one lacked its beginning: three lines at best,
@@ -162,6 +161,29 @@ vtr-databases` ask the same and start no VM.
 
 `tools/hyperv/install_line.py --remove` prints the line that takes all three tasks and
 folders away, results included, and a VM or a recording that a cut-off run left.
+
+**A task that an administrator may not delete.** The scheduler looks at the rights of a
+task's file, `C:\Windows\System32\Tasks\vtr\NAME`. The first installation over an older
+one (2026-12-30) failed with `NOT deleted: the task \vtr\hyperv-runner (Access is
+denied)`: the old file let the user read it and nobody else, not even the administrators
+whom it belonged to. `install.ps1` now gives administrators the rights to the files of our
+three tasks before it deletes them. That part has run against a fake scheduler alone; what
+helped that day was the same change by hand. If the message comes again, in a PowerShell
+window that runs as administrator, for the task that it names:
+
+```powershell
+icacls C:\Windows\System32\Tasks\vtr\hyperv-runner /grant '*S-1-5-32-544:F'
+schtasks /delete /tn \vtr\hyperv-runner /f
+```
+
+Then paste the line once more. When `icacls` is refused too, the file belongs to somebody
+else: find out who made it before you go on.
+
+A look before an installation compares more than the sha256 of the new files. For each of
+our three tasks that is there already it looks who owns the task's file, and whether
+administrators have the full right to it (`cmd /c dir /q` and `icacls` with the path
+alone, both as administrator). Without that right an installer from before this
+change fails at its first step.
 
 An installation from before 2026-12-30 read its requests from a folder of the user's,
 which nothing reads any more and which can be deleted.
