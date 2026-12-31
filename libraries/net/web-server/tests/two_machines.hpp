@@ -121,10 +121,9 @@ struct pair {
 
   // `serve` goes on until `stop`, on the server's machine; `ask` runs on the client's when
   // both have addresses, and everything ends after it.
-  template <class Serve, class Ask>
-  void run(Serve serve, Ask ask) {
+  void run(task<void> serve, task<void> ask) {
     at_server.other = &client;
-    net::run(server, [&](machine&) { return play(*this, serve, ask); });
+    net::run(server, [&](machine&) { return play(*this, std::move(serve), std::move(ask)); });
     at_server.other = nullptr;
   }
   // Until everything that is under way on the cable has come, and each delayed acknowledgment.
@@ -142,32 +141,31 @@ struct pair {
   io::cancel_source stop;
 
 private:
-  template <class Serve, class Ask>
-  static task<void> play(pair& on, Serve serve, Ask ask) {
-    on.server.loop().spawn(serve(on));
+  static task<void> play(pair& on, task<void> serve, task<void> ask) {
+    on.server.loop().spawn(std::move(serve));
     (void)co_await on.server.loop().sleep_for(time::seconds(15));
     ++on.office.dhcp.next.value; // which offers the same address until told of another
     on.client.start();
     (void)co_await on.server.loop().sleep_for(time::seconds(15));
-    bool over = false;
-    on.client.loop().spawn(ask_then_say(on, ask, over));
-    while (!over)
+    on.client.loop().spawn(ask_then_say(on, std::move(ask)));
+    while (!on.asked_)
       (void)co_await on.server.loop().sleep_for(time::milliseconds(100));
     on.stop.request_cancel();
     on.client.leave();
     while (!on.client.has_left())
       (void)co_await on.server.loop().sleep_for(time::milliseconds(100));
   }
-  template <class Ask>
-  static task<void> ask_then_say(pair& on, Ask ask, bool& over) {
+  static task<void> ask_then_say(pair& on, task<void> ask) {
     try {
-      co_await ask(on);
+      co_await std::move(ask);
     } catch (const std::exception& thrown) {
       std::printf("the client threw: %s\n", thrown.what());
       CHECK(false);
     }
-    over = true;
+    on.asked_ = true;
   }
+
+  bool asked_ = false; // `ask` has ended
 };
 
 } // namespace two_machines

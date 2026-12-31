@@ -61,6 +61,7 @@ struct world : pair {
   shop at{.loop = &server.loop()};
   std::string fingerprint;      // of the server's certificate
   std::vector<std::byte> heard; // by the client, without TLS
+  bool guest_left = false;      // the client over HTTP/3 has ended
 };
 
 task<void> serves(world& on) {
@@ -288,9 +289,9 @@ task<void> gets(world& on, noted_stream& way, buffer_pool& buffers, std::string_
   }
 }
 task<void> stays(world& on, lamp_house::quic_guest_over<net::udp6_socket>& guest,
-                 net::udp6_socket& socket, io::cancel_token stop, bool& ended) {
+                 net::udp6_socket& socket, io::cancel_token stop) {
   co_await guest.run_at(socket, on.client.loop(), {on.server_address(), 443}, stop);
-  ended = true;
+  on.guest_left = true;
 }
 // Takes one connection and reads until its end.
 task<void> listens(pair& on) {
@@ -308,68 +309,68 @@ task<void> listens(pair& on) {
 
 // Every case has asked for one small answer before what it counts, so that the handshake and what
 // a connection says once are over.
+task<void> asks_h2(world& here, std::string_view path, std::size_t count, std::size_t size,
+                   counted& out) {
+  h2_guest one(here);
+  co_await one.connect();
+  CHECK_EQ(co_await one.ask("/small", 1, small_size), 1u);
+  co_await here.settle();
+  here.forget();
+  here.heard.clear();
+  here.at.opens = here.server.loop().now() + 1_s;
+  if (path == "/later") // half a second before, the requests are acknowledged
+    here.client.loop().spawn(forgets_at(here, here.at.opens - 500_ms));
+  CHECK_EQ(co_await one.ask(path, count, size), count);
+  co_await here.settle();
+  out = count_of(here.at_server.sent, h2_frames(here.heard), path);
+  co_await one.close();
+}
 counted asked_over_h2(std::string_view path, std::size_t count, std::size_t size) {
   world here;
   counted out;
-  here.run([&](pair&) { return serves(here); },
-           [&](pair&) -> task<void> {
-             h2_guest one(here);
-             co_await one.connect();
-             CHECK_EQ(co_await one.ask("/small", 1, small_size), 1u);
-             co_await here.settle();
-             here.forget();
-             here.heard.clear();
-             here.at.opens = here.server.loop().now() + 1_s;
-             if (path == "/later") // half a second before, the requests are acknowledged
-               here.client.loop().spawn(forgets_at(here, here.at.opens - 500_ms));
-             CHECK_EQ(co_await one.ask(path, count, size), count);
-             co_await here.settle();
-             out = count_of(here.at_server.sent, h2_frames(here.heard), path);
-             co_await one.close();
-           });
+  here.run(serves(here), asks_h2(here, path, count, size, out));
   return out;
+}
+task<void> asks_h1(world& here, std::string_view path, std::size_t size, counted& out) {
+  noted_stream way = co_await connects(here, "http/1.1");
+  paged_buffer_pool<> buffers(32768);
+  co_await gets(here, way, buffers, "/small", small_size);
+  co_await here.settle();
+  here.forget();
+  here.heard.clear();
+  co_await gets(here, way, buffers, path, size);
+  co_await here.settle();
+  out = count_of(here.at_server.sent, 0, path);
 }
 counted asked_over_h1(std::string_view path, std::size_t size) {
   world here;
   counted out;
-  here.run([&](pair&) { return serves(here); },
-           [&](pair&) -> task<void> {
-             noted_stream way = co_await connects(here, "http/1.1");
-             paged_buffer_pool<> buffers(32768);
-             co_await gets(here, way, buffers, "/small", small_size);
-             co_await here.settle();
-             here.forget();
-             here.heard.clear();
-             co_await gets(here, way, buffers, path, size);
-             co_await here.settle();
-             out = count_of(here.at_server.sent, 0, path);
-           });
+  here.run(serves(here), asks_h1(here, path, size, out));
   return out;
+}
+task<void> asks_h3(world& here, counted& out) {
+  lamp_house::quic_crowd in{{}};
+  lamp_house::quic_guest_over<net::udp6_socket> guest(in);
+  auto socket = here.client.tcp_ip().udp6_bind(0);
+  io::cancel_source enough;
+  guest.ask();
+  here.client.loop().spawn(stays(here, guest, socket, enough.token()));
+  co_await here.settle();
+  here.forget();
+  guest.ask();
+  co_await here.settle();
+  CHECK_EQ(guest.answered(), 2u);
+  const sent_notes& sent = here.at_server.sent;
+  out.now = {0, 0, sent.datagrams.size(), sent.told};
+  print("h3", out.now, sent);
+  enough.request_cancel();
+  while (!here.guest_left)
+    co_await here.settle();
 }
 counted asked_over_h3() {
   world here;
   counted out;
-  here.run([&](pair&) { return serves(here); },
-           [&](pair&) -> task<void> {
-             lamp_house::quic_crowd in{{}};
-             lamp_house::quic_guest_over<net::udp6_socket> guest(in);
-             auto socket = here.client.tcp_ip().udp6_bind(0);
-             io::cancel_source enough;
-             bool ended = false;
-             guest.ask();
-             here.client.loop().spawn(stays(here, guest, socket, enough.token(), ended));
-             co_await here.settle();
-             here.forget();
-             guest.ask();
-             co_await here.settle();
-             CHECK_EQ(guest.answered(), 2u);
-             const sent_notes& sent = here.at_server.sent;
-             out.now = {0, 0, sent.datagrams.size(), sent.told};
-             print("h3", out.now, sent);
-             enough.request_cancel();
-             while (!ended)
-               co_await here.settle();
-           });
+  here.run(serves(here), asks_h3(here, out));
   return out;
 }
 
@@ -389,37 +390,37 @@ task<void> writes(Stream& to, std::size_t count, io::write_option how) {
     CHECK_EQ(wrote.status.value_or(0), 100u);
   }
 }
+task<void> writes_tcp(world& here, std::size_t count, io::write_option how, counted& out) {
+  auto way = co_await here.client.connect({here.server_address(), 443});
+  REQUIRE(way.has_value());
+  co_await here.settle();
+  here.forget();
+  co_await writes(*way, count, how);
+  co_await here.settle();
+  const sent_notes& sent = here.at_client.sent;
+  out = {{0, 0, sent.segments.size(), sent.told}, sent.bytes.size()};
+  print("tcp", out.now, sent);
+}
 counted wrote_to_tcp(std::size_t count, io::write_option how) {
   world here;
   counted out;
-  here.run([&](pair&) { return listens(here); },
-           [&](pair&) -> task<void> {
-             auto way = co_await here.client.connect({here.server_address(), 443});
-             REQUIRE(way.has_value());
-             co_await here.settle();
-             here.forget();
-             co_await writes(*way, count, how);
-             co_await here.settle();
-             const sent_notes& sent = here.at_client.sent;
-             out = {{0, 0, sent.segments.size(), sent.told}, sent.bytes.size()};
-             print("tcp", out.now, sent);
-           });
+  here.run(listens(here), writes_tcp(here, count, how, out));
   CHECK_EQ(out.plain, count * 100);
   return out;
+}
+task<void> writes_tls(world& here, std::size_t count, io::write_option how, counted& out) {
+  noted_stream way = co_await connects(here, "http/1.1");
+  co_await here.settle();
+  here.forget();
+  co_await writes(way, count, how);
+  co_await here.settle();
+  out = count_of(here.at_client.sent, 0, "tls");
 }
 counted wrote_to_tls(std::size_t count, io::write_option how) {
   world here;
   counted out;
-  here.run([&](pair&) { return serves(here); },
-           [&](pair&) -> task<void> {
-             noted_stream way = co_await connects(here, "http/1.1");
-             co_await here.settle();
-             here.forget();
-             co_await writes(way, count, how);
-             co_await here.settle();
-             out = count_of(here.at_client.sent, 0, "tls");
-             CHECK_EQ(out.plain, count * 100);
-           });
+  here.run(serves(here), writes_tls(here, count, how, out));
+  CHECK_EQ(out.plain, count * 100);
   return out;
 }
 
