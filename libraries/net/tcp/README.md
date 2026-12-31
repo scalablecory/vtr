@@ -38,8 +38,10 @@ Compliance matrices (`research/protocols/compliance/`): `rfc9293.md`, `rfc2018.m
 ## Files
 
 - `include/vtr/tcp/tcp.hpp`: the whole interface: `seq`, `segment` and its header codec,
-  the `reno` and `cubic` congestion controllers, `config`, `state` and `connection`, with
-  the feature switches (`has_timestamps`, `has_sack`, ...).
+  the `reno` and `cubic` congestion controllers, `state` and `connection`, with the feature
+  switches (`has_timestamps`, `has_sack`, ...).
+- `include/vtr/tcp/detail/config.hpp`: `config`, a connection's options, which `tcp.hpp`
+  includes.
 - `include/vtr/tcp/detail/connection_stats.hpp`: `connection_stats`, a connection's
   counters, which `tcp.hpp` includes.
 - `include/vtr/tcp/detail/send_buffer.hpp`: `byte_ring` and `send_buffer`, the

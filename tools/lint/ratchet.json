@@ -437,7 +437,7 @@
   "libraries/net/quic/include/vtr/quic/transport_params.hpp": ["tp_id", "transport_parameters"],
   "libraries/net/quic/include/vtr/quic/types.hpp": ["cipher_suite", "connection_id", "role", "stream_kind", "transport_error"],
   "libraries/net/quic/include/vtr/quic/varint.hpp": ["reader", "writer"],
-  "libraries/net/tcp/include/vtr/tcp/tcp.hpp": ["config", "connection", "reno", "segment", "segment::sack_block", "state"],
+  "libraries/net/tcp/include/vtr/tcp/tcp.hpp": ["connection", "reno", "segment", "segment::sack_block", "state"],
   "libraries/net/udp/include/vtr/udp/udp.hpp": ["header", "parsed"],
   "libraries/platform/acpi/include/vtr/acpi/acpi.hpp": ["madt_info", "table_header"],
   "libraries/platform/gpio/include/vtr/gpio/edge.hpp": ["edge", "edge_event"],
