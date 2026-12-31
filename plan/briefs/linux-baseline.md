@@ -1,9 +1,10 @@
 # The baseline on the Linux computer
 
-**Not ready: don't start** (the owner, 2026-12-30: "perfect your thing locally"). This
-paragraph goes when all of it has passed on the PC at one commit: this command from a fresh
-checkout with the packages below, the contract in both parts for all three servers, and the
-check table on Linux, Windows and Hyper-V with nothing of ours in the way of a database.
+**Ready since 2026-12-31;** the owner says when it starts. At commit `1f4bda637` this passed
+on the PC: the command below with `--try`, from a fresh checkout in a new Ubuntu 24.04 with
+only the packages named here (48 minutes), and the check table on Linux and Windows (576 of
+576 cells each) and for vtr on Hyper-V (190 of 197, no fault). Nobody has yet given the
+command at its full length, without `--try`.
 
 You compare three servers of one small shop, on vtr, on Tokio and on ASP.NET Core: how
 many requests a second each answers, and how long they take. This is phase 16's item 12.

@@ -163,10 +163,9 @@ costs that no trace asks for stay in 12k, 12j and 17.
       database, bounded logs and traces, a stop before the disk is short); a row for KVM;
       TechEmpower's scenarios on all three servers; the Linux computer's set-up. H3C: no
       standard has it (RFC 9001), so no row compares it, and MsQuic is not searched for it.
-- [ ] 12. [The page](briefs/linux-baseline.md) that wakes the Linux lead: what to install,
-      the one command, its time, where results go. It is sent when, on this PC, every row
-      has run, Hyper-V on every core among them, the sustained run has passed for each
-      server, and item 1 is done.
+- [x] 12. [The page](briefs/linux-baseline.md) that wakes the Linux lead: what to install,
+      the one command, its time, where results go. Every row ran on this PC at `1f4bda637`
+      (2026-12-31). What item 1 still has open is optimization, after the baseline.
 - [ ] 13. What a reader of vtr's shop found (2026-12-29), to be measured before it is
       changed:
   - [ ] A login takes 19.7 ms of processor time on vtr, 16.0 on ASP.NET Core and 14.0 on

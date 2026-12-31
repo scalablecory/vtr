@@ -1097,19 +1097,20 @@ machine beside `vtr-test`, at its own address; those in WSL serve the Linux serv
    skip. The same day the machine carried a run of 67 minutes for servers on Windows
    without a fault, and a suite that was killed on `vtr-test` left nothing behind. The
    table of step 4 had 193 of its 197 cells ok, and the four others were shares, which
-   have the words of `share_cell.py` since. Open is a whole table of `suite_check.py` for
-   the servers on Windows on `vtr-databases`.
+   have the words of `share_cell.py` since. The whole tables on `vtr-databases` passed on
+   2026-12-31 at `1f4bda637`: 576 of 576 for the servers on Windows (41 minutes), and 190
+   of 197 for vtr on Hyper-V (16 minutes) without a fault. There 6 shares say what was
+   full, and one (75 % of one processor by HTTP/3, 69.2 % measured) moves too much to tell.
    `vtr-test` has no disk for the data, which lie in its memory: with 2 GB the whole table
    ended there with "No space left on device" once two servers had their databases in it
    (2026-12-30). It needs 4 GB and one server at a time; `vtr-databases` has a disk.
-6. After a whole check has passed on `vtr-databases`, the old path goes. Branch
-   `one-way-to-databases` has that ready and is merged only then: WSL's address, its two
-   fixed ports and the text on forwarding are gone, and every program refuses servers on
-   Windows without `--databases`. `suite_trace.py` and `suite_ends.py` take that option
-   too. `database.environment_for()` makes the environment of the programs that the suite
+6. The old path is gone (`bbc578bdb`, 2026-12-30): WSL's address, its two fixed ports and
+   the text on forwarding, and every program refuses servers on Windows without
+   `--databases`. `suite_trace.py` and `suite_ends.py` take that option too.
+   `database.environment_for()` makes the environment of the programs that the suite
    starts, and names to Windows what those there are to know. A folder of results with the
    databases in WSL and the servers on Windows gets its page from an older revision. The
-   whole check is this line, in a checkout of that branch, when it ends with 0:
+   whole check of this path is this line, when it ends with 0:
 
    ```sh
    benchmarks/suite/suite_check.py build/one-way --windows --databases vtr-databases &&
