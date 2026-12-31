@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- The host interrupts each processor for the network's frames only while it sleeps, on
+  both boards and on the simulated ones.
+Usage guide unchanged: a program sees no difference.
 - `platform::multicore<hv::board>` is made of `hv::lanes_board`: each processor sends and
   receives its own connections on a channel of its own (decision 0292), as far as the host
   gives them. It prints which has which, and with `tell_shares()` how many frames each

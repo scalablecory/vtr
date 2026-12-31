@@ -89,9 +89,11 @@ the board's, `loop()`, which turns the other with each of its polls. The end of 
 and that of the board turn the machine's alone, so nothing that sleeps on `loop()` goes on
 when its network is gone. A coroutine that the program started by itself and left is
 waited for and told of, as on every machine; one that waits for the host goes on when that
-answers, also at these ends. A program that also waits for `shutdown_requested` therefore
-ends that wait itself, with `exec::when_any` or the token of `exec::with_scope`:
-`spawn`ed, `net::run` waits for a wish that may never come.
+answers, also at these ends. The host interrupts a processor for the network's frames only
+while it sleeps: each loop asks its channels before each sleep, as `hyperv` says. A
+program that also waits for `shutdown_requested` therefore ends that wait itself, with
+`exec::when_any` or the token of `exec::with_scope`: `spawn`ed, `net::run` waits for a
+wish that may never come.
 
 `off()` does that by itself. Its first call begins to listen for the host's wish, on the
 machine's loop, until the machine leaves the bus; and it listens again each time the
@@ -181,6 +183,9 @@ another adapter with fewer or more, one that goes while processors join or end, 
 program after another, a host that is silent or keeps memory at the end, a processor that
 computes, a program that throws, and what the board prints. `hyperv_board_threads_test` (3
 cases): such programs with a thread for each processor, which ThreadSanitizer judges.
+`hyperv_board_sleep_test` (3 cases): the first processor and a further one are interrupted
+for their frames while they sleep and not while they are awake; and an end after the host
+finished in silence, while a processor computed.
 
 `hyperv_board_cores_test` (3 cases), four processors on the simulated host with its one
 channel: the network's contract on each, guests at each before and after another adapter,

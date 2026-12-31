@@ -79,7 +79,8 @@ using part_of = typename part_type_of<Board>::type;
 
 // See the top of this file. Its calls are those of net::many_core_board, and those of `Board`.
 // A board whose cores have more than a loop each names a type `core_part`: made on its core of this
-// board, the core's number and its loop, with a poll() that the loop makes.
+// board, the core's number and its loop, with a poll() that the loop makes. One with a
+// before_sleep() is asked before each sleep of the core, which goes on at once when it says no.
 template <class Board>
 class with_cores : public Board {
 public:
@@ -100,7 +101,12 @@ public:
       on_->turns_.let_others_run(core_);
       return part_.poll();
     }
-    void wait(time::instant deadline) noexcept { (void)on_->turns_.sleep(core_, deadline); }
+    void wait(time::instant deadline) noexcept {
+      if constexpr (requires { part_.before_sleep(); })
+        if (!part_.before_sleep())
+          return;
+      (void)on_->turns_.sleep(core_, deadline);
+    }
     // The core's queue of the card, on a board that has one for each (detail::spreading_board).
     [[nodiscard]] auto& lane() noexcept
       requires requires(detail::part_of<Board>& part) { part.lane(); }
