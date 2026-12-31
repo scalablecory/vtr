@@ -309,7 +309,8 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         5,000 to 12,000.
   - [x] Step 2: a card's hash and table in `netstack` (`receive_spread`).
   - [x] Step 3: `netvsc` in two parts, the adapter and `netvsc_lane`, a move.
-  - [ ] Step 4: the simulated host with several channels.
+  - [x] Step 4: the simulated host with several channels, and a guest by hand that shows
+        each of its faults.
   - [ ] Step 5: the driver with several lanes on it. A fresh reader looks at the start and
         the end before it is merged.
   - [ ] Step 6: a lane for each core in `net-config`, and ports for what a core opens.

@@ -227,8 +227,8 @@ largest packets")
 ## Steps
 
 Each is merged alone. What exists: `testing/vmbus_host.hpp` and
-`testing/netvsp_model.hpp`, a simulated host in one thread. It can offer a device with a
-channel number, but says itself that it models no request for channels.
+`testing/netvsp_model.hpp`, a simulated host in one thread, which since step 4 gives an
+adapter several channels and has the faults of that step.
 `net::testing::with_cores` runs a board's cores in turns by a seed, and
 `hyperv_board_cores_test` runs programs on both together. QEMU has no NetVSC, so no boot
 here tests any of it but the interrupts (`hyperv_vmbus_smp_demo`).
@@ -308,8 +308,9 @@ each.
    has the parts. A signal to the host by hypercall took 4,600 to 12,000 cycles.
 6. *Evenness,* 128 connections on 4 channels: the fullest had 1.06 and 1.09 of the mean.
 7. *Before the filter* came 13 packets, none of them a frame. Before the first table, all
-   came to the first channel. A new table took 8 to 15 ms, and after each the host sent a
-   new table for sending.
+   came to the first channel. The first table took 8 ms; each later one 15 ms, for the
+   probe then turned the hash off before it, a request of its own. For each request the
+   host sent a table for sending: all 0 for "off", its new one for "on".
 
 The adapter's end with 8 channels took 60 ms, and the machine started again after it.
 

@@ -66,6 +66,24 @@ OpenVMM:
   does not; the answer in time, late, to another question, a failure or missing; no room
   for it in the ring; and the timer gone after a stop, an end or a destroyed device.
 
+The same port with several channels (decision 0292), which no driver uses yet. A guest by
+hand (`hand_guest.hpp`) shows that the model does what a driver's tests will rest on:
+
+- `hyperv_switch_spread_test`: how the switch spreads frames, without a host
+  (`switch_spread.hpp`): Microsoft's published values of the hash, over IPv4 and IPv6;
+  tags and fragments; the kinds that the guest named; UDP by its ports, as asked, or
+  never; what the switch says that it can do, byte for byte as one real Hyper-V said it;
+  the table's entry obeyed, ignored, missed by one, or missed now and then; malformed
+  parameters.
+- `hyperv_netvsp_channels_test`: channels asked for and given, refused, too few, promised
+  and never offered, late, or never answered; an OPEN refused or not answered; everything
+  on the first channel before the table, and by the table after it; a table refused, not
+  answered or not obeyed; UDP by its ports though the host names no hash of it; the host's
+  own table for sending, after each of the guest's, twice, or at any time; frames sent and
+  completed on each channel; the receive buffer shared or divided; one channel or the
+  whole adapter taken away; the next guest after a close or a leave of the bus; and each
+  thing that a guest must not do, as a violation.
+
 StorVSC, on a SCSI controller with disks (`storvsp_model.hpp`) of that host, which checks
 every packet, reads and writes the guest's memory when it carries a command out, and
 records a violation if a command's data changed or was released before that:
@@ -121,8 +139,9 @@ Booted on QEMU/KVM (`platforms/x86_64-uefi/hyperv.cmake`):
 
 The mutations that the hosted tests kill are in `mutations.json` here, with
 `vmbus_mutations.json`, `netvsc_mutations.json`, `storvsc_mutations.json` and
-`time_sync_mutations.json` for the parts of those names, and `guest_mutations.json` for a
-program's machine, `kept_adapter` and the shutdown service (`tools/mutate.py --spec`).
+`time_sync_mutations.json` for the parts of those names, `netvsp_mutations.json` for the
+simulated switch port with several channels, and `guest_mutations.json` for a program's
+machine, `kept_adapter` and the shutdown service (`tools/mutate.py --spec`).
 
 The time service, on `time_sync_model.hpp`, which speaks either version of a reading and
 checks that each answer is one:

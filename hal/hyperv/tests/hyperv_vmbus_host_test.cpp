@@ -157,6 +157,23 @@ TEST_CASE("a late answer of the simulated host gives back only what was lent bef
   CHECK(f.host.holds(memory.pages[0].bytes, 1));
 }
 
+TEST_CASE("a device withdrawn while it waits to be offered again is not offered") {
+  model::host_device echo = model::echo_device();
+  bus_fixture f;
+  f.host.add(echo);
+  hyperv::vmbus_channel channel(f.ex);
+  CHECK_EQ(f.open(channel, f.offered()), ok);
+  f.host.rescind(echo);
+  f.host.add(echo); // the guest has not released the last one
+  f.host.rescind(echo);
+  CHECK_EQ(f.close(channel), ok);
+  f.pass(time::seconds(5));
+  CHECK(!f.bus->find_offer(model::echo_class).has_value());
+  f.host.add(echo);
+  f.pass(time::seconds(1));
+  CHECK(f.bus->find_offer(model::echo_class).has_value());
+}
+
 TEST_CASE("a late or doubled answer of the simulated host to an open opens no other channel") {
   // The offer is withdrawn before the answer, and its number belongs to the next one.
   model::host_device echo = model::echo_device();

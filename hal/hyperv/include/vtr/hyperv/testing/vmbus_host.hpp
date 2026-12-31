@@ -21,8 +21,10 @@
 // an unload ends every device at once, also one that was withdrawn and would still write
 // (`closes_after`), so that its answer leaves no late write behind; what the host had answered the
 // teardown of by then is the guest's from the unload on.
-// Does not model: monitor pages, subchannel requests, moving a channel to another processor,
-// protocol 6.0's optional features, the throttling of a guest that signals too much.
+// A device's further channels are `host_device`s of the same instance, which its model offers when
+// the guest asks it for them (netvsp_model.hpp): the bus knows no request for channels.
+// Does not model: monitor pages, moving a channel to another processor, protocol 6.0's optional
+// features, the throttling of a guest that signals too much.
 #pragma once
 
 #include "hypervisor_model.hpp"
@@ -94,8 +96,8 @@ struct host_device {
   std::function<void(vmbus_host&, host_channel&, const host_packet&)> on_packet;
   // on_space: the guest made the room a refused send waits for.
   std::function<void(vmbus_host&, host_channel&)> on_open, on_close, on_space;
-  bool refuse_open = false;
-  std::uint16_t subchannel = 0;
+  bool refuse_open = false, mute_open = false; // mute: the OPEN is never answered
+  std::uint16_t subchannel = 0;                // which channel of its instance; 0 is the first
 };
 
 // Memory the guest shares, as far as its messages have named the pages.

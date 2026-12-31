@@ -20,8 +20,9 @@ inline bool virtual_loop::poll() {
 
 inline void vmbus_host::rescind(host_device& device) {
   std::erase(devices_, &device);
+  std::erase(waiting_, &device);
   host_channel* const channel = channel_of(device);
-  if (channel == nullptr)
+  if (channel == nullptr || version == 0) // or all of them are being forgotten, unsaid
     return;
   channel->revoked = true;
   say_numbers(channel_message_type::rescind, {channel->relid});
@@ -259,6 +260,7 @@ inline void vmbus_host::contact(std::uint32_t connection, std::span<const std::b
 }
 
 inline void vmbus_host::forget() {
+  version = 0; // a device whose channel closes can tell that every one does
   for (auto& [relid, channel] : channels_)
     if (channel.open && channel.device->on_close)
       channel.device->on_close(*this, channel);
@@ -270,7 +272,6 @@ inline void vmbus_host::forget() {
   gpadls_.clear();
   dropped_gpadls_.clear();
   waiting_.clear();
-  version = 0;
   offered_ = false;
 }
 
@@ -437,6 +438,8 @@ inline void vmbus_host::open(std::span<const std::byte> payload) {
     violations.emplace_back("a malformed open");
     return;
   }
+  if (channel->device->mute_open)
+    return;
   const bool refused = channel->device->refuse_open;
   // The channel opens when the answer is sent, so a mute host never opened it.
   answer(channel_message_type::open,

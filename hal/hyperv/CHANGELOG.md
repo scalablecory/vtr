@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0
 
+- The simulated switch port (`testing::netvsp`) gives an adapter several channels and
+  spreads frames over them by the guest's table (`testing/switch_spread.hpp`), with hosts
+  that refuse, give fewer, are late or silent, do not obey the table, or take a channel
+  away. A `host_device` can leave its OPEN unanswered (`mute_open`). The driver still uses
+  one channel.
+Usage guide unchanged: only tests see it.
 - `netvsc_lane.hpp`: the frames of a network adapter's channel are a class of their own,
   `netvsc_lane`, on which `netvsc` is built. `netvsc` does what it did.
 Usage guide unchanged: a program uses `netvsc` as before.
