@@ -704,6 +704,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   for the number of clients, and a run asked of the lead repeats the record's settings.
 - What makes a program on several cores has a test that refuses each block of memory in
   turn, over a whole run from start to end.
+- A suspicion that one number would prove gets the smallest program that measures that
+  number, before tools are built around it.
 - Scratch files go in a subdirectory of the scratchpad named for your task, written by
   their literal path (the shell-edit hook refuses a `$VAR/...` redirect target). Stop
   only processes you started, by PID.
