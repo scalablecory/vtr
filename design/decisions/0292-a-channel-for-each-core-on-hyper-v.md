@@ -159,24 +159,31 @@ the measurements said of it):
 **The start**
 
 - **10.** The adapter starts when the network says how many cores there are, and once each
-  has its SynIC on and has told its processor's number. On one core it starts when it does
-  today.
+  has its SynIC on and has told its processor's number, or has failed. On one core it
+  starts when it does today. Every wait of the start and the end against every failure is
+  in `plan/adhoc/phase-13g-details.md`.
 - **11.** Then: today's steps up to the link's state; ask for the capabilities (version 5
   or later, two queues at least); ask for channels; wait for their offers; share rings and
-  open each, from core 0 and for core k's processor; core k attaches its lane; set the key
-  and table, with UDP's kinds and, if refused, without; last the packet filter, as today.
+  open each, from core 0 and for core k's processor; give the lanes to the cores, all at
+  once; set the key and table, with UDP's kinds and, if refused, without; last the packet
+  filter, as today. The key is one for the life of the cores' network: a connection that
+  outlives an adapter stays with its core.
 - **12.** No frame comes before the filter, and the cable is "out" until then. So no
   channel opens while traffic flows, and nothing is lost, doubled or reordered by it.
   Channels are never added to a running adapter: another number of cores is another start.
-- **13.** The receive buffer grows with the channels, 1 MiB for each, up to the 15 MiB
-  that older hosts take.
+- **13.** The receive buffer grows with the cores, 1 MiB for each, up to the 15 MiB that
+  older hosts take. It is shared before the channels are known. Without memory for it the
+  adapter starts with the size for one channel, and with one channel.
 
 **The end,** also when the adapter is taken away or fails:
 
 - **14.** Core 0 sets the filter to nothing and asks each core to end its lane. The core
-  refuses new frames, waits a second at most for "sent", gives back what it received,
-  detaches and says so. Core 0 then closes the other channels first and the first one last
-  **[L]**, and gets the memory back by the bus's rules (0201), each lane's by itself.
+  refuses new frames, has one second for reading, giving back and "sent" together,
+  detaches and says so. Only then does core 0 tell the host to halt. It closes the other
+  channels first and the first one last **[L]**, and gets the memory back by the bus's
+  rules (0201), each lane's by itself. The core releases its own frames, as its pool is
+  its own. The lanes end with each `run_on_every_core`, and no core destroys anything
+  before its lane has ended.
 - **15.** A lane that ends alone, by a rescind or a broken ring, ends the adapter for all,
   and the next one starts. To go on with fewer would move flows, whose order would break.
 - **16.** `ExitBootServices` and the reset need nothing new. The bus's first contact makes
@@ -186,13 +193,15 @@ the measurements said of it):
 
 | Who waits | For | At most | Afterwards |
 |---|---|---|---|
-| core 0, start | the cores' SynICs | until each has started | a core that failed ends the run, as today |
-| core 0, start | capabilities, the answer on channels | 10 s, as each answer | refused: one channel. Silent: the start fails, and is tried again |
+| core 0, start | the cores' SynICs, and their old lanes | until each has reported or failed; a line after 5 s | a core that failed ends the run, as today |
+| core 0, start | capabilities, the answer on channels | 10 s, as each answer | refused: one channel. Silent: the start fails, and the next ones ask for one channel, as long as the host makes the same offer |
 | core 0, start | the offers | 1 s | opens those that came; table and lanes are for these |
-| core 0, start | an OPEN | 10 s | refused: that lane is left out. Silent: the start fails |
-| core 0, start | key and table | 10 s | refused: closes the others, goes on with one |
+| core 0, start | an OPEN | 10 s | refused: that lane is left out. Silent: as above |
+| core 0, start | key and table | 10 s | refused: the channels stay, for sending; core 0 passes on what it receives. Silent: as above |
 | core 0, end | core k to end its lane | no limit; a line after 5 s | a core that computes has the rings, so nobody may have the memory. There is no network meanwhile |
-| core k, end | "sent" for its frames | 1 s | the bus holds rings and frames until the host lets go |
+| core k, end | its ring to be empty, "sent" for its frames | 1 s for all | detaches; the bus holds the rings, and the lane its frames, until the host lets go |
+| core 0, end | the closes of the further channels | 10 s for all | the bus keeps what is not back, and the next starts ask for one channel until it is. The first channel's or the receive buffer: no network any more, as today |
+| core k, its own end | its lane's memory | 1 s after the adapter's end | core 0 leaves the bus, so that the host forgets all; if that fails, a panic |
 
 **The seam for the flush levels** (`plan/adhoc/phase-16-details.md`, "Writes in the
 largest packets")
@@ -217,12 +226,18 @@ largest packets")
 - **Keep SipHash as the owner's rule.** The host cannot compute it, so three of four
   frames on 4 cores would come to the wrong core. Toeplitz is weaker: who finds two ports
   that meet can make more of them. That costs balance, never correctness, and the key is
-  new at each start.
+  new for each `run_on_every_core`.
 - **Deal connections to the core that has the fewest,** as on Linux and Windows. Here the
   hash says where the frames come, so each would be passed on for the connection's whole
   life.
 - **Move table entries when a core is full.** In OpenVMM each change restarts the queues
   **[O]**, and connections would have to move. Left until a number asks for it.
+- **An end that does not wait for a core that computes.** Core 0 closes the channel all
+  the same and parks the old lanes with all their memory until that core has looked; the
+  next start has lanes and memory of its own. It is safe, for one parked generation. It
+  costs two sets of lanes in the driver and, for 8 cores, some 14 MiB that are parked. It
+  helps only a core that computes for seconds at the moment when the adapter goes away,
+  and long computations are to give way anyway. So the end waits, and says for whom.
 
 ## Steps
 
