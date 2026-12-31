@@ -99,9 +99,9 @@ public:
     transmit_fn fn = nullptr;
     void* ctx = nullptr;
   };
-  // Puts `next` where attach() put the device's function, keeping the capabilities, and returns
-  // the one it replaces: a wrapper sees each frame that the stack sends (a TCP stream's sent mark
-  // has moved by then) and passes it on to that one. On the stack's core, after attach().
+  // For tests: puts `next` where attach() put the device's function, keeping the capabilities, and
+  // returns the one it replaces. So a probe sees each frame that the stack sends (a TCP stream's
+  // sent mark has moved by then), and passes it on or refuses it. On the stack's core, attached.
   transmitter swap_transmitter(transmitter next) noexcept {
     const transmitter was{transmit_, transmit_ctx_};
     transmit_ = next.fn;

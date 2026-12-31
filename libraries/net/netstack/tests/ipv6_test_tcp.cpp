@@ -169,6 +169,49 @@ TEST_CASE("netstack-ipv6: the short writes of one turn leave in one segment as i
 }
 
 namespace {
+struct change6 {
+  bool open = false;
+  std::optional<net::tcp_stream::marks> marks;
+};
+task<void> sees_changes6(const net::tcp6_stream& stream, std::vector<change6>& seen) {
+  bool open = true;
+  while (open) {
+    open = co_await stream.changed();
+    seen.push_back({open, stream.send_marks()});
+  }
+}
+task<void> writes_watched6(stream6_fixture& f, std::vector<change6>& seen) {
+  auto [ours, peer] = co_await f.connect();
+  (void)co_await f.n.ex.sleep_for(seconds(1));
+  f.n.ex.spawn(sees_changes6(ours, seen));
+  (void)co_await f.n.ex.sleep_for(seconds(1));
+  lease some = f.buffer();
+  some.append(100);
+  (void)co_await ours.write(std::move(some));
+  (void)co_await f.n.ex.sleep_for(seconds(1));
+  ours.close();
+  (void)co_await f.n.ex.sleep_for(seconds(1)); // before `ours` goes, who waits has ended
+}
+} // namespace
+
+TEST_CASE("netstack-ipv6: a wait for changes ends as the turn sends, as the peer acknowledges and "
+          "at the close") {
+  stream6_fixture f(27);
+  std::vector<change6> seen;
+  REQUIRE(f.run(writes_watched6(f, seen)));
+  REQUIRE(seen.size() == 3);
+  REQUIRE(seen[0].marks.has_value());
+  CHECK(seen[0].open);
+  CHECK_EQ(seen[0].marks->sent, seen[0].marks->written);
+  CHECK_EQ(seen[0].marks->written - seen[0].marks->acknowledged, 100u);
+  REQUIRE(seen[1].marks.has_value());
+  CHECK(seen[1].open);
+  CHECK_EQ(seen[1].marks->acknowledged, seen[1].marks->written);
+  CHECK(!seen[2].open);
+  CHECK(!seen[2].marks.has_value());
+}
+
+namespace {
 // An answer and a close in one turn while the peer's request is unread. `sent` is how many frames
 // that took.
 task<void> answers_unread6(stream6_fixture& f, std::uint64_t& sent) {

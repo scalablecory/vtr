@@ -754,10 +754,11 @@ void stack::detach_conn(handle_id id, bool abortive) noexcept {
   slot->attached = false;
   // The application's ABORT (RFC 9293 3.10.5), or a close with unread data (3.10.4, RFC
   // 2525 2.17): a reset. A reset drops what is unsent, so what a close finds waiting for the
-  // turn's end or for more goes first: it can say why the connection ends (a 503, an alert).
+  // turn's end, for more or for Nagle's algorithm goes first, as far as the windows and the
+  // card take it: it can say why the connection ends (a 503, an alert).
   const bool unread = connection.unread();
-  if (unread && !abortive && connection.held()) {
-    connection.release();
+  if (unread && !abortive && connection.sent_mark() != connection.written_mark()) {
+    connection.push();
     flush_conn(*slot);
   }
   if ((abortive || unread) && !connection.finished())

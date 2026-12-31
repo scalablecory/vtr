@@ -457,6 +457,108 @@ TEST_CASE("netstack levels: what waits goes before the reset of a close with inp
 }
 
 namespace {
+// With a request unread and 100 bytes on their way, which nobody acknowledges: 100 bytes more,
+// which Nagle's algorithm keeps past the turn's end, and a close. `sizes[0]` is what our card got
+// before the close, `sizes[1]` what the close sent.
+task<void> closes_behind_nagle(level_network& on, both_ends& at,
+                               std::array<std::vector<std::size_t>, 2>& sizes) {
+  paged_buffer_pool<> buffers(2048);
+  co_await on.connect(at);
+  at.ours.set_nodelay(false);
+  co_await says(at.peer, buffers, 100, io::flush);
+  (void)co_await on.ex.sleep_for(milliseconds(1));
+  watched_card theirs(on.hosts[1]->net);
+  theirs.full = true;
+  watched_card card(on.ours());
+  co_await says(at.ours, buffers, 100, io::flush);
+  co_await says(at.ours, buffers, 100, io::write);
+  (void)co_await on.ex.sleep_for(microseconds(1));
+  sizes[0] = std::exchange(card.sizes, {});
+  at.ours.close();
+  sizes[1] = card.sizes;
+}
+
+// The same close with no byte on its way and a card that refuses: `later` is what the card gets
+// once it takes frames again.
+task<void> closes_at_a_full_card(level_network& on, both_ends& at, std::vector<std::size_t>& later,
+                                 std::size_t& connections) {
+  paged_buffer_pool<> buffers(2048);
+  co_await on.connect(at);
+  co_await says(at.peer, buffers, 100, io::flush);
+  (void)co_await on.ex.sleep_for(seconds(1));
+  watched_card card(on.ours());
+  card.full = true;
+  co_await says(at.ours, buffers, 100, io::write);
+  at.ours.close();
+  card.full = false;
+  (void)co_await on.ex.sleep_for(seconds(5));
+  later = card.sizes;
+  connections = on.ours().connections_in_use();
+}
+} // namespace
+
+TEST_CASE("netstack levels: a close with input unread sends what Nagle's algorithm kept back") {
+  level_network on;
+  both_ends at;
+  std::array<std::vector<std::size_t>, 2> sizes;
+  REQUIRE(on.run(closes_behind_nagle(on, at, sizes)));
+  CHECK_EQ(sizes[0].size(), 1u); // Nagle keeps the second 100
+  REQUIRE(sizes[1].size() == 2);
+  CHECK(sizes[1][0] > tcp_data);
+  CHECK(sizes[1][1] < tcp_data); // the reset
+}
+
+TEST_CASE("netstack levels: a close with input unread at a card that refuses says nothing, and "
+          "the connection is gone") {
+  level_network on;
+  both_ends at;
+  std::vector<std::size_t> later;
+  std::size_t connections = 1;
+  REQUIRE(on.run(closes_at_a_full_card(on, at, later, connections)));
+  CHECK(later.empty());
+  CHECK_EQ(connections, 0u);
+}
+
+namespace {
+// What a connection says of 100 bytes just written: held for the turn's end, but not while it
+// waits for the card, which refused another connection's frame.
+task<void> writes_behind_a_refusal(level_network& on, both_ends& at, std::array<bool, 2>& held,
+                                   std::vector<std::size_t>& later) {
+  paged_buffer_pool<> buffers(2048);
+  co_await on.connect(at);
+  both_ends other;
+  other.listener = on.hosts[1]->net.tcp_listen(81);
+  co_await when_all(accept_into(other.listener, &other.peer),
+                    connect_into(on.ours(), {addr(2), 81}, &other.ours));
+  co_await says(at.ours, buffers, 100, io::write);
+  held[0] = at.ours.send_marks().value().held;
+  (void)co_await on.ex.sleep_for(seconds(1));
+  watched_card card(on.ours());
+  card.full = true;
+  co_await says(other.ours, buffers, 100, io::flush); // refused
+  co_await says(at.peer, buffers, 100, io::flush);    // its acknowledgment is refused as well
+  (void)co_await on.ex.sleep_for(milliseconds(100));
+  co_await says(at.ours, buffers, 100, io::write);
+  held[1] = at.ours.send_marks().value().held;
+  card.full = false;
+  (void)co_await on.ex.sleep_for(seconds(5));
+  later = card.sizes;
+  on.ours().swap_transmitter(card.next);
+}
+} // namespace
+
+TEST_CASE("netstack levels: what waits for a card that refuses isn't said to wait for the turn") {
+  level_network on;
+  both_ends at;
+  std::array<bool, 2> held{};
+  std::vector<std::size_t> later;
+  REQUIRE(on.run(writes_behind_a_refusal(on, at, held, later)));
+  CHECK(held[0]);
+  CHECK(!held[1]);
+  CHECK_EQ(std::ranges::count_if(later, [](std::size_t size) { return size > tcp_data; }), 2);
+}
+
+namespace {
 // Answers everybody that it has no room.
 struct refuses_all {
   buffer_pool* buffers;

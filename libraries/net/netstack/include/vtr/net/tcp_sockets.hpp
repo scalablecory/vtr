@@ -58,8 +58,9 @@ public:
   write_awaiter write_gather(vtr::lease l, io::cancel_token t = {},
                              io::write_mode o = io::write) noexcept;
   void shutdown_write(); // Throws: state_conflict (closed) on a closed stream.
-  // close(): orderly if all received data was read, otherwise abortive (RST); it finishes
-  // in the background. Pending application operations end closed before protocol drain;
+  // close(): orderly if all received data was read. Otherwise what is written goes first, as far
+  // as the windows and the card take it at once, and then a reset (RST), which drops the rest.
+  // It finishes in the background. Pending application operations end closed before protocol drain;
   // bytes already delivered into a read's lease retain their successful completion.
   // abort() (io::abortable_stream): a reset whatever was read (RFC 9293
   // 3.10.5), unsent data dropped; counted in stack_stats::tcp_aborted.
@@ -82,8 +83,8 @@ public:
   // Sequence marks (modulo 2^32) of the bytes written, sent and acknowledged: those written so
   // far are handed to the device once `sent` reaches this `written`, and acknowledged once
   // `acknowledged` does, by serial comparison (an event log's request ends when its response
-  // is on its way). `sent` moves only as the stack hands a segment to its transmit function
-  // (stack::swap_transmitter observes it). Empty on a closed stream.
+  // is on its way). `sent` moves only as the stack hands a segment to its transmit function.
+  // Empty on a closed stream.
   struct marks {
     std::uint32_t written = 0;
     std::uint32_t sent = 0;
