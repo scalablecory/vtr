@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `tcp_stream`, `tcp_listener`, `tcp6_stream` and `tcp6_listener` moved, unchanged, from
+  `stack.hpp` into `tcp_sockets.hpp`, which `stack.hpp` includes.
+Usage guide unchanged: the guide includes `stack.hpp`, which still gives them.
 - Added: `net::receive_spread` (`receive_spread.hpp`), the rule by which a card with
   several queues spreads frames (Toeplitz's hash and a table), for `net::steer`, which now
   takes any such rule.

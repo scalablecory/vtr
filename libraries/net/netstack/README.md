@@ -27,19 +27,18 @@ program that has an operating system. [USAGE.md](USAGE.md) shows it in use.
   (`stack_limits`), the tables one run from a page source.
 - Several stacks on several cores sharing one address, a frame steered to its core.
 
-API: `vtr/net/stack.hpp` (`stack`, `protocol_stack`, `tcp_stream`, `tcp_listener`,
-`tcp6_stream`, `tcp6_listener`; `udp_socket` and `udp6_socket` from
-`vtr/net/udp_sockets.hpp`, which it includes), `vtr/net/stack_config.hpp` (`stack_config`,
-`stack_limits`, `stack_protocols`, `protocols_of`, `tcp_pools`, `ipv6_config`),
-`vtr/net/tcp_buffer_pools.hpp` (`tcp_buffer_pools`), `vtr/net/device.hpp`
+API: `vtr/net/stack.hpp` (`stack`, `protocol_stack`), and what it includes:
+`vtr/net/tcp_sockets.hpp` (`tcp_stream`, `tcp_listener`, `tcp6_stream`, `tcp6_listener`)
+and `vtr/net/udp_sockets.hpp` (`udp_socket`, `udp6_socket`); `vtr/net/stack_config.hpp`
+(`stack_config`, `stack_limits`, `stack_protocols`, `protocols_of`, `tcp_pools`,
+`ipv6_config`), `vtr/net/tcp_buffer_pools.hpp` (`tcp_buffer_pools`), `vtr/net/device.hpp`
 (`attach_device`, `receive_loop`, `sorting_receive_loop`, `steered_receive_loop`),
 `vtr/net/steering.hpp` (`flow_steering`, `steer`), `vtr/net/receive_spread.hpp`
-(`receive_spread`), `vtr/net/known_frame.hpp` (`knows_frame`),
-`vtr/net/segmentation.hpp` (`segment_tcp_frame`, `complete_checksum`),
-`vtr/net/host_adapters.hpp` (`dhcp_host_adapter`, `dhcp6_host_adapter`,
-`link_local_host_adapter`), `vtr/net/stack_stats.hpp` (`stack_stats`),
-`vtr/net/legacy.hpp` (`net::legacy`), `vtr/net/tcp_waits.hpp` (`tcp_wait`, `tcp_watch`:
-what a connect or write waits on).
+(`receive_spread`), `vtr/net/known_frame.hpp` (`knows_frame`), `vtr/net/segmentation.hpp`
+(`segment_tcp_frame`, `complete_checksum`), `vtr/net/host_adapters.hpp`
+(`dhcp_host_adapter`, `dhcp6_host_adapter`, `link_local_host_adapter`),
+`vtr/net/stack_stats.hpp` (`stack_stats`), `vtr/net/legacy.hpp` (`net::legacy`),
+`vtr/net/tcp_waits.hpp` (`tcp_wait`, `tcp_watch`: what a connect or write waits on).
 
 Examples: `examples/netstack_first.cpp` (a page served over TCP to a laptop on a
 simulated cable), `examples/netstack_sensor.cpp` (two machines put together by hand, UDP
@@ -56,9 +55,10 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
 
 ## Files
 
-- `include/vtr/net/stack.hpp`: `stack` for one interface, the TCP sockets (`tcp_stream`,
-  `tcp_listener` and their IPv6 forms) and `protocol_stack`, which takes the run its
-  limits ask for from a page source.
+- `include/vtr/net/stack.hpp`: `stack` for one interface and `protocol_stack`, which takes
+  the run its limits ask for from a page source.
+- `include/vtr/net/tcp_sockets.hpp`: the TCP sockets (`tcp_stream`, `tcp_listener` and
+  their IPv6 forms), which `stack.hpp` includes.
 - `include/vtr/net/udp_sockets.hpp`: `udp_socket` and `udp6_socket`, which `stack.hpp`
   includes.
 - `include/vtr/net/tcp_waits.hpp`: `tcp_wait`, the `tcp_watch` concept and
@@ -124,7 +124,10 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
 - `include/vtr/net/detail/stack_waits.hpp`: `wait_node` (a suspended socket operation),
   the slots' `handle_id` and the stack's fixed delays and queue sizes.
 - `include/vtr/net/detail/stack_awaiters.hpp`: the awaiters of `tcp_connect`,
-  `tcp6_connect` and `ping`, declared in `stack` and defined there.
+  `tcp6_connect`, `ping`, `next_poll` and the device backoff, declared in `stack` and
+  defined there.
+- `include/vtr/net/detail/table_entries.hpp`: the entries of the stack's smaller tables
+  (reassembly, frames that wait for an address, path MTUs, the 4-tuple index).
 - `src/stack_tables.cpp`: the limits checked against the protocols, the tables' run laid
   out and built, and destroyed.
 - `src/stack.cpp`: construction, device attachment, wakeups, polling, timers and the
