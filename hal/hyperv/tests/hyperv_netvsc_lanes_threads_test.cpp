@@ -5,6 +5,7 @@
 // that is missing.
 #include "threads_fixture.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <vtr/testing/testing.hpp>
@@ -139,9 +140,14 @@ struct met {
 task<void> withdrawn(threads_fixture& world, std::uint32_t round, met& out) {
   const std::string started = co_await world.start();
   CHECK_EQ(started, ok);
+  co_await world.until([&] {
+    return std::ranges::all_of(
+        world.further, [](const auto& lane) { return lane.state() == lane_state::attached; });
+  });
   std::string stopped;
   world.begin_stop(stopped);
-  co_await world.pause(round * 15);
+  if (round % 4 != 0) // else before a core is asked for its lane
+    co_await world.pause(round * 15);
   const std::uint32_t number = 1 + round % 3;
   if (world.port.channel(number) != nullptr) {
     const lane_state seen = world.further[number - 1].state();
