@@ -6,11 +6,12 @@
 - Governs: `libraries/io/async-io/`, `libraries/io/simulation/`,
   `libraries/security/tls-stream/`, `libraries/net/tcp/`, `libraries/net/netstack/`,
   `libraries/net/http/`, `libraries/net/http2/`, `libraries/net/http3/`,
-  `libraries/net/quic/`, `hal/linux/uring/`, `hal/windows/iocp/`, `hal/windows/rio/`,
-  `hal/virtio/`, `hal/e1000/`
+  `libraries/net/quic/`, `libraries/net/web-server/`, `hal/linux/uring/`,
+  `hal/windows/iocp/`, `hal/windows/rio/`, `hal/virtio/`, `hal/e1000/`
 
-Nothing here is built, run or measured. **[C]**: read or counted from the code. **[M]**:
-from memory, to be measured first. When built, it replaces 0027's `write_option`.
+Of this, step 1 is built: today's counts, as tests. **[T]**: counted by them. **[C]**:
+read or counted from the code. **[M]**: from memory, to be measured first. When built, it
+replaces 0027's `write_option`.
 
 ## Context
 
@@ -40,23 +41,27 @@ fine."
 | Simulated (`devices.cpp:159`) | sent, counted | the same | end of stream |
 
 So `flush` is not "now" in HTTP/2, HTTP/3, io_uring or RIO. **One HTTP/2 answer over TLS**
-on `net::machine`: 1,460-byte segments, no segmentation offload (only test services turn
-it on), windows large enough. Each number is counted from code [C], by arithmetic on its
-constants; a HEADERS frame of 100 bytes is assumed.
+on `net::machine`: segments of 1,448 bytes (TCP's timestamps take 12), no segmentation
+offload (only test services turn it on), the client's windows large enough. Frames,
+records, segments and notifications are counted by `web_server_units_test` [T], whose
+table has more rows and the goals; the other lines are arithmetic [C].
 
 | | 200 bytes | 200 KiB in 4 KiB buffers | the same, all units full |
 |---|---|---|---|
 | HTTP/2 frames | 2 | 63 | 14 |
 | Writes to TLS (16,384 bytes) | 1 | 13 | 13 |
 | TLS records | 1 | 51 | 13 |
-| TCP segments | 1 | 151 | 141 |
-| Notifications, native | 1 at most | 151 at most | one a batch |
+| TCP segments | 1 | 156 | 142 |
+| Notifications, native | 1 | 156 | one a batch |
 | `send` operations on Linux | 1 | 51, one at a time: about 51 `io_uring_enter` if alone | 13 |
 
-Not full: every record (`plain_` is 4,096 of 16,384 bytes, `https.hpp:211`), the last
-segment of each (51 of 151), and every DATA frame (4,096 a buffer; never over 16,375, for
-the 9-byte header is in the same 16,384). Small answers lose nothing there while each
-connection has one at a time: their cost is one notification each.
+Not full: every record (`plain_` is 4,096 of 16,384 bytes, `https.hpp:211`), 43 of the 156
+segments (the last of a record, and what is before and behind each place where the 16 KiB
+send ring was full: every 16,384 bytes), and every DATA frame (4,096 a buffer; never over
+16,375, for the 9-byte header is in the same 16,384). Small answers lose nothing there
+while each connection has one at a time: their cost is one notification each. Of 32 that
+are ready at once on one connection, 64 frames go in 3 records, 7 segments and 7
+notifications, where 1, 7 and 1 would do.
 
 ### What can go wrong
 
@@ -149,7 +154,7 @@ connection has one at a time: their cost is one notification each.
 - **11. `more` on Linux is `MSG_MORE`, once step 5 has measured it.** An empty `send`
   doesn't release what it held, setting `TCP_NODELAY` again does **[M]**. Not holding
   costs a short segment for each full HTTP/2 buffer: for the 200 KiB above in full
-  records, 150 segments and not 141, if the kernel joins nothing by itself.
+  records, 150 segments and not 142, if the kernel joins nothing by itself.
 - **21. TLS seals at each `write`,** not at the end of the turn. Three small writes in one
   turn are three records in one segment: 44 bytes and two seals more than one record.
   Waiting for the turn's end would need a hook into a loop, and `tls-stream` knows none;
@@ -247,7 +252,7 @@ co_await peer.write(goodbye, io::end);  // and the peer reads the end
 | Each hanging case above | on HTTP/1.1, HTTP/2 and HTTP/3 |
 | The twins, with link faults and small windows | every answer whole, nothing stalls |
 | Suite rows that should move | `at-once` by HTTP/2 and HTTP/3; `plaintext`, `json`, `cached-queries` on KVM and Hyper-V |
-| Suite rows that must not get worse | P50 and P99 of one connection at a low rate, every row |
+| What must not get worse | P50 and P99 of one connection at a low rate: the suite's load tool with `--scenario plaintext --connections 1 --rate 1000`, by HTTP/1.1 with and without TLS, HTTP/2 and HTTP/3, against vtr's server on Linux, KVM and Hyper-V, old and new by turns. No row of the suite has one connection (`suite_rows.py`): step 3 adds it |
 
 ## Steps
 
@@ -256,7 +261,7 @@ goes at the connection's next turn. Documents go in the commit of their code.
 
 | Step | Files | Documents |
 |---|---|---|
-| 1. Today's counts, as tests | `libraries/io/simulation/`, tests of `http2`, `tls-stream`, `netstack` | this record's numbers |
+| 1. Today's counts, as tests: built. Each later step that gains something changes the table there | `web_server_units_test` in `libraries/net/web-server/` | this record's numbers |
 | 2. Names, contract, defaults, the report of the simulated stream; else the same behavior | `libraries/io/async-io/`, and the 193 files that name `write_option` | `concepts.hpp`, `stream.hpp`, guide of `async-io`; 0027 superseded |
 | 3. TCP and TLS hold `more`; TCP joins a turn's writes and sends the tails at the end of `poll()`; Nagle off in `tcp`. P50 of one connection before and after | `libraries/net/tcp/`, netstack's `stack_streams.cpp`, `stack_tcp.cpp` and `stack.cpp`, `libraries/security/tls-stream/` | their guides; RFC 9293's row |
 | 4. HTTP/2 and pipelined HTTP/1.1 pass `more`, and `write` when dry; io_uring and RIO flush at once | `libraries/net/http2/`, `libraries/net/http/`, `hal/linux/uring/`, `hal/windows/rio/` | their guides |
@@ -291,5 +296,9 @@ goes at the connection's next turn. Documents go in the commit of their code.
 
 ## Evidence
 
-Read at 79eacb323; step 1 replaces the arithmetic with counts. Measured on 2026-12-30:
-about 65,000 exits a second at 95,000 packets a second on Hyper-V.
+Read at 79eacb323. Step 1's counts, on 2026-12-31, are the same with GCC and Clang. They
+differ from the arithmetic that stood here in the segments of 200 KiB: 156 and not 151 (it
+took 1,460 bytes for a segment, and left out the send ring), and 142 and not 141 when all
+are full. The simulated card has no doorbell: a notification is a call of `try_transmit`,
+which today's drivers answer with one each at most. Measured on 2026-12-30: about 65,000
+exits a second at 95,000 packets a second on Hyper-V.
