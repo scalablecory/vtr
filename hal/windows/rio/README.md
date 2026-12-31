@@ -185,9 +185,10 @@ Mutations: `tests/mutations.json`; those of the port's hook are in iocp's.
 - `rio_contract_test` (20 cases): the stream and datagram contracts of `vtr/io/testing/`,
   over IPv4 and IPv6, unchanged.
 - `rio_stream_test` (20 cases): the closes, what a cancel does, and the limits.
-- `rio_batch_test` (10 cases): a stream's sends go in batches and none is left behind; a
-  flush of no bytes sends nothing itself and ends, behind what waits before it; a
-  commit that Windows refuses (**by injection only**).
+- `rio_batch_test` (11 cases): a stream's sends go in batches and none is left behind; a
+  flush goes before it returns, with its stream's writes before it; one of no bytes sends
+  nothing itself and ends, behind what waits before it; a commit that Windows refuses
+  (**by injection only**).
 - `rio_slot_test` (12 cases): when a stream waits in its slot and when with a buffer, a
   message longer than the slot, no buffer when data arrives, and the slots' memory.
 - `rio_growth_test` (10 cases): growth of the buffers and the queue, and what a refusal

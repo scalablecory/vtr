@@ -329,16 +329,19 @@ void exchange_write_ops::issue(exchange_state& st, io::lent_write& op) {
   }
   if (op.mode().ends())
     st.write_shut = true;
+  const bool now = op.mode().level() == io::flush;
   st.writes.push_back(op);
   // Behind another (the one sending, or ones a completion handler is still ending and
-  // starting): it goes when it reaches the front.
-  if (st.send_slot != nullptr || &st.writes.front() != &op)
-    return;
-  const front_step step = step_front(st, op);
-  if (step.ends) {
-    io::write_list::erase(op);
-    (void)op.end(step.code);
+  // starting) it goes when it reaches the front, submitted by the poll that brings it there.
+  if (st.send_slot == nullptr && &st.writes.front() == &op) {
+    const front_step step = step_front(st, op);
+    if (step.ends) {
+      io::write_list::erase(op);
+      (void)op.end(step.code);
+    }
   }
+  if (now) // also when it has no send of its own: the one before it may wait for the poll
+    st.owner->flush();
 }
 
 void exchange_write_ops::cancel(exchange_state& st, io::lent_write& op) noexcept {

@@ -468,6 +468,12 @@ compile-time choice: a server whose handler has none carries no code for it.
   own `write_timeout`, and nothing bounds the whole response: a client that takes a buffer
   just inside each timeout holds its connection and its handler for as long as the
   handler has rows to write.
+- **A finished answer waits for a pipelined request's handler.** An answer whose next
+  request is there in full is held until the next one is ready. Behind a handler that
+  waits for something, a database for example, it waits as long, and no deadline of the
+  server ends it; if that handler waits for what the client does after the first answer,
+  for good. `web_server_units_test` measures it: a second behind a handler that sleeps for
+  one.
 - **Trailers on an unflushed stream are dropped.** A streamed response finished before
   its first flush goes out with a Content-Length, so trailers added to it are not sent.
 - **Pipelined receives wait in order, without their own deadline.** A `receive()` waits

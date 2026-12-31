@@ -102,8 +102,10 @@ public:
   io::slot_awaiter<read_ops> read(vtr::lease l, io::cancel_token t = {}) noexcept {
     return {h_.owner(), std::move(l), h_.fd(), t};
   }
-  // The mode: every level goes to the kernel at the ring's next poll, and the kernel may hold
-  // a short write (Nagle) unless tcp_options::nodelay is set; io::end links
+  // The mode: io::more and io::write go to the kernel at the ring's next poll, together with
+  // what else the turn queued. io::flush is submitted, with all that is queued, before the
+  // call returns (at the next poll when the kernel has no room), one system call for each.
+  // The kernel may hold a short write (Nagle) unless tcp_options::nodelay is set; io::end links
   // IORING_OP_SHUTDOWN after a whole-region send. Writes after a shutdown (either form, issued)
   // throw state_conflict (closed), including after a write with io::end that failed once submitted:
   // its output is not resumable, close the stream. One that was never submitted (canceled before,

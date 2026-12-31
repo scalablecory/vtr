@@ -478,7 +478,7 @@ private:
   vtr::task<bool> send_borrowed(std::span<const std::byte> data, io::write_mode o = io::write);
   vtr::task<bool> send_gather(vtr::lease g, io::write_mode o = io::write);
   static constexpr io::write_mode last_write(bool keep) noexcept {
-    return keep ? io::write : io::flush | io::end;
+    return keep ? io::write_mode(io::write) : io::write | io::end;
   }
   vtr::task<bool> send_raw(std::string_view s);
   vtr::task<void> send_error(std::uint16_t status, const char* why, vtr::lease* fallback = nullptr);

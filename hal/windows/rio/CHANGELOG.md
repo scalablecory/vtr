@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A stream's write with `io::flush` goes to Windows before the call returns, with what the
+  stream wrote before it, as far as `stream_options::sends` has places (decision 0293).
 - In a Debug build the registered pool overwrites a buffer that comes back with 0xdd, as
   the pools of `vtr::pools` do.
 - A usage guide, `USAGE.md`, and its examples: a game server that takes its players' moves

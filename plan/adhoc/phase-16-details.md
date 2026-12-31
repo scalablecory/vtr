@@ -447,6 +447,24 @@ delays a lone answer isn't one.
 - [ ] The parts in the order that the counts give (0293's "Steps").
   - [x] Step 3: TCP and TLS hold `more`, and TCP joins the writes of one turn. Its table
         of held bytes is below ("Step 3: which bytes are held, and who lets them go").
+  - [x] Step 4's part of io_uring and RIO: `io::flush` is with the kernel, or committed,
+        before the call returns, and what waits for nobody goes with `io::write`: answers
+        that close, the HTTP/1.1 client's requests, memcached's and PostgreSQL's. The
+        counts are in 0293's step list.
+  - [ ] `http`'s pipelining client (`pipeline.hpp`) still sends each batch with
+        `io::flush`, a system call for each connection on io_uring: its `flush()` and its
+        batches share one send. No program in the tree uses it but a benchmark and tests.
+        A DNS question over TCP goes with `io::flush` too, one for each lookup that needs
+        TCP. So do an event of an events route and its head (`web/events.hpp`,
+        `web/router.hpp`: `out.flush()`), which over HTTP/1.1 on io_uring is a system call
+        for each listener of a broadcast, and HTTP/3's answers (`http3/src/response.cpp`),
+        where QUIC does the same for `io::write` today. `io::write` serves each of them.
+  - [ ] Step 4a, after HTTP/2's part of step 4 and before M6 closes: a finished pipelined
+        answer over HTTP/1.1 waits behind the next request's handler, a second behind one
+        that sleeps for a second, 30 s for each call behind one that asks PostgreSQL (its
+        own limit), and for good behind one that waits for the client's reaction to that
+        answer (0293's step list has the way out; `web_server_units_test`, "a ready answer
+        waits", holds today's time).
   - [ ] A TCP retransmission that never left, for want of a buffer or of room at the card,
         counts as one of the twelve tries after which the connection ends (`retries_`).
   - [ ] With jumbo frames (8,960 bytes) a send ring of 16 KiB has no room for four full
