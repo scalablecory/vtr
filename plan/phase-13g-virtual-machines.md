@@ -327,6 +327,8 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
     - [ ] The thread test covers the pairs that one thread can't show: attach and
           `end_lanes`, a failure and the first core's look, a rescind and the detach,
           "returned" and a new start, `join` and a start that waits.
+    - [ ] The first core's loop goes on asking `ex.has_ready()` before it sleeps: what a
+          poll of the adapter wakes is ready then. A line at that place says so.
   - [ ] Step 8: the signal once a pass, with decision 0293's levels.
 
 ### On the owner's Windows machine (from phase 15)
