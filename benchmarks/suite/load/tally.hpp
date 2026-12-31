@@ -20,6 +20,16 @@ struct thread_use {
   vtr::time::duration in_line{};
 };
 
+// The time within which so many of 1,000 requests had their answers, as a word about the server.
+// When the tool's own delay at the same place is over half of it, the server was faster than that,
+// and nobody can say by how much: `at_most`. compare.py has the same rule (Side.is_the_tools).
+[[nodiscard]] inline histogram::reading
+of_the_server(const histogram& latency, const histogram& lateness, std::uint32_t place) noexcept {
+  histogram::reading out = latency.within(place);
+  out.at_most = !out.at_least && lateness.within(place).time * 2 > out.time;
+  return out;
+}
+
 // The requests of one call of a scenario. Those that never got a place are in none.
 struct call_tally {
   std::string_view name;          // the scenario's, which outlives this

@@ -200,6 +200,47 @@ class Test(unittest.TestCase):
         load['runs'][0]['latency'] |= {'up_to_ns': [MS, 2 * MS, 5 * MS], 'counts': [60, 38, 2],
                                        'most_ns': 5 * MS}
         self.assertEqual(connections.seen_in(load), connections.Seen(50, MS, 5 * MS))
+        load['runs'][0]['tool_late'] = compare_test.times(MS, 1)
+        self.assertEqual(connections.seen_in(load), connections.Seen(50, MS, 5 * MS, True, False))
+
+    def test_a_p99_that_is_the_load_tools_own_chooses_no_setting(self):
+        def seen(rate, p99, tools=False):
+            return [{'browse': connections.Seen(rate, 1, p99, False, tools)}]
+        fast, near, far = 'fast', 'near', 'far'
+        self.assertEqual(connections.taken({fast: seen(100, 9, True), near: seen(99, 5)}), fast)
+        self.assertEqual(connections.taken({fast: seen(100, 9), near: seen(99, 5, True)}), fast)
+        self.assertEqual(connections.taken(
+            {fast: seen(100, 9), near: seen(99, 5), far: seen(98, 1, True)}), near)
+        self.assertEqual(connections.taken(
+            {fast: seen(100, 9), near: seen(99, 5, True), far: seen(98, 1)}), near)
+        self.assertEqual(connections.taken({fast: seen(100, 9), near: seen(99, 5)}), near)
+        # One start with such a time is enough, and one row.
+        one, two = (connections.Seen(100, 1, 9, False, limit) for limit in (True, False))
+        self.assertTrue(connections.together([{'a': two}, {'a': one}]).p99_tools)
+        self.assertTrue(connections.together([{'a': two, 'b': one}]).p99_tools)
+        self.assertFalse(connections.together([{'a': two, 'b': two}]).p99_tools)
+        # Nor has it a price, on either side.
+        slow, quick = (connections.setting_of('vtr', count) for count in (4, 8))
+        for a, b, noted in ((False, False, True), (True, False, False), (False, True, False)):
+            said = connections.price_of(quick, {quick: seen(100, 9, a), slow: seen(50, 2, b)})
+            self.assertEqual(bool(said), noted, (a, b))
+        # At a set rate one start is enough to say nothing of that setting.
+        self.assertIn('its P99 is', connections.note_of(quick, {quick: [9, 9], slow: [2, 2]}, 1))
+        for its, other in (([9, None], [2, 2]), ([9, 9], [2, None])):
+            self.assertEqual(connections.note_of(quick, {quick: its, slow: other}, 1), '')
+
+    def test_the_page_marks_times_that_are_the_load_tools_own(self):
+        _, _, page = self.run_it(of_counts({4: 2000}), servers=('vtr',))
+        self.assertNotIn('<', page)
+        self.folder += '-more'
+        _, chosen, page = self.run_it(
+            of_counts({4: 2000}), servers=('vtr',), full=of_counts({4: 1900}, MS),
+            late=of_counts({4: MS}, 1900))  # the tool's own is 1,000 ns
+        lines = [' '.join(line.split()) for line in page.split('\n')]
+        self.assertIn('vtr --connections 4 start 1 browse 2,000 < 1.90 us < 1.90 us', lines)
+        self.assertIn('vtr --connections 8 start 1 browse 1,000 1.00 ms 1.00 ms', lines)
+        self.assertIn(connections.compare.LIMIT, lines)
+        self.assertEqual(chosen['vtr']['note'], '')  # 1.90 us of the other is no lower P99
 
     def test_the_page_says_how_much_starts_of_the_same_setting_differed(self):
         for last, says in ((2040, 'up to 2.0 %.'), (2200, 'up to 10.0 %, more than the 3 % within '

@@ -324,7 +324,7 @@ for each core. For the owner: point it at any server and read the table.
         12, run with `nice`, 2026-12-30, load 6 to 37). `load_no_share_test`, which failed
         6 of 12, passed 12 of 12 at a load of 10 to 28.
 - [x] It says when it is the limit itself (0285 item 6): threads busy for over 70 % of the
-      time, a delay of its own over a tenth of the times that it tells, or a wait for a
+      time, a delay of its own over half of a P50, P90 or P99 (`<`), or a wait for a
       processor that another program had.
   - [ ] That the server stood in line for a processor is told by the part of the time that
         it wanted one. For a server that computes a few microseconds for a request of

@@ -39,8 +39,7 @@ DOUBTS = (SLOWER, BUSY, MEMORY, "the server's open files still grew",
 # the server's. Whatever is neither here nor above is one.
 NOTED = ('not warmed up', 'a thread of the server was full', 'the server stood in line',
          'the tool stood in line', 'the databases were full', 'the tool was full',
-         'the tool was busy', 'the tool was late', 'the tool stood still',
-         'the tool lost datagrams')
+         'the tool was busy', compare.STOOD, 'the tool lost datagrams')
 WAITED = 'the server stood in line', 'the tool stood in line'  # behind other programs
 SECOND = 1_000_000_000  # ns: how late an answer of a shop's page is one that nobody waited for
 LATE = 'answers came after more than a second'
@@ -160,6 +159,8 @@ def lines_of(kept, seconds, row):
     if numbers:
         out += ['', *suite_page.table(['', 'requests a second', 'P50', 'P99', 'longest', 'memory',
                                        'open files', "databases' memory"], *numbers)]
+        if any(cell.startswith('< ') for line in numbers for cell in line):
+            out.append(compare.LIMIT)
     out += ['', 'How each run went from piece to piece, and how small a change may have gone '
             'unseen in it, stands in FOLDER/SERVER-RUN-%s.txt.' % row]
     runs = [('%s, run %d' % (suite_page.TITLES[name], i + 1), start) for name in kept.servers
@@ -192,9 +193,7 @@ def numbers_of(start):
     load = file['loads'][0]
     its, course = compare.Side([load]), load['runs'][0]['course']
     out = [compare.rate_text(its.rates()[0]) if its.rates() else 'none in time']
-    for place in (500, 990):
-        times, longer, why = its.times(place)
-        out.append(why or ('> ' if longer else '') + compare.time_text(times[0]))
+    out += [its.time_text(place) for place in (500, 990)]
     out.append(compare.time_text(load['runs'][0]['latency']['most_ns']))
     for name, text in (('server_memory', compare.size_text), ('server_files', str),
                        ('databases_memory', compare.size_text)):
