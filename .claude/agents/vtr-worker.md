@@ -62,7 +62,8 @@ the lead's messages are lost with it. This file stays.
   and no third time. When it fails with less time left than it needs, repair, run the part
   that failed alone (`precheck` with the names it lists, or the one test), and say so. A
   skip that `tools/known_skips.json` expects is no result: look whether what it wants is
-  installed before you report it. The report has `done`'s last lines, and by how much the
+  installed before you report it, and ask the lead for its path (a curl with HTTP/3 is
+  named by `VTR_CURL_H3`) before you call it missing. The report has `done`'s last lines, and by how much the
   feature went over: that is a fault of the choice, which somebody looks at. A tick that names a cause says
   whether the fault was seen again. Before `done`, list each repair of the batch, the small
   ones too, with its test or a line in the plan that it has none.
@@ -327,7 +328,14 @@ On the Windows PC (`uname -r` says `microsoft`):
   (12 bytes from a buffer of 4 KiB); one that adds a writer to a stream lists all who write
   to it today; one that moves when a public mark or counter changes lists who reads it, and
   how often. A design for a step of a record lists the record's items that it rests on or
-  changes, a line for each, before it is sent.
+  changes, a line for each, before it is sent. A state that one function takes for granted
+  ("the list was empty", "this is never so") is one state with a name, and a condition
+  taken out as unneeded names every caller that was looked at: two such were hangs or cut
+  answers (0293, 0294).
+- A default that a third caller sets back by hand is reported, not worked round: it is the
+  default that is wrong.
+- A count that a run will be judged by is read once at that run's load, beside a second way
+  to count the same thing.
 - A feature that a program asks for begins with that program's code, compiled, before the
   feature's own tests.
 - A repair of something shared (a file, a port, a clock) asks again who else has it at that
