@@ -84,7 +84,8 @@
 - [ ] **B67.** `check.py done` leaves programs that print one world's story out of its
   new seeds: `simulation_story_test` and `simulation_pizza_runs` break their rule on
   purpose, so with other seeds they always "fail", and every change to `simulation` ends
-  FAILED. (Phase 16, a QUIC server's one socket, 2026-12-29.)
+  FAILED. A comment in the test that `done` reads would do. (Phase 16, a QUIC server's one
+  socket, 2026-12-29; again in the write levels, 2026-12-31: before the next change there.)
 - [ ] **B68.** `check.py done` finds a Python tool's tests as the commit checks do, and
   doesn't say "passed" when it ran none (`benchmarks/suite/*.py`: at 050232000 it ran
   none). (12r TechEmpower self-review, 2026-12-29.)
@@ -133,7 +134,9 @@
   by hand in its place, two of them wrongly. (12r four-words self-review, 2026-12-30.)
 - [ ] **B85.** `check.py removed REV`: every line that still has a name (function, option,
   constant) the branch removed since REV. Three times main's new lines used one, twice
-  without a conflict. (12r one-way-to-databases self-review, 2026-12-30.)
+  without a conflict. (12r one-way-to-databases self-review, 2026-12-30.) With each place,
+  the check that wants it: a hazard's title in a README, a quote in `mutations.json`, a
+  printed line. (Write levels 1 and 2, 2026-12-31: a rename over 203 files.)
 - [ ] **B86.** `check.py done` counts the ten minutes anew after a merge of main that brought
   code: time from two merges earlier left the last one under five minutes, and two tests
   were not reached. (The same.)

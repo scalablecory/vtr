@@ -887,6 +887,9 @@ gains checks and conventions while you work):
   (`research/protocols/compliance/`) or a file one cites;
 - grep again for every API you removed or renamed. A merge without a conflict brings back
   uses of what your branch removed: call it clean only when the tests ran on that merge.
+  A hazard's title in a README that the rename changed is named in the CHANGELOG. After a
+  changed signature, compile every caller that `git grep` finds, fuzz targets and
+  benchmarks too: `done` doesn't build those of other components.
 
 Then `tools/check.py done`, as "Limits that always hold" says ("The end").
 
