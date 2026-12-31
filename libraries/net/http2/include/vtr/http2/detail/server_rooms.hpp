@@ -84,13 +84,12 @@ server_connection<Stream, Timers, Handler, Storage>::response_stream::next_room(
   return lent;
 }
 
-// Four buffers are on their way: waits until one is sent. All that they hold is written, so it
-// needs no act of a writer. The wait itself asks for what `more` held back. Nobody reads the
-// body: waits until the head has gone.
+// Four buffers are on their way: waits until one is sent. All that they hold is written, and a
+// second buffer makes the list due, so it needs no act of a writer. Nobody reads the body: waits
+// until the head has gone.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 vtr::task<http::room>
 server_connection<Stream, Timers, Handler, Storage>::response_stream::wait_for_room() {
-  ask_to_send();
   {
     http::detail::room_waiter turn(rooms());
     io::linked_cancel_source woken(stop_);
@@ -212,15 +211,17 @@ bool server_connection<Stream, Timers, Handler, Storage>::take_slices(stream_ctx
   const std::uint64_t left = c.resp.size() + q.rooms.bytes();
   if (left == 0)
     return !q.posting;
-  const bool ends = q.posting && q.end && q.posted.size() == 0;
-  if (ends) { // finish(): the last piece ends the stream, and the handler's task need not wait
+  // finish(), which posts no bytes while the list is open: the last piece ends the stream, and
+  // the handler's task need not wait.
+  const bool ends = q.posting && q.end;
+  if (ends) {
     q.end_after = true;
     keep_trailers(c);
   }
   c_->set_pending(c.id, left, q.end_after);
   if (ends)
     took(q, false);
-  return true; // a post with bytes of its own waits until those in front of it have gone
+  return true;
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>

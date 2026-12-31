@@ -1,12 +1,12 @@
 // Random responses with rooms (vtr/http/room.hpp, decision 0294) over a random line: one to three
 // writers of one response, each with slices and text of any size and level, flushes and pauses;
 // windows down to a byte; a stop at any time, also after the handler has returned; a HEAD; a
-// client that leaves. What must hold:
+// client that leaves; a connection that breaks. What must hold:
 //   - what a flush or a level other than `more` asked for arrives, though nothing follows it;
 //   - a handler that was told nothing is answered whole, whenever the stop came; one that was
 //     told is reset, never ended short;
 //   - each writer's bytes arrive in its order, a HEAD gets one head and no body;
-//   - all buffers go back.
+//   - all buffers go back, and a handler whose client has gone ends without a time-out.
 // Left out: refused memory (http2_rooms_test.cpp, http2_rooms_ends_test.cpp), the time-outs, reads
 // into slices and a list of waiters longer than three (http2_rooms_ends_test.cpp), the marks
 // (http_room_test.cpp).
@@ -29,7 +29,7 @@ namespace {
 
 // How often the runs came to each case that a promise is about.
 struct cells {
-  int stop_in_tail = 0, stop_while_writing = 0, heads = 0, left = 0;
+  int stop_in_tail = 0, stop_while_writing = 0, heads = 0, left = 0, broken = 0;
   int flush_behind_cut = 0; // a flush with bytes still to go that nobody had asked for
   int two_flush = 0;        // while another writer's flush waited
   int settled = 0;          // looks at what the client has after a flush or an asking write
@@ -178,7 +178,7 @@ act random_act(sim::rng& dice, std::size_t largest) {
     return made;
   default:
     made.kind = act_kind::pause;
-    made.time = microseconds(static_cast<std::int64_t>(below(30'000)));
+    made.time = microseconds(static_cast<std::int64_t>(below(below(2) == 0 ? 1000 : 30'000)));
     return made;
   }
   made.size = 1 + below(largest);
@@ -245,8 +245,11 @@ peer_stream& random_twin::ask(sim::trial& bench, cells& seen) {
   h.head = dice.below(6) == 0;
   h.writers.resize(1 + dice.below(3));
   for (auto& each : h.writers)
-    for (std::uint64_t n = 1 + dice.below(10); n != 0; --n)
+    for (std::uint64_t n = 1 + dice.below(10); n != 0; --n) {
       each.push_back(random_act(dice, window < 1000 ? window * 3 : 3000));
+      if (each.back().kind == act_kind::flush && dice.below(2) == 0)
+        each.push_back({.kind = act_kind::look}); // nothing behind it helps the flush
+    }
   bench.note("window {}, latency {}, {} writers, head {}", window, h.latency, h.writers.size(),
              h.head);
   stream_cfg.latency = h.latency;
@@ -270,7 +273,8 @@ void random_twin::stop_it(const peer_stream& asked) {
   stop.request_cancel();
 }
 
-// Of eight runs three are stopped at some time and two in the tail, and one client leaves.
+// Of eight runs three are stopped at some time and two in the tail, one client leaves, and one
+// connection breaks.
 void random_twin::disturb(peer_stream& asked) {
   sim::rng& dice = h.bench->dice();
   const auto within = [&](std::uint64_t most) {
@@ -292,6 +296,15 @@ void random_twin::disturb(peer_stream& asked) {
       peer->c.reset(asked.id, http2::error_code::cancel);
       st.wake();
     }));
+  } else if (event == 6) {
+    ex.spawn(after(ex, within(50'000), [this, &asked] {
+      if (asked.ended)
+        return;
+      ++h.seen->broken;
+      h.left = asked.ended = asked.reset = true;
+      pump_stop.request_cancel();
+      client->close();
+    }));
   }
 }
 
@@ -304,6 +317,9 @@ void a_response(sim::trial& bench, std::reference_wrapper<cells> seen) {
   const auto over = [&] { return client.ended && (site.returned || site.left || unseen()); };
   bench.must(f.until(over, seconds(500)), "the stream ends, and its handler: {}, {}, got {} of {}",
              client.ended, site.returned, client.got.size(), site.total());
+  if (site.left) // its handler has less to do than write_timeout, so it waited for nobody
+    bench.must(f.until([&] { return site.returned || !site.began; }, seconds(99)),
+               "a handler ends when its client has gone");
   f.pass(milliseconds(50));
   bench.must(!site.returned || f.resp_pool.in_use() == 0, "{} buffers stay out",
              f.resp_pool.in_use());
@@ -323,6 +339,7 @@ TEST_CASE("rooms: random writers over random lines, with a stop at any time") {
   CHECK(seen.stop_while_writing > 20);
   CHECK(seen.heads > 20);
   CHECK(seen.left > 20);
+  CHECK(seen.broken > 20);
   CHECK(seen.flush_behind_cut > 20);
   CHECK(seen.two_flush > 20);
   CHECK(seen.settled > 20);

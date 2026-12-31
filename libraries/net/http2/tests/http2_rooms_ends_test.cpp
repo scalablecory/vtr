@@ -29,7 +29,7 @@ struct ends_site {
   int returned = 0; // handlers that ended without a throw
   int rooms = 0;    // rooms had by the endless pages
   int turns = 0;    // pieces that they wrote as text
-  bool flushed = false, caught = false;
+  bool flushed = false, said_no = false, caught = false;
   std::optional<http::slice> kept;
   lease reading; // of `kept`
   buffer_pool* pool = nullptr;
@@ -85,7 +85,22 @@ struct ends_site {
       co_await one(out, 3000, io::write);
       if (path == "/bye-flushed")
         flushed = co_await out.flush();
+    } else if (path == "/text-waits") { // text that nobody asks for, for long
+      (void)co_await out.write(std::string_view("text"));
+      co_await pause(seconds(5));
+    } else if (path == "/gone") { // finds out in a flush that nobody is there
+      co_await one(out, 3, io::flush);
+      co_await pause(milliseconds(50));
+      flushed = co_await out.flush();
+      said_no = !flushed;
+    } else if (path == "/bad-status") {
+      out.status = 600;
+      co_await one(out, 3, io::more);
+      const instant asked = ex->now();
+      flushed = co_await out.flush();
+      said_no = !flushed && ex->now() - asked < milliseconds(1);
     } else if (path == "/quiet" || path == "/none") { // one flushed slice, and nothing for long
+      co_await pause(milliseconds(1));                // the server has nothing else to do by then
       if (path == "/none")
         out.status = 204;
       co_await one(out, 3, io::flush);
@@ -226,6 +241,37 @@ TEST_CASE("rooms: a flush sends what was written with more behind a slice that t
   CHECK(f.h.flushed);
   CHECK_EQ(s.got, std::string(3000, 'a') + std::string(500, 'b'));
   CHECK(!s.ended);
+}
+
+TEST_CASE("rooms: a slice written with a level goes at once, and text without one waits, whatever "
+          "else the server does") {
+  ends_twin f;
+  peer_stream& text = f.ask("/text-waits");
+  peer_stream& slice = f.ask("/quiet");
+  f.pass(milliseconds(5));
+  CHECK_EQ(slice.got, "xxx");
+  CHECK_EQ(text.heads, 0);
+  CHECK_EQ(text.got, "");
+}
+
+TEST_CASE("rooms: a flush says no when the client has gone, though nothing is left to send") {
+  ends_twin f;
+  peer_stream& s = f.ask("/gone");
+  f.pass(milliseconds(10));
+  CHECK_EQ(s.got, "xxx");
+  f.peer->c.reset(s.id, http2::error_code::cancel);
+  f.st.wake();
+  s.ended = true;
+  REQUIRE(f.until([&] { return f.h.returned == 1; }));
+  CHECK(f.h.said_no);
+}
+
+TEST_CASE("rooms: a flush of a response whose status HTTP refuses says no at once") {
+  ends_twin f;
+  peer_stream& s = f.ask("/bad-status");
+  REQUIRE(f.until([&] { return s.ended && f.h.returned == 1; }));
+  CHECK_EQ(s.status, 500);
+  CHECK(f.h.said_no);
 }
 
 TEST_CASE("rooms: an answer whose handler has returned arrives whole through a graceful stop") {

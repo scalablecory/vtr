@@ -107,7 +107,11 @@ TEST_CASE("room: a slice over written bytes stops the program, sent or not, unti
   CHECK_EQ(f.send_all(), "abcd");
   CHECK(has(stopped([&] { (void)buf.slice(0, 1); }), "are written: consume() them"));
   CHECK_EQ(buf.slice(4, 4).size(), 4u); // the first bytes behind them
-  buf.consume(4);
+  CHECK(write(f.list, filled(buf, 4, "efgh")));
+  for (const std::size_t at : {0u, 4u}) // two that touch are one, and both are known
+    CHECK(has(stopped([&] { (void)buf.slice(at, 1); }), "are written: consume() them"));
+  CHECK_EQ(f.send_all(), "efgh");
+  buf.consume(8);
   CHECK(write(f.list, filled(buf, 0, "efgh")));
   CHECK_EQ(f.send_all(), "efgh");
 }
@@ -134,6 +138,7 @@ TEST_CASE("room: what goes past the end stops the program, also after a consume"
   CHECK_EQ(buf.slice(whole - 1, 1).size(), 1u);
   CHECK_EQ(buf.slice(whole, 0).size(), 0u);
   CHECK(has(stopped([&] { (void)buf.slice(whole, 1); }), "a slice past its end"));
+  CHECK(has(stopped([&] { (void)buf.slice(whole + 1, 0); }), "a slice past its end"));
   CHECK(has(stopped([&] { (void)buf.slice(1, ~std::size_t{0}); }), "a slice past its end"));
   CHECK(has(stopped([&] { buf.consume(whole + 1); }), "consume() of more bytes"));
   buf.consume(whole - 2);
@@ -260,13 +265,13 @@ TEST_CASE("room: a closed list takes nothing, lets go of its pieces, and calls w
   room buf = f.lend();
   CHECK(write(f.list, filled(buf, 0, "abcd"), io::flush));
   CHECK(f.list.due());
-  room_waiter first(f.list), second(f.list);
+  room_waiter first(f.list), second(f.list), third(f.list), fourth(f.list);
   buf = {};
   CHECK_EQ(f.pool.in_use(), 1u);
   f.list.close();
   CHECK_EQ(f.pool.in_use(), 0u);
   CHECK(f.list.closed() && f.list.empty() && !f.list.due());
-  CHECK(first.called() && second.called());
+  CHECK(first.called() && second.called() && third.called() && fourth.called());
   room late = f.lend();
   http::slice piece = filled(late, 0, "abcd");
   CHECK(!f.list.claim(piece));
@@ -346,6 +351,11 @@ TEST_CASE("room: who was called and goes calls nobody while there is no room for
   const room_waiter second(f.list);
   CHECK_EQ(f.send(), "a");
   CHECK(first->called());
+  {
+    const room_waiter flushes(f.list, http::detail::room_line::going);
+    f.list.going();
+  }
+  CHECK(!second.called()); // the one place is the first's still
   room fifth = f.lend();
   CHECK(write(f.list, filled(fifth, 0, "a"))); // four again
   first.reset();
@@ -456,8 +466,10 @@ TEST_CASE("room: of five stretches the shortest is forgotten, never a gap taken 
 }
 
 TEST_CASE("room: slices taken first and written in any order are all taken") {
-  std::vector<std::size_t> order{0, 1, 2, 3, 4, 5, 6};
-  do {
+  // The odd ones first, which are five stretches, and then the others into the gaps.
+  std::vector<std::size_t> order{1, 3, 5, 7, 9, 0, 2, 4, 6, 8, 10};
+  std::mt19937 any(5);
+  for (int round = 0; round < 1000; ++round) {
     fixture f;
     room buf = f.lend();
     std::vector<http::slice> all;
@@ -469,7 +481,9 @@ TEST_CASE("room: slices taken first and written in any order are all taken") {
       CHECK(write(f.list, std::move(all[each])));
     }
     CHECK_EQ(f.send_all(), want);
-  } while (std::next_permutation(order.begin(), order.end()));
+    for (std::size_t i = order.size() - 1; i != 0; --i)
+      std::swap(order[i], order[any() % (i + 1)]);
+  }
 }
 
 namespace {

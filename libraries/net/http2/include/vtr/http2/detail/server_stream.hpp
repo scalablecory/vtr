@@ -252,8 +252,9 @@ public:
       co_return false;
     if constexpr (roomy) {
       text_ = {};
-      // `resp` may hold a slice that nobody has asked for yet: behind one that was cut.
-      if (c_->body.head_sent && rooms().empty() && c_->resp.size() == 0)
+      // `resp` may hold a slice that nobody has asked for yet: behind one that was cut. A closed
+      // list is empty too, whatever was in it.
+      if (c_->body.head_sent && rooms().empty() && c_->resp.size() == 0 && !rooms().closed())
         co_return true;
       co_return co_await hand_over();
     } else {
@@ -389,6 +390,12 @@ private:
     accepted_ += n;
     return true;
   }
+  [[nodiscard]] io::cancel_token post_stop() const noexcept {
+    if constexpr (roomy)
+      return {};
+    else
+      return stop_;
+  }
   // Hands `pending_` (perhaps empty; `end`: the response's last) to the loop, and waits
   // until it is taken, up to write_timeout. With rooms only finish() posts, and its wait does not
   // hear the stop: the handler has returned, and its answer goes (detail/server_rooms.hpp).
@@ -403,15 +410,14 @@ private:
     q.refused = false;
     s_->wake();
     const time::instant until = s_->t_->now() + s_->cfg_->write_timeout;
-    const io::cancel_token stop = roomy ? io::cancel_token{} : stop_;
     while (q.posting) {
       {
-        io::linked_cancel_source woken(stop);
+        io::linked_cancel_source woken(post_stop());
         q.writer = &woken.source();
         co_await io::pause_until(*s_->t_, until, woken.token());
         q.writer = nullptr;
       }
-      if (q.posting && (stop.requested() || s_->t_->now() >= until)) {
+      if (q.posting && (post_stop().requested() || s_->t_->now() >= until)) {
         q.posting = false;
         q.posted.reset();
         q.reset = true; // a response that cannot go on is reset, not left cut short

@@ -355,6 +355,7 @@ TEST_CASE("rooms: a block refused at any place never ends as a shorter answer th
         needed = from; // it had all that it asked for
         ++whole;
       } else {
+        CHECK(s.status != 200); // no head of a page that isn't there
         CHECK(s.reset || s.status == 503 || s.status == 500 || f.st.closed);
         ++refused;
       }
