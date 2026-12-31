@@ -19,6 +19,9 @@
   components), and goes on after a failed step: the lint's nine minutes stopped at a fault
   of main's, and the release step's own finding came later. (Write levels 1 and 2
   self-review, 2026-12-31.)
+- [ ] **C84.** `footprint.py diff --renamed OLD=NEW` pairs symbols whose names differ only
+  by a template's or a class's new name, and lists what is left: 110 names differed in one
+  diff, nearly all by the name alone. (Hyper-V lanes 5 and 6 self-review, 2026-12-31.)
 - [ ] **C22.** `check.py gate A,B,C` runs tidy once over the named components' units: six
   gates in a row tidied the same translation units about ten times over (over 15 min).
   (12g async log, 2026-12-24.)

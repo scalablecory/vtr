@@ -694,8 +694,13 @@ On the Windows PC (`uname -r` says `microsoft`):
   that hangs sends no notice: start each under `timeout`, at some five times what it should
   take (a gate: its upper estimate), so that a notice always comes.
 - Never filter a check's output to its last lines or to those that match `FAIL`: a test
-  that is not in a preset is neither. Read the log it names, or its summary, whole. A
+  that is not in a preset is neither. Read the log it names, or its summary, whole; for a
+  long one, write it to a file and print each line with `[ok]`, `[skip]` or `[FAIL]`. A
   commit message names a preset only from the log's line for that test.
+- A goal for evenness (cores, shards, connections) is written with what chance alone gives
+  for the number of clients, and a run asked of the lead repeats the record's settings.
+- What makes a program on several cores has a test that refuses each block of memory in
+  turn, over a whole run from start to end.
 - Scratch files go in a subdirectory of the scratchpad named for your task, written by
   their literal path (the shell-edit hook refuses a `$VAR/...` redirect target). Stop
   only processes you started, by PID.
