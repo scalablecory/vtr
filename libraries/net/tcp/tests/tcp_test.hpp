@@ -22,6 +22,7 @@
 //                             reset left once a connection ends
 //   tcp_test_packets.cpp      whole packets of both families; the first numbers; the
 //                             connection that ends by itself
+//   tcp_test_held.cpp         what a writer promised to follow with more
 // `tools/check.py list "tcp: <words>"` finds a case by name.
 #pragma once
 
@@ -49,10 +50,11 @@ using packet = tcp::testing::letter;
 
 // MSS 1000. Timestamps off: the cases that count segments and bytes take whole MSS-sized
 // segments; the timestamps cases, and the transfers under loss and reordering, turn them
-// on (ts_config).
+// on (ts_config). Nagle's algorithm on, which the cases about small segments ask for.
 inline tcp::config test_config() {
   tcp::config cfg{};
   cfg.mss = 1000;
+  cfg.nodelay = false;
 #if VTR_TCP_TIMESTAMPS
   cfg.timestamps = false;
 #endif

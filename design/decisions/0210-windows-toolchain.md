@@ -11,7 +11,8 @@
   `hal/windows/ioring/`, `hal/windows/iphelper/`, `hal/windows/log-windows/`, `hal/windows/random-windows/`,
   `hal/windows/rio/`, `hal/windows/secrets-windows/`, `hal/windows/x509-windows/`, `hal/windows/dns-windows/`,
   `libraries/core/core/`, `libraries/core/coro/`, `libraries/core/buffer/`,
-  `libraries/core/time/`, `libraries/io/executor/`
+  `libraries/core/time/`, `libraries/io/executor/`,
+  `platforms/web-host/`
 
 ## Context
 

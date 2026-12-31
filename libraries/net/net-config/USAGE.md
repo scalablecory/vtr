@@ -679,6 +679,9 @@ frames sent:    15 in the first minute
   second, because the stack does not tell when it gets one. With `.address_poll` zero it
   does not, and you call `address_changed()`. The address objects and the waits sleep
   until something happens.
+- **When does an answer leave?** What you write to a connection leaves when your program
+  next waits for something. If it computes on after the write, give that write
+  `io::flush`: it is with the card before the call returns.
 
 ## Testing your program
 

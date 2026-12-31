@@ -20,7 +20,8 @@ constexpr duration ack_wait = milliseconds(600);
 
 // The marks at each step of a 100-byte write on a link of 10 ms each way.
 struct marked {
-  std::optional<net::tcp_stream::marks> before, after_write, after_ack, past_window, after_close;
+  std::optional<net::tcp_stream::marks> before, in_turn, after_write, after_ack, past_window,
+      after_close;
 };
 // Writes past the first congestion window (RFC 5681 3.1: at most four segments of 1460).
 constexpr std::uint32_t past_window_writes = 8;
@@ -29,6 +30,8 @@ task<void> write_marked(stream_fixture& f, marked& out) {
   auto [a, b] = co_await f.connect();
   out.before = a.send_marks();
   (void)co_await a.write(filled(f, 100));
+  out.in_turn = a.send_marks();
+  co_await f.n.ex.sleep_for(microseconds(1));
   out.after_write = a.send_marks();
   co_await f.n.ex.sleep_for(ack_wait);
   out.after_ack = a.send_marks();
@@ -82,18 +85,21 @@ task<void> write_tapped(stream_fixture& f, tap& t, tapped& out) {
 }
 } // namespace
 
-TEST_CASE("netstack: a stream's marks show a write sent with it, acknowledged a round trip "
-          "later, and none once closed") {
+TEST_CASE("netstack: a stream's marks show a write sent as its turn ends, acknowledged a round "
+          "trip later, and none once closed") {
   stream_fixture f(41, sim::link_config{.latency = one_way});
   marked seen;
   REQUIRE(f.run(write_marked(f, seen)));
   REQUIRE(seen.before.has_value());
+  REQUIRE(seen.in_turn.has_value());
   REQUIRE(seen.after_write.has_value());
   REQUIRE(seen.after_ack.has_value());
   const std::uint32_t start = seen.before->written;
   CHECK_EQ(seen.before->sent, start);
+  CHECK_EQ(seen.in_turn->written, start + 100);
+  CHECK_EQ(seen.in_turn->sent, start); // more may be written in the same turn
   CHECK_EQ(seen.after_write->written, start + 100);
-  CHECK_EQ(seen.after_write->sent, start + 100);   // the window takes it: sent with the write
+  CHECK_EQ(seen.after_write->sent, start + 100);   // the window takes it
   CHECK_EQ(seen.after_write->acknowledged, start); // its acknowledgment is a round trip off
   CHECK_EQ(seen.after_ack->acknowledged, start + 100);
   // Written past what the window sends at once: the sent mark stays behind the written one.

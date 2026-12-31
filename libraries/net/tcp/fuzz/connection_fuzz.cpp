@@ -1,10 +1,10 @@
-// Stateful TCP: two tcp::connection objects joined by a wire the input controls. The input
-// is a program: deliver, reorder, drop, duplicate or corrupt queued segments; write (by
-// copy or lent), read, shut down, abort and change options on either side; refuse an
-// output (the host's not_sent), change the path MTU; let time pass. The setup chooses per
-// side whether outputs are bursts the "device" cuts (segmentation offload), whether side 1
-// answers the SYN with a SYN cookie (open_from_cookie on the returning ACK), and in a
-// build with pacing whether side 0 paces. Oracles:
+// Stateful TCP: two tcp::connection objects joined by a wire the input controls. The input is a
+// program: deliver, reorder, drop, duplicate or corrupt queued segments; write (by copy or lent,
+// with or without a promise of more), read, release what was promised, shut down, abort and change
+// options on either side; refuse an output (the host's not_sent), change the path MTU; let time
+// pass. The setup chooses per side whether outputs are bursts the "device" cuts (segmentation
+// offload), whether side 1 answers the SYN with a SYN cookie (open_from_cookie on the returning
+// ACK), and in a build with pacing whether side 0 paces. Oracles:
 //  - no crash, and next_output() always runs dry (no endless output);
 //  - a burst is cut into whole segments of its segment size, the last possibly shorter;
 //  - as long as no corrupted segment has been delivered, what each side reads is exactly
@@ -66,6 +66,21 @@ void check_queries(const tcp::connection& c) {
   (void)c.urgent_offset();
   if (c.next_deadline() != time::instant::max() && c.finished())
     __builtin_trap();
+}
+
+// Side `k` writes `n` bytes that it lends, when it has a free slot.
+void lend(side& s, int k, std::size_t n, bool more) {
+  unsigned slot = 0;
+  while (slot < lent_slots && s.lent_busy[slot])
+    ++slot;
+  if (slot == lent_slots)
+    return;
+  for (std::size_t i = 0; i < n; ++i)
+    s.lent[slot][i] = pattern(k, s.written + i);
+  if (s.c.write_external(std::span(s.lent[slot], n), static_cast<std::uint16_t>(slot), more)) {
+    s.lent_busy[slot] = true;
+    s.written += n;
+  }
 }
 
 } // namespace
@@ -256,26 +271,15 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     }
     case 7:
     case 8: { // the application writes, by copy, or (8 with 0x40) lending memory
+      const bool more = (op & 0x20) != 0;
       if ((op & 15) == 8 && (op & 0x40)) {
-        unsigned slot = 0;
-        while (slot < lent_slots && s[k].lent_busy[slot])
-          ++slot;
-        const std::size_t n = 1 + in.u16() % lent_size;
-        if (slot == lent_slots)
-          break;
-        for (std::size_t i = 0; i < n; ++i)
-          s[k].lent[slot][i] = pattern(k, s[k].written + i);
-        if (s[k].c.write_external(std::span(s[k].lent[slot], n),
-                                  static_cast<std::uint16_t>(slot))) {
-          s[k].lent_busy[slot] = true;
-          s[k].written += n;
-        }
+        lend(s[k], k, 1 + in.u16() % lent_size, more);
         break;
       }
       const std::size_t n = in.u16() % sizeof buf;
       for (std::size_t i = 0; i < n; ++i)
         buf[i] = pattern(k, s[k].written + i);
-      s[k].written += s[k].c.write(std::span(buf, n));
+      s[k].written += s[k].c.write(std::span(buf, n), more);
       break;
     }
     case 9:
@@ -301,6 +305,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     case 12:
       if ((op & 0x70) == 0x70)
         s[k].refuse = true; // the next output this side makes is refused by the host
+      else if (op & 0x40)
+        s[k].c.release();
       else
         s[k].c.shutdown_write();
       break;

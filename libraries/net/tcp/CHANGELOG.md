@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added (decision 0293): `write(data, true)` and `write_external(data, token, true)`
+  promise that more follows. What is left after the last full segment then stays until a
+  write without the promise, `release()`, `push()`, `shutdown_write()`, or until it fills
+  a segment. A send ring of fewer than four full segments (`holding_segments`) holds
+  nothing. `held()` and `data_due()` say what a driver has to do.
+- Changed: Nagle's algorithm is off by default (`config::nodelay` is true). A short
+  segment behind unacknowledged data goes at once; set `nodelay = false` for the old
+  behaviour. The usage guide says how to write an answer in pieces, and its table of times
+  over a lossy line is new.
 - Fixed: a fast retransmission of a short last segment took bytes with it that waited
   unsent behind it. The peer's acknowledgment was then past what had been sent and was
   refused, and both ends answered each other until the retransmission timeout. A
@@ -17,8 +26,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Added: `connection::retransmit_deadline()` and `persist_deadline()`, the armed timers'
   deadlines (`time::instant::max()` when not armed), for a driver that shows what an
   operation waits on (decision 0244 amendment A4).
-- `connection_stats` moved, unchanged, into `detail/connection_stats.hpp`, which `tcp.hpp`
-  includes.
+- `connection_stats`, `config` and `cubic` moved, unchanged, into headers of their names
+  under `detail/`, which `tcp.hpp` includes.
 Usage guide unchanged: two accessors that the guide's programs do not need.
 - The usage guide begins with a web server on a TUN device of Linux, which `curl` visits
   (`examples/tcp_web.cpp`, its server in `examples/page_server.hpp`). The simulated line

@@ -22,17 +22,23 @@
 //
 // Writing. A write copies into `plain` and returns; one sender (the pump, a task started
 // when there is something to send and none is running) seals `plain` into records and
-// writes them to the transport, so with the transport idle a write leaves at once and
-// writes made while it is busy are coalesced (Nagle's algorithm, a record at a time).
-// The modes take effect when the whole region is accepted:
-//   io::write  as above: the bytes leave once the transport has taken what went before
-//              (io::more too).
-//   io::flush  the write completes once everything written so far has been sealed and
-//              accepted by the transport, the last transport write carrying io::flush.
-//   io::end    as io::flush, then close_notify (RFC 8446 6.1) in the same transport write
-//              as the last record, which carries io::end (TCP: the FIN rides with it). Later writes
-//              throw state_conflict (closed); reading goes
-//            on (TLS 1.3 half-close).
+// writes them to the transport, so with the transport idle a write is sealed at once and
+// writes made while it is busy leave as one record. The modes (decision 0293):
+//   io::more   the bytes wait in `plain` for what follows, with no limit in time, until a
+//              write without io::more (one of no bytes too), an end or shutdown_write(). A
+//              full `plain` is sealed all the same.
+//   io::write  the bytes go to the transport, with what waited, once it has taken what went
+//              before.
+//   io::flush  as io::write, and the write completes once the transport has taken
+//              everything written so far, the last transport write carrying io::flush. The
+//              transport gets one of no bytes when nothing is left here: it may hold some.
+//   io::end    beside a level: the write completes once the transport has taken everything,
+//              then close_notify (RFC 8446 6.1) in the same transport write as the last
+//              record, which carries io::end (TCP: the FIN rides with it). Later writes
+//              throw state_conflict (closed); reading goes on (TLS 1.3 half-close).
+// io::flush and io::end apply when the whole region is accepted. The transport is told
+// io::more with a record when all of it was given so, or when the pump has the next one to
+// write, and always gets the write that such a promise asks for, of no bytes if need be.
 // shutdown_write() does the same without data: the pump sends what is held, then
 // close_notify, then the transport's shutdown. A write waits while `plain` is full.
 // Canceling a write that waits for the transport cancels the transport write in flight:
@@ -494,6 +500,19 @@ private:
   [[nodiscard]] read_wait read_wait_now() const noexcept;
   void ensure_pump() noexcept;
   void lose_output() noexcept;
+  // `n` more bytes in `out` that nobody promised to follow with more.
+  void queued(std::size_t n) noexcept { due_ = q_len_ += n; }
+  // Whether `plain` has something that doesn't wait for more, or has no room for more.
+  [[nodiscard]] bool sealing() const noexcept {
+    return plain_len_ > promised_ || (plain_len_ != 0 && plain_len_ == plain_.size());
+  }
+  // Whether the transport must hear a level though nothing is left to send: a flush, or the
+  // end of what it was given with io::more. (A shutdown says so by itself.)
+  [[nodiscard]] bool owes_level() const noexcept {
+    return !shutdown_wanted_ && (flush_wanted_ || (transport_waits_ && !more_follows_));
+  }
+  // What the transport is told of `out`'s bytes.
+  [[nodiscard]] io::write_mode level_below() const noexcept;
   void fill_queue() noexcept;
   vtr::task<void> pump();
 
@@ -508,6 +527,9 @@ private:
   std::size_t in_len_ = 0, pend_off_ = 0, pend_len_ = 0, held_ = 0;
   // Bytes held in `out` and `plain`.
   std::size_t q_len_ = 0, plain_len_ = 0;
+  // How many of `plain`'s last bytes were given with io::more since the last write without
+  // it, and where in `out` the last byte ends that wasn't.
+  std::size_t promised_ = 0, due_ = 0;
   io::cancel_source pump_cancel_; // cancels the pump's transport write
   std::coroutine_handle<> writer_wait_{}, reader_wait_{}, drain_wait_{};
   // The failure of each direction as a code (an alert's is to_errc of alert_); set once.
@@ -519,6 +541,8 @@ private:
   bool write_shut_ = false, shutdown_wanted_ = false, close_queued_ = false;
   bool transport_shut_ = false, flush_wanted_ = false, pump_running_ = false;
   bool alert_pending_ = false;
+  // The caller's last write was io::more, and the last one below: each side waits for more.
+  bool more_follows_ = false, transport_waits_ = false;
 };
 
 } // namespace vtr::tls

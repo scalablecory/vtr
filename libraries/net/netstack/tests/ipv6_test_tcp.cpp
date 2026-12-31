@@ -135,6 +135,63 @@ TEST_CASE("netstack-ipv6: TCP over IPv6 passes the stream contract") {
   CHECK(f.n.hosts[0]->net.stats().tcp_segments_out > 0u);
 }
 
+namespace {
+// Three short writes in one turn, then a flush: the frames after the third, after the turn and
+// after the flush.
+task<void> writes_three6(stream6_fixture& f, std::uint64_t (&frames)[3]) {
+  auto [a, b] = co_await f.connect();
+  (void)co_await f.n.ex.sleep_for(seconds(1));
+  const auto sent = [&] { return f.n.hosts[0]->net.stats().tx_frames; };
+  const std::uint64_t before = sent();
+  for (int i = 0; i < 3; ++i) {
+    lease some = f.buffer();
+    some.append(100);
+    (void)co_await a.write(std::move(some));
+  }
+  frames[0] = sent() - before;
+  (void)co_await f.n.ex.sleep_for(microseconds(1));
+  frames[1] = sent() - before;
+  lease some = f.buffer();
+  some.append(100);
+  (void)co_await a.write(std::move(some), {}, io::flush);
+  frames[2] = sent() - before;
+  a.abort();
+}
+} // namespace
+
+TEST_CASE("netstack-ipv6: the short writes of one turn leave in one segment as it ends") {
+  stream6_fixture f(25);
+  std::uint64_t frames[3]{};
+  REQUIRE(f.run(writes_three6(f, frames)));
+  CHECK_EQ(frames[0], 0u);
+  CHECK_EQ(frames[1], 1u);
+  CHECK_EQ(frames[2], 2u);
+}
+
+namespace {
+// An answer and a close in one turn while the peer's request is unread. `sent` is how many frames
+// that took.
+task<void> answers_unread6(stream6_fixture& f, std::uint64_t& sent) {
+  auto [ours, peer] = co_await f.connect();
+  lease request = f.buffer(), answer = f.buffer();
+  request.append(100);
+  answer.append(100);
+  (void)co_await peer.write(std::move(request), {}, io::flush);
+  (void)co_await f.n.ex.sleep_for(seconds(1));
+  const std::uint64_t before = f.n.hosts[0]->net.stats().tx_frames;
+  (void)co_await ours.write(std::move(answer));
+  ours.close();
+  sent = f.n.hosts[0]->net.stats().tx_frames - before;
+}
+} // namespace
+
+TEST_CASE("netstack-ipv6: an answer goes before the reset of a close with input unread") {
+  stream6_fixture f(26);
+  std::uint64_t sent = 0;
+  REQUIRE(f.run(answers_unread6(f, sent)));
+  CHECK_EQ(sent, 2u); // the answer and the reset
+}
+
 TEST_CASE("netstack-ipv6: TCP over IPv6 passes the stream contract over a lossy, reordering "
           "link") {
   for (std::uint64_t seed : {31u, 32u}) {
@@ -382,13 +439,14 @@ constexpr net::stack_limits one_conn = [] {
 }();
 using small_network = net::testing::limited_sim_network<net::testing::with_ipv6, one_conn>;
 
-task<void> serve_bytes(net::stack& st, std::uint16_t port, buffer_pool& pool, std::size_t total) {
+task<void> serve_bytes(net::stack& st, std::uint16_t port, buffer_pool& pool, std::size_t total,
+                       std::size_t piece = 1000) {
   auto l = st.tcp6_listen(port);
   auto s = co_await l.accept();
   VTR_ASSERT(s.has_value());
   for (std::size_t sent = 0; sent < total;) {
     auto b = pool.try_acquire();
-    const auto n = static_cast<std::uint32_t>(std::min<std::size_t>(1000, total - sent));
+    const auto n = static_cast<std::uint32_t>(std::min<std::size_t>(piece, total - sent));
     std::memset(b.append(n).data(), 'z', n);
     auto c = co_await io::write_all(*s, std::move(b));
     if (!c.status)
@@ -779,7 +837,8 @@ TEST_CASE("netstack-ipv6: TCP over IPv6 sends multi-segment frames a segmenting 
   tx.enable_offload(65536, large);
   fixed_buffer_pool<2048, 64> wp, rp;
   std::size_t got = 0;
-  REQUIRE(f.run(both(serve_bytes(tx.net, 7100, wp, 500'000),
+  // Pieces of more than a segment, so that a write can fill several.
+  REQUIRE(f.run(both(serve_bytes(tx.net, 7100, wp, 500'000, 2000),
                      read_all6(f.n.hosts[1]->net, {tx.net.ipv6_link_local(), 7100}, rp, &got))));
   CHECK_EQ(got, 500'000u);
   CHECK(tx.net.stats().tso_frames > 0u);

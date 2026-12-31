@@ -1903,5 +1903,6 @@
  {"file": "benchmarks/suite/evenly.py", "from": "if way == BY_CHANCE else '')", "to": "if way else '')", "test": "evenly_test", "why": "an uneven server by TCP is excused by chance", "preset": "linux-gcc"},
  {"file": "benchmarks/suite/load/server_process.cpp", "from": "    out.threads.push_back(busy);", "to": "    out.threads.push_back(out.busiest);", "test": "load_share_test", "why": "each core seems as busy as the busiest before it"},
  {"file": "benchmarks/suite/load/result.cpp", "from": "    if (server.shares.size() == runs.size() && server.cores.size() == runs.size())", "to": "    if (server.cores.size() == runs.size())", "test": "load_kept_work_test", "why": "the result has the cores of a server whose share is not known"},
- {"file": "benchmarks/suite/load/result.cpp", "from": "      one.server_cores = server.cores[i];", "to": "      one.server_cores = server.cores[0];", "test": "load_kept_work_test", "why": "each run has the cores of the first"}
+ {"file": "benchmarks/suite/load/result.cpp", "from": "      one.server_cores = server.cores[i];", "to": "      one.server_cores = server.cores[0];", "test": "load_kept_work_test", "why": "each run has the cores of the first"},
+ {"file": "benchmarks/suite/suite_rows.py", "from": "'plaintext', connections=1, cold=0)", "to": "'plaintext', cold=0)", "test": "suite_test", "why": "the row of a lone answer asks on one connection", "preset": "linux-gcc"}
 ]

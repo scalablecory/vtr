@@ -115,8 +115,12 @@ notifications, where 1, 7 and 1 would do.
   canceled in the middle breaks the output (0119). A failed stream owes nothing.
 - **8. The end is a mark, `end`, beside the level,** and forces nothing. Nobody can redeem
   a promise after it, so with one caller `more` and `end` count as `write`; in HTTP/2 and
-  HTTP/3 the connection redeems it. `shutdown_write()`, `close()` and destruction redeem
-  as `write` does; `abort()` and a reset drop what was not sent.
+  HTTP/3 the connection redeems it. `shutdown_write()` redeems as `write` does; `abort()`
+  and a reset drop what was not sent. **`close()` and destruction promise nothing:** `more`
+  is the caller's promise, so one who closes without an end has broken it, and the bytes
+  may arrive or not. Our TCP still sends them; TLS drops them, as its `close()` is a
+  truncation in any case. Alternative: every stream sends them at `close()`; on RIO a write
+  that is still pending there turns an orderly end into a reset.
 - **9. Nagle is off by default** in `tcp`, `uring` and `iocp`, as `net::machine` and the
   Linux and Windows networks set it, and stays an option. It holds bytes until the peer
   answers, past the turn, and in a system's socket `flush` can't pass it. In our TCP, item
@@ -240,12 +244,16 @@ co_await peer.write(goodbye, io::end);  // and the peer reads the end
   tail; TLS a bit. The card's batch is an optional concept: `try_transmit` with a level,
   and one `noexcept` call that tells. The inline flush and item 13 exist only for
   streaming handlers. `footprint.py diff` must say +0 without TCP. **An image with TCP
-  pays,** levels used or not; steps 3 and 6 bring the number.
+  pays,** levels used or not. Step 3, against the main before it: 2,368 bytes of code for
+  an image with TCP (`mq_http_uefi`), 2,928 with TLS and the event log too (`hello_web`,
+  361 of them TLS's). A program with UDP alone (`netstack_example`) pays 18 bytes and one
+  indirect call for each `poll()`, since a table that its protocols choose says which one
+  it has.
 - **20.** Each test finds a fault that is planted for it:
 
 | Test | Shows |
 |---|---|
-| Shared contract suite, every stream | `more` completes though nothing follows; order over mixed levels; `end` with each; cancel in the middle; `close()` redeems; after `flush`, before the loop runs again, the device was told |
+| Shared contract suite, every stream | `more` completes though nothing follows; order over mixed levels; `end` with each; cancel in the middle; `shutdown_write()` redeems; after `flush`, before the loop runs again, the device was told |
 | Exact counts in simulation | frames, records, segments and notifications of the two answers above, and of 32 answers on one connection |
 | Three writes of 100 bytes in one turn, no level | on our TCP one segment of 300 bytes and one notification; through TLS 3 records, one segment of 366 bytes, one notification; with `flush` on each 3 segments and 3 notifications. On io_uring's `io::stream` one `send`; through TLS on a system's socket 2 records and 2 sends |
 | A lone write | leaves in the pass that wrote it; written outside a pass, `next_deadline()` is "now" and the next `poll()` sends it; the clock doesn't move in either |
@@ -253,7 +261,7 @@ co_await peer.write(goodbye, io::end);  // and the peer reads the end
 | Each hanging case above | on HTTP/1.1, HTTP/2 and HTTP/3 |
 | The twins, with link faults and small windows | every answer whole, nothing stalls |
 | Suite rows that should move | `at-once` by HTTP/2 and HTTP/3; `plaintext`, `json`, `cached-queries` on KVM and Hyper-V |
-| What must not get worse | P50 and P99 of one connection at a low rate: the suite's load tool with `--scenario plaintext --connections 1 --rate 1000`, by HTTP/1.1 with and without TLS, HTTP/2 and HTTP/3, against vtr's server on Linux, KVM and Hyper-V, old and new by turns. No row of the suite has one connection (`suite_rows.py`): step 3 adds it |
+| What must not get worse | P50 and P99 of one connection at a low rate: the suite's load tool with `--scenario plaintext --connections 1 --rate 1000`, by HTTP/1.1 with and without TLS, HTTP/2 and HTTP/3, against vtr's server on Linux, KVM and Hyper-V, old and new by turns. The suite's row `one` asks on one connection too, again as soon as it has the answer |
 
 ## Steps
 
@@ -264,10 +272,10 @@ goes at the connection's next turn. Documents go in the commit of their code.
 |---|---|---|
 | 1. Today's counts, as tests: built. Each later step that gains something changes the table there | `web_server_units_test` in `libraries/net/web-server/` | this record's numbers |
 | 2. Names, contract, defaults, the report of the simulated stream; else the same behavior: built. `write_level_contract.hpp` asks every byte stream; what one of the steps below brings is a named case that fails in its test until then | `libraries/io/async-io/`, `libraries/io/simulation/`, and the 193 files that named `write_option` | `concepts.hpp`, `stream.hpp`, guide of `async-io`; 0027 superseded |
-| 3. TCP and TLS hold `more`; TCP joins a turn's writes and sends the tails at the end of `poll()`; Nagle off in `tcp`. P50 of one connection before and after | `libraries/net/tcp/`, netstack's `stack_streams.cpp`, `stack_tcp.cpp` and `stack.cpp`, `libraries/security/tls-stream/` | their guides; RFC 9293's row |
+| 3. TCP and TLS hold `more`; TCP joins a turn's writes and sends the tails at the end of `poll()`; Nagle off in `tcp`: built, P50 of one connection not measured yet. An answer that waits for its turn's end is not "sending" in the event log, which now looks at a connection only when the stack did something with it (0244 A1) | `libraries/net/tcp/`, netstack's `stack_streams.cpp`, `stack_tcp.cpp` and `stack.cpp`, `libraries/security/tls-stream/` | their guides; RFC 9293's row |
 | 4. HTTP/2 and pipelined HTTP/1.1 pass `more`, and `write` when dry; io_uring and RIO flush at once | `libraries/net/http2/`, `libraries/net/http/`, `hal/linux/uring/`, `hal/windows/rio/` | their guides |
-| 5. Full packets on the systems' sockets. First measure item 11: segments for the 200 KiB answer with and without `MSG_MORE`, and what releases a held tail. Then `more` holds on Linux, or this record says why not and the segments that it costs. Queued writes go as one `send`; Nagle off in `uring` and `iocp` | `hal/linux/uring/`, `hal/windows/iocp/`, the adapter in `libraries/io/async-io/` | guides of `uring` and `iocp`; items 10 and 11 |
-| 6. The card's batch, one core | `concepts.hpp`, `hal/virtio/`, `hal/e1000/`, netstack's `poll()` | guides of `netstack` and `virtio` |
+| 5. Full packets on the systems' sockets. First measure item 11: segments for the 200 KiB answer with and without `MSG_MORE`, and what releases a held tail. Then `more` holds on Linux, or this record says why not and the segments that it costs. An empty `send` doesn't release `MSG_MORE`, and TLS lets go of what it gave with `more` by an empty write: this step brings the socket a release of its own. Queued writes go as one `send`; Nagle off in `uring` and `iocp` | `hal/linux/uring/`, `hal/windows/iocp/`, the adapter in `libraries/io/async-io/` | guides of `uring` and `iocp`; items 10 and 11 |
+| 6. The card's batch, one core. Two things that step 3 leaves to it: many short writes of one turn that together fill several segments go as one TSO frame, not one for each full segment; and one write of full segments and a tail costs one output, not two (the full ones in the write, the tail at the turn's end), counted in frames and notifications for a write of 4,000 bytes with TSO | `concepts.hpp`, `hal/virtio/`, `hal/e1000/`, netstack's `poll()` | guides of `netstack` and `virtio` |
 | 7. HTTP/2's inline flush, and item 13. First a table: who sends (loop, flush, nobody) against each event (write ends, reset, stop, close, second flush) | `libraries/net/http2/`, `libraries/net/http/` | guides of `http`, `http2`, `web` |
 | 8. QUIC: `more` no longer holds past a turn; inline flush; UDP batches | `libraries/net/quic/`, `libraries/net/http3/`, the sockets | their guides |
 | 9. Records of 16,384 bytes (12 KiB more a secure connection, or sealed from HTTP/2's buffer); whole DATA frames | `libraries/net/web-server/`, `libraries/net/http2/` | guide of `web-server` |

@@ -502,6 +502,7 @@ struct zero_window_sender {
   std::uint32_t acked = 0;
   explicit zero_window_sender(std::size_t n) {
     cfg.mss = 1000;
+    cfg.nodelay = false; // a push is about what Nagle's algorithm holds
     c.reset(rx, tx, cfg);
     tcp::segment syn;
     syn.flags = tcp::flag::syn;

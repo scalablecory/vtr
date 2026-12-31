@@ -41,6 +41,9 @@ inline constexpr time::duration path_mtu_age = time::seconds(600);
 // that lasts costs about 16 scans a second rather than 1,000. Output that flows resets it.
 inline constexpr time::duration tx_retry_delay = time::milliseconds(1);
 inline constexpr time::duration tx_retry_max_delay = time::milliseconds(64);
+// After how many resumptions a poll ends a turn: it sends the short writes that wait, which
+// else would wait for all that the poll resumes.
+inline constexpr unsigned turn_resumptions = 64;
 // A failing device's receive is retried after 1 ms, doubling to 1 s (device_backoff()).
 inline constexpr time::duration rx_retry_delay = time::milliseconds(1);
 inline constexpr time::duration rx_retry_max_delay = time::seconds(1);
