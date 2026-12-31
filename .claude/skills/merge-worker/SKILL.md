@@ -396,7 +396,8 @@ must preserve the production operation and completion rules it claims to model.
   kind exists), not a reading list of whole documents. One that names a type's users
   asks for its internal scratch uses too. A brief for a proposal of several parts asks, in
   the first part, for the first slice that a person can run. A brief for an API's design
-  names each kind of user and asks for a compiled example of each.
+  names each kind of user and asks for a compiled example of each. When the owner tells of
+  a shape in words, ask for their few lines of code before a second version is written.
 - Visual work asks for a zoomed preview (scale 4, chosen text) beside the overview.
 - Capture-timing work names each timestamp's observation site and applicable modes.
   Compare first-activity time and full animation duration together, so moving a wait
