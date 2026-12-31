@@ -181,6 +181,9 @@ public:
   // How many frames came and went on that core's lane, for the first core after cores_left().
   [[nodiscard]] std::uint64_t frames_of(std::size_t core) const noexcept
     requires several;
+  // Likewise, how many datagrams to a group came on the lanes of all cores but the first.
+  [[nodiscard]] std::uint64_t groups_on_lanes() const noexcept
+    requires several;
   // For that core, which is not the first: its lane, whether it takes part, and with what.
   [[nodiscard]] netvsc_further& lane(std::size_t core) noexcept
     requires several;

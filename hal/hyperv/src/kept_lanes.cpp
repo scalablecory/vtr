@@ -137,6 +137,16 @@ std::uint64_t basic_kept_adapter<Nic>::frames_of(std::size_t core) const noexcep
   return its.received + its.sent;
 }
 
+template <class Nic>
+std::uint64_t basic_kept_adapter<Nic>::groups_on_lanes() const noexcept
+  requires several
+{
+  std::uint64_t all = 0;
+  for (const netvsc_further& each : crew_.lanes.all())
+    all += each.to_groups();
+  return all;
+}
+
 // --- another core's ----------------------------------------------------------------------------
 
 template <class Nic>

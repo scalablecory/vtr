@@ -111,8 +111,9 @@ public:
     return line_.text();
   }
   // How many frames came and went on each core's channel since the board was made, and how many the
-  // fullest has, in hundredths of what each has on average. Between two programs, for the cores of
-  // the last one.
+  // fullest has, in hundredths of what each has on average; and how many datagrams to a group came
+  // on another channel than the first, which not every host does. Between two programs, for the
+  // cores of the last one.
   [[nodiscard]] std::string_view shares() noexcept {
     std::uint64_t all = 0, most = 0;
     line_.clear();
@@ -123,7 +124,8 @@ public:
       all += its;
       most = its > most ? its : most;
     }
-    line_ << "; the fullest has " << (all == 0 ? 0 : most * cores_ * 100 / all) << "% of the mean";
+    line_ << "; the fullest has " << (all == 0 ? 0 : most * cores_ * 100 / all)
+          << "% of the mean; group datagrams on further channels: " << card.groups_on_lanes();
     return line_.text();
   }
 

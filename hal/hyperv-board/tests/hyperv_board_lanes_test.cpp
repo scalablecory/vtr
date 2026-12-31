@@ -201,6 +201,12 @@ TEST_CASE("board lanes: a datagram to a group reaches each core that listens to 
   CHECK_EQ(heard[2].load(), guests);
   for (std::size_t core = 1; core < 4; ++core) // the frames did come on every channel
     CHECK(at.board.card().frames_of(core) > 2);
+  // Three quarters or so, and the others on the first.
+  const std::uint64_t further = at.board.card().groups_on_lanes();
+  CHECK(further > static_cast<std::uint64_t>(guests) / 2);
+  CHECK(further < static_cast<std::uint64_t>(guests));
+  at.board.tell_shares();
+  CHECK(at.board.told().back().ends_with("further channels: " + std::to_string(further)));
 }
 
 TEST_CASE("board lanes: an adapter that goes while the cores join, or while some are done") {
@@ -389,7 +395,7 @@ TEST_CASE("board lanes: the board says which core has which channel, and each co
   CHECK_EQ(told[0], std::string("network adapter: 2 channels for 4 cores; core:channel 0:0 1:1 "
                                 "2:0 3:1"));
   CHECK(told.back().starts_with("network adapter: frames of each core: 0:"));
-  CHECK(told.back().ends_with("% of the mean"));
+  CHECK(told.back().contains("% of the mean; group datagrams on further channels: "));
 }
 
 TEST_CASE("board lanes: a machine leaves the bus for the frames that a host keeps at the end") {

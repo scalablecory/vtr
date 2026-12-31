@@ -80,29 +80,34 @@ TEST_CASE("connect_from: without the call they come to every core") {
 }
 
 TEST_CASE("connect_from: a port whose connection still lives is not taken again") {
-  lab t;
-  REQUIRE(t.link_local_up());
-  const net::receive_spread rule = rule_for(2);
-  for (const io::ipv6_endpoint& to : peers) {
-    t.h.net.next_connect_from(to, rule, 1);
-    auto first = t.h.net.tcp6_connect(to);
-    REQUIRE(!first.await_ready());
-    REQUIRE(local_ports(t.h.net).size() == 1);
-    const std::uint16_t held = local_ports(t.h.net)[0];
-    // More than there are ports of one core: the search goes once round.
-    int again = 0, wrong = 0;
-    for (int i = 0; i < 9000; ++i) {
+  int before_another = 0; // held ports whose next one is the other core's: a search must go on
+  for (std::uint64_t seed = 0; seed < 6; ++seed) {
+    lab t;
+    REQUIRE(t.link_local_up());
+    const net::receive_spread rule = rule_for(2, seed);
+    for (const io::ipv6_endpoint& to : peers) {
       t.h.net.next_connect_from(to, rule, 1);
-      auto next = t.h.net.tcp6_connect(to);
-      REQUIRE(!next.await_ready());
-      const auto all = local_ports(t.h.net);
-      REQUIRE(all.size() == 2);
-      again += all[0] == all[1];
-      wrong += answers_to(t, rule, all[0] == held ? all[1] : all[0], to) != 1;
+      auto first = t.h.net.tcp6_connect(to);
+      REQUIRE(!first.await_ready());
+      REQUIRE(local_ports(t.h.net).size() == 1);
+      const std::uint16_t held = local_ports(t.h.net)[0];
+      before_another += answers_to(t, rule, static_cast<std::uint16_t>(held + 1), to) != 1;
+      // More than there are ports of one core: the search goes once round.
+      int again = 0, wrong = 0;
+      for (int i = 0; i < 9000; ++i) {
+        t.h.net.next_connect_from(to, rule, 1);
+        auto next = t.h.net.tcp6_connect(to);
+        REQUIRE(!next.await_ready());
+        const auto all = local_ports(t.h.net);
+        REQUIRE(all.size() == 2);
+        again += all[0] == all[1];
+        wrong += answers_to(t, rule, all[0] == held ? all[1] : all[0], to) != 1;
+      }
+      CHECK_EQ(again, 0);
+      CHECK_EQ(wrong, 0);
     }
-    CHECK_EQ(again, 0);
-    CHECK_EQ(wrong, 0);
   }
+  CHECK(before_another > 0);
 }
 
 TEST_CASE("connect_from: when no port would do, the connection has any") {
