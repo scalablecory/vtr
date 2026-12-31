@@ -81,8 +81,9 @@ public:
 
   // Copies the next packet into `into`, which the spans of the result refer to. Nothing means
   // the ring is empty and the next packet will interrupt; until then the caller goes on
-  // receiving, as interrupts are off. Dropped and counted: a packet longer than `into`, and a
-  // completion when no packet asked for one.
+  // receiving, as interrupts are off. On a channel attached with attach_polled() the next packet
+  // may interrupt only after vmbus_interrupts::before_sleep(). Dropped and counted: a packet
+  // longer than `into`, and a completion when no packet asked for one.
   // A completion's transaction id is the host's word: look it up (io::op_table's lookup
   // refuses one that is not outstanding), never index with it.
   // Throws: `state_conflict` (`channel_ended`); `protocol_failure` (`ring_corrupt`);
@@ -160,6 +161,7 @@ private:
   // Written by one core and read by the other, when they are two.
   std::atomic<bool> ended_ = true;
   std::atomic<vmbus_interrupts*> interrupts_ = nullptr; // while attached
+  vmbus_channel* next_quiet_ = nullptr;                 // on the list of vmbus_interrupts
 };
 
 // One core's channel interrupts: its SynIC's event flags for vmbus_source, one per channel.
@@ -185,6 +187,17 @@ public:
   // channel being detached.
   void attach(vmbus_channel& channel) noexcept;
   void detach(vmbus_channel& channel) noexcept;
+  // As attach(), for a user that calls try_receive() each time the loop goes round, until it gives
+  // nothing, and has no coroutine in readable(). After asks_before_sleep() the host interrupts for
+  // such a channel's packets only while the core sleeps.
+  void attach_polled(vmbus_channel& channel) noexcept;
+
+  // Said once, before any attach, by the owner of the core's loop: whatever puts the core to sleep
+  // calls before_sleep() first, right after a turn of the loop that found nothing to do.
+  void asks_before_sleep() noexcept { asks_ = true; }
+  // Whether the core may sleep: the next packet of a polled channel interrupts from now on. If
+  // not, one has come, and the loop goes round again.
+  [[nodiscard]] bool before_sleep() noexcept;
 
   // Wakes what waits on the channels that were signaled or have ended. For the event loop.
   bool poll() noexcept;
@@ -206,7 +219,9 @@ private:
   void (*wake_)(void*) noexcept;
   void* context_;
   channel_list channels_[bucket_count]; // by relid
+  vmbus_channel* quiet_ = nullptr;      // the polled ones, as a list, if asks_
   std::uint64_t strays_ = 0;
+  bool asks_ = false;                    // before_sleep() is called
   bool progress_ = false;                // of the poll under way
   std::atomic<bool> some_ended_ = false; // set by the bus's core, cleared by poll
 };

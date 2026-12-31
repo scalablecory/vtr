@@ -105,10 +105,33 @@ void vmbus_interrupts::attach(vmbus_channel& channel) noexcept {
     some_ended_.store(true, std::memory_order_release);
 }
 
+void vmbus_interrupts::attach_polled(vmbus_channel& channel) noexcept {
+  attach(channel);
+  if (!asks_)
+    return;
+  channel.in_->set_quiet(true);
+  channel.next_quiet_ = quiet_;
+  quiet_ = &channel;
+}
+
 void vmbus_interrupts::detach(vmbus_channel& channel) noexcept {
   VTR_ASSERT(channel.interrupts_.load(std::memory_order_relaxed) == this && channel.waits_.empty());
+  for (vmbus_channel** link = &quiet_; *link != nullptr; link = &(*link)->next_quiet_)
+    if (*link == &channel) {
+      *link = channel.next_quiet_;
+      channel.in_->set_quiet(false); // whoever looks at the ring next need not be a loop
+      break;
+    }
   channel.interrupts_.store(nullptr, std::memory_order_seq_cst);
   channel_list::erase(channel);
+}
+
+// Every channel's interrupts are unmasked, also after one that has a packet.
+bool vmbus_interrupts::before_sleep() noexcept {
+  bool may_sleep = true;
+  for (vmbus_channel* each = quiet_; each != nullptr; each = each->next_quiet_)
+    may_sleep &= each->in_->before_sleep();
+  return may_sleep;
 }
 
 void vmbus_interrupts::channel_ended() noexcept {

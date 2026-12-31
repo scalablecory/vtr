@@ -32,6 +32,8 @@ elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
   vtr_test(NAME hyperv_vmbus_loss_test SOURCES tests/hyperv_vmbus_loss_test.cpp DEPS hyperv)
   vtr_test(NAME hyperv_vmbus_host_test SOURCES tests/hyperv_vmbus_host_test.cpp DEPS hyperv)
   vtr_test(NAME hyperv_vmbus_channel_test SOURCES tests/hyperv_vmbus_channel_test.cpp DEPS hyperv)
+  # With a thread for the host in one case: linux-tsan is its judge of races.
+  vtr_test(NAME hyperv_vmbus_sleep_test SOURCES tests/hyperv_vmbus_sleep_test.cpp DEPS hyperv)
   # The network driver on the simulated switch port (testing/netvsp_model.hpp).
   vtr_test(NAME hyperv_netvsc_message_test SOURCES tests/hyperv_netvsc_message_test.cpp DEPS hyperv)
   vtr_test(NAME hyperv_netvsc_test SOURCES tests/hyperv_netvsc_test.cpp DEPS hyperv pools)

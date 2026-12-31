@@ -227,6 +227,12 @@ No channel is open, and nothing waits, when a `vmbus` is destroyed. Cancelling a
 operation of `vmbus`, or destroying its coroutine, is safe at any moment. An outgoing
 packet's bytes are copied during `try_send`; a received packet is in the caller's memory.
 
+The host interrupts for a packet that finds the ring empty. A core that polls its channels
+does not need that while it is awake. The owner of its loop says
+`vmbus_interrupts::asks_before_sleep()` once and calls `before_sleep()` each time before
+the core sleeps, which it does only on true; the network adapter's channels are then
+silent until that call. The other channels (disks, time, shutdown) interrupt as ever.
+
 **`netvsc`** owns a frame from `try_transmit` until the host completes it, and the three
 pieces of memory `start` takes until `stop` returns them. `stop` waits for frames on their
 way out for `drain_timeout`; closing the channel gets back the rest, after a rescind once
@@ -418,6 +424,9 @@ frame. `read_blocks`, `write_blocks` and `flush` have no frame and allocate noth
 - **SINT 1 is the timer's** (`timer_source`) where the hypervisor has no direct timers.
   `idle_source` empties its slot before each wait: an expiry that finds it full raises no
   interrupt. KVM hides that, waking the halted core without one.
+- **A loop that promises to ask before it sleeps must ask at every sleep.** After
+  `vmbus_interrupts::asks_before_sleep()`, one that sleeps without `before_sleep()`, or in
+  spite of its false, sleeps through the network's packets until something else wakes it.
 - **A host that never answers keeps the memory it was given.** No timeout makes that
   memory safe to use, so the guest is without it until the bus is unloaded (Ownership,
   above), also when it is about a channel the host has withdrawn: each such withdrawal

@@ -47,6 +47,11 @@ VMBus:
   space at once; completions that answer nothing; ids checked by an `io::op_table`; the
   end of a channel seen from its own core and another; corrupt rings; the Dynamic Memory
   handshake with the answers of QEMU and of Hyper-V.
+- `hyperv_vmbus_sleep_test`: when the host interrupts a core that polls its channels:
+  awake, asleep, and falling asleep, with each half of the host's write at every place
+  between the last look and the sleep; packets that nobody reads; two channels, and one
+  that goes. And 40,000 packets with a thread for the host, near the moment at which the
+  core falls asleep: without the fence between the unmasking and the look it loses one.
 
 NetVSC, on a virtual switch port (`netvsp_model.hpp`) of that host, which checks every
 message of the driver's and can behave as Hyper-V does by the guests' accounts, or as

@@ -193,13 +193,18 @@ void ring_reader::give_back() noexcept {
     signal_ = true;
 }
 
-// Looks for packets past end_. False with interrupts unmasked if there are none.
+// Looks for packets past end_. False with interrupts unmasked if there are none, or left as they
+// are for a quiet reader.
 bool ring_reader::refill() noexcept {
   if (!load_write_index())
     return false;
   if (end_ == read_index_) {
-    if (!masked_ && given_index_ == read_index_)
+    if ((!masked_ || quiet_) && given_index_ == read_index_)
       return false; // said so before, so what comes after signals: no fence for an idle poll
+    if (quiet_) {
+      give_back();
+      return false;
+    }
     if (masked_) {
       masked_ = false;
       store(shared_->interrupt_mask, 0);
@@ -264,6 +269,19 @@ std::optional<incoming_packet> ring_reader::try_receive(std::span<std::byte> int
 
 bool ring_reader::readable() noexcept {
   return corrupt_ || end_ != read_index_ || refill() || corrupt_; // refill may find it so
+}
+
+// The host's order is: store write_index, fence, load interrupt_mask, load read_index. Its write
+// is seen here, or it sees both of ours. What is found is left to refill(), which masks again: a
+// packet is only ever read with interrupts masked, so unmasked means that nothing was read since
+// the look here.
+bool ring_reader::before_sleep() noexcept {
+  if (!masked_ || corrupt_ || end_ != read_index_ || given_index_ != read_index_)
+    return true;
+  masked_ = false;
+  store(shared_->interrupt_mask, 0);
+  full_fence();
+  return load(shared_->write_index) == read_index_;
 }
 
 bool ring_reader::take_signal() noexcept {

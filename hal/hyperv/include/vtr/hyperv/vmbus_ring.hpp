@@ -15,7 +15,10 @@
 //     is what made it available.
 //   - A side that is about to wait first says so (unmasks, or asks for space), then looks
 //     once more. Each such pair is a store, a full fence and a load, against the same pair in
-//     the other order on the other side.
+//     the other order on the other side. A reader that is polled while its core is awake waits
+//     only when the core is about to sleep (ring_reader::before_sleep). Linux's network driver
+//     has this order too (hv_end_read in its include/linux/hyperv.h): no document of Microsoft's
+//     states it.
 // The rings signal nothing themselves: they say when to. A host that is signaled for nothing
 // may throttle the guest.
 #pragma once
@@ -134,8 +137,18 @@ public:
   // Empty means that the ring is empty, or corrupt. An empty ring has interrupts unmasked and
   // was looked at again after that, so the next packet signals. While there are packets,
   // interrupts are masked and the space read may not have been given back yet: the caller
-  // goes on until it gets nothing.
+  // goes on until it gets nothing. A quiet reader's interrupts stay masked then.
   [[nodiscard]] std::optional<incoming_packet> try_receive(std::span<std::byte> into) noexcept;
+
+  // A quiet reader is for a loop that looks at the ring each time round and calls before_sleep()
+  // before it sleeps. The host then interrupts a core that sleeps, and none that is awake. From
+  // now on; a new reader is not quiet.
+  void set_quiet(bool quiet) noexcept { quiet_ = quiet; }
+  // The last look before the core sleeps: unmasks interrupts, and says whether it may sleep. True:
+  // the next packet signals. False: a packet has come, and the loop goes round once more. True as
+  // well, with nothing changed, while the user of the ring leaves packets in it that it knows of,
+  // or has not come to its end, and of a corrupt ring: those are not what it waits for.
+  [[nodiscard]] bool before_sleep() noexcept;
 
   // Whether try_receive has something to say: a packet, or that the ring is corrupt.
   [[nodiscard]] bool readable() noexcept;
@@ -164,6 +177,7 @@ private:
   std::uint32_t end_ = 0;         // the host's index as last loaded and checked
   std::uint64_t oversized_ = 0;
   bool masked_ = false;
+  bool quiet_ = false;  // an empty ring stays masked until before_sleep()
   bool signal_ = false; // owed to the host
   bool corrupt_ = false;
 };

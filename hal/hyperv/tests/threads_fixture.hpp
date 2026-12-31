@@ -146,12 +146,16 @@ struct threads_fixture : bus_fixture<24, 40> {
     core_type(threads_fixture& of, std::uint32_t k) : world(&of), number(k), app{k} {
       synic.enable_source(hv::vmbus_source, 0x40);
       hyper.on_interrupt = [this] { sleep.ring(); };
+      interrupts.asks_before_sleep();
     }
     core_type(const core_type&) = delete;
     core_type& operator=(const core_type&) = delete;
 
     [[nodiscard]] vtr::time::instant now() const noexcept { return bell::now(); }
-    void wait(vtr::time::instant deadline) noexcept { sleep.wait(deadline); }
+    void wait(vtr::time::instant deadline) noexcept {
+      if (interrupts.before_sleep())
+        sleep.wait(deadline);
+    }
     // It computes for a while before it looks at a lane that was given, is asked for, or has
     // frames of its own to release.
     bool poll() noexcept {
@@ -240,6 +244,8 @@ struct threads_fixture : bus_fixture<24, 40> {
       return world->loop.poll() || some != 0;
     }
     void wait(vtr::time::instant deadline) noexcept {
+      if (!world->interrupts.before_sleep())
+        return;
       const vtr::time::instant until = std::min(deadline, world->loop.next_event());
       const vtr::time::instant before = now();
       if (skips && until > before && until != vtr::time::instant::max() && world->no_core_has_one())
@@ -277,6 +283,7 @@ struct threads_fixture : bus_fixture<24, 40> {
 
   threads_fixture() {
     bus.emplace(ex, first, synic, offers, gpadls);
+    interrupts.asks_before_sleep();
     host.add(port.device);
     hyper.on_interrupt = [this] { first.sleep.ring(); };
     for (std::uint32_t k = 1; k <= further_cores; ++k) {
