@@ -243,7 +243,7 @@ What each test checks is in `tests/README.md`.
   before their type and their credit given back, QPACK streams given no credit, the
   peer's section limit, 100-continue), QPACK both ways, responses whole and in
   steps, pulled bodies, the heap refusing each take, a lossy link.
-- `http3_server_test` (32 cases, over the simulator's datagrams): each handler kind, a
+- `http3_server_test` (33 cases, over the simulator's datagrams): each handler kind, a
   HEAD and a 304 whose handler wrote a body answered with their heads alone, the
   503s, 408, 413 and 431, a streaming status outside 200 to 599 answered 500,
   back-pressure and its timeout, resets, stop, a lossy link.

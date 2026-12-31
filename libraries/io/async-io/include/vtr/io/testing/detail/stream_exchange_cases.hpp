@@ -11,9 +11,9 @@
 #include <utility>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/coro/when_all.hpp>
-#include <vtr/io/send_ring.hpp>
 #include <vtr/io/stream.hpp>
 #include <vtr/io/testing/report.hpp>
+#include <vtr/io/testing/send_ring.hpp>
 
 namespace vtr::io::testing::exchange_cases {
 

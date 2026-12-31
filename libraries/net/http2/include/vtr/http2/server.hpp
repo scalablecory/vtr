@@ -126,6 +126,7 @@
 #include <vtr/core/failure.hpp>
 #include <vtr/core/panic.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/http/room.hpp>
 #include <vtr/http/server.hpp>
 #include <vtr/http2/connection.hpp>
 #include <vtr/http2/prepared.hpp>
@@ -411,6 +412,9 @@ private:
   static constexpr bool one_each = handler_for_each<Handler>;
   static_assert(!one_each || std::is_constructible_v<one, Handler&>,
                 "a handler's for_one is made from the handler: for_one(Handler&)");
+  // The handler asks for rooms (vtr/http/room.hpp), so its responses give them. This comes first:
+  // has_stream may ask response_stream for it.
+  static constexpr bool roomy = http::room_handler<one, body_reader>;
   // The handler streams (the header comment's third kind).
   static constexpr bool has_stream =
       requires(one& h, const http::request_head& hd, body_reader& b, response_stream& w) {
@@ -468,6 +472,7 @@ private:
     time::instant room_until{};
   };
   struct not_running {};
+  struct no_rooms {};
   // A pulled body (body_reader) and a streaming handler's response (response_stream),
   // between the stream's task and the loop (detail/server_stream.hpp). The task only posts
   // and waits; the loop moves the bytes, writes the frames, and wakes it.
@@ -493,6 +498,8 @@ private:
     bool end_after = false;   // END_STREAM follows `resp` (else the writer has more)
     bool refused = false;     // the loop could not take the writer's piece: the writer fails
     bool reset = false;       // the response is given up (abort, a throw after the head)
+    // What the writer wrote in slices and `resp` has not taken yet (detail/server_rooms.hpp).
+    [[no_unique_address]] std::conditional_t<roomy, http::detail::room_list, no_rooms> rooms{};
   };
   // A stream slot's state but its arena: emptied by assigning {} (stream_ctx::clear).
   struct slot_state {
@@ -685,6 +692,12 @@ private:
                                           io::cancel_token stop);
   // Takes what streaming handlers posted: their heads written, their pieces queued to send.
   void take_posts() noexcept;
+  // The same for what they wrote in slices (detail/server_rooms.hpp): true when the stream has
+  // nothing for take_posts to do this turn.
+  bool take_slices(stream_ctx& c) noexcept;
+  // When all of `resp` is sent: gives its buffer back, which calls who waits for room, and
+  // takes the next piece.
+  static void next_piece(stream_ctx& c) noexcept;
   // Writes a streaming response's head for its first post: false when that post is done
   // with (refused, or the head ended the stream) or waits for room in out_.
   bool take_head(stream_ctx& c) noexcept;
@@ -928,6 +941,7 @@ vtr::task<void> serve(Listener& listener, Timers& timers, Spawner& sp, buffer_po
 #include <vtr/http2/detail/server_answer.hpp>   // IWYU pragma: export
 #include <vtr/http2/detail/server_dispatch.hpp> // IWYU pragma: export
 #include <vtr/http2/detail/server_impl.hpp>     // IWYU pragma: export
+#include <vtr/http2/detail/server_rooms.hpp>    // IWYU pragma: export
 #include <vtr/http2/detail/server_serve.hpp>    // IWYU pragma: export
 #include <vtr/http2/detail/server_stream.hpp>   // IWYU pragma: export
 #include <vtr/http2/detail/server_tasks.hpp>    // IWYU pragma: export
