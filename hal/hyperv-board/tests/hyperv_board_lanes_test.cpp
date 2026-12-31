@@ -2,6 +2,7 @@
 // the network adapter for its own connections (hv::lanes_board, decision 0292): with as many
 // channels as cores and with fewer, an adapter that is replaced, one program after another, and
 // what a host does that takes its time or never answers.
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -36,6 +37,7 @@ static_assert(net::detail::spreading_card<board_type::card_type>);
 static_assert(!net::detail::spreading_card<hv::network_adapter>);
 
 struct pc {
+  using shared_by_threads = void; // the cores take turns here
   net::testing::office office;
   board_type board;
   net::stack& guest = office.add_machine(20);
@@ -232,27 +234,206 @@ TEST_CASE("board lanes: each processor's network keeps the contract of a network
   CHECK_EQ(held.load(), 4 * std::size(net::testing::network_case_names));
 }
 
-TEST_CASE("board lanes: the next adapter, with fewer channels, serves every core too") {
-  for (std::uint64_t seed = 1; seed <= 5; ++seed) {
-    pc at(4, 8, seed);
+TEST_CASE("board lanes: the next adapter, with fewer channels or more, serves every core too") {
+  for (std::uint64_t seed = 1; seed <= 6; ++seed) {
+    const bool more = seed % 2 == 0;
+    pc at(4, more ? 2 : 4, seed);
     shop it;
     std::string before, after;
-    at.office.loop.spawn(
-        [](pc& there, shop& to, std::string& first, std::string& second) -> task<void> {
-          (void)co_await there.office.loop.sleep_for(10_s);
-          first = co_await who_answers(there.guest, address_of(to), 40);
-          there.board.take_adapter();
-          (void)co_await there.office.loop.sleep_for(2_s);
-          there.board.add_adapter();
-          there.board.adapter().most_further = 1;
-          (void)co_await there.office.loop.sleep_for(20_s);
-          second = co_await who_answers(there.guest, address_of(to), 40);
-          there.board.power.ask();
-        }(at, it, before, after));
+    at.office.loop.spawn([](pc& there, shop& to, bool then_more, std::string& first,
+                            std::string& second) -> task<void> {
+      (void)co_await there.office.loop.sleep_for(10_s);
+      first = co_await who_answers(there.guest, address_of(to), 40);
+      there.board.take_adapter();
+      (void)co_await there.office.loop.sleep_for(2_s);
+      there.board.add_adapter();
+      there.board.adapter().most_further = then_more ? 3 : 1;
+      (void)co_await there.office.loop.sleep_for(20_s);
+      second = co_await who_answers(there.guest, address_of(to), 40);
+      CHECK_EQ(there.board.card().driver().further_channels(), then_more ? 3u : 1u);
+      there.board.power.ask();
+    }(at, it, more, before, after));
     open(at, it);
     CHECK_EQ(cores_of(before), all_of(4));
     CHECK_EQ(cores_of(after), all_of(4));
     CHECK_EQ(at.board.card().adapters(), std::uint64_t{2});
+  }
+}
+
+TEST_CASE("board lanes: a datagram to a group reaches each core that listens to it") {
+  pc at(4);
+  constexpr int guests = 24;
+  constexpr auto group = io::ipv4_address::from_octets(224, 0, 1, 200);
+  at.office.loop.spawn([](pc& there, io::ipv4_address to) -> task<void> {
+    (void)co_await there.office.loop.sleep_for(10_s);
+    for (int i = 0; i < guests; ++i) { // each from a port of its own, so on any channel
+      auto from = there.guest.udp_bind(0);
+      std::array<std::byte, 1> room{std::byte{'?'}};
+      auto said = lease::borrow(room);
+      said.commit(1);
+      (void)co_await from.send_to(std::move(said), {to, 5000});
+      (void)co_await there.office.loop.sleep_for(10_ms);
+    }
+    (void)co_await there.office.loop.sleep_for(1_s);
+    there.board.power.ask();
+  }(at, group));
+  std::array<std::atomic<int>, 4> heard{};
+  net::run_on_every_core(
+      at.board, {.hostname = "pc"},
+      [](auto& net, const io::ipv4_address& to, std::atomic<int>& first, std::atomic<int>& second,
+         std::atomic<int>& third) -> task<void> {
+        const std::size_t core = net.core().index();
+        if (core == 1) // it has the port, and is not in the group
+          (void)co_await net.loop().sleep_until(time::instant::max(), net.core().stop());
+        if (core == 1)
+          co_return;
+        std::atomic<int>& mine = core == 0 ? first : core == 2 ? second : third;
+        net.tcp_ip().join_group(to);
+        auto socket = net.tcp_ip().udp_bind(5000); // this core's own, which no other knows
+        std::array<std::byte, 16> room;
+        while (true) {
+          const auto got = co_await socket.receive_from(lease::borrow(room), net.core().stop());
+          if (!got.status)
+            co_return;
+          ++mine;
+        }
+      },
+      std::as_const(group), heard[0], heard[1], heard[2]);
+  CHECK_EQ(heard[0].load(), guests);
+  CHECK_EQ(heard[1].load(), guests);
+  CHECK_EQ(heard[2].load(), guests);
+  for (std::size_t core = 1; core < 4; ++core) // the frames did come on every channel
+    CHECK(at.board.card().frames_of(core) > 2);
+}
+
+TEST_CASE("board lanes: an adapter that goes while the cores join, or while some are done") {
+  // The start takes some milliseconds, so the first steps go through it.
+  for (int step = 0; step < 24; ++step) {
+    pc at(4, 4, static_cast<std::uint64_t>(step) + 1);
+    shop it;
+    std::string who;
+    at.board.after(time::microseconds(step * step * 20), [&at] { at.board.take_adapter(); });
+    at.board.after(2_s, [&at] {
+      at.board.add_adapter();
+      at.board.adapter().most_further = 3;
+    });
+    at.office.loop.spawn([](pc& there, shop& to, std::string& out) -> task<void> {
+      (void)co_await there.office.loop.sleep_for(20_s);
+      out = co_await who_answers(there.guest, address_of(to), 40);
+      to.closes = true;
+    }(at, it, who));
+    open(at, it);
+    CHECK_EQ(cores_of(who), all_of(4));
+  }
+  pc at(4);
+  shop it;
+  std::string who;
+  at.office.loop.spawn([](pc& there, shop& to, std::string& out) -> task<void> {
+    (void)co_await there.office.loop.sleep_for(12_s);
+    there.board.take_adapter();
+    (void)co_await there.office.loop.sleep_for(2_s);
+    there.board.add_adapter();
+    there.board.adapter().most_further = 3;
+    (void)co_await there.office.loop.sleep_for(20_s);
+    out = co_await who_answers(there.guest, address_of(to), 40);
+    to.closes = true;
+  }(at, it, who));
+  net::run_on_every_core(
+      at.board, {.hostname = "pc"},
+      [](auto& net, shared_address& own, std::atomic<int>& ended,
+         std::atomic<bool>& closes) -> task<void> {
+        if (net.core().index() >= 2) {
+          (void)co_await net.loop().sleep_for(8_s); // done before the adapter goes
+          co_return;
+        }
+        co_await run_shop(net, own, ended, closes);
+      },
+      it.own, it.ended, it.closes);
+  CHECK_EQ(cores_of(who), std::string("01"));
+}
+
+TEST_CASE("board lanes: programs that end while the adapter starts end the call") {
+  for (int step = 0; step < 24; ++step) {
+    pc at(4, 4, static_cast<std::uint64_t>(step) + 1);
+    std::atomic<int> ran = 0;
+    const int wait = step * step * 20;
+    for (int again = 0; again < 2; ++again)
+      net::run_on_every_core(
+          at.board, {.hostname = "pc"},
+          [](auto& net, const int& us, std::atomic<int>& all) -> task<void> {
+            (void)co_await net.loop().sleep_for(time::microseconds(us));
+            ++all;
+          },
+          std::as_const(wait), ran);
+    CHECK_EQ(ran.load(), 8);
+    CHECK(at.office.network.w.now() < time::instant{} + 20_s);
+  }
+}
+
+TEST_CASE("board lanes: a core that computes while the adapter is replaced is named") {
+  for (const bool replaced : {true, false}) {
+    pc at(4);
+    shop it;
+    std::string who;
+    at.office.loop.spawn([](pc& there, shop& to, bool goes, std::string& out) -> task<void> {
+      (void)co_await there.office.loop.sleep_for(15_s);
+      if (goes) {
+        there.board.take_adapter();
+        (void)co_await there.office.loop.sleep_for(2_s);
+        there.board.add_adapter();
+        there.board.adapter().most_further = 3;
+      }
+      (void)co_await there.office.loop.sleep_for(80_s);
+      out = co_await who_answers(there.guest, address_of(to), 40);
+      to.closes = true;
+    }(at, it, replaced, who));
+    net::run_on_every_core(
+        at.board, {.hostname = "pc"},
+        [](auto& net, pc& all, shared_address& own, std::atomic<int>& ended,
+           std::atomic<bool>& closes) -> task<void> {
+          if (net.core().index() == 2) {
+            (void)co_await net.loop().sleep_for(10_s);
+            all.board.compute(2, 60_s);
+          }
+          co_await run_shop(net, own, ended, closes);
+        },
+        at, it.own, it.ended, it.closes);
+    CHECK_EQ(cores_of(who), all_of(4));
+    const auto named = std::ranges::count_if(at.board.told(), [](const std::string& line) {
+      return line == "no network: the network adapter has waited 5 s for core 2, whose program "
+                     "does not let its loop turn";
+    });
+    CHECK_EQ(named, replaced ? 1 : 0);
+  }
+}
+
+TEST_CASE("board lanes: a host that falls silent before the end does not keep the machine") {
+  for (const bool another : {false, true}) {
+    pc at(4);
+    shop it;
+    at.board.after(12_s, [&at] {
+      at.board.adapter().mute_rndis = {8}; // the keepalive
+      at.board.host.mute = {hv::channel_message_type::unload, hv::channel_message_type::close,
+                            hv::channel_message_type::gpadl_teardown};
+    });
+    at.board.after(13_s, [&it] { it.closes = true; });
+    open(at, it);
+    CHECK_EQ(it.ended.load(), 4);
+    CHECK(at.board.vm().running()); // nobody needs the memory at once
+    CHECK(at.office.network.w.now() < time::instant{} + 60_s);
+    at.board.adapter().mute_rndis.clear();
+    at.board.host.mute.clear();
+    if (!another)
+      continue; // the board leaves the bus with what is left
+    shop next;
+    std::string who;
+    at.office.loop.spawn([](pc& there, shop& to, std::string& out) -> task<void> {
+      (void)co_await there.office.loop.sleep_for(30_s);
+      out = co_await who_answers(there.guest, address_of(to), 40);
+      to.closes = true;
+    }(at, next, who));
+    open(at, next);
+    CHECK_EQ(cores_of(who), all_of(4));
   }
 }
 

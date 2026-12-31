@@ -375,6 +375,9 @@ struct switch_off : io::cancel_registration {
 
 template <class Network, class Call, class Board>
 std::exception_ptr run_first_core(Call& it, Board& board) {
+  io::cancel_token off;
+  if constexpr (requires { board.off(); })
+    off = board.off(); // it may throw, which it can't once the network has started
   board_of_first<Board> here(board, it.all);
   Network net(it.all, 0, here, it.config);
   net.start();
@@ -384,7 +387,7 @@ std::exception_ptr run_first_core(Call& it, Board& board) {
   {
     std::optional<switch_off<Network>> by_switch;
     if constexpr (requires { board.off(); })
-      by_switch.emplace(board.off(), net);
+      by_switch.emplace(off, net);
     for (std::size_t core = 1; core < it.all.cores(); ++core)
       board.begin(
           core,

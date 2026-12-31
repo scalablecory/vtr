@@ -340,7 +340,7 @@ public:
         continue;
       const std::span<const std::byte> frame = std::as_const(buffer).bytes();
       const steer_result where = all_->where(frame);
-      if (where.to != steer_to::owner || part_of_datagram(frame)) {
+      if (where.to != steer_to::owner || is_for_all(frame) || part_of_datagram(frame)) {
         if (where.to != steer_to::drop)
           (void)all_->pass(0, frame, passed_frame::from_lane, false, false);
       } else if (finds(mine, frame, where.core, 0, false, false)) {

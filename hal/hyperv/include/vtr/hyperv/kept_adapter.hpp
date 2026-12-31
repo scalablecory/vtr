@@ -166,9 +166,9 @@ public:
     requires several;
   void take_lanes_back() noexcept
     requires several;
-  // After it: whether the adapter has ended, and whether the host has no frame of any core's
-  // either. Where it keeps some, or the adapter's own memory, only a leave of the bus gets them
-  // back.
+  // After it: whether the adapter has ended, or is lost with a host that does not answer; and
+  // whether the host has no frame of another core's either. Where it keeps some, only a leave of
+  // the bus gets them back. The first core's own are not looked at here.
   [[nodiscard]] bool adapter_ended() const noexcept
     requires several;
   [[nodiscard]] bool lanes_back() const noexcept

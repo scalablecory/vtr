@@ -140,6 +140,15 @@ public:
   void rest() noexcept { turns_.rest(); }
   void ring(std::size_t core) noexcept { turns_.ring(core); }
 
+  // Called by the program of `core`, which is not 0: it computes for so long. Its loop does not
+  // turn, while the other cores and the time go on.
+  void compute(std::size_t core, time::duration how_long) noexcept {
+    const time::instant until = this->loop().now() + how_long;
+    while (this->loop().now() < until)
+      (void)turns_.sleep(core, until); // a ring is not heard before its loop turns
+    turns_.ring(core);
+  }
+
 private:
   detail::core_turns turns_;
 };

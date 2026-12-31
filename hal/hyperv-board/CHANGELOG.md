@@ -8,7 +8,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   receives its own connections on a channel of its own (decision 0292), as far as the host
   gives them. It prints which has which, and with `tell_shares()` how many frames each
   had. `hv::testing::lanes_board` is the same on the simulated host. `hv::board` itself
-  has one channel, as before.
+  has one channel, as before. When the adapter has waited 5 s for a processor whose
+  program computes, the board says for which.
 Usage guide unchanged: its clipboard is a program for one processor.
 - `network_adapter` passes on `tx_places()` and `tx_in_flight()` of its `kept_adapter`.
 Usage guide unchanged: the network asks, and a program does not.

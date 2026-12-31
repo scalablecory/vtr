@@ -101,6 +101,11 @@ public:
   // idle().
   bool poll() noexcept;
 
+  // Where a stop() finds no memory for its frames: asks the cores for their channels, and closes
+  // these once each has let go. Whether that is so; call it again until then. The first channel is
+  // left for a later stop().
+  [[nodiscard]] bool end_without_stop() noexcept;
+
   // Whether, after a stop(), no core has frames any more that the host may still read: each lane
   // is idle(), or will be at its core's next poll(). While one is not, only a leave of the bus
   // surely ends it.
@@ -109,7 +114,7 @@ public:
   // start() waits for them.
   void cores_left() noexcept;
 
-  // The next four are for the first core only, which tells the others what they need of it.
+  // The next five are for the first core only, which tells the others what they need of it.
   // How many further channels it runs with.
   [[nodiscard]] std::size_t further_channels() const noexcept { return served_; }
   // Whether the host spreads what it receives. If not, all of it comes on the first channel.
@@ -120,7 +125,9 @@ public:
   // The core on whose channel the frames for `core` come and go: itself if it has one. Fixed from
   // running() on until the next start().
   [[nodiscard]] std::uint16_t lane_of(std::uint16_t core) const noexcept;
-  // The core that start() or stop() waits for at the moment, if it waits for one.
+  // The host's number of that channel, 0 for the first. Numbers can be left out.
+  [[nodiscard]] std::uint16_t channel_of(std::uint16_t core) const noexcept;
+  // The core that start() or the adapter's end waits for at the moment, if it waits for one.
   [[nodiscard]] std::optional<std::uint16_t> waits_for() const noexcept;
 
   using netvsc::capabilities;

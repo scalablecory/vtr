@@ -247,7 +247,8 @@ largest packets")
   next start has lanes and memory of its own. It is safe, for one parked generation. It
   costs two sets of lanes in the driver and, for 8 cores, some 14 MiB that are parked. It
   helps only a core that computes for seconds at the moment when the adapter goes away,
-  and long computations are to give way anyway. So the end waits, and says for whom.
+  and long computations are to give way anyway. So the end waits, and says for whom: the
+  board prints a line once it has waited 5 s for the same core.
 
 ## Steps
 

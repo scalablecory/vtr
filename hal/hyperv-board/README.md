@@ -170,14 +170,15 @@ random machines from fixed seeds, and 200 whose programs also read a disk and th
 wait for a shutdown and ask for `off()`; 50 of each in a build without optimization.
 `hyperv_board_off_test` (10 cases): `off()` in one time on the bus, across two and between
 them, without memory, and in a program that ends by itself; what the board says of its
-adapter. `hyperv_board_memory_test` (3 cases): each block of memory that a join or `off()`
-asks for, refused in its turn. `clipboard_day_runs`: the clipboard by its name, across a
-change of the adapter.
+adapter. `hyperv_board_memory_test` (5 cases): each block of memory that a join, `off()` or
+a program on three processors asks for, refused in its turn, and none at the end.
+`clipboard_day_runs`: the clipboard by its name, across a change of the adapter.
 
-`hyperv_board_lanes_test` (9 cases), a channel for each processor: 2, 3, 4 and 8 of them,
-connections in both directions, fewer channels than processors, another adapter with
-fewer, one program after another, a host that keeps memory at the end, a program that
-throws, and what the board prints.
+`hyperv_board_lanes_test` (14 cases), a channel for each processor: 2, 3, 4 and 8 of them,
+connections in both directions, a group's datagrams, fewer channels than processors,
+another adapter with fewer or more, one that goes while processors join or end, one
+program after another, a host that is silent or keeps memory at the end, a processor that
+computes, a program that throws, and what the board prints.
 
 `hyperv_board_cores_test` (3 cases), four processors on the simulated host with its one
 channel: the network's contract on each, guests at each before and after another adapter,

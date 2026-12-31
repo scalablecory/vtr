@@ -69,8 +69,11 @@ struct kept_crew<netvsc_lanes> {
   further_lanes lanes{};
   std::optional<core_crew> now{};         // from shares_out() to cores_left()
   std::optional<io::cancel_source> end{}; // with `now`: requested by take_lanes_back()
-  bool at_work = false;                   // keep_going() has or starts an adapter for them
-  std::size_t receive_pages = 0;          // of the present adapter, or the last one
+  // How often there was no memory to stop the adapter after take_lanes_back(), a second apart.
+  static constexpr unsigned most_stops_refused = 5;
+  unsigned stops_refused = 0;
+  bool at_work = false;          // keep_going() has or starts an adapter for them
+  std::size_t receive_pages = 0; // of the present adapter, or the last one
 };
 
 } // namespace detail

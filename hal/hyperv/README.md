@@ -437,7 +437,8 @@ frame. `read_blocks`, `write_blocks` and `flush` have no frame and allocate noth
   are dropped, not released, as the host may still read them.
 - **A core that computes holds up the end of an adapter with several channels.** It has
   its channel's rings until it polls again, so `netvsc_lanes::stop` waits for it, and
-  there is no network on any core meanwhile. `waits_for()` names it.
+  there is no network on any core meanwhile. `waits_for()` names it, and `hv::lanes_board`
+  prints a line about it after 5 s.
 - **Frames nobody receives hold the host's buffers.** A device that is polled but not read
   keeps up to its slots, then drops what comes.
 - **A write that failed may have been carried out,** in whole, in part or not at all, and

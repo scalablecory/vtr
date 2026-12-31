@@ -84,6 +84,7 @@ void basic_kept_adapter<Nic>::shares_out(const core_crew& all)
     stay_out(core);
   crew_.now = all;
   crew_.end.emplace();
+  crew_.stops_refused = 0;
   // It is on its way, so nobody is told meanwhile that there is none.
   asking_ = asking_ || vm_->bus().find_offer(network_class).has_value();
   waits_.wake();
@@ -107,7 +108,7 @@ template <class Nic>
 bool basic_kept_adapter<Nic>::lanes_back() const noexcept
   requires several
 {
-  return adapter_ended() && nic_.idle() && nic_.lanes_returned();
+  return adapter_ended() && nic_.lanes_returned();
 }
 
 template <class Nic>
@@ -189,8 +190,8 @@ netvsc_spread_config basic_kept_adapter<Nic>::spread() noexcept
           .cores = static_cast<std::uint16_t>(crew_.now->cores)};
 }
 
-// One after another the crews, each until its end or the machine's. A failure that passes here is
-// one of memory for the coroutine: it ends the machine's time on the bus, as with one channel.
+// One after another the crews, each until its end or the machine's. A crew's coroutine may find no
+// memory: the machine stays on the bus, where the crew's network waits, and it is tried again.
 template <class Nic>
 task<void> basic_kept_adapter<Nic>::keep_crews(io::cancel_token stop)
   requires several
@@ -206,7 +207,16 @@ task<void> basic_kept_adapter<Nic>::keep_crews(io::cancel_token stop)
     const detail::while_here working(crew_.at_work);
     io::cancel_source either;
     const detail::also by_crew(crew_.end->token(), either), by_machine(stop, either);
-    co_await keep_adapters(either.token(), stop);
+    std::optional<task<void>> serving;
+    try {
+      serving.emplace(keep_adapters(either.token(), stop));
+    } catch (const vtr::failure& why) {
+      ended(why);
+    }
+    if (serving)
+      co_await std::move(*serving);
+    else
+      (void)co_await vm_->loop().sleep_for(detail::first_pause, either.token());
   }
 }
 

@@ -204,7 +204,12 @@ task<void> basic_kept_adapter<Nic>::keep_adapters(io::cancel_token stop, io::can
       } catch (const io_failure&) {
         lost_ = true;
       } catch (const vtr::failure&) {
-        // No memory for its frames, now.
+        // No memory for its frames, now. At a program's end the cores let go all the same, and the
+        // rest is left to a leave of the bus, if there is none for long.
+        if constexpr (several)
+          if (stop.requested() && nic_.end_without_stop() &&
+              ++crew_.stops_refused == decltype(crew_)::most_stops_refused)
+            lost_ = true;
       }
       if (!nic_.idle() && !lost_)
         (void)co_await loop.sleep_for(detail::first_pause, leaves);
