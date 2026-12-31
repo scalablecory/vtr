@@ -270,6 +270,12 @@ struct hand_guest : bus_fixture<24, 24> {
     lanes[number].reset();
     return how;
   }
+  // The guest starts anew without a word to the host, which learns of it by the next contact.
+  void begin_anew() {
+    lanes.clear();
+    receive_memory = nullptr;
+    bus.emplace(ex, host, synic, offers, gpadls);
+  }
   // Farewell, the further channels, the first, and the receive buffer.
   void leave() {
     port.release_sends();

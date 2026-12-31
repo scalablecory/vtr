@@ -75,8 +75,8 @@ inline void netvsp::offer_further(std::uint32_t number) {
   host_device& of = further(number);
   of.type = device.type;
   of.instance = device.instance;
-  if (offered_further_.insert(number).second) // else it was kept
-    host_->add(of);
+  offered_further_.insert(number);
+  host_->add(of); // does nothing for one that it kept, until the guest releases that
 }
 
 inline void netvsp::take_away(std::uint32_t number) {

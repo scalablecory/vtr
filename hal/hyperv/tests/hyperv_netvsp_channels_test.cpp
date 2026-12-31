@@ -476,6 +476,17 @@ TEST_CASE("channels: a guest that leaves the bus with all of them open breaks no
   CHECK_EQ(guest.bus->unexpected(), std::uint64_t{0});
 }
 
+TEST_CASE("channels: a guest that starts anew hears nothing of its old channels") {
+  hand_guest guest;
+  guest.start_with(4);
+  guest.begin_anew();
+  CHECK_EQ(guest.connect(), ok);
+  guest.turn();
+  CHECK(guest.further_offers().empty());
+  CHECK_EQ(guest.bus->unexpected(), std::uint64_t{0});
+  guest.start_with(2);
+}
+
 TEST_CASE("channels: given up together, the first one is closed last, also without buffers") {
   for (const int busy : {0, 1, 5}) {
     hand_guest guest;
