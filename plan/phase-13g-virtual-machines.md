@@ -311,10 +311,12 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
   - [x] Step 3: `netvsc` in two parts, the adapter and `netvsc_lane`, a move.
   - [x] Step 4: the simulated host with several channels, and a guest by hand that shows
         each of its faults.
-  - [ ] Step 5: the driver with several lanes on it. A fresh reader looks at the start and
-        the end before there is code: [each wait against each
-        failure](adhoc/phase-13g-details.md).
-  - [ ] Step 6: a lane for each core in `net-config`, and ports for what a core opens.
+  - [x] The bus closes an adapter's first channel after its further ones, though all are
+        given up at one moment.
+  - [ ] Step 5: the driver with several lanes on it, from the table of [each wait against
+        each failure](adhoc/phase-13g-details.md), which a fresh reader has seen twice.
+  - [ ] Step 6: a lane for each core in `net-config`, and ports for what a core opens. Its
+        tests have one with a thread for each core under ThreadSanitizer.
   - [ ] Step 8: the signal once a pass, with decision 0293's levels.
 
 ### On the owner's Windows machine (from phase 15)
