@@ -15,6 +15,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   panics".
 - New: `stream_config::holds_more`: such bytes stay at the writer's end until a write
   without `io::more`, an end or a full pipe lets them go.
+  Usage guide unchanged: it is for a test of who writes with `io::more`.
 - New: `packet_port::tx_places` and `tx_in_flight`, as the network cards have them that
   the cores of a machine share.
   Usage guide unchanged: a network under test calls them, no test does.
