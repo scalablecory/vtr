@@ -430,10 +430,9 @@ public:
   // elapsed time. On a connection the events follow (`conn`, delivery.hpp), a request is its child,
   // and its end waits until its response's last byte is sent when the transport tells it, the same
   // end as above (request_delivered), its elapsed time the sent response's; a response that waits
-  // to be sent adds a progress record, "sending" and the status (request_sending). A host whose
-  // receive loop reports to the deliveries (deliveries::listen_to) adds one more after the end
-  // when the peer acknowledges the response's last byte, "acked at" its time since the
-  // request's start (request_acked).
+  // for more than the stack's turn to end adds a progress record, "sending" and the status
+  // (request_sending). One more comes after the end when the peer acknowledges the response's
+  // last byte, "acked at" its time since the request's start (request_acked).
   using request_op = log::operation<logger_type, log::level::info, log::cat::http>;
   [[nodiscard]] request_op request_started(const http::request_head& head,
                                            const io::ipv6_address& peer,
@@ -523,7 +522,7 @@ public:
     else
       op.template status<"streaming">();
   }
-  // A sent request's acknowledgment (deliveries, with an input tap): a progress after its
+  // A sent request's acknowledgment (deliveries): a progress after its
   // end, "acked at" the time since the request's start: an aside (log::site::aside), which
   // /log and the display show and the console leaves out (hello-web's log.js too, by these
   // words: change both). Its parts stay ended.

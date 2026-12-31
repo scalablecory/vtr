@@ -208,11 +208,12 @@ asks for the board's hardware address (ARP). What to notice:
   The texts (`io::to_string`, `what()`) are static strings.
 - The board writes HTTP by hand to show the sockets. A real web server takes vtr's `http`
   or `web` on top of them: they parse the request, limit it, and answer what is wrong.
-- Of what a write says of its bytes ([more, write or
-  flush](../../io/async-io/USAGE.md#say-whether-more-is-coming)) the stack hears
-  `io::flush` and `io::end`: `io::more` goes as `io::write` does. A write leaves at once
-  with `tcp::config::nodelay`, else a short one may wait until the peer has acknowledged
-  the one before; a flush never waits for that.
+- What a write says of its bytes ([more, write or
+  flush](../../io/async-io/USAGE.md#say-whether-more-is-coming)) decides when a short one
+  leaves. Several `io::write`s in a row leave together, as soon as your program next waits
+  for something. If it is going to compute for a while instead, write with `io::flush`:
+  that leaves before the write returns. What you gave with `io::more` waits until you
+  write again without it, or end the stream.
 
 What it allocates: nothing for a socket operation (each `co_await` on a socket is an
 awaiter in the caller's frame), and the coroutine frames from the default frame pool: 928

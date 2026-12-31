@@ -304,7 +304,7 @@ void error_about_a_connection(bool six) {
   lease text = all.first.frames.try_acquire();
   text.append(5);
   all.loop.spawn([](net::tcp6_stream& at, lease what) -> task<void> {
-    (void)co_await at.write(std::move(what));
+    (void)co_await at.write(std::move(what), {}, io::flush);
   }(*made, std::move(text)));
   (void)all.loop.run_ready(10);
   const bytes error = unreachable(last_of(all.first.sent, six, 6), six);

@@ -175,9 +175,9 @@ struct connect_ops : ops_base {
   static result_type fail(io::error e, vtr::lease&&) noexcept { return std::unexpected(e); }
 };
 
-// Options for TCP sockets. Nagle's algorithm is on by default, as in the kernel and the
-// native stack (`tcp::config::nodelay`); `nodelay` turns it off (TCP_NODELAY), so the
-// kernel-stack comparison runs both stacks alike.
+// Options for TCP sockets. Nagle's algorithm is on by default, as in the kernel; `nodelay`
+// turns it off (TCP_NODELAY), as the native stack has it (`tcp::config::nodelay`): a
+// comparison of the two sets it.
 struct tcp_options {
   bool nodelay = false;
   // SO_REUSEPORT (listeners): several listeners on one port, the kernel spreading new

@@ -73,6 +73,9 @@ Placed by Claude under the delegation, 2026-12-11.
 - [ ] `libraries/net/network/include/vtr/net/detail/one_core.hpp` knows a type of one core
   by a mark, by a list and by a look into plain structs: one of the three goes when the
   next type is added (self-review of `web::serve` on every core, 2026-12-29).
+- [ ] `libraries/net/netstack`: the table of the lists `turn` and `blocked` goes into
+  `src/stack_streams.cpp`, and `stack.hpp` is split at `conn_slot` (write levels 3
+  self-review, 2026-12-31).
 
 From the selected exchange-source self-review (2026-12-21):
 

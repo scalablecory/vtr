@@ -27,19 +27,18 @@ program that has an operating system. [USAGE.md](USAGE.md) shows it in use.
   (`stack_limits`), the tables one run from a page source.
 - Several stacks on several cores sharing one address, a frame steered to its core.
 
-API: `vtr/net/stack.hpp` (`stack`, `protocol_stack`, `tcp_stream`, `tcp_listener`,
-`tcp6_stream`, `tcp6_listener`; `udp_socket` and `udp6_socket` from
-`vtr/net/udp_sockets.hpp`, which it includes), `vtr/net/stack_config.hpp` (`stack_config`,
-`stack_limits`, `stack_protocols`, `protocols_of`, `tcp_pools`, `ipv6_config`),
-`vtr/net/tcp_buffer_pools.hpp` (`tcp_buffer_pools`), `vtr/net/device.hpp`
+API: `vtr/net/stack.hpp` (`stack`, `protocol_stack`), and what it includes:
+`vtr/net/tcp_sockets.hpp` (`tcp_stream`, `tcp_listener`, `tcp6_stream`, `tcp6_listener`)
+and `vtr/net/udp_sockets.hpp` (`udp_socket`, `udp6_socket`); `vtr/net/stack_config.hpp`
+(`stack_config`, `stack_limits`, `stack_protocols`, `protocols_of`, `tcp_pools`,
+`ipv6_config`), `vtr/net/tcp_buffer_pools.hpp` (`tcp_buffer_pools`), `vtr/net/device.hpp`
 (`attach_device`, `receive_loop`, `sorting_receive_loop`, `steered_receive_loop`),
 `vtr/net/steering.hpp` (`flow_steering`, `steer`), `vtr/net/receive_spread.hpp`
-(`receive_spread`), `vtr/net/known_frame.hpp` (`knows_frame`),
-`vtr/net/segmentation.hpp` (`segment_tcp_frame`, `complete_checksum`),
-`vtr/net/host_adapters.hpp` (`dhcp_host_adapter`, `dhcp6_host_adapter`,
-`link_local_host_adapter`), `vtr/net/stack_stats.hpp` (`stack_stats`),
-`vtr/net/legacy.hpp` (`net::legacy`), `vtr/net/tcp_waits.hpp` (`tcp_wait`, `tcp_watch`:
-what a connect or write waits on).
+(`receive_spread`), `vtr/net/known_frame.hpp` (`knows_frame`), `vtr/net/segmentation.hpp`
+(`segment_tcp_frame`, `complete_checksum`), `vtr/net/host_adapters.hpp`
+(`dhcp_host_adapter`, `dhcp6_host_adapter`, `link_local_host_adapter`),
+`vtr/net/stack_stats.hpp` (`stack_stats`), `vtr/net/legacy.hpp` (`net::legacy`),
+`vtr/net/tcp_waits.hpp` (`tcp_wait`, `tcp_watch`: what a connect or write waits on).
 
 Examples: `examples/netstack_first.cpp` (a page served over TCP to a laptop on a
 simulated cable), `examples/netstack_sensor.cpp` (two machines put together by hand, UDP
@@ -56,9 +55,10 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
 
 ## Files
 
-- `include/vtr/net/stack.hpp`: `stack` for one interface, the TCP sockets (`tcp_stream`,
-  `tcp_listener` and their IPv6 forms) and `protocol_stack`, which takes the run its
-  limits ask for from a page source.
+- `include/vtr/net/stack.hpp`: `stack` for one interface and `protocol_stack`, which takes
+  the run its limits ask for from a page source.
+- `include/vtr/net/tcp_sockets.hpp`: the TCP sockets (`tcp_stream`, `tcp_listener` and
+  their IPv6 forms), which `stack.hpp` includes.
 - `include/vtr/net/udp_sockets.hpp`: `udp_socket` and `udp6_socket`, which `stack.hpp`
   includes.
 - `include/vtr/net/tcp_waits.hpp`: `tcp_wait`, the `tcp_watch` concept and
@@ -80,10 +80,9 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
 - `include/vtr/net/stack_stats.hpp`: `stack_stats`, the stack's counters.
 - `include/vtr/net/device.hpp`: `attach_device` and the receive loops that connect a
   `packet_device` to a stack (`steered_receive_loop` for per-core stacks,
-  `sorting_receive_loop` for a stack that does not get every frame), and `receive_loop`'s `after`, a callable it calls after each frame the stack took
-  (`no_input_hook` by default: no call);
-  `attach_device<Edit>` rewrites each frame before the device takes it (the link-local
-  option's ARP broadcast, decision 0112).
+  `sorting_receive_loop` for a stack that does not get every frame); `attach_device<Edit>`
+  rewrites each frame before the device takes it (the link-local option's ARP broadcast,
+  decision 0112).
 - `include/vtr/net/steering.hpp`: `flow_steering` and `steer`, which say which core's
   stack a frame belongs to when per-core stacks share an address.
 - `include/vtr/net/receive_spread.hpp`: `receive_spread`, the rule in place of
@@ -116,7 +115,8 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
 - `include/vtr/net/detail/port_index.hpp`: `port_index`, the ports of the UDP sockets and
   listeners in use, an open-addressed table in the stack's run.
 - `include/vtr/net/detail/slot_list.hpp`: `slot_list`, an intrusive list of slots, and
-  `slot_lists`, the connection lists a full table and the output retry take from.
+  `slot_lists`, the connection lists that a full table, the end of a turn and the output
+  retry take from.
 - `include/vtr/net/detail/slot_chunks_impl.hpp`: `slot_chunks`' taking, giving back and
   trim.
 - `include/vtr/net/detail/stack_internal.hpp`: constants shared by the stack's source
@@ -124,7 +124,10 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
 - `include/vtr/net/detail/stack_waits.hpp`: `wait_node` (a suspended socket operation),
   the slots' `handle_id` and the stack's fixed delays and queue sizes.
 - `include/vtr/net/detail/stack_awaiters.hpp`: the awaiters of `tcp_connect`,
-  `tcp6_connect` and `ping`, declared in `stack` and defined there.
+  `tcp6_connect`, `ping`, `next_poll` and the device backoff, declared in `stack` and
+  defined there.
+- `include/vtr/net/detail/table_entries.hpp`: the entries of the stack's smaller tables
+  (reassembly, frames that wait for an address, path MTUs, the 4-tuple index).
 - `src/stack_tables.cpp`: the limits checked against the protocols, the tables' run laid
   out and built, and destroyed.
 - `src/stack.cpp`: construction, device attachment, wakeups, polling, timers and the
@@ -151,6 +154,8 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
   ports, output, the connection index and the timer heap.
 - `src/stack_streams.cpp`: binding and listening, `tcp_stream`, `tcp_listener` and
   connect.
+- `src/stack_changes.cpp`: `tcp_stream::changed`, which waits for what the stack does next
+  with a connection, linked only by a call of it.
 - `src/stack_udp.cpp`: UDP send (one body, `send_as`, that `send_to` and `send_from`
   share; `send_from`'s check of the source, linked only by a program that calls it, a
   DHCP client over the native stack), receive and close.
@@ -208,10 +213,30 @@ retransmissions included, until the peer acknowledged it. The write waits until
 waits unsent is less than a segment (decision 0117 amendment A1), so a reader that stops
 reading holds one unsent lease plus what its window took, and a stream of small flushes
 (an event stream's) holds none in flight. Closing or resetting the connection releases
-them. Write modes: `io::flush` sends what Nagle's algorithm holds at once
-(`tcp::connection::push`); `io::end` queues the FIN before the data goes out, so a
-response and its FIN leave in one segment when the peer's window has room (`netstack_test`
-counts the frames: one, against two for a write then `shutdown_write()`).
+them.
+
+### When a write leaves
+
+A full segment leaves before the write returns. What is shorter waits, as the writer says
+(decision 0293):
+
+- `io::write`: for the end of the stack's turn, so the short writes of one turn, whoever
+  made them, leave in one segment. A turn ends when `poll()` has resumed what was ready,
+  after every 64 of these resumptions, and at the start of the next `poll()` for what was
+  written outside one, which `next_deadline()` then makes due at once. A lone write leaves
+  at the same time on the stack's clock as if it hadn't waited.
+- `io::more`: for what follows. No timer lets go of it, and keep-alive counts the
+  connection as idle. The next write without `io::more` does, an empty one too, and an
+  end, `shutdown_write()` and `close()`.
+- `io::flush`: for nothing. It leaves before the write returns, with all that waited.
+- With `io::end`, and in `shutdown_write()`, the FIN leaves on the last segment when the
+  peer's window has room.
+- A `close()` with input unread sends all that waits, and then the reset, which drops what
+  a closed window kept back. `abort()` sends the reset alone.
+
+With a send buffer of fewer than four full segments nothing is held (`tcp`'s README,
+"Defaults and options").
+When the device or the frame pool refuses a frame, the retry sends all, held or not.
 
 ### What a connect or write waits on
 
@@ -436,7 +461,8 @@ code the stack links (`protocols_of(limits)` derives it from constant limits: a 
 connection or reassembly count, IPv6 only with addresses). The core reaches them only
 through `protocol_hooks`, a constant table `protocol_stack<P>` picks at compile time;
 every vtr build compiles with function sections and links with section GC
-(`cmake/vtr.cmake`), so code no hook names is not in the program. Without TCP a segment
+(`cmake/vtr.cmake`), so code no hook names is not in the program. `poll()` is
+an entry too: with TCP it also ends the turns. Without TCP a segment
 draws ICMP protocol unreachable; without reassembly a fragment is dropped and counted
 (`fragments_dropped`). IGMP's code is linked by a call of `join_group`, which installs its
 entry points (`igmp::state`) at the first join: a program that joins no IPv4 group links
@@ -753,9 +779,10 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
 
 ## Verification
 
-- `netstack_test` (77 cases), `netstack_orphan_test` (2), `netstack_unpinged_test` (6),
-  `netstack_ipv4_test`, `netstack_ipv6_test` (with their `_minimal_cubic` builds, the TCP
-  features off), `netstack_udp_memory_test` (2: full UDP sockets leave memory to a
+- `netstack_test` (83 cases), `netstack_levels_test` (18: which bytes `io::more`,
+  `io::write` and `io::flush` hold), `netstack_orphan_test` (2), `netstack_unpinged_test`
+  (6), `netstack_ipv4_test`, `netstack_ipv6_test` (with their `_minimal_cubic` builds, the
+  TCP features off), `netstack_udp_memory_test` (2: full UDP sockets leave memory to a
   connection and to the card), `netstack_tso_test`, `netstack_known_frame_test` (5, each
   frame held against what the stack then does with it), `netstack_receive_spread_test`
   (14: Microsoft's published hashes, any key and input against the plain way, and how

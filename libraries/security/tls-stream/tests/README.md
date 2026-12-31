@@ -9,13 +9,12 @@ were kept, are listed in prose below.
 The converted byte_stream contract suite (`vtr/io/testing/stream_contract.hpp`, every
 case; the fixture declares `buffers_free()`) between a TLS client and server over
 simulated streams, ideal and over a transport that splits writes into 700-byte chunks and
-accepts 30% of writes partly. The write levels' contract too, less a held `io::more`,
-whose record goes to the transport at once. Its converted cases check the kinds:
-`closed_end_throws`, `misuse_throws`, and `abort_resets_peer` and `abort_before_read` (the
-abort reaches the simulated transport, and the peer's TLS read throws `connection_failure`
-(`connection_reset`), never end of stream). A static assertion checks that
-`io::legacy_stream<tls::stream<...>>`, the form http's server takes, is still an
-`io::abortable_stream`. Then:
+accepts 30% of writes partly. The write levels' contract too, whole. Its converted cases
+check the kinds: `closed_end_throws`, `misuse_throws`, and `abort_resets_peer` and
+`abort_before_read` (the abort reaches the simulated transport, and the peer's TLS read
+throws `connection_failure` (`connection_reset`), never end of stream). A static assertion
+checks that `io::legacy_stream<tls::stream<...>>`, the form http's server takes, is still
+an `io::abortable_stream`. Then:
 
 - flush reaching the transport, a flush write completing only once a busy transport has
   taken it;
@@ -47,6 +46,17 @@ abort reaches the simulated transport, and the peer's TLS read throws `connectio
   while its alert waits throws the alert's kind;
 - a record read through a small lease, and a KeyUpdate request answered by the reading
   side.
+
+## tls_stream_levels_test
+
+`tests/tls_stream_levels_test.cpp` (11 cases), the client's writes counted at its
+simulated transport, which can be made busy: what is given with `io::more` leaves in one
+record with the write after it; a flush reaches the transport when TLS itself holds
+nothing, also after a wait for a busy one; a full buffer of `io::more` is sealed and
+passed on as `io::more`, which an empty write redeems below; a write larger than the
+buffer completes; `io::end` and `shutdown_write()` let go of what waits; a new key, ours
+or an answer to the peer's, leaves it waiting; an alert goes at once; a promise doesn't
+hold back the write before it; a write canceled before it took a byte changes nothing.
 
 ## tls_stream_refused_test
 

@@ -189,8 +189,7 @@ private:
 
 public:
   // Sends what is buffered (and the head, the first time).
-  // The send carries io::flush: the stream sends at once what it
-  // would hold (TCP: Nagle's algorithm).
+  // The send carries io::flush: the stream sends at once what it would hold for more bytes.
   vtr::task<bool> flush() { return send_pending(io::flush); }
   // Sends what is buffered (and the head, the first time).
   vtr::task<bool> send_pending(io::write_mode o) {

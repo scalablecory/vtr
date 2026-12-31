@@ -605,14 +605,26 @@ std::size_t connection::read(std::span<std::byte> out) noexcept {
   return n;
 }
 
-std::size_t connection::write(std::span<const std::byte> in) noexcept {
-  if (!can_write())
-    return 0;
-  return tx_.push(in);
+// What a write leaves of the promises: its own bytes added, or none.
+void connection::note_write(std::size_t taken, bool more) noexcept {
+  promised_ =
+      more ? static_cast<std::uint16_t>(std::min<std::size_t>(promised_ + taken, 65535)) : 0;
 }
 
-bool connection::write_external(std::span<const std::byte> in, std::uint16_t token) noexcept {
-  return can_write() && tx_.push_external(in, token);
+std::size_t connection::write(std::span<const std::byte> in, bool more) noexcept {
+  if (!can_write())
+    return 0;
+  const std::size_t taken = tx_.push(in);
+  note_write(taken, more);
+  return taken;
+}
+
+bool connection::write_external(std::span<const std::byte> in, std::uint16_t token,
+                                bool more) noexcept {
+  if (!can_write() || !tx_.push_external(in, token))
+    return false;
+  note_write(in.size(), more);
+  return true;
 }
 
 void connection::shutdown_write() noexcept {
@@ -635,7 +647,7 @@ void connection::shutdown_write() noexcept {
 }
 
 void connection::orphan(time::instant now) noexcept {
-  if (rx_.size() > 0 || range_count_ > 0) {
+  if (unread()) {
     abort(); // unread in-order or out-of-order data is lost at application CLOSE
     return;
   }

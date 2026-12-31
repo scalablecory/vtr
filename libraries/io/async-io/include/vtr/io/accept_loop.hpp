@@ -72,8 +72,9 @@ concept replying_policy =
       { cp.reply_timeout() } noexcept -> std::same_as<time::duration>;
     };
 
-// Turns Nagle's algorithm off on a stream that has the option: responses are written whole,
-// so it only delays them (decision 0022). For policies, on the streams they admit.
+// Turns Nagle's algorithm off on a stream that has the option (a system's socket begins with
+// it on): the end of a response would wait for the peer, whatever its write says (decision
+// 0293). For policies, on the streams they admit.
 template <class Stream>
 void no_delay(Stream& stream) noexcept {
   if constexpr (requires { stream.set_nodelay(true); })

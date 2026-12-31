@@ -398,7 +398,8 @@ measured stands there with its reason.
 Its requests are those of `browse`. `--rows me,db,at-once` measures others instead, each
 in a folder of its own with its own page, and FOLDER/page.txt has the first lines of all.
 The rows are in `../suite_rows.py`, which `suite_check.py` tries too: the shop's calls,
-TechEmpower's seven tests, 2,000 and 20,000 connections, and 32 requests at once on each.
+TechEmpower's seven tests, one connection (its P50 is the time of a lone answer), 2,000
+and 20,000 connections, and 32 requests at once on each.
 TechEmpower's tests go to the two programs that follow its entries, and to vtr's shop
 (`../programs.py`).
 

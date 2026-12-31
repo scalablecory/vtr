@@ -56,9 +56,7 @@ the same op-table ownership machinery as the io_uring backend.
   links netstack and executor, so it lives here, in the hosted component, rather than in
   netstack). Each host's frame, receive and TCP pools are `paged_buffer_pool`s over its
   own `faulty_allocator` (`basic_sim_host::pages`), so a test refuses a host pages, and
-  `basic_sim_network::page_limit` starts new hosts with a page limit. With its second
-  parameter, `After`, each host's receive loop calls the network's `input_hook` after each
-  frame (`net::receive_loop`'s `after`); by default there is no member and no call.
+  `basic_sim_network::page_limit` starts new hosts with a page limit.
 - `include/vtr/net/testing/stop_sweep.hpp`: `sweep_stops` and `sweep_events`, which stop a
   protocol's `run`, or let something happen to it, at every moment of a scenario on
   `sim_network`, and look at what it leaves and whether it runs again.
@@ -164,12 +162,12 @@ no coroutine frames (`world::run` drives the task it is given; it is not a corou
   completes at once and its bytes wait in the peer's receive buffer, which grows without
   bound, and a read erases from its front (O(buffered bytes)). A test that writes much more
   than it reads grows memory and slows.
-- **A `stream` destroyed with bytes written as `io::more` and nothing after them panics**
-  and says how many: on a real stream they could stay behind. End with a write that has
-  another level, with `io::end` or with `shutdown_write()`; a test that breaks off between
-  two writes calls `close()`. Nothing is owed after a write that was stopped, to an other
-  end that is gone, or when an exception takes the stream along. `exchange_stream` does
-  not look.
+- **A `stream` closed with bytes written as `io::more` and nothing after them panics**,
+  by `close()` or its destructor, and says how many: on a real stream they could stay
+  behind. End with a write that has another level, with `io::end` or with
+  `shutdown_write()`; a test that breaks off between two writes calls `abort()`. Nothing
+  is owed after a write that was stopped, while one waits for room, to an other end that
+  is gone, or when an exception takes the stream along. `exchange_stream` does not look.
 - Objects made with `io_backend::make` (stream ends, datagram endpoints, segments,
   ports) live until the backend is destroyed, so a test that opens a stream pair per
   session grows with the number of sessions.

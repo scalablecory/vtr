@@ -4,6 +4,20 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed (decision 0293): a TCP write's tail that is shorter than a segment leaves with
+  `io::write` at the end of the stack's turn, joined with the other writes of that turn,
+  with `io::flush` before the write returns, and with `io::more` when more follows.
+  `next_deadline()` is "now" while short writes wait. `tcp_stream::send_marks().sent`
+  moves when the turn ends. A program that writes and then computes without an await sends
+  after that: `io::flush` is for it.
+- Added: `tcp_stream::changed()` and `tcp6_stream`'s, a wait until the stack has sent
+  something of a connection, heard from its peer or ended it, and `marks::held`: unsent
+  bytes that wait only for more to be written or for the turn's end. A log that follows its
+  answers waits for each connection by itself.
+Usage guide unchanged: only a log of answers on their way asks for it.
+- `tcp_stream`, `tcp_listener`, `tcp6_stream` and `tcp6_listener` moved, unchanged, from
+  `stack.hpp` into `tcp_sockets.hpp`, which `stack.hpp` includes.
+Usage guide unchanged: the guide includes `stack.hpp`, which still gives them.
 - Added: `stack::next_connect_from`: the next connection gets a local port for which a
   `receive_spread` names the core that opens it.
 Usage guide unchanged: only a composition of several stacks calls it.
@@ -80,11 +94,6 @@ Usage guide unchanged: the guide includes `stack.hpp`, which still gives both so
   it is forgotten at once, and the link-local address is checked anew. A program that does
   not call them does not link them.
   Usage guide unchanged: `net::machine` (`net-config`) calls it for its programs.
-
-- Added: `receive_loop`'s fifth parameter, `after` (a `void() noexcept` callable), called
-  after each frame the stack took: what a host's event log reads its connections'
-  acknowledged marks from. The default, `no_input_hook`, compiles to the loop it was.
-  Usage guide unchanged: an observer's hook, which no task in the guide needs.
 
 - Fixed: `tcp_connect` to an address with no next hop (beyond the subnet, no gateway or
   route) throws `connection_failure` (`network_unreachable`) at once, before a SYN, as a

@@ -12,9 +12,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   The contract case `write_options` is `write_modes`, and `pending_option()` and
   `lent_write::option()` are `pending_mode()` and `mode()`.
 - `byte_stream` says what each level promises, asks and forbids (`concepts.hpp`; decision
-  0293), and the guide has the section "Say whether more is coming".
+  0293), and the guide has the section "Say whether more is coming". What was written with
+  `io::more` arrives after a later write, `io::end` or `shutdown_write()`; `close()` doesn't
+  promise it.
 - Added: `testing/write_level_contract.hpp`, the suite of the levels. What a stream does
   not do yet is a list that its test passes, and a case of it that holds fails the test.
+  Its case `empty_flush`: a flush of no bytes, as a TLS stream writes below its records,
+  completes, lets go of what was promised and is no end.
 - `io::testing::report` has what an unexpected failure said, its library and its number.
   Usage guide unchanged: it is for contract suites.
 - Added: `waiting_datagram_socket` (`waiting.hpp`), what a socket can do whose waiting

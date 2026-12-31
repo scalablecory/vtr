@@ -43,7 +43,7 @@ auto stream_state<Conn, Inner, Frames, Hook>::run_handshake(io::cancel_token tok
       alert_ = n.error();
       co_return std::unexpected(to_errc(n.error()));
     }
-    q_len_ += *n;
+    queued(*n);
     ensure_pump();
   }
   while (!conn_->connected()) {
@@ -145,12 +145,17 @@ auto stream_state<Conn, Inner, Frames, Hook>::run_write(vtr::lease buffer, io::c
   if (out_error_)
     co_return done_type{std::unexpected(*out_error_), std::move(buffer)};
   const auto data = buffer.bytes();
+  const bool more = mode.level() == io::more && !mode.ends();
   std::size_t done = 0;
   for (;;) {
     const std::size_t k = std::min(data.size() - done, plain_.size() - plain_len_);
     std::memcpy(plain_.data() + plain_len_, data.data() + done, k);
     plain_len_ += k;
     done += k;
+    if (k != 0 || data.empty()) { // canceled before it took a byte, it changes nothing
+      promised_ = more ? promised_ + k : 0;
+      more_follows_ = more;
+    }
     if (done == data.size())
       break;
     ensure_pump(); // `plain` is full: wait for the pump to seal it
@@ -166,9 +171,9 @@ auto stream_state<Conn, Inner, Frames, Hook>::run_write(vtr::lease buffer, io::c
   if (done < data.size()) // canceled while waiting for room
     co_return done ? done_type{done, std::move(buffer)}
                    : done_type{std::unexpected(io::error::canceled), std::move(buffer)};
-  if (mode == io::flush)
+  if (mode.level() == io::flush)
     flush_wanted_ = true;
-  else if (mode.ends())
+  if (mode.ends())
     write_shut_ = shutdown_wanted_ = true;
   ensure_pump();
   if (mode.level() == io::flush || mode.ends()) {
@@ -190,6 +195,7 @@ auto stream_state<Conn, Inner, Frames, Hook>::shutdown_write() -> void {
     raise_failure(io::error::not_connected);
   if (out_error_)
     raise_failure(*out_error_);
+  promised_ = 0;
   write_shut_ = shutdown_wanted_ = true;
   ensure_pump();
 }
@@ -227,7 +233,7 @@ bool stream_state<Conn, Inner, Frames, Hook>::update_key(bool ask_peer)
   auto n = conn_->update_key(ask_peer, q_.subspan(q_len_, q_.size() - q_len_ - reserve));
   if (!n)
     vtr::raise<vtr::invalid_argument>(vtr::errc::invalid_argument);
-  q_len_ += *n;
+  queued(*n);
   ensure_pump();
   return true;
 }
@@ -267,9 +273,10 @@ auto stream_state<Conn, Inner, Frames, Hook>::advance() noexcept -> next {
     }
   }
   const step st = conn_->receive(in_.first(in_len_), q_.subspan(q_len_));
-  q_len_ += st.written;
-  if (st.written != 0)
+  if (st.written != 0) {
+    queued(st.written);
     ensure_pump();
+  }
   switch (st.what) {
   case event::data: {
     const auto at = static_cast<std::size_t>(st.data.data() - in_.data());
@@ -368,7 +375,7 @@ auto stream_state<Conn, Inner, Frames, Hook>::ensure_pump() noexcept -> void {
     return;
   if (out_error_ && !alert_pending_)
     return;
-  if (q_len_ == 0 && plain_len_ == 0 && !(shutdown_wanted_ && !transport_shut_))
+  if (q_len_ == 0 && !sealing() && !owes_level() && !(shutdown_wanted_ && !transport_shut_))
     return;
   pump_running_ = true;
   bool started = false;
@@ -385,7 +392,7 @@ auto stream_state<Conn, Inner, Frames, Hook>::ensure_pump() noexcept -> void {
 template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
 auto stream_state<Conn, Inner, Frames, Hook>::lose_output() noexcept -> void {
   pump_running_ = alert_pending_ = false;
-  q_len_ = plain_len_ = 0;
+  q_len_ = plain_len_ = promised_ = due_ = 0;
   if (!out_error_)
     out_error_ = io::error::no_space;
   if (!in_error_)
@@ -398,7 +405,8 @@ template <stream_connection Conn, io::converted_stream Inner, class Frames, pump
 auto stream_state<Conn, Inner, Frames, Hook>::fill_queue() noexcept -> void {
   if (alert_pending_)
     return; // failed: only the alert already queued goes out
-  if (plain_len_ != 0 && q_.size() - q_len_ > reserve) {
+  if (sealing() && q_.size() - q_len_ > reserve) {
+    const bool due = plain_len_ > promised_; // what waits for nothing is the first to go
     auto w =
         conn_->write(plain_.first(plain_len_), q_.subspan(q_len_, q_.size() - q_len_ - reserve));
     if (!w) {
@@ -406,16 +414,33 @@ auto stream_state<Conn, Inner, Frames, Hook>::fill_queue() noexcept -> void {
       return;
     }
     q_len_ += w->written;
+    if (due)
+      due_ = q_len_;
     std::memmove(plain_.data(), plain_.data() + w->consumed, plain_len_ - w->consumed);
     plain_len_ -= w->consumed;
+    promised_ = std::min(promised_, plain_len_);
     if constexpr (hooked)
       hook_.sealed(w->consumed, q_len_);
   }
   if (plain_len_ == 0 && shutdown_wanted_ && !close_queued_) {
     close_queued_ = true;
     if (auto n = conn_->close(q_.subspan(q_len_)))
-      q_len_ += *n;
+      queued(*n);
   }
+}
+
+// io::more while the next record of the pump's has bytes that wait for nothing, for it then
+// brings the level that these need. Else what the bytes ask for: a promise alone stays one.
+template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
+auto stream_state<Conn, Inner, Frames, Hook>::level_below() const noexcept -> io::write_mode {
+  if (alert_pending_)
+    return io::write;
+  if (plain_len_ > promised_ || (shutdown_wanted_ && !close_queued_))
+    return io::more;
+  const io::write_level level = flush_wanted_ ? io::flush : io::write;
+  if (shutdown_wanted_)
+    return level | io::end;
+  return flush_wanted_ || due_ != 0 || !more_follows_ ? level : io::more;
 }
 
 template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
@@ -431,14 +456,9 @@ auto stream_state<Conn, Inner, Frames, Hook>::pump() -> vtr::task<void> {
       detail::wake(writer_wait_); // room in `plain`
     if (out_error_ && !alert_pending_)
       break;
-    if (q_len_ == 0)
+    if (q_len_ == 0 && !owes_level())
       break;
-    const bool last = plain_len_ == 0 && (!shutdown_wanted_ || close_queued_);
-    io::write_mode o = io::write;
-    if (last && shutdown_wanted_ && !alert_pending_)
-      o = io::flush | io::end;
-    else if (last && (flush_wanted_ || alert_pending_))
-      o = io::flush;
+    const io::write_mode o = level_below();
     vtr::lease out = vtr::lease::borrow(q_.first(q_len_));
     out.set_region(0, static_cast<std::uint32_t>(q_len_));
     auto c = co_await transport_write(std::move(out), pump_cancel_.token(), o);
@@ -451,12 +471,21 @@ auto stream_state<Conn, Inner, Frames, Hook>::pump() -> vtr::task<void> {
     const std::size_t n = *c.status;
     std::memmove(q_.data(), q_.data() + n, q_len_ - n);
     q_len_ -= n;
-    if constexpr (hooked)
-      hook_.written(n);
-    if (q_len_ == 0 && o.ends())
-      transport_shut_ = true;
-    if (q_len_ == 0 && o == io::flush)
-      flush_wanted_ = false;
+    due_ -= std::min(due_, n);
+    if constexpr (hooked) {
+      if (n != 0)
+        hook_.written(n);
+    }
+    if (o == io::more)
+      transport_waits_ = true;
+    if (q_len_ == 0) { // the mode took effect: the transport has the whole region
+      if (o != io::more)
+        transport_waits_ = false;
+      if (o.level() == io::flush)
+        flush_wanted_ = false;
+      if (o.ends())
+        transport_shut_ = true;
+    }
     if (q_len_ == 0 && alert_pending_) {
       alert_pending_ = false; // the alert is out; nothing more is sent (6.2)
       break;
@@ -465,8 +494,7 @@ auto stream_state<Conn, Inner, Frames, Hook>::pump() -> vtr::task<void> {
     detail::wake(writer_wait_);
   }
   if (out_error_) {
-    q_len_ = 0;
-    plain_len_ = 0;
+    q_len_ = plain_len_ = promised_ = due_ = 0;
   } else if (shutdown_wanted_ && !transport_shut_) {
     // close_notify could not be made (the connection had closed its side already):
     // the transport's shutdown still follows.

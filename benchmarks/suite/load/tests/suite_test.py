@@ -1073,6 +1073,17 @@ class RowsTest(InAFolder):
         self.assertTrue(options['many'].startswith('--scenario browse --connections 20000 --runs'))
         self.assertTrue(options['many'].endswith('--rate 9'))
 
+    def test_a_lone_answer_is_measured_on_one_connection(self):
+        made = suite.asked_for([self.folder, '--rows', 'one,plaintext', '--division', '1/1/1',
+                                '--ways', 'https,h2']).made
+        words = {}
+        for name, each in made.items():
+            each.call_load = lambda shop, way, said, options, name=name: words.update(
+                {name: ' '.join(options)})
+            each.ask('vtr', None, 'h2', None)
+        self.assertTrue(words['one'].startswith('--scenario plaintext --connections 1 --runs'))
+        self.assertTrue(words['plaintext'].startswith('--scenario plaintext --connections 64 '))
+
     def test_the_databases_have_the_settings_of_the_row(self):
         seen = []
 

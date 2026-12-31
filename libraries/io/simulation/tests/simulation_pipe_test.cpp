@@ -9,6 +9,7 @@
 #include <vtr/testing/testing.hpp>
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <span>
 #include <string>
@@ -161,7 +162,7 @@ TEST_CASE("sim pipe: bytes written with io::more wait for what redeems them, or 
   CHECK_EQ(read.got, "0123"); // the writer waits for this room, so it does not wait for more
   all.pass();
   CHECK_EQ(waiting.text, "2");
-  a.close();
+  a.shutdown_write();
 }
 
 TEST_CASE("sim pipe: a writer of a whole buffer gets on through a full pipe that holds") {
@@ -180,7 +181,7 @@ TEST_CASE("sim pipe: a writer of a whole buffer gets on through a full pipe that
   start_detached(take(b, all, 64, last));
   all.pass();
   CHECK_EQ(last.text, "waits"); // the last two are held
-  a.close();
+  a.shutdown_write();
   all.pass();
   CHECK_EQ(last.got, "89");
 }
@@ -211,25 +212,32 @@ TEST_CASE("sim pipe: an abort drops what is held") {
   CHECK_EQ(read.text, "connection reset");
 }
 
-TEST_CASE("sim pipe: a stream destroyed with a promise open says how many bytes and what to do") {
-  for (const bool assigned_over : {false, true}) {
-    const auto [died, text] = testing::panics_with([assigned_over] {
+TEST_CASE("sim pipe: a stream destroyed with a promise open, or closed, says how many bytes and "
+          "what to do") {
+  enum class goes { destroyed, assigned_over, closed };
+  for (const goes how : {goes::destroyed, goes::assigned_over, goes::closed}) {
+    const auto [died, text] = testing::panics_with([how] {
       lab all;
       outcome sent;
       auto [a, b] = sim::make_stream_pair(all.devices);
       start_detached(put(a, all.holding("head"), sent, {}, io::more));
       start_detached(put(a, all.holding("body"), sent, {}, io::more));
-      if (assigned_over)
+      if (how == goes::assigned_over)
         a = sim::stream();
+      if (how == goes::closed) {
+        a.close();
+        std::_Exit(0); // no panic: the destructor must not make up for it
+      }
     });
     CHECK(died);
-    CHECK(text.find("stream 1 was destroyed after 8 bytes written with io::more and no write "
-                    "without it: end with io::write, io::flush or io::end") != std::string::npos);
+    CHECK(text.find("stream 1 was closed after 8 bytes written with io::more and no write "
+                    "without it: end with io::write, io::flush, io::end or shutdown_write(); who "
+                    "stops on purpose calls abort()") != std::string::npos);
   }
 }
 
 // Writes with io::more, then goes in one of the ways that owe nothing.
-enum class way { redeemed, ended, shut, closed, aborted, peer_closed, peer_aborted, stopped };
+enum class way { redeemed, ended, shut, waiting, aborted, peer_closed, peer_aborted, stopped };
 void leave(way how) {
   lab all;
   outcome sent, later;
@@ -246,7 +254,9 @@ void leave(way how) {
   case way::shut:
     a.shutdown_write();
     break;
-  case way::closed:
+  case way::waiting: // the second one still waits for room when the stream is closed
+    start_detached(put(a, all.holding("full"), later, {}, io::more));
+    start_detached(put(a, all.holding("body"), later));
     a.close();
     break;
   case way::aborted:
@@ -268,7 +278,7 @@ void leave(way how) {
 }
 
 TEST_CASE("sim pipe: a promise that was kept, or that nobody can keep, is no fault") {
-  for (const way how : {way::redeemed, way::ended, way::shut, way::closed, way::aborted,
+  for (const way how : {way::redeemed, way::ended, way::shut, way::waiting, way::aborted,
                         way::peer_closed, way::peer_aborted, way::stopped}) {
     const auto [died, text] = testing::panics_with([how] { leave(how); });
     CHECK(!died);

@@ -290,6 +290,13 @@ TEST_CASE("hello-web events h2 twin: each HTTP/2 request ends when its own respo
   CHECK(big.done_at < conn.done_at);
 }
 
+namespace {
+// A wait or a wait's end told, not a response's acknowledgment.
+bool tells_wait(const hello_twin::logged_op& op) {
+  return op.what == log::kind::progress && op.aside && op.line.starts_with("I http = ");
+}
+} // namespace
+
 TEST_CASE("hello-web events h2 twin: an HTTP/2 response its client's window holds back tells "
           "once, on its request, what it waits for and when it is reset") {
   // The client's stream window is 1,000 bytes and it returns none: /big's response sends that
@@ -314,7 +321,7 @@ TEST_CASE("hello-web events h2 twin: an HTTP/2 response its client's window hold
   REQUIRE(small.start.id != 0);
   std::vector<std::string> big_waits, small_waits;
   for (const hello_twin::logged_op& op : ops) {
-    if (op.what != log::kind::progress || !op.aside)
+    if (!tells_wait(op))
       continue;
     if (op.id == big.start.id)
       big_waits.push_back(op.line);
@@ -349,7 +356,7 @@ TEST_CASE("hello-web events h2 twin: an HTTP/2 response whose window the client 
   REQUIRE(big.ended);
   std::vector<hello_twin::logged_op> waits;
   for (const hello_twin::logged_op& op : ops)
-    if (op.id == big.start.id && op.what == log::kind::progress && op.aside)
+    if (op.id == big.start.id && tells_wait(op))
       waits.push_back(op);
   REQUIRE(waits.size() == 2u);
   CHECK_EQ(waits[0].line, "I http = stream's window, 30.0 s left");

@@ -77,6 +77,8 @@ def plain(name):
 
 ROWS = {
     **{name: plain(name) for name in (*SHOP, *programs.TECHEMPOWER)},
+    # Its P50 is how long a lone answer takes, which nothing else on the way can carry along.
+    'one': Row('plaintext, one connection', 'plaintext', connections=1, cold=0),
     'connections': Row('browse, 2,000 connections', 'browse', connections=2000),
     'at-once': Row('browse, 32 at once on each', 'browse', connections=8, at_once=32),
     'many': Row('20,000 connections (Windows: 10,000)', 'browse', connections=20_000,

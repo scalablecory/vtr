@@ -378,9 +378,10 @@ path (`request_line.hpp`); on the native stack a request ends when its response'
 byte is sent (on HTTP/2 each stream's own, told by the server's `response_written`; over
 TLS the last byte of the record holding it, which the TLS stream's pump hook places: a
 response sealed into one record with the next's first bytes ends with that record, the
-client unable to read it sooner), with a "sending" step when it waits for the window, an
-"acked at" record after its end when the peer acknowledges that byte (the UEFI host and a
-twin given an input tap; a Linux socket's kernel takes the acknowledgments), an aside that
+client unable to read it sooner), with a "sending" step when it waits for more than the
+end of the stack's turn (the window, the device's queue), an "acked at" record after its
+end when the peer acknowledges that byte (a Linux socket's kernel takes the
+acknowledgments, so there is none there), an aside that
 `/log` and the display show and the console leaves out (`log::site::aside`), a quiet
 status (the display's state of its line) "streaming" for a streamed request and "reading
 body" for a pulling route's request with a body (`request_step`), and each server
@@ -559,12 +560,13 @@ an image on this host for a file that calls `run_services` itself.
   `fitted_request` and the console's widths: a request line's method and path shortened to
   fit.
 - `common/include/vtr/web_host/delivery.hpp`: `connection_watch`, `held_request`,
-  `transmit_tap`, `stack_tap` (one per stack), `tls_pump_marks`, `input_tap`,
-  `deliveries`: a connection's operation,
-  and request ends held until the frames carrying their responses' last bytes are sent
-  (decision 0244 A1); over TLS, the last bytes of the records that seal them (the TLS
-  stream's pump hook); with a receive loop's input tap, held after that until the peer
-  acknowledges them ("acked at").
+  `tls_pump_marks`, `deliveries`: a connection's operation, and request ends
+  held until the frames carrying their responses' last bytes are sent (decision 0244 A1);
+  over TLS, the last bytes of the records that seal them (the TLS stream's pump hook);
+  held after that until the peer acknowledges them ("acked at"). While a connection holds
+  an end, one coroutine of its own waits for what the stack does with it
+  (`net::tcp_stream::changed`): four looks for each answer, whatever the number of other
+  connections.
 - `common/include/vtr/web_host/request_log.hpp`: `request_events`, `request_step`,
   `logged_handler`, `served_handler`.
 - `common/include/vtr/web_host/reports.hpp`: `no_reports`, `events_reports`,
@@ -706,9 +708,6 @@ an image on this host for a file that calls `run_services` itself.
 - `uefi/include/vtr/web_host/host_boot.hpp`: `note_nic`, `noted_nic`, `platform_ready_own`,
   `platform_ready`: the boot steps taken before the event log exists, for its boot
   timeline, `platform_ready` on the host's clock (Hyper-V's too).
-- `uefi/include/vtr/web_host/host_input.hpp`: `host_input`, `pass_host_input`: the image's
-  input tap, which its receive loop calls with the event log and the event log's part
-  listens to for the acknowledgments.
 - `uefi/include/vtr/web_host/uefi_https.hpp`: `image_entropy`, `https_server_for` (the
   image's server, its DRBG and clock), `self_signed_for`, `print_identity` and the HTTPS
   part (its reissue on `address_changed`).

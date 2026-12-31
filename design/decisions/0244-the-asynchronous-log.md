@@ -188,28 +188,28 @@ reading, the mechanism below, decided under the delegation with the lead's direc
   while it goes out; a small answer, sent with its write, ends as it did before.
 - **Linux sockets** end the request when the answer is written, as before: the kernel
   holds its queue.
-- **How it is told, with no poll.** A stream's sent mark (SND.MAX) moves only as the
-  stack hands a segment to its transmit function. netstack's `tcp_stream::send_marks`
-  reads the marks (written, sent, acknowledged), and `stack::swap_transmitter` puts a
-  function in front of the device's and gives back the one it replaced. Which bytes are
+- **How it is told, with no poll.** netstack's `tcp_stream::send_marks` reads a stream's
+  marks (written, sent, acknowledged), and `tcp_stream::changed` waits until the stack has
+  done something with that connection. Which bytes are
   the response's: `http::connection` calls a handler's `response_written()`, when it has
   one, after each response is written whole (a defaulted hook in decision 0108 item 24's
   shape: a handler without it compiles nothing), and the end's target is the written mark
   then. The host (`platforms/web-host/.../delivery.hpp`) ends it at once when the sent
-  mark is there already; otherwise it puts its tap in front of the stack's transmit
-  function, and each frame passed on reads the waiting connections' marks again, so the
-  end comes with the frame that carries the target's byte. With no end waiting the tap
-  is taken out, so an idle server runs nothing. Held ends are records from an
-  `object_pool` over pages; a pool that refuses one ends the request at once, as does a
-  closing connection. HTTP/2 has no such hook yet: its requests end when the answer is
-  queued.
-- **Cost where no one watches**: none. The marks, `owner()` and `swap_transmitter` are
-  inline or unreferenced; hello_minimal and web_app_uefi measure +0 symbol bytes on
-  kvm-x86_64 and qemu-aarch64. A program with the event log pays a frame's extra call
-  and a read of each waiting connection's marks while an end waits.
-- **The acknowledgment** is not shown: the owner calls it useful, but the end is already
-  out when it comes, and a console line cannot change once written. The marks report it
-  (`acknowledged`); a later record or a sink could show it (12g (j3) keeps it open).
+  mark is there already; otherwise a coroutine of the connection's own waits for its
+  changes and reads its marks again after each, so the end comes at the stack's poll after
+  the frame that carries the target's byte. An idle connection has no such coroutine. Held
+  ends are records from an `object_pool` over pages; a refused record or coroutine ends
+  the request at once, as does a closing connection.
+- **What an answer costs.** Four looks at its own connection, whatever waits elsewhere
+  (`hello_web_delivery`, 1,000 connections). Until step 3 of decision 0293 a tap in front
+  of the stack's transmit function looked at every waiting connection for each frame, and
+  another did so after each frame received: 1,000 answers joined in one turn took
+  1,502,500 looks.
+- **"Sending"** is said of a response that waits for more than the end of the stack's turn
+  or the next answer to join it (decision 0293): `marks::held`.
+- **Cost where no one watches**: none, a program without the event log links none of it.
+- **The acknowledgment** is a record of its own after the end ("acked at"), an aside that
+  `/log` and the display show and the console leaves out.
 - **Connections.** A server connection is an operation in category `net` from its accept
   to its close ("HTTP client {peer}", "closed after {n} requests"), the parent of
   its TLS handshake and its requests. It is `net`'s, not `http`'s, so a display that

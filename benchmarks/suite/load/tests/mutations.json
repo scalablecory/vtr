@@ -1911,5 +1911,6 @@
  {"file": "benchmarks/suite/load/result.cpp", "from": "server.shares.size() == runs.size() && server.did.size() == runs.size()", "to": "server.shares.size() == runs.size() && server.did.size() > i", "test": "load_kept_work_test", "filter": "each core of a machine computed", "why": "a run has what the machine did in another one"},
  {"file": "benchmarks/suite/load/tally.hpp", "from": "    ports.add(other.ports);", "to": "    ports = other.ports;", "test": "load_kept_work_test", "filter": "highest port", "why": "the ports are those of one thread"},
  {"file": "benchmarks/suite/load/secure.hpp", "from": "    ports_.note(*way);", "to": "    (void)0;", "test": "load_https_test", "why": "nobody knows the ports of a load by TLS"},
- {"file": "benchmarks/suite/load/link.hpp", "from": "      of_->seen_.ports.note(*way);", "to": "      (void)0;", "test": "load_machine_share_test", "timeout": 120, "why": "nobody knows the ports of a load without TLS"}
+ {"file": "benchmarks/suite/load/link.hpp", "from": "      of_->seen_.ports.note(*way);", "to": "      (void)0;", "test": "load_machine_share_test", "timeout": 120, "why": "nobody knows the ports of a load without TLS"},
+ {"file": "benchmarks/suite/suite_rows.py", "from": "'plaintext', connections=1, cold=0)", "to": "'plaintext', cold=0)", "test": "suite_test", "why": "the row of a lone answer asks on one connection", "preset": "linux-gcc"}
 ]

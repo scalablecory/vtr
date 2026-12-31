@@ -513,10 +513,12 @@ task<void> last_write(stream_fixture& f, bool option, std::uint64_t* frames) {
 } // namespace
 
 namespace {
-// Three one-byte writes with Nagle on; the third with `last`. frames[i]: host 1's frames
-// sent by the time write i returned (no ACK can have arrived: the network has not run).
+// Three one-byte writes with Nagle on, each in a turn of its own; the third with `last`.
+// frames[i]: host 1's frames sent by the end of write i's turn (no ACK can have arrived: the
+// network takes longer).
 task<void> tinygram_writes(stream_fixture& f, io::write_mode last, std::uint64_t* frames) {
   auto [a, b] = co_await f.connect();
+  a.set_nodelay(false);
   auto& st = f.n.hosts[0]->net;
   const auto before = st.stats().tx_frames;
   for (int i = 0; i < 3; ++i) {
@@ -524,6 +526,7 @@ task<void> tinygram_writes(stream_fixture& f, io::write_mode last, std::uint64_t
     out.append(1);
     auto w = co_await a.write(std::move(out), {}, i == 2 ? last : io::write);
     VTR_ASSERT(w.status && *w.status == 1);
+    (void)co_await f.n.ex.sleep_for(microseconds(1));
     frames[i] = st.stats().tx_frames - before;
   }
 }
@@ -546,7 +549,8 @@ TEST_CASE("netstack: a flushed write sends what Nagle holds without waiting for 
   CHECK_EQ(flushed[2], 2u); // the flush sent both held bytes in one segment
 }
 
-TEST_CASE("netstack: a write that shuts down sends its data and FIN in one segment") {
+TEST_CASE("netstack: a write that shuts down sends its data and FIN in one segment, and so does "
+          "a shutdown in the write's turn") {
   std::uint64_t with_option = 0, separate = 0;
   {
     stream_fixture f;
@@ -557,7 +561,7 @@ TEST_CASE("netstack: a write that shuts down sends its data and FIN in one segme
     REQUIRE(f.run(last_write(f, false, &separate)));
   }
   CHECK_EQ(with_option, 1u); // data and FIN together
-  CHECK_EQ(separate, 2u);    // the data went at once; the FIN followed on its own
+  CHECK_EQ(separate, 1u);    // the data still waited for the turn's end
 }
 
 namespace {
@@ -569,10 +573,9 @@ struct level_fixture : stream_fixture {
 };
 } // namespace
 
-TEST_CASE("netstack: the write levels' contract, but io::more goes at once") {
-  static constexpr io::testing::later_case later[] = {{"more_is_held", "0293 step 3"}};
+TEST_CASE("netstack: the write levels' contract") {
   level_fixture levels;
-  const auto result = io::testing::run_write_level_contract(levels, later);
+  const auto result = io::testing::run_write_level_contract(levels);
   print(result);
   CHECK(result.ok());
 }
@@ -1334,42 +1337,6 @@ TEST_CASE("netstack: a device's thrown transmit failure is a dropped frame, not 
   }
   CHECK(d.transmits >= 2u);
   CHECK_EQ(h.net.stats().tx_dropped - dropped, d.transmits);
-}
-
-namespace {
-// A receive loop's `after` (net::receive_loop): counts its calls and, at each, whether the
-// stacks had taken as many frames as it was called for (the frame first, then the hook).
-struct counting_hook {
-  const std::vector<net::testing::sim_host*>* hosts = nullptr;
-  unsigned calls = 0;
-  bool after_input = true;
-  void operator()() noexcept {
-    ++calls;
-    std::uint64_t taken = 0;
-    for (const net::testing::sim_host* h : *hosts)
-      taken += h->net.stats().rx_frames;
-    after_input = after_input && taken >= calls;
-  }
-};
-task<void> send_one(net::udp_socket& s, lease out) {
-  out.append(8);
-  (void)co_await s.send_to(std::move(out), {addr(2), 9});
-}
-} // namespace
-
-TEST_CASE("netstack: a receive loop calls its hook once after each frame its stack took") {
-  net::testing::basic_sim_network<net::stack_protocols{}, counting_hook> n(1);
-  n.input_hook.hosts = &n.hosts;
-  n.add_host(1);
-  n.add_host(2);
-  auto socket = n.hosts[0]->net.udp_bind(0);
-  fixed_buffer_pool<2048, 2> pool;
-  REQUIRE(n.run(send_one(socket, pool.try_acquire())));
-  (void)n.run_until([&] { return n.ex.now() >= instant{milliseconds(50).ns}; });
-  const std::uint64_t taken = n.hosts[0]->net.stats().rx_frames + n.hosts[1]->net.stats().rx_frames;
-  CHECK(taken >= 3u); // the ARP request and reply, the datagram
-  CHECK_EQ(n.input_hook.calls, taken);
-  CHECK(n.input_hook.after_input);
 }
 
 // The stack secret has no default: forgetting it does not compile.

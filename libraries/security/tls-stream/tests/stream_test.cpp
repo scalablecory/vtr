@@ -179,10 +179,9 @@ struct level_fixture : contract_fixture {
 };
 } // namespace
 
-TEST_CASE("tls stream: the write levels' contract, but io::more goes at once") {
-  static constexpr io::testing::later_case later[] = {{"more_is_held", "0293 step 3"}};
+TEST_CASE("tls stream: the write levels' contract") {
   level_fixture levels;
-  const auto result = io::testing::run_write_level_contract(levels, later);
+  const auto result = io::testing::run_write_level_contract(levels);
   if (!result.ok())
     std::fprintf(stderr, "  contract case '%s' failed: %s (line %d)\n",
                  result.suite_case ? result.suite_case : "?", result.expr, result.line);

@@ -84,6 +84,7 @@ public:
   using connection::push;
   using connection::read;
   using connection::readable_bytes;
+  using connection::release;
   using connection::reusable;
   using connection::set_keepalive;
   using connection::set_link_mtu;
@@ -96,6 +97,7 @@ public:
   using connection::take_mss_reduction;
   using connection::take_released;
   using connection::take_sunk;
+  using connection::unread;
   using connection::unsent_or_unacked;
   using connection::urgent_offset;
   using connection::writable_bytes;

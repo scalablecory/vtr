@@ -181,14 +181,58 @@ struct sent_request {
   int wait_count = 0, resumed_count = 0;
 };
 constexpr duration one_way = milliseconds(40);
-// With `acks`, the host's receive loop gives its event log the acknowledgments (twin's).
-// `loss`: the link's loss, both ways, on seed `seed`.
-sent_request request_over_slow_link(std::string path, int times = 1, bool acks = false,
-                                    double loss = 0, std::uint64_t seed = 1) {
-  twin t(seed, sim::link_config{.latency = one_way, .loss = loss}, acks);
-  for (int i = 0; i < times; ++i) {
-    const auto got = t.request(path);
-    CHECK_EQ(got.code, 200);
+
+// One GET on `from`, whose client reads the answer and then says nothing for a while: the
+// server's connection waits for the next request.
+template <class Stream>
+task<void> asks_and_stays(Stream& from, buffer_pool& pool, exec::executor& ex, std::string path) {
+  const std::string text = "GET " + path + " HTTP/1.1\r\nHost: vtr.local\r\n\r\n";
+  vtr::lease request = pool.try_acquire();
+  std::memcpy(request.append(static_cast<std::uint32_t>(text.size())).data(), text.data(),
+              text.size());
+  const auto asked = co_await from.write(std::move(request), io::cancel_token{}, io::flush);
+  CHECK(asked.status);
+  const auto answer = co_await from.read(pool.try_acquire(), {});
+  CHECK(answer.status);
+  (void)co_await ex.sleep_for(milliseconds(300));
+}
+enum class client : std::uint8_t { closes, stays, stays_secure };
+task<void> stays(twin& t, std::string path, bool secure) {
+  auto stream = co_await t.sim.hosts[3]->net.tcp_connect(
+      {addr(2), static_cast<std::uint16_t>(secure ? 443 : 80)});
+  REQUIRE(stream.has_value());
+  if (!secure) {
+    co_await asks_and_stays(*stream, t.client_pool, t.sim.ex, path);
+    co_return;
+  }
+  auto& ours = *t.tls_side;
+  using conn_type = client_tls::connection;
+  conn_type conn(ours.cfg, ours.storage);
+  tls::stream_state<conn_type, net::tcp_stream> state(
+      conn, std::move(*stream),
+      tls::stream_buffers{.in = ours.in, .out = ours.out, .plain = ours.plain});
+  const bool shaken = co_await hello_tls::handshake(state);
+  CHECK(shaken);
+  auto handle = state.handle();
+  co_await asks_and_stays(handle, t.client_pool, t.sim.ex, path);
+  state.close();
+  co_await state.quiesce();
+}
+
+// How request_over_slow_link asks: `loss` is the link's, both ways, on seed `seed`.
+struct asking {
+  int times = 1;
+  double loss = 0;
+  std::uint64_t seed = 1;
+  client from = client::closes;
+};
+sent_request request_over_slow_link(std::string path, asking how = {}) {
+  twin t(how.seed, sim::link_config{.latency = one_way, .loss = how.loss});
+  for (int i = 0; i < how.times; ++i) {
+    if (how.from == client::closes)
+      CHECK_EQ(t.request(path).code, 200);
+    else
+      REQUIRE(t.sim.run(stays(t, path, how.from == client::stays_secure), seconds(120)));
     (void)t.sim.run_until([] { return false; }, milliseconds(400));
   }
   (void)t.logged();
@@ -237,15 +281,26 @@ TEST_CASE("hello-web events twin: a request ends when its response's last byte i
   CHECK(!small.waited);
   CHECK(small.answered.line.starts_with("I http 10.0.0.4 GET / HTTP/1.1 200 "));
   CHECK(small.answered.elapsed < milliseconds(5));
-  CHECK(!small.was_acked); // a host with no input tap shows no acknowledgment
 }
 
-TEST_CASE("hello-web events twin: with the receive loop's input tap a sent request gets one "
-          "more record, when the peer acknowledges its response's last byte") {
+TEST_CASE("hello-web events twin: a small response on a connection that stays open ends in its "
+          "own turn and is never said to be sending, over TCP and over TLS") {
+  for (const client from : {client::stays, client::stays_secure}) {
+    const sent_request small = request_over_slow_link("/", {.from = from});
+    CHECK(!small.waited);
+    CHECK(!small.send_waits);
+    CHECK(small.answered.elapsed < milliseconds(5));
+    REQUIRE(small.was_acked);
+    CHECK(small.acked.elapsed >= small.answered.elapsed + one_way * 2);
+  }
+}
+
+TEST_CASE("hello-web events twin: a sent request gets one more record, when the peer "
+          "acknowledges its response's last byte") {
   // The greeting is sent at once; the client has it a one-way trip later and acknowledges it
   // at most its delayed-ACK bound after that (tcp::config::delayed_ack), so the
   // acknowledgment is back between one round trip and a round trip plus that bound.
-  const sent_request small = request_over_slow_link("/", 1, true);
+  const sent_request small = request_over_slow_link("/");
   REQUIRE(small.was_acked);
   CHECK(small.acked.line.starts_with("I http ~ acked at "));
   CHECK(small.acked.aside); // so the console prints no line for it, and /log does
@@ -262,7 +317,7 @@ TEST_CASE("hello-web events twin: with the receive loop's input tap a sent reque
   CHECK(small.acked.elapsed >= small.answered.elapsed + one_way * 2);
   CHECK(small.acked.elapsed <= small.answered.elapsed + one_way * 2 + ack_bound);
   // A response that waited for the window: its acknowledgment after its end too.
-  const sent_request large = request_over_slow_link("/big", 1, true);
+  const sent_request large = request_over_slow_link("/big");
   REQUIRE(large.was_acked);
   CHECK(large.acked.elapsed >= large.answered.elapsed + one_way * 2);
   CHECK(large.acked.elapsed <= large.answered.elapsed + one_way * 2 + ack_bound);
@@ -311,7 +366,7 @@ TEST_CASE("hello-web events twin: on a link that loses frames a held response st
   // at most once, before the response's end.
   int lost_round = 0;
   for (const std::uint64_t seed : {1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u}) {
-    const sent_request large = request_over_slow_link("/big", 1, false, 0.2, seed);
+    const sent_request large = request_over_slow_link("/big", {.loss = 0.2, .seed = seed});
     REQUIRE(large.send_waits);
     CHECK_EQ(large.wait_count, 1);
     CHECK(large.resumed_count <= 1);
@@ -415,8 +470,7 @@ TEST_CASE("hello-web events twin: a held response whose client pauses tells its 
 
 TEST_CASE("hello-web events twin: a second response that waits for the window on the same "
           "host ends when sent too") {
-  // The first wait's end takes the tap off the stack; the second puts it on again.
-  const sent_request second = request_over_slow_link("/big", 2);
+  const sent_request second = request_over_slow_link("/big", {.times = 2});
   REQUIRE(second.waited);
   CHECK(second.answered.line.starts_with("I http 10.0.0.4 GET /big HTTP/1.1 200 "));
   CHECK(second.answered.elapsed >= one_way + one_way);
@@ -486,8 +540,8 @@ TEST_CASE("hello-web events twin: a streamed request says it is streaming, a qui
   for (const hello_twin::logged_op& op : hello_twin::logged_ops(t.env.log)) {
     if (op.what == log::kind::start && op.line.find(" GET /") != std::string::npos)
       requests.push_back({op});
-    else if (!requests.empty() && op.id == requests.back().front().id)
-      requests.back().push_back(op);
+    else if (!requests.empty() && op.id == requests.back().front().id && !op.aside)
+      requests.back().push_back(op); // not its acknowledgment
   }
   CHECK_EQ(requests.size(), 2u);
   REQUIRE(requests.size() == 2);

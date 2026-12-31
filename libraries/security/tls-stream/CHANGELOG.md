@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The write levels of decision 0293. `io::more` waits in `plain` for the write that
+  completes it, where it was sealed at once; new hazard: a promise that nobody keeps
+  stands for good. `io::flush` reaches the transport also when nothing waits here. A
+  record that another follows at once goes to the transport with `io::more`, so TCP fills
+  its segments across them, and an alert with `io::write`.
+Usage guide unchanged: its programs write whole messages, for which the levels that they
+use mean what they did.
+
 - A pump whose frame or starter gets no memory breaks its stream
   (`out_of_space`, `no_space`): it panicked, or was waited for without an end.
 Usage guide unchanged: a stream that throws is handled in the guide already.

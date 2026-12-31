@@ -37,7 +37,7 @@
     "serial-bus": ["vtr/serial_bus/serial_bus.hpp spi_config"],
     "simulation": ["vtr/sim/stream.hpp stream_config", "vtr/sim/devices.hpp datagram_config", "vtr/sim/devices.hpp link_config"],
     "spi": ["vtr/spi/spi.hpp device_config"],
-    "tcp": ["vtr/tcp/tcp.hpp config"],
+    "tcp": ["vtr/tcp/detail/config.hpp config"],
     "tls": ["vtr/tls/client.hpp client_config", "vtr/tls/server.hpp server_config"]
   }},
   "freestanding": {"held": {

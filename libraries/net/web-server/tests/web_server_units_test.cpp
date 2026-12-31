@@ -180,17 +180,18 @@ struct row {
 // segment has room for 1,448 bytes, a record for 16,384, a frame for 16,384.
 namespace table {
 constexpr row h2_small{.today = {2, 1, 1, 1}, .goal = {2, 1, 1, 1}};
-constexpr row h2_large{.today = {63, 51, 156, 156}, .goal = {14, 13, 142, each_batch}};
+constexpr row h2_large{.today = {63, 51, 145, 145}, .goal = {14, 13, 142, each_batch}};
 constexpr row h2_32_at_once{.today = {64, 3, 7, 7}, .goal = {64, 1, 7, 1}};
 constexpr row h1_small{.today = {0, 1, 1, 1}, .goal = {0, 1, 1, 1}};
-constexpr row h1_large{.today = {0, 51, 156, 156}, .goal = {0, 13, 142, each_batch}};
+// Told once more than there are segments: the last one is probed for.
+constexpr row h1_large{.today = {0, 51, 143, 144}, .goal = {0, 13, 142, each_batch}};
 constexpr row h3_small{.today = {0, 0, 1, 1}, .goal = {0, 0, 1, 1}};
 // Writes of 100 bytes, one after the other in one turn.
 constexpr row tcp_one{.today = {0, 0, 1, 1}, .goal = {0, 0, 1, 1}};
-constexpr row tcp_three{.today = {0, 0, 3, 3}, .goal = {0, 0, 1, 1}};
+constexpr row tcp_three{.today = {0, 0, 1, 1}, .goal = {0, 0, 1, 1}};
 constexpr row tcp_three_flushed{.today = {0, 0, 3, 3}, .goal = {0, 0, 3, 3}};
 constexpr row tls_one{.today = {0, 1, 1, 1}, .goal = {0, 1, 1, 1}};
-constexpr row tls_three{.today = {0, 3, 3, 3}, .goal = {0, 3, 1, 1}};
+constexpr row tls_three{.today = {0, 3, 1, 1}, .goal = {0, 3, 1, 1}};
 constexpr row tls_three_flushed{.today = {0, 3, 3, 3}, .goal = {0, 3, 3, 3}};
 } // namespace table
 
@@ -251,6 +252,8 @@ void print(std::string_view what, const units& now, const sent_notes& sent) {
     std::printf(" %zu", size);
   for (const std::size_t size : sent.datagrams)
     std::printf(" u%zu", size);
+  if (sent.repeated != 0)
+    std::printf("; %zu repeated", sent.repeated);
   std::printf("\n");
 }
 
@@ -424,8 +427,45 @@ counted wrote_to_tls(std::size_t count, io::write_mode how) {
   return out;
 }
 
+// Three segments at once, of which the second is lost: the server answers the first and closes
+// with the third unread. `heard` is what it sent.
+task<void> says_nonsense(world& here, std::string_view first, std::vector<std::byte>& heard) {
+  auto way = co_await here.client.connect({here.server_address(), 443});
+  REQUIRE(way.has_value());
+  co_await here.settle();
+  here.forget();
+  here.at_client.sent.loses = 2;
+  paged_buffer_pool<> buffers(2048);
+  for (const std::string_view part : {first, first, first}) {
+    lease some = buffers.try_acquire();
+    REQUIRE(some);
+    std::ranges::copy(std::as_bytes(std::span(part)), some.append(part.size()).begin());
+    CHECK_EQ((co_await way->write(std::move(some), {}, io::flush)).status.value_or(0), part.size());
+  }
+  co_await here.settle();
+  heard = here.at_server.sent.bytes;
+}
+std::vector<std::byte> answer_to_nonsense(std::string_view first) {
+  world here;
+  std::vector<std::byte> heard;
+  here.run(serves(here), says_nonsense(here, first, heard));
+  return heard;
+}
+
 } // namespace
 
+TEST_CASE("web server units: why a connection ends is said also with input unread") {
+  // A handshake's record whose message is a ServerHello: a fatal alert.
+  const auto alert =
+      answer_to_nonsense(std::string_view("\x16\x03\x01\x00\x04\x02\x00\x00\x00", 9));
+  REQUIRE(alert.size() >= 7u);
+  CHECK_EQ(std::to_integer<int>(alert[0]), 21);
+  CHECK_EQ(std::to_integer<int>(alert[5]), 2);
+  // A browser that speaks HTTP to the port of HTTPS.
+  const auto told = answer_to_nonsense("GET / HTTP/1.1\r\nHost: 10.0.0.50\r\n\r\n");
+  CHECK(std::string_view(reinterpret_cast<const char*>(told.data()), told.size())
+            .starts_with("HTTP/1.1 "));
+}
 TEST_CASE("web server units: an answer of 200 bytes over HTTP/2") {
   const counted got = asked_over_h2("/small", 1, small_size);
   check(table::h2_small, got);

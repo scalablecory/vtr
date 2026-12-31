@@ -146,6 +146,12 @@
 - [ ] **B88.** `check.py build` and `footprint.py diff` wait, with a line that says so, while
   another `ninja` runs in the same build directory: two at once lost the record of a link, and
   the diff failed with "still out of date". (Hyper-V lanes 1 to 4 self-review, 2026-12-31.)
+- [ ] **B89.** `check.py done` adds up the parts that passed at the same commit, so that a run
+  its budget stopped goes on instead of starting again. (Write levels 3 self-review,
+  2026-12-31.)
+- [ ] **B90.** `commit_checks.py` runs the release step of each component whose public headers
+  the commit changes, 3 to 4 s for each: a sentence in the worker's file did not bring it
+  forward twice. (The same.)
 
 Done:
 

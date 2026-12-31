@@ -1,6 +1,6 @@
-// The stack's awaiters for opening a connection and for an echo request (stack.hpp, included
-// at its end): stack::tcp_connect's, tcp6_connect's and ping's, declared in the class and
-// defined here. Their bodies are in src/ (stack_streams.cpp, stack_tcp6.cpp, stack_echo.cpp).
+// The stack's awaiters (stack.hpp, included at its end): stack::tcp_connect's, tcp6_connect's,
+// ping's, next_poll's and the device backoff's, declared in the class and defined here. The
+// bodies of the first three are in src/ (stack_streams.cpp, stack_tcp6.cpp, stack_echo.cpp).
 #pragma once
 
 #include <vtr/net/stack.hpp>
@@ -103,6 +103,44 @@ private:
   const detail::echo_hooks* hooks_ = nullptr;
   void unlist() noexcept;
 };
+
+// stack::next_poll's.
+struct stack::tick_awaiter {
+  stack* owner;
+  wait_node waiter{};
+  explicit tick_awaiter(stack* on) noexcept : owner(on) {}
+  tick_awaiter(const tick_awaiter&) = delete;
+  ~tick_awaiter() { unregister_waiter(waiter); }
+  bool await_ready() const noexcept { return false; }
+  void await_suspend(std::coroutine_handle<> caller) noexcept {
+    waiter.handle = caller;
+    owner->wake_list_.push_back(waiter);
+  }
+  void await_resume() const noexcept {}
+};
+inline stack::tick_awaiter stack::next_poll() noexcept { return tick_awaiter(this); }
+
+// stack::device_backoff's and rx_pool_backoff's.
+struct stack::backoff_awaiter {
+  stack* owner;
+  time::duration delay; // zero: a device error
+  wait_node waiter{};
+  backoff_awaiter(stack* on, time::duration pause) noexcept : owner(on), delay(pause) {}
+  backoff_awaiter(const backoff_awaiter&) = delete;
+  ~backoff_awaiter() { owner->end_device_backoff(waiter); }
+  bool await_ready() const noexcept { return false; }
+  void await_suspend(std::coroutine_handle<> caller) noexcept {
+    waiter.handle = caller;
+    owner->start_device_backoff(waiter, delay);
+  }
+  void await_resume() const noexcept {}
+};
+inline stack::backoff_awaiter stack::device_backoff() noexcept {
+  return {this, time::duration::zero()};
+}
+inline stack::backoff_awaiter stack::rx_pool_backoff(time::duration delay) noexcept {
+  return {this, delay};
+}
 
 inline bool stack::echo_input(const io::ipv6_address& from,
                               std::span<const std::byte> msg) noexcept {

@@ -14,10 +14,8 @@
   "hal/xhci/include/vtr/xhci/testing/detail/sim_xhci_impl.hpp": 1372,
   "libraries/core/fmath/include/vtr/fmath/fmath.hpp": 1047,
   "libraries/net/http/include/vtr/http/pipeline.hpp": 1293,
-  "libraries/net/http/tests/http_test.cpp": 1637,
-  "libraries/net/netstack/include/vtr/net/stack.hpp": 1318,
-  "libraries/net/quic/src/connection.cpp": 1130,
-  "libraries/net/tcp/include/vtr/tcp/tcp.hpp": 1059,
+  "libraries/net/http/tests/http_test.cpp": 1636,
+  "libraries/net/quic/src/connection.cpp": 1126,
   "libraries/security/tls/tests/peer_test.cpp": 2296
  },
  "functions": {
@@ -30,7 +28,7 @@
   "libraries/net/netstack/fuzz/stack_input6_fuzz.cpp:LLVMFuzzerTestOneInput": 197,
   "libraries/net/netstack/fuzz/stack_input_fuzz.cpp:LLVMFuzzerTestOneInput": 164,
   "libraries/net/netstack/src/stack_reasm6.cpp:stack::v6_on_fragment": 168,
-  "libraries/net/tcp/fuzz/connection_fuzz.cpp:LLVMFuzzerTestOneInput": 267,
+  "libraries/net/tcp/fuzz/connection_fuzz.cpp:LLVMFuzzerTestOneInput": 261,
   "libraries/net/tcp/src/tcp_input.cpp:connection::on_segment": 191,
   "libraries/security/tls/include/vtr/tls/detail/server_impl.hpp:on_client_hello": 171,
   "libraries/storage/fat/include/vtr/fat/detail/check_impl.hpp:scan": 170,

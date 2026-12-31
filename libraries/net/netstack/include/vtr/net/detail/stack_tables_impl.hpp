@@ -12,6 +12,7 @@ template <stack_protocols P>
 const stack::protocol_hooks& stack::hooks_for() noexcept {
   static constexpr protocol_hooks hooks = [] {
     protocol_hooks table{};
+    table.poll = &hook_poll<P.tcp>;
     if constexpr (P.tcp) {
       table.tcp_input = &hook_tcp_input;
       table.tcp_timers = &hook_tcp_timers;

@@ -167,7 +167,8 @@ std::optional<tcp_stream::marks> tcp_stream::send_marks() const noexcept {
     return std::nullopt;
   return marks{.written = c->c.written_mark(),
                .sent = c->c.sent_mark(),
-               .acknowledged = c->c.acknowledged_mark()};
+               .acknowledged = c->c.acknowledged_mark(),
+               .held = c->c.held()};
 }
 
 namespace {
@@ -296,36 +297,53 @@ bool tcp_stream::write_awaiter::await_suspend(std::coroutine_handle<> h) noexcep
 
 std::size_t stack::write_now(conn_slot& c, vtr::lease& l, bool owned, io::write_mode o,
                              bool gather) noexcept {
+  constexpr bool more = true; // for the connection: send_written decides what a tail waits for
   auto& k = c.c;
   std::size_t n = 0;
-  bool whole = true; // the mode applies only once the whole region is taken
+  bool whole = true; // a flush or an end applies only once the whole region is taken
   if (gather) {
     const io::gather::table t = io::gather::read(l);
     for (std::uint32_t i = t.first; i < t.count && whole; ++i) {
-      const std::size_t m = k.write({t.r[i].data, t.r[i].size});
+      const std::size_t m = k.write({t.r[i].data, t.r[i].size}, more);
       n += m;
       whole = m == t.r[i].size;
     }
   } else if (owned && l.size() > 0 && k.copies_owned(l.size())) {
-    n = k.write(l.bytes()); // all of it: owned_room() saw the ring's room
-    l.reset();              // copied: the buffer goes back now, as an owned write returns none
+    n = k.write(l.bytes(), more); // all of it: owned_room() saw the ring's room
+    l.reset(); // copied: the buffer goes back now, as an owned write returns none
   } else if (owned && l.size() > 0) {
     n = l.size();
     std::uint16_t token = 0;
     while (!c.lent[token].empty()) // a free entry exists: the buffer has a free range
       ++token;
     c.lent[token] = std::move(l);
-    (void)k.write_external(c.lent[token].bytes(), token);
+    (void)k.write_external(c.lent[token].bytes(), token, more);
   } else {
-    n = k.write(l.bytes());
+    n = k.write(l.bytes(), more);
     whole = n == l.size();
   }
-  if (whole && o == io::flush)
-    k.push();
-  else if (whole && o.ends())
-    k.shutdown_write(); // before the output: the FIN can ride on the last segment
-  flush_conn(c);
+  send_written(c, o, whole);
   return n;
+}
+
+void stack::send_written(conn_slot& c, io::write_mode mode, bool whole) noexcept {
+  tcp::connection& connection = c.c;
+  const bool ends = whole && mode.ends();
+  if (ends)
+    connection.shutdown_write(); // before the output: the FIN can ride on the last segment
+  else if (whole && mode.level() == io::flush)
+    connection.push();
+  if (ends || connection.data_due()) // else no frame is taken, which there may be none of
+    flush_conn(c);
+  // An ending write of which only a part was taken promises nothing: the rest may never come.
+  if (mode.level() == io::more && !mode.ends())
+    return;
+  if (!connection.held()) {
+    connection.release(); // what a window keeps back doesn't wait for more either
+  } else if (c.output == detail::output_list::none) { // a blocked one's retry sends all
+    c.output = detail::output_list::turn;
+    lists_->turn.push_back(c);
+  }
 }
 
 io::completion<std::size_t> tcp_stream::write_awaiter::await_resume() {

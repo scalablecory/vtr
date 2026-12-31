@@ -8,12 +8,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `write_modes()`, `peer_write_modes()` and `mode_counts`, which counts `more`, `write`,
   `flush` and `ended` (decision 0293).
   Usage guide unchanged: its tests count no writes.
-- **Changed: a `stream` that is destroyed while bytes written with `io::more` wait for a
-  write without it panics** and says how many (decision 0293). Until then they stand in
-  `world::who_waits()` and in the panic of a world where nothing can happen. New hazard:
-  "A `stream` destroyed with bytes written as `io::more` and nothing after them panics".
+- **Changed: a `stream` that is closed or destroyed while bytes written with `io::more`
+  wait for a write without it panics** and says how many (decision 0293). Until then they
+  stand in `world::who_waits()` and in the panic of a world where nothing can happen. New
+  hazard: "A `stream` closed with bytes written as `io::more` and nothing after them
+  panics".
 - New: `stream_config::holds_more`: such bytes stay at the writer's end until a write
   without `io::more`, an end or a full pipe lets them go.
+  Usage guide unchanged: it is for a test of who writes with `io::more`.
 - New: `packet_port::tx_places` and `tx_in_flight`, as the network cards have them that
   the cores of a machine share.
   Usage guide unchanged: a network under test calls them, no test does.
@@ -45,10 +47,6 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   while it is out nothing arrives. Without either a stream is as it was, its trace too.
   Usage guide unchanged: a test of a program with sockets takes both from the network that
   it runs on.
-- `basic_sim_network<P, After>`: with an `After`, each host's receive loop calls the
-  network's `input_hook` after each frame its stack took (a twin's event log reads the
-  acknowledgments there); the default, `net::no_input_hook`, adds no member and no call.
-  Usage guide unchanged: the guide's networks take the default.
 - `virtual_clock::move_at_each_reading(step)`: each reading is `step` later than the time that
   passed, as a real clock is, for a test of code that reads the time twice; `readings()`
   counts them, so a loop that spins shows. Off unless called.

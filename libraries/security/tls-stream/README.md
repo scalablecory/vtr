@@ -26,9 +26,12 @@ transport read what it waits for: the peer's flight during the handshake, the re
 record (with the bytes held and, once the header is in, the record's length), or the next
 record (decision 0244 amendment A4). A hook without it costs nothing for the reads.
 
-- Writes coalesce into one record while the transport is busy; `io::flush` and
-  `io::end` carry through to the transport, with
-  close_notify in the same transport write as the last record.
+- What is written with `io::more` waits here, for as long as it takes, for the write that
+  completes it: both leave as one record. A full `plain` is sealed all the same.
+- A write without `io::more` is sealed at once and passed to the transport; writes made
+  while the transport is busy leave as one record.
+- `io::flush` reaches the transport also when nothing waits here, and `io::end` carries
+  through to it, with close_notify in the same transport write as the last record.
 - A transport EOF without close_notify is a truncation (`connection_failure`,
   `connection_reset`).
 - A connection that fails with an alert throws the alert's kind, the alert as its detail.
@@ -142,6 +145,9 @@ pool (a borrowed view is not touched after the throw); the values are its outcom
   buffers must outlive the transport's completion as the async-io rules require.
 - **close() without a shutdown ends like an abort**: the peer sees the transport end
   without close_notify. The HTTP server shuts down first unless it aborts.
+- **A promise that nobody keeps stands for good.** What was written with `io::more` waits
+  without a limit, and the peer with it, until a write without it (of no bytes will do),
+  an `io::end` or `shutdown_write()`; `close()` drops it. `held_plaintext()` counts it.
 - **A dropped handle closes the connection.** `stream`'s destructor and move-assignment
   call `close()` on the state, so a handle passed by value to a function that returns
   ends the connection, without close_notify. Pass it by reference, or keep one handle.
@@ -167,6 +173,8 @@ inside the first read or write (the composition runs `handshake()` and bounds it
   seal's place, the bytes each write took, over a busy and a partly accepting transport)
   and its reads' waits (the peer's flight, a record's rest and its length, the next
   record, over a transport that splits records).
+- `tls_stream_levels_test` (11 cases): what `io::more` holds back from the transport, what
+  lets go of it, below TLS too, and what doesn't: a new key, a canceled write.
 - `tls_stream_refused_test`: each frame of a connection's life refused in its turn; that
   connection fails, without a panic or an endless wait.
 - `hello_web_delivery`, `hello_web_events_h2_twin`, `hello_web_events_twin`
