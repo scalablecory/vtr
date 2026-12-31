@@ -63,9 +63,15 @@ with socket.create_server((host, int(port))) as door:
     print(json.dumps(words), flush=True)
     print('address 10.0.2.15 at 5 ms since power-on', flush=True)
     door.accept()[0].close()
+if '--cores' in words:
+    print('network adapter: frames of each core: 0:7 1:5; the fullest has 116% of the mean')
 print('shop: ended')
 '''
 ADDRESS = 'Hello\naddress 172.20.1.9 at 812 ms since power-on\n'
+# As hal/hyperv-board writes them (detail/lanes_on_bus.hpp).
+CHANNELS = 'network adapter: 2 channels for 4 cores; core:channel 0:0 1:1 2:0 3:1'
+FRAMES = ('network adapter: frames of each core: 0:52 1:48 2:9 3:11; the fullest has 173% of the '
+          'mean')
 
 
 class Test(unittest.TestCase):
@@ -179,6 +185,24 @@ class Test(unittest.TestCase):
             machine.kill()
             machine.wait()
             self.assertEqual(machine.poll(), 0)  # by itself, and not by a signal
+            # What it says after it was told to end is there too.
+            self.assertEqual(machine.of_each_core, [
+                'network adapter: frames of each core: 0:7 1:5; the fullest has 116% of the mean'
+            ] if cores == 2 else [])
+
+    def test_what_a_machine_says_of_each_cores_network_is_kept_once_it_ended(self):
+        other = 'network adapter: none was found in 5 s\n'
+        for says, kept in ((ADDRESS + other, []),
+                           ('%s\n%s%s%s\n%s\nshop: ended\n' % (
+                               CHANNELS, ADDRESS, other, CHANNELS, FRAMES), [CHANNELS, FRAMES])):
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(self.path('stop'))
+            self.write('says', says)
+            machine = self.machine()
+            self.assertEqual(machine.of_each_core, [])
+            machine.kill()
+            machine.wait()
+            self.assertEqual(machine.of_each_core, kept)
 
     def test_an_earlier_run_of_the_same_number_is_not_this_one(self):
         start = on_hyperv.HyperV('image', runner=self.folder)

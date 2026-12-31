@@ -317,10 +317,21 @@ threads and 128 connections to fill the machine, since a machine on Hyper-V wait
 for each request than a program on this computer. The machine has a core for each
 processor that a server gets in the row, and is alone in having the same shares of 4
 (`--rows shares,shares-four`): this shell has to have 6 cores for that, and with 8 the
-load tool has three threads. Hyper-V puts the machine's
-cores on processors of its own choice. For HTTP/3 this program opens UDP ports that are
-connected to the machine (`--h3-to-machine`). Windows may ask about its firewall then:
-`--ways http1,https,h2c,h2` leaves HTTP/3 out. The column needs the runner of
+load tool has three threads. Hyper-V puts the machine's cores on processors of its own
+choice.
+
+`--tool-threads N` gives this program N threads for these shares, each on a core of its
+own behind those of the machine, and refuses a number for which the shell has too few
+cores. `taskset -c 0-31` before the command gives it all 16 of a computer with 32 threads.
+`--rows shares-eight` asks for the shares of 8 processors, and is tried by this name
+alone. Without `--tool-threads` it is a fault when this program is busy before the machine
+is full. With it that is a result, and the cell has the threads and the requests a second
+that they got to. Below the table stands what a machine of several cores said of its
+network: which channel each core has, and how many frames went over each core's.
+
+For HTTP/3 this program opens UDP ports that are connected to the machine
+(`--h3-to-machine`). Windows may ask about its firewall then: `--ways
+http1,https,h2c,h2` leaves HTTP/3 out. The column needs the runner of
 `tools/hyperv/README.md`.
 
 `--machine COMMAND` does the same with a machine that a command starts in WSL, for a trial

@@ -1150,6 +1150,28 @@ cause.
 tcpdump missed packets with its own settings, once a trip of `/updates` among them. The
 count now fails when either side says that it has more than the capture shows.
 
+## More threads for a machine
+
+With a network channel for each core, vtr's machine of 4 cores on Hyper-V filled the load
+tool's three threads first: one of them computed for 94 to 97 % of the time (the lead,
+2026-12-31). So `suite_check.py` has `--tool-threads N` and the row `shares-eight`, both
+tried with a made-up machine and a made-up load tool only. Proposed for a PC with 16
+cores, by counting cores and not by a measurement:
+
+- 4 processors: `--tool-threads 8`. 4 cores are then left for Windows and its network.
+- 8 processors: `--tool-threads 6`. 2 are left. 8 is the most that is accepted, and would
+  leave Windows none.
+
+The two processors that a check keeps for the databases are not counted: `cached-queries`
+asks none. The machine's processors are counted, not bound: Hyper-V puts them where it
+likes, on the load tool's cores too.
+
+What is not known:
+
+- Whether 6 threads fill 8 processors. When they do not, the page says so with the rate,
+  and only a second computer for the load tool helps.
+- Whether Windows' own processor time for the network then becomes the limit.
+
 ## The tool stood still
 
 On Windows, for 15 to 18 ms at the start or end of the measured time: there it asked for a
