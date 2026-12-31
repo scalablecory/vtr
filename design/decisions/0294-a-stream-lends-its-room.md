@@ -309,9 +309,10 @@ What step 1 answered (2026-12-31):
   small functions. A handler of text pays nothing: the same symbols, to the byte, in
   `hello_web` and in the streaming server without rooms.
 - **Pieces are short only where the order is broken.** 10,000 lines from rooms take as
-  many frames as the same lines as text; the sketch's two halves take two.
-- **Four stretches are enough for the three examples,** which need two at most: what is
-  written in order is one. Real handlers haven't been counted.
+  many frames as the same lines as text; the sketch's two halves take two, where text
+  takes one.
+- **Four stretches are more than the three examples need:** none ever has two, since what
+  is written next to what was written joins it. Real handlers haven't been counted.
 
 ## Evidence
 
