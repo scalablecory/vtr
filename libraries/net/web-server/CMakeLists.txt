@@ -163,6 +163,9 @@ vtr_example(NAME greenhouse SOURCES examples/greenhouse.cpp
 vtr_example(NAME next_bus SOURCES examples/next_bus.cpp
   DEPS web-server web-json net-linux uring
   OUTPUT examples/next_bus.out DRIVER examples/next_bus.py)
+if(TEST next_bus_runs) # its driver skips without a curl that has HTTP/3
+  set_tests_properties(next_bus_runs PROPERTIES SKIP_RETURN_CODE 77)
+endif()
 vtr_example(NAME ferry SOURCES examples/ferry.cpp
   DEPS web-server web-json net-linux uring sync
   OUTPUT examples/ferry.out DRIVER examples/ferry.py)
