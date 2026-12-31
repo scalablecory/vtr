@@ -4,8 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: a stream's write with `io::flush` is with the kernel before the call returns,
+  and takes along what else the ring holds. It costs a system call for each, so a program
+  that flushed where nobody waits says `io::write` (decision 0293). The README's hazard
+  "An `io::flush` can still wait" has the exceptions.
 - Changed: a write says `io::more`, `io::write`, `io::flush` and `io::end` as every stream
-  does (async-io's CHANGELOG has the old names); what the streams here do is the same. Two
+  does (async-io's CHANGELOG has the old names). Two
   known hazards have new names with it: "A write with `io::end` that failed once submitted
   leaves the stream refusing writes" and "A peer that resets while a write with `io::end`
   is in flight can make it throw `state_conflict` (`not_connected`)".

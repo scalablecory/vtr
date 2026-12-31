@@ -21,6 +21,8 @@
 // a reset still loses them.
 // Sends are handed to Windows in batches, once a pass of the port's loop and always before
 // the port sleeps: writes issued together pay one call for all that `sends` lets go at once.
+// A write with io::flush hands over its stream's before the call returns, as far as `sends`
+// lets them go.
 //
 // Canceling a write that has started: Windows cannot take a send back either. When all of
 // it was copied and handed over, it goes out whole and the write succeeds. When part of it

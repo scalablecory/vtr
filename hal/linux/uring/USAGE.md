@@ -211,9 +211,12 @@ well ([`async-io`'s guide](../../../libraries/io/async-io/USAGE.md) does it, wit
 who say nothing or reset).
 
 What a write says of its bytes ([more, write or
-flush](../../../libraries/io/async-io/USAGE.md#say-whether-more-is-coming)) makes no
-difference here: every write goes to the kernel when the loop next polls the ring, so an
-`io::flush` has not left yet when a computation follows it at once. The kernel may hold a
+flush](../../../libraries/io/async-io/USAGE.md#say-whether-more-is-coming)) decides when
+the kernel gets it. Plain writes go when the loop next polls the ring, one system call for
+all that your connections wrote until then; `io::more` does the same here. With
+`io::flush` the kernel has the bytes before the call returns, so they leave although a
+long computation follows at once. That takes a system call for each: flush what somebody
+waits for while you do something else, and let the rest go together. The kernel may hold a
 short write until the peer has acknowledged the one before, a flush too, unless
 `tcp_options::nodelay` is set.
 

@@ -529,14 +529,17 @@ void stream_write_ops::issue(stream_state& state, io::lent_write& op) noexcept {
   if (state.paused)
     state.flowing = false; // an answer to all that came: the next bytes may be long in coming
   state.shut_asked = op.mode().ends();
+  const bool now = op.mode().level() == io::flush;
   state.writes.push_back(op);
   state.send_more();
-  if (&state.writes.front() != &op)
-    return; // ended in its turn
-  if (const auto code = state.end_of(op)) {
-    io::write_list::erase(op);
-    (void)op.end(*code);
+  if (&state.writes.front() == &op) { // else it ends in its turn
+    if (const auto code = state.end_of(op)) {
+      io::write_list::erase(op);
+      (void)op.end(*code);
+    }
   }
+  if (now) // also when none of it was queued: what the writes before it queued goes
+    state.commit();
 }
 
 void stream_write_ops::cancel(stream_state& state, io::lent_write& op) noexcept {

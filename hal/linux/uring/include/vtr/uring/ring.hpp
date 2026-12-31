@@ -307,8 +307,9 @@ struct transfer_ops : ops_base {
 struct recv_ops : transfer_ops {
   static io::result<bool> submit(ring& r, table_type::slot& s, const int& fd) noexcept;
 };
-// Stream sends with a write mode. Kernel sockets do not buffer on our side, so io::flush is
-// io::write. io::end sends the whole region (MSG_WAITALL) with IORING_OP_SHUTDOWN linked after it
+// Stream sends with a write mode. io::flush is ring::flush() once the send is queued: what the ring
+// holds is submitted before the call returns. io::more and io::write leave that to the next poll.
+// io::end sends the whole region (MSG_WAITALL) with IORING_OP_SHUTDOWN linked after it
 // (IOSQE_IO_LINK): a send that fails or comes up short cancels the shutdown, and the completion
 // reports the first failure.
 struct send_params {

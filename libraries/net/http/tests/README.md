@@ -91,8 +91,10 @@ What each test covers, the evidence behind the README's Verification.
   closes with no last chunk; a reset gets no answer, the handler's writes refused; a body
   ended whole, then closed, is answered as usual; a buffered handler's cut body is
   answered 400 without the handler. The pulling handler's case is `http_pulled_test`'s.
-- `tests/http_levels_test.cpp` (`http_levels_test`, 1 case): which writes of a streamed
-  response wait for more of it, and how `io::write` and `io::flush` reach the stream.
+- `tests/http_levels_test.cpp` (`http_levels_test`, 3 cases): which writes of a streamed
+  response wait for more of it, and how `io::write` and `io::flush` reach the stream; a
+  whole answer goes with `io::write`, one that closes the connection too, and so does a
+  head longer than its room with no body behind it (GET and HEAD).
 - `tests/http_room_test.cpp` (`http_room_test`, 21 cases, one of them in a Debug build
   only): a room, its slices and the list of what was written, without a server: the order,
   what stops the program, who holds a buffer and until when, refused memory, who waits in

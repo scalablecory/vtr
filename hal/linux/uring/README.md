@@ -141,6 +141,11 @@ kernel says some wait (`IORING_SETUP_TASKRUN_FLAG`: it sets `IORING_SQ_TASKRUN`,
 `IORING_SQ_CQ_OVERFLOW`; `uring_test` "poll enters the kernel only when completions wait
 for it"). `wait()` enters to block. `ring::stats()` counts the entries, SQEs and CQEs.
 
+A stream's write with `io::more` or `io::write` waits for the next `poll()`, whose one
+entry takes what all connections wrote in the turn. One with `io::flush` calls `flush()`
+itself: eight connections that flush in one turn are eight entries, and eight that write
+are one (`uring_levels_test`).
+
 ### Failures of the ring
 
 `flush()` never reaps (it runs inside submissions, and reaping resumes coroutines). When
@@ -312,8 +317,11 @@ data waits for its reader, and a receive or send uses one ring slot while in fli
   The write is a whole-region send (`MSG_WAITALL`) with `IORING_OP_SHUTDOWN` linked after
   it (`IOSQE_IO_LINK`); both SQEs carry the slot's key and the slot completes with the
   second CQE. It needs two free SQEs (else `no_buffer_space`, nothing submitted) and
-  `IORING_OP_SHUTDOWN` (Linux 5.11; else `unsupported`). `flush` is `none`: the kernel
-  holds no bytes of ours.
+  `IORING_OP_SHUTDOWN` (Linux 5.11; else `unsupported`).
+- **An `io::flush` can still wait.** On a `tcp_exchange_stream` it goes only when the
+  writes before it on that stream were taken (one send at a time), and on any stream when
+  the kernel has no room for a submission (`stats().submits_deferred`), then with the next
+  `poll()`. Nagle's algorithm can hold a short one unless `tcp_options::nodelay` is set.
 - **On the `COOP_TASKRUN` fallback** (kernels before 6.1 lack `DEFER_TASKRUN`) `poll()`
   never enters the kernel, so completions arrive only when the thread next enters or
   returns from it.
@@ -367,7 +375,8 @@ data waits for its reader, and a receive or send uses one ring slot while in fli
   read completes at once": completes within the cancel, lease kept, all back once the
   peer reads).
 - Batching: SQEs prepared during a loop pass go to the kernel in one `io_uring_enter`
-  (the ring flushes in `poll`/`wait`, or when the SQ is full); there is no other policy.
+  (the ring flushes in `poll`/`wait`, when the SQ is full, or at a write with
+  `io::flush`); there is no other policy.
 - Cross-core wakeups use an eventfd `doorbell`, not `IORING_OP_MSG_RING`: any thread can
   ring an eventfd, while MSG_RING needs a ring of the sender's own. Measured 2026-12-09
   (raw-io_uring probe, two threads ping-ponging, 200,000 round trips, three runs, under
@@ -396,6 +405,7 @@ Every socket, the TAP devices and `block_file` pass `async-io`'s shared contract
 (stream, datagram, clock, socket and stream sources, listener, packet, segmentation,
 block) over loopback, a TAP in a namespace and files: `uring_test`, `uring_ipv6_test`,
 `uring_multishot_test`, `uring_tap_netns`, `uring_block_test`, `uring_exchange_test`.
+`uring_levels_test` counts the system calls of each write level, and
 `uring_descriptor_test` holds the descriptor-lifetime cases; the guide's three examples
 run against their outputs (`*_runs`), and `uring_footprint` is the footprint gate. Each
 test, with its case count, is in `tests/README.md`. Mutations: `tests/mutations.json`,

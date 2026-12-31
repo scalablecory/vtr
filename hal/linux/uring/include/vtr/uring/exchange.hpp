@@ -12,12 +12,14 @@
 // a buffer), counted in no_buffer, and the data stays in the socket for the next read.
 //
 // Writing: the writer's bytes are sent from where they are, with no copy on our side, one
-// IORING_OP_SEND at a time (MSG_WAITALL, MSG_NOSIGNAL) in the order the writes were issued:
-// two sends in flight on one socket may be reordered by the kernel. A write completes when
-// the kernel took all of its bytes into the socket. io::end shuts the output down
-// (shutdown(2), synchronous) once its bytes were taken; io::flush is io::write.
-// Large writes use signed-length chunks; partial completions advance within the write.
-// A zero-byte send completion fails the write and queued followers with io_failure.
+// IORING_OP_SEND at a time (MSG_WAITALL, MSG_NOSIGNAL) in the order the writes were issued: two
+// sends in flight on one socket may be reordered by the kernel. A write completes when the kernel
+// took all of its bytes into the socket. io::end shuts the output down (shutdown(2), synchronous)
+// once its bytes were taken. io::more and io::write are submitted at the ring's next poll, with
+// what else the turn queued; io::flush submits all of that before the call returns. A flush behind
+// another write goes when that one was taken. Large writes use signed-length chunks; partial
+// completions advance within the write. A zero-byte send completion fails the write and queued
+// followers with io_failure.
 //
 // Operations that end outside a completion of their own (a queued write canceled,
 // operations pending at close()) are ended from

@@ -8,6 +8,8 @@
 #include <utility>
 #include <vector>
 #include <vtr/core/failure.hpp>
+#include <vtr/coro/detached.hpp>
+#include <vtr/io/testing/scripted_stream.hpp>
 
 namespace {
 
@@ -686,6 +688,20 @@ TEST_CASE("memcached: a cache goes at once when its server is silent, or was nev
         [&](exec::open_scope& scope) { return ask_silence_twice(on, server, scope); });
   });
   CHECK(net.loop().now() - from < 2200_ms);
+}
+
+TEST_CASE("memcached: what a connection sends leaves with its turn, not by a flush") {
+  io::testing::scripted_stream<> stream;
+  std::array<std::byte, 5> question{};
+  bool sent = false;
+  start_detached([](auto& to, std::span<std::byte> bytes, bool& out) -> task<void> {
+    out = co_await vtr::memcached::detail::send_all(to, bytes, {});
+  }(stream, question, sent));
+  REQUIRE(stream.pending_writes() == 1U);
+  CHECK(stream.pending_mode() == io::write);
+  stream.complete_write();
+  stream.poll();
+  CHECK(sent);
 }
 
 TEST_CASE("memcached: ten thousand calls at once share one connection") {
