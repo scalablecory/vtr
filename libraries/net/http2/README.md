@@ -396,7 +396,8 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   buffers, ALTSVC (7 cases of `http2_altsvc_test`), the written-stream hook (3 cases of
   `http2_told_test`) and the places that a connection looks at (5 cases of
   `http2_places_test`), also against the plain way over random steps (3 cases of
-  `http2_places_random_test`).
+  `http2_places_random_test`); which stream sends next, against a look at all of them
+  (`http2_next_stream_test`).
 - Rooms (decision 0294): http's shared suite over simulated streams, the native TCP stack
   with loss (`http2_rooms_test`, 14 cases) and io_uring's sockets
   (`http2_rooms_linux_test`); how the last bytes get out (`http2_rooms_ends_test`, 29

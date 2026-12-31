@@ -60,6 +60,12 @@ What each test checks; the README's Verification is the summary.
   the places in use. The core as server and as client, 1,500 seeds; a server whose
   handlers run on after a reset, and one whose handlers run on after their answer, 200
   seeds each.
+- `http2_next_stream_test` (1 case): `next_stream()` names the stream that a look at all
+  of them finds, after each step of 1,500 seeds: up to 24 streams with priorities that
+  change, windows that open, shut and go below zero, the connection's window used up in
+  half of the runs, ends without bytes, resets. It counts how often both kinds of one
+  urgency could go, eight streams at once, and an end while others wait for the
+  connection's window.
 - `http2_heads_test`: a listed `http::prepared_head` goes as its HPACK image, an unlisted
   one field by field (an unlisted head beside a listed one keeps its own fields), and both
   decode to the fields the run-time head has, in order; without an encoder table the image
