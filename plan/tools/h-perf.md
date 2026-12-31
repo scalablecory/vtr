@@ -54,6 +54,14 @@
   ask; and half of `test_a_part_gives_the_tool_the_processors_of_databases_that_are_elsewhere`
   tries `--hyperv` without databases elsewhere, which can't happen any more: `--machine`
   there. (12r one-way-to-databases self-review, 2026-12-30.)
+- [ ] **H-new.** `load_machine_share_test` in half its time: 44 s of its 60 s limit
+  today, 8.4 s of them for two machines that play after the others. First measure whether
+  the one Python process that plays all machines makes them slow (each machine alone
+  against all at once, with its time told). If so, a process for each machine, and all at
+  once again. Else the cases that try 64, 256 and 512 connections ("waits", "waits at
+  first", "dear", 20 to 25 s each) as few as the promises need, since
+  `load_full_looks_test` plays most verdicts without a server. The limit stays 60 s. (12r
+  what-stops-a-machine self-review, 2026-12-31.)
 - [ ] **H2.** `insn.py --target NAME -p PRESET`: builds the target, a GCC `-O2` binary
   where the preset is Debug, finds its binary. (From the io-prototype step 4 second
   self-review, 2026-12-16; also tools batch 5, 2026-12-15: linux-gcc is Debug, so the
