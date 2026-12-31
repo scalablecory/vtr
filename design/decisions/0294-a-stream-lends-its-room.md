@@ -316,10 +316,10 @@ What step 1 answered (2026-12-31):
   times 16 KiB is that window, so it is full again when the client opens it. With a window
   of 1 MiB sixteen gain 2.5% at most. **With buffers of 4 KiB four are too few there:**
   1,070 ms and 8,521. So a pool for files has 16 KiB, as the example says.
-- **A room costs a small answer some 600 instructions** more than `write(text)`, of 27,000
-  with the client and the simulated connection in them (`http2_stream_bench`), in a dozen
-  small functions. A handler of text pays nothing: the same symbols, to the byte, in
-  `hello_web` and in the streaming server without rooms.
+- **A room costs a small answer 700 to 800 instructions** more than `write(text)`, of
+  27,000 with the client and the simulated connection in them (`http2_stream_bench`), in a
+  dozen small functions. A handler of text pays nothing: rooms add no code to `hello_web`
+  or to the streaming server without them.
 - **Pieces are short only where the order is broken.** 10,000 lines from rooms take as
   many frames as the same lines as text; the sketch's two halves take two, where text
   takes one.
