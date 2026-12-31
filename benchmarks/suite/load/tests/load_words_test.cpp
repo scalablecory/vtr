@@ -1035,6 +1035,38 @@ TEST_CASE("load: a share that a server does not reach is told with the most that
            "not reached: at most 93.0 % of 1 processor, all full, 900 requests a second");
 }
 
+TEST_CASE("load: that nobody was full is said of a machine alone, when all else was looked at") {
+  using load::limit;
+  const load::looked_at all{.machine = true,
+                            .processors = 4,
+                            .scenario = "cached-queries",
+                            .longer = true,
+                            .most_connections = true,
+                            .way_known = true};
+  CHECK(load::nobody_was_full(limit::elsewhere, all));
+  // Somebody was full, or held it up, or the tool was busy.
+  for (const limit why :
+       {limit::thread, limit::line, limit::processors, limit::way, limit::tool, limit::held_up})
+    CHECK(!load::nobody_was_full(why, all));
+  const auto without = [&](auto change) {
+    load::looked_at at = all;
+    change(at);
+    return load::nobody_was_full(limit::elsewhere, at);
+  };
+  CHECK(!without([](auto& at) { at.machine = false; }));
+  CHECK(!without([](auto& at) { at.processors = 1; }));
+  CHECK(without([](auto& at) { at.processors = 2; }));
+  for (const std::string_view asks : {"me", "browse", "db", "queries", "updates", "fortunes", ""})
+    CHECK(!without([&](auto& at) { at.scenario = asks; }));
+  CHECK(!without([](auto& at) { at.longer = false; }));
+  CHECK(!without([](auto& at) { at.most_connections = false; }));
+  CHECK(!without([](auto& at) { at.way_known = false; }));
+
+  CHECK_EQ(load::nobody_full_text("42.9 % of 4 processors, core 0 at 87.2 %", 512, 108'349.6),
+           "not reached: nobody was full: at most 42.9 % of 4 processors, core 0 at 87.2 %, with "
+           "up to 512 connections, 108,349 requests a second");
+}
+
 TEST_CASE("load: a rate that a little more or less of the server's CPU changes a lot is told") {
   CHECK_EQ(load::rough_rate(0.2), "1 point of its CPU is 20 % of the rate");
   CHECK_EQ(load::rough_rate(0.04), "");

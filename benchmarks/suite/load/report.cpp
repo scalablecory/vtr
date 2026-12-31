@@ -542,6 +542,17 @@ std::string not_by_way_text(const device_look& way, double rate, double share,
          processors_text(processors) + core_text(core);
 }
 
+bool nobody_was_full(limit why, const looked_at& at) noexcept {
+  return why == limit::elsewhere && at.machine && at.processors > 1 &&
+         at.scenario == "cached-queries" && at.longer && at.most_connections && at.way_known;
+}
+
+std::string nobody_full_text(const std::string& reached, std::size_t connections, double rate) {
+  return "not reached: nobody was full: at most " + reached + ", with up to " +
+         with_commas(connections) + " connections, " +
+         with_commas(static_cast<std::uint64_t>(rate)) + " requests a second";
+}
+
 std::string held_up_text(std::uint32_t wanted, double share, std::size_t processors) {
   return "the server did not hold a rate for " + std::to_string(wanted) + " %, and it has used " +
          percent(share) + " of " + processors_text(processors) +

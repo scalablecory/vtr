@@ -4,7 +4,8 @@
   1 of 3   one of the three was reached, and the load tool saw that the server is full with it: its
            processors, or one of its threads. A result about the server, and nothing is to be done.
            Or it saw that the way to a machine is full (suite_page.WAY_FULL): a result about this
-           computer, which the page says.
+           computer, which the page says. Or, of a machine of several processors alone, that nobody
+           was full (suite_page.NOBODY_FULL): an open question, which the page says too.
   open     its share moves so far from one second to the next that the runs say nothing, whether
            they hit or missed. So asking again until one hits makes no "ok" of it.
   a fault  the reason alone: the share missed by more than its movement explains, or anything else
@@ -108,7 +109,7 @@ def open_text(loads):
 
 def limits_text(loads):
     """'1 of 3: not reached: 50 and 75 %, at most 33.2 % of 4 processors, ...': the shares that the
-    server cannot use, since it is full before, or the way to its machine; empty: it can use all."""
+    server did not get to, for a reason that is a result; empty: it can use all."""
     shares = {}
     for load in loads:
         if load['missing'].startswith(suite_page.NOT_REACHED):

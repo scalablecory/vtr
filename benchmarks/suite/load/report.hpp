@@ -173,6 +173,24 @@ enum class full_one : std::uint8_t {
 [[nodiscard]] std::string not_by_way_text(const device_look& way, double rate, double share,
                                           std::size_t processors,
                                           const std::optional<core_look>& core);
+// What was tried before a machine is said to have waited for something else.
+struct looked_at {
+  bool machine = false;
+  std::size_t processors = 0;
+  std::string_view scenario = {}; // that it was asked
+  bool longer = false;            // its longer look was made
+  bool most_connections = false;  // there are no more to give it
+  bool way_known = false;         // Windows told how busy its processors were for devices
+};
+// Whether that is a result and no failed measurement: nobody was full, and nobody knows where the
+// requests waited. So of a machine with several processors alone, when all else was looked at, and
+// when it was asked `cached-queries`, for which it calls no database that could be waited for.
+[[nodiscard]] bool nobody_was_full(limit why, const looked_at& at) noexcept;
+// "not reached: nobody was full: at most 42.9 % of 4 processors, ..., with up to 512 connections,
+// 108,349 requests a second"; `reached` is what stands behind "at most". suite_page.py
+// (NOBODY_FULL) knows it by its words.
+[[nodiscard]] std::string nobody_full_text(const std::string& reached, std::size_t connections,
+                                           double rate);
 // For one that did not hold the rate, and that used `share` before (limit::held_up); without a
 // stop.
 [[nodiscard]] std::string held_up_text(std::uint32_t wanted, double share, std::size_t processors);

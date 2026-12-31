@@ -663,6 +663,13 @@ it says "at least so much longer", or nothing.
   begins again with it. The reason names what else was near its limit, as in "core 0 at
   89.6 %, the load tool at 68.1 %, Windows' processor 5 at 86.0 % for devices"; the last
   only where Windows tells it.
+- **Nobody was full** is said of a machine with several processors alone, when it is asked
+  `cached-queries`, for which it calls no database: none of these three was at its limit
+  in the longer look, the program was not busy, and there are no more connections to try.
+  "not reached: nobody was full: at most 42.9 % of 4 processors, ..., with up to 512
+  connections, 108,349 requests a second" is a result with exit status 0, and an open
+  question: it is not known where the requests waited. When one of the three numbers is
+  not known, as under KVM, it stays "it waited for something else".
 - **A server that is busy without requests** gets two more looks of four times the length,
   since a small mistake in its share is a large one in the rate. Where one point of its
   CPU is still more than a tenth of the rate, a line and the summary say how much.
@@ -784,7 +791,7 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   protocols, against a shop that knows its customers' tokens: every answer right, orders
   alone on HTTP/1.1 and never sent twice, no cold session used again, a body that the
   server's window holds back, wrong answers counted for their call, and the first look.
-- `load_words_test` (56 cases): what is typed, the first look, and every line of the
+- `load_words_test` (57 cases): what is typed, the first look, and every line of the
   report.
 - `load_trend_test` (10 cases): 300 made-up runs of each kind, healthy and ill, and how
   many are named: times that vary and pause, slow leaks, saw teeth, steps, pools that

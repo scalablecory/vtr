@@ -78,7 +78,8 @@ class Calls(http.server.BaseHTTPRequestHandler):
         if self.path == '/counters':
             content = json.dumps(self.server.counters()).encode()
         else:
-            content = b'Hello, World!'
+            content = (b'Hello, World!' if self.path == '/plaintext' else
+                       b'[{"id":1,"randomNumber":1}]')
             if self.server.waits and (not self.server.until or
                                       self.server.asked < self.server.until):
                 with self.server.database:
@@ -105,12 +106,12 @@ def machine(**how):
             it.shutdown()
 
 
-def load(it, *args):
+def load(it, *args, asks=('--scenario=plaintext',)):
     """What the tool says, and its result file."""
     with tempfile.TemporaryDirectory() as folder:
         file = os.path.join(folder, 'result.json')
         done = subprocess.run(
-            [*UNSEEN, *command(it.server_address[1], '--scenario=plaintext', '--connections=16',
+            [*UNSEEN, *command(it.server_address[1], *asks, '--connections=16',
                                '--result=' + file, *args)],
             capture_output=True, text=True, timeout=40, check=False)
         if not os.path.exists(file):
@@ -132,7 +133,8 @@ BESIDE = {
     'late begin': ({'late': 0.6, 'once': 2}, []),
     'late end': ({'late': 0.6, 'once': 3}, []),
     'always late': ({'late': 0.6}, ['--server-cpu=50']),
-    'waits': ({'waits': 0.005}, ['--server-cpu=50']),  # 400 a second are a tenth of both cores
+    'waits': ({'waits': 0.005}, ['--server-cpu=50'],  # 400 a second are a tenth of both cores
+              ('--scenario=cached-queries', '--count=1')),
     # Two looks with 16 connections, and one with 64, 256 and 512 each, are eleven questions.
     'waits at first': ({'waits': 0.005, 'until': 12}, ['--server-cpu=25']),
     'one core full': ({'holds': 0.005}, ['--server-cpu=75']),
@@ -146,9 +148,9 @@ class MachineShare(unittest.TestCase):
     def setUpClass(cls):
         """All at the same time: they are waits for the most part."""
         def one(case):
-            how, words = case
+            how, words, *asks = case
             with machine(**how) as it:
-                return *load(it, *words), it.asked
+                return *load(it, *words, **({'asks': asks[0]} if asks else {})), it.asked
         with concurrent.futures.ThreadPoolExecutor(len(BESIDE)) as pool:
             cls.told = dict(zip(BESIDE, pool.map(one, BESIDE.values()), strict=True))
 
@@ -192,7 +194,9 @@ class MachineShare(unittest.TestCase):
         self.assertIn('its answers came too late for a run of 1 s', done.stderr)
 
     def test_a_machine_that_waits_for_its_database_is_not_called_full(self):
-        """With any number of connections its requests queue, as those of a full one do."""
+        """With any number of connections its requests queue, as those of a full one do. Nor is it
+        said that nobody was full, though all else is as that asks: nobody tells here how busy the
+        way to the machine was."""
         done, result, asked = self.told['waits']
         self.assertEqual(done.returncode, 1, done.stdout)
         self.assertRegex(result['loads'][0]['missing'],

@@ -266,6 +266,15 @@ class Test(unittest.TestCase):
         self.assertTrue(good)
         self.assertIn(', 1 in part, 0 open, 0 faults', lines[0])
         self.assertIn('\n\n' + of_the_way, '\n'.join(lines))
+        of_nobody = 'Nobody was full: the machine did not use its other cores, and nobody knows yet'
+        self.assertNotIn(of_nobody, '\n'.join(lines))
+        lines, good = suite_check.table_of(
+            {'tokio': {'shares h2': '1 of 3: not reached: 50 and 75 %, nobody was full: at most '
+                                    '42.9 % of 4 processors'}}, ['tokio'], ['shares'], ['h2'])
+        self.assertTrue(good)
+        self.assertIn(', 1 in part, 0 open, 0 faults', lines[0])
+        self.assertIn('\n\n' + of_nobody, '\n'.join(lines))
+        self.assertNotIn(of_the_way, '\n'.join(lines))
         # Nor when another share is looked for once more.
         def at_first(file):
             full(file)

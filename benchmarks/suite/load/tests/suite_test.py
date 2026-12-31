@@ -271,6 +271,18 @@ class SuiteTest(InAFolder):
             "\n\nThe way to the machine was full: that is a limit of Hyper-V's network on this "
             'computer, and says nothing of the server.\n  vtr, 75 % of its processors by HTTP/1.1: '
             + way + '\n', page)
+        # Nor when nobody was full.
+        found['http1']['75'] = 'not reached: nobody was full: at most 42.9 %'
+        suite.keep_json(rates, found)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(made.write_page())
+        with open(made.path('page.txt'), encoding='utf-8') as f:
+            page = f.read()
+        self.assertIn(
+            'by HTTP/1.1: ' + most + '\n\nNobody was full: the machine did not use its other '
+            'cores, and nobody knows yet where the requests waited; that is an open question about '
+            'vtr or Hyper-V, and no limit that was found.\n  vtr, 75 % of its processors by '
+            'HTTP/1.1: nobody was full: at most 42.9 %\n', page)
 
     def test_a_server_that_cannot_use_a_share_says_so_where_its_rates_are_kept(self):
         made = Looks(self.folder, servers=('vtr',), ways=('http1',))

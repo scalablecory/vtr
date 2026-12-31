@@ -60,8 +60,8 @@ struct finding {
   std::optional<double> rate;
   std::string rough;   // what makes it less exact, when something does
   std::string missing; // when there is none: why, for the summary
-  // It is the server that has no such rate, or the way to a machine, and not this measurement that
-  // failed.
+  // It is the server that has no such rate, or the way to a machine, or nobody was full
+  // (nobody_was_full()), and not this measurement that failed.
   bool servers = false;
   std::uint32_t seconds = 0; // how long a run has to be; 0: as long as was asked for
   std::optional<double> moves = std::nullopt; // steady_rate::spread, when enough looks said it
@@ -143,9 +143,10 @@ bool look_longer(const load::options& what, const bench& on, full_looks& full) {
 }
 
 // Why the server did not get to the share, as far as the last look tells. `most` is the look with
-// the largest share, and `tried` the most connections that any had.
+// the largest share, and `full` knows what was tried.
 finding too_little(std::uint32_t wanted, const bench& on, const outcome& last, const outcome& most,
-                   std::size_t tried) {
+                   const full_looks& full) {
+  const std::size_t tried = full.tried; // the most connections that any had
   const double busy = tool_busy(on, last);
   const auto others_of = [&](const outcome& one) {
     return on.machine ? load::others_text(tool_busy(on, one), one.way) : "";
@@ -190,6 +191,17 @@ finding too_little(std::uint32_t wanted, const bench& on, const outcome& last, c
     out.missing = "the tool was busy";
     break;
   case load::limit::elsewhere:
+    if (load::nobody_was_full(why, {.machine = on.machine,
+                                    .processors = on.processors,
+                                    .scenario = full.look.mix.name,
+                                    .longer = most.seconds > full.look.seconds,
+                                    .most_connections = !load::more_connections(tried),
+                                    .way_known = most.way.has_value()})) {
+      out.servers = true;
+      out.missing = load::nobody_full_text(reached, tried, a_second(most));
+      say("  " + std::to_string(wanted) + " % is " + out.missing + ".\n");
+      break;
+    }
     complain(begin + "W" + up_to +
              " it waited for something else than its processors: a disk, a database, a lock, or "
              "more --at-once");
@@ -282,7 +294,7 @@ finding rate_for(std::uint32_t wanted, const load::options& what, const bench& o
         (why == load::limit::elsewhere || why == load::limit::thread) &&
         look_longer(what, on, full))
       return rate_for(wanted, what, on, full);
-    return too_little(wanted, on, last, most, full.tried);
+    return too_little(wanted, on, last, most, full);
   }
   case state::too_much:
     complain("the server uses more than " + std::to_string(wanted) +

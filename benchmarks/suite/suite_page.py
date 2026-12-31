@@ -28,6 +28,12 @@ NOT_REACHED = 'not reached: '
 WAY_FULL = 'the way to the machine was full'  # way_text() there: no server's limit
 WAY_IS = ('%s: that is a limit of Hyper-V\'s network on this computer, and says nothing of the '
           'server.' % WAY_FULL.capitalize())
+NOBODY_FULL = 'nobody was full'  # nobody_full_text() there: no limit at all
+NOBODY_IS = ('%s: the machine did not use its other cores, and nobody knows yet where the requests '
+             'waited; that is an open question about vtr or Hyper-V, and no limit that was found.'
+             % NOBODY_FULL.capitalize())
+# What the page says of a share that was not reached for no limit of the server's.
+NOT_THE_SERVERS = {WAY_FULL: WAY_IS, NOBODY_FULL: NOBODY_IS}
 COMMON = 'common'  # the row at one rate for all servers
 WHO = {'server': 'the server', 'databases': 'the databases', 'tool': 'the load tool'}
 WAYS_ARE = {'http1': 'HTTP/1.1 has no encryption', 'https': 'HTTPS is HTTP/1.1 with TLS',
@@ -610,9 +616,11 @@ def page(kept):
                                    why[1].removeprefix(NOT_REACHED))
             for why, rows in notes.items()}
     def kind(why):
-        return (WAY_IS if why.startswith(NOT_REACHED + WAY_FULL) else
-                'More than a server can use:' if why.startswith(NOT_REACHED) else 'Not measured:')
-    for title in ('More than a server can use:', WAY_IS, 'Not measured:'):
+        if not why.startswith(NOT_REACHED):
+            return 'Not measured:'
+        return next((title for words, title in NOT_THE_SERVERS.items()
+                     if why.startswith(NOT_REACHED + words)), 'More than a server can use:')
+    for title in ('More than a server can use:', *NOT_THE_SERVERS.values(), 'Not measured:'):
         lines = [line for (_, why), line in said.items() if kind(why) == title]
         out += ['', title, *lines] if lines else []
     if pairs and not why_no_pair(pairs):

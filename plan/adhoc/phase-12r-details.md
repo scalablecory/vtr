@@ -823,7 +823,8 @@ also spoils the numbers.
     counters are read a little apart in time. It was processor 3 in the first second and 5
     after. The load tool's processors stood at 55 to 85 %.
   - The load tool sees this itself now, and such a share is "in part" with that reason.
-  - [ ] That word has not been seen on Hyper-V yet: two cells of its check have the case.
+  - [x] Seen on Hyper-V (2026-12-31, 1e9ff46a5): HTTP/1.1 at 93,548 a second with
+        processor 5 at 98 % and the machine at 70.8 %, h2c at 92,364 with 100 and 76.2 %.
   - [ ] Not explained: 149,009 a second went through over HTTP/1.1 at 21:22 that evening.
 - With four processors by HTTPS it was told to wait for something else, with core 0 at
   88.8 and 89.6 % (2026-12-31, ca3c28e8c). A core counts as full over 90 %, and that
@@ -832,7 +833,9 @@ also spoils the numbers.
   - Such a machine is now looked at for four times as long before the load tool says that
     a core is full or that it waited, and the reason names the core, the load tool and
     Windows' busiest processor for devices.
-  - [ ] What stopped it is open until that has run on Hyper-V.
+  - By that look its core 0 was full, at 93.0 % (1e9ff46a5). By h2c nobody was: such a
+    share is "in part" now, and the question is phase 16's
+    ([numbers](phase-16-details.md#core-0-of-an-image-on-several-cores)).
   - [ ] A machine with one processor is called full from 85 % on. Nothing measured shows
         that this is right between 85 and 90 %.
 - Its shares of four processors by HTTP/3 were not found, since the load tool had two

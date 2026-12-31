@@ -105,9 +105,9 @@ TOOL_WAITED = share_cell.TOOL_WAITED
 WORDS = textwrap.wrap(
     'ok: right answers alone, the database has the work, and P50, P90, P99, processors and memory '
     'are there. 1 of 3: of the three shares the server reached one, and is full with it, or the '
-    'way to its machine is: that is a result, and no fault. open: its share moves too much by '
-    'itself for these runs to tell anything. A number alone: a fault. ?: not tried yet. -: no '
-    'cell. The measured numbers themselves mean nothing.', 96)
+    'way to its machine is, or nobody was: that is a result, and no fault. open: its share moves '
+    'too much by itself for these runs to tell anything. A number alone: a fault. ?: not tried '
+    'yet. -: no cell. The measured numbers themselves mean nothing.', 96)
 
 
 class Hung(Exception):
@@ -570,8 +570,9 @@ def table_of(cells, servers, rows, ways):
         out.append('')
         out += ['%d) %s: %s' % (i + 1, suite_page.TITLES[name], why)
                 for i, (name, why) in enumerate(whys)]
-    if any(suite_page.WAY_FULL in why and share_cell.word_of(why) for _, why in whys):
-        out += ['', *textwrap.wrap(suite_page.WAY_IS, 96)]
+    for words, sentence in suite_page.NOT_THE_SERVERS.items():
+        if any(words in why and share_cell.word_of(why) for _, why in whys):
+            out += ['', *textwrap.wrap(sentence, 96)]
     again, took = (['%s, %s, %s: %s' % (suite_page.TITLES[name], row, way, more) for name in servers
                     for row in rows for way in ways if (more := cells[name].get(note % (row, way)))]
                    for note in (AGAIN, TOOK))
