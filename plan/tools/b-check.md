@@ -140,6 +140,9 @@
 - [ ] **B87.** `mutate.py --only NUMBERS` says which of the branch's entries without a verdict
   it leaves out: numbers counted by hand ran three old entries and two of five new ones. (12r
   what-stops-a-machine self-review, 2026-12-31.)
+- [ ] **B88.** `check.py build` and `footprint.py diff` wait, with a line that says so, while
+  another `ninja` runs in the same build directory: two at once lost the record of a link, and
+  the diff failed with "still out of date". (Hyper-V lanes 1 to 4 self-review, 2026-12-31.)
 
 Done:
 
