@@ -3,6 +3,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <vector>
+#include <vtr/time/time.hpp>
 
 #include "tally.hpp"
 
@@ -25,6 +27,11 @@ struct most_connections {
 
 // The calling thread is woken as soon as its time has come, and not up to 50 us later.
 void wake_on_time() noexcept;
+
+// How long each processor of this computer has worked for its devices so far: in the handlers of
+// interrupts, and in what they leave for later, where Windows does the work for the network. One
+// for each, by its number; none when the system does not say it, and on Linux, where nobody asks.
+[[nodiscard]] std::vector<vtr::time::duration> time_for_devices();
 
 // A UDP socket is to hold up to 4 MB of datagrams that nobody has read yet, or as much as the
 // system lets a program have. `socket` is its number, a file's on Linux and a handle's on Windows.

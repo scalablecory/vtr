@@ -273,6 +273,12 @@ By HTTP/1.1 `/plaintext`, one row and 35 rows gave 5,600 to 8,700 requests a sec
 is not what the shop computes for a request. HTTP/3's row is from the load tool on Linux,
 the others from the one on Windows.
 
+## One packet for each answer
+
+vtr sends one packet for each answer, and Hyper-V's switch takes them on one processor of
+Windows: 65,000 exits a second at 95,000 packets (2026-12-30), and that processor was
+full. Whether it can be better is not known.
+
 ## The tests with a database
 
 The tests with a database: `/db`, `/queries` (1 to 500 rows, a query for each),

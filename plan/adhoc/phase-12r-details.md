@@ -812,6 +812,19 @@ also spoils the numbers.
     load tool may run on 2, 4 and 6 alone, so 4 is probably a thread of it. Which
     processor the machine was on is not known: 8 and 9 took turns, and neither moved with
     it alone. So a busy neighbor is neither shown nor excluded.
+- By h2c its one processor was at 78 % by its own count when it answered all that it
+  could, 94,055 `cached-queries` a second (2026-12-30, bbc578bdb). At 90,176 a second half
+  of the requests took over 20.2 ms, with 128 connections. Windows' side of the switch was
+  at its limit:
+  - Without a set rate HTTP/1.1 and h2c, with 128 and with 512 connections, all stopped at
+    91,000 to 97,000 a second. The machine said 73 to 82 %, and Hyper-V 76 to 84 %.
+  - In every full second one logical processor of Windows was busy for 96 to 100 %, and
+    with nothing but deferred procedure calls and interrupts: 81 to 115 %, as the two
+    counters are read a little apart in time. It was processor 3 in the first second and 5
+    after. The load tool's processors stood at 55 to 85 %.
+  - The load tool sees this itself now, and such a share is "in part" with that reason.
+  - [ ] That word has not been seen on Hyper-V yet: two cells of its check have the case.
+  - [ ] Not explained: 149,009 a second went through over HTTP/1.1 at 21:22 that evening.
 - Its shares of four processors by HTTP/3 were not found, since the load tool had two
   threads and was full. It has a third one when the databases have their own machine;
   that has not run on Hyper-V yet.

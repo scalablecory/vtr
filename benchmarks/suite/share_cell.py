@@ -3,10 +3,12 @@
   ok       each share was measured, by runs that were long enough for how far it moves by itself
   1 of 3   one of the three was reached, and the load tool saw that the server is full with it: its
            processors, or one of its threads. A result about the server, and nothing is to be done.
+           Or it saw that the way to a machine is full (suite_page.WAY_FULL): a result about this
+           computer, which the page says.
   open     its share moves so far from one second to the next that the runs say nothing, whether
            they hit or missed. So asking again until one hits makes no "ok" of it.
   a fault  the reason alone: the share missed by more than its movement explains, or anything else
-           was wrong. A share that was not reached for another reason than a full server is one.
+           was wrong. A share that was not reached for another reason than these is one.
 
 A cell is kept as a text: empty for ok, and the others begin with their word.
 """
@@ -106,7 +108,7 @@ def open_text(loads):
 
 def limits_text(loads):
     """'1 of 3: not reached: 50 and 75 %, at most 33.2 % of 4 processors, ...': the shares that the
-    server cannot use, since it is full before; empty: it can use all."""
+    server cannot use, since it is full before, or the way to its machine; empty: it can use all."""
     shares = {}
     for load in loads:
         if load['missing'].startswith(suite_page.NOT_REACHED):

@@ -257,6 +257,20 @@ class SuiteTest(InAFolder):
         self.assertIn('\n\nMore than a server can use:\n  vtr, 50 % of its processors by HTTP/1.1, '
                       '75 % of its processors by HTTP/1.1: ' + most + '\n', page)
         self.assertNotIn('ot measured', page)
+        self.assertNotIn('Hyper-V', page)
+        # It is not the server that cannot, when the way to its machine was full.
+        way = "the way to the machine was full (Windows' processor 5 spent 98 % on the network)"
+        found['http1']['75'] = 'not reached: ' + way
+        suite.keep_json(rates, found)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(made.write_page())
+        with open(made.path('page.txt'), encoding='utf-8') as f:
+            page = f.read()
+        self.assertIn(
+            '\n\nMore than a server can use:\n  vtr, 50 % of its processors by HTTP/1.1: ' + most +
+            "\n\nThe way to the machine was full: that is a limit of Hyper-V's network on this "
+            'computer, and says nothing of the server.\n  vtr, 75 % of its processors by HTTP/1.1: '
+            + way + '\n', page)
 
     def test_a_server_that_cannot_use_a_share_says_so_where_its_rates_are_kept(self):
         made = Looks(self.folder, servers=('vtr',), ways=('http1',))

@@ -10,8 +10,10 @@
 #include <Windows.h>
 
 #include <iphlpapi.h>
+#include <winternl.h>
 
 #include <algorithm>
+#include <array>
 #include <bitset>
 #include <vector>
 
@@ -78,6 +80,26 @@ thread_use thread_until_now() {
 }
 
 void wake_on_time() noexcept {} // the port that it waits at has a timer that is exact (iocp)
+
+// It takes no rights. Microsoft documents the call, this class and that it answers with one such
+// structure for each processor, in steps of 100 ns; also that all of it may change. Not documented:
+// that Reserved1 is the time in deferred procedure calls and the time in interrupts, in this order
+// (Windows' own header for drivers calls them DpcTime and InterruptTime), and that a program in one
+// group of processors hears of those alone, which are 64 at most. When its size is not that of
+// whole structures, this is another Windows than the one that we know, and nothing is said.
+std::vector<vtr::time::duration> time_for_devices() {
+  std::array<SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION, 64> all{};
+  ULONG size = 0;
+  if (::NtQuerySystemInformation(SystemProcessorPerformanceInformation, all.data(), sizeof all,
+                                 &size) < 0 ||
+      size % sizeof all[0] != 0)
+    return {};
+  std::vector<vtr::time::duration> out;
+  for (std::size_t i = 0; i < size / sizeof all[0]; ++i)
+    out.push_back(vtr::time::nanoseconds(
+        100 * (all[i].Reserved1[0].QuadPart + all[i].Reserved1[1].QuadPart)));
+  return out;
+}
 
 void hold_more(std::intptr_t socket) noexcept {
   constexpr int bytes = 4 << 20;

@@ -256,6 +256,16 @@ class Test(unittest.TestCase):
         at = lines.index('1) Tokio: ' + why)
         self.assertTrue(lines[at - 2].endswith(' | 1 of 3 1)'), lines[at - 2])
         self.assertTrue(lines[at - 3].endswith(' |        h2'), lines[at - 3])  # as wide as that
+        # Of the way to a machine the page says whose limit that is, and of no other.
+        of_the_way = "The way to the machine was full: that is a limit of Hyper-V's network"
+        self.assertNotIn(of_the_way, '\n'.join(lines))
+        lines, good = suite_check.table_of(
+            {'tokio': {'shares h2': '2 of 3: not reached: 75 %, the way to the machine was full '
+                                    "(Windows' processor 5 spent 98 % on the network)"}},
+            ['tokio'], ['shares'], ['h2'])
+        self.assertTrue(good)
+        self.assertIn(', 1 in part, 0 open, 0 faults', lines[0])
+        self.assertIn('\n\n' + of_the_way, '\n'.join(lines))
         # Nor when another share is looked for once more.
         def at_first(file):
             full(file)
@@ -749,7 +759,7 @@ class Test(unittest.TestCase):
         self.assertEqual([line.split('|')[0].strip() for line in lines if '25,50,75' in line],
                          ['cached-queries of 35 rows at 25,50,75 %',
                           'cached-queries of 35 rows at 25,50,75 %, 4 processors'])
-        self.assertIn('`cached-queries`, not of `me`', suite_check.COUNTED[1])
+        self.assertIn('`cached-queries`, not of `me`', suite_check.COUNTED[2])
         # Beside the others once one of these was tried, and in their own table too.
         suite.keep_json(suite_check.cells_file(self.folder, 'tokio', True), {'me h2': ''})
         self.assertEqual(titles(), 'vtr Tokio ASP.NET Core vtr on Hyper-V'.split())

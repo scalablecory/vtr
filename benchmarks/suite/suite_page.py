@@ -25,6 +25,9 @@ NOT_HELD, OFF_ITS_SHARE = 'rate not held', 'not the share asked for'
 # How the load tool begins when a server is full at less than a share (not_reached_text() in
 # load/report.cpp): a result about the server, not a row that failed.
 NOT_REACHED = 'not reached: '
+WAY_FULL = 'the way to the machine was full'  # way_text() there: no server's limit
+WAY_IS = ('%s: that is a limit of Hyper-V\'s network on this computer, and says nothing of the '
+          'server.' % WAY_FULL.capitalize())
 COMMON = 'common'  # the row at one rate for all servers
 WHO = {'server': 'the server', 'databases': 'the databases', 'tool': 'the load tool'}
 WAYS_ARE = {'http1': 'HTTP/1.1 has no encryption', 'https': 'HTTPS is HTTP/1.1 with TLS',
@@ -606,9 +609,11 @@ def page(kept):
     said = {why: '  %s, %s: %s' % (TITLES[why[0]], ', '.join(rows),
                                    why[1].removeprefix(NOT_REACHED))
             for why, rows in notes.items()}
-    for title, reached in (('More than a server can use:', False), ('Not measured:', True)):
-        lines = [line for (_, why), line in said.items()
-                 if why.startswith(NOT_REACHED) != reached]
+    def kind(why):
+        return (WAY_IS if why.startswith(NOT_REACHED + WAY_FULL) else
+                'More than a server can use:' if why.startswith(NOT_REACHED) else 'Not measured:')
+    for title in ('More than a server can use:', WAY_IS, 'Not measured:'):
+        lines = [line for (_, why), line in said.items() if kind(why) == title]
         out += ['', title, *lines] if lines else []
     if pairs and not why_no_pair(pairs):
         out += ['', 'Which differences are the servers\' own:',

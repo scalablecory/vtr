@@ -137,6 +137,12 @@ void watch(const options& what, const bench& on, std::int64_t start, signals& th
   const clock::duration asking = on.machine ? clock::now() - from : clock::duration{};
   const auto databases_before = databases_used();
   const auto lost_before = lost();
+  // Of a machine alone: a program is no further than this computer's own memory.
+  const auto for_devices = [&] {
+    return on.machine ? time_for_devices() : std::vector<time::duration>{};
+  };
+  const auto devices_before = for_devices();
+  const clock::time_point devices_from = clock::now();
   if (pieces_of(what.seconds) != 0) {
     follow(what, on, from, threads, out);
     if (threads.enough.load())
@@ -151,6 +157,8 @@ void watch(const options& what, const bench& on, std::int64_t start, signals& th
                                   in_the_run(time::seconds(what.seconds),
                                              time::nanoseconds(asking / 1ns), asked, since()));
   std::this_thread::sleep_until(end);
+  out.way = busiest_for_devices(devices_before, for_devices(),
+                                time::nanoseconds((clock::now() - devices_from) / 1ns));
   if (const auto now = databases_used(); databases_before && now && on.databases_processors != 0) {
     const server_work theirs = work_between(*databases_before, *now);
     out.databases_share = theirs.processors / static_cast<double>(on.databases_processors);

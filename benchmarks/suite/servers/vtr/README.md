@@ -89,6 +89,20 @@ load the machine counts as busy some time in which its thread waited in QEMU. Wi
 core, whose thread other programs kept from its processor for 41 % of the time, the
 image said 100.0 % and Linux 57.2 %.
 
+On Hyper-V, beside its counters of the machine's one virtual processor (2026-12-30,
+HTTP/1.1 with 128 connections, on a computer in use). A round is 20 runs of 2 s, and each
+number is a round's mean, from the lowest to the highest of them:
+
+| Requests a second | Rounds | The image says | Hyper-V: total | of it the machine's own work |
+|---|---|---|---|---|
+| 40,000 `json` | 4 | 18.1 to 19.5 % | 25.5 to 27.9 % | 15.4 to 16.8 % |
+| 40,000 `cached-queries` of 35 rows | 2 | 36.2 % | 42.3 to 42.4 % | 32.0 % |
+| 72,000 `cached-queries` of 35 rows | 3 | 60.8 to 65.3 % | 63.7 to 67.7 % | 54.3 to 58.5 % |
+
+The rest is the hypervisor's work for it, of which the image sees a part. It said 2 to 8
+points too little, and less so at the higher rate. A full machine was not compared over a
+round: in one warm-up of 8 s it said 89.6 %, and Hyper-V some 91 %.
+
 `shop_image_qemu` starts the image, plays PostgreSQL's side and ends it by a call, and
 `tally_in_image_test` tries the counters of all cores.
 

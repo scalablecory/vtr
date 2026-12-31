@@ -26,11 +26,14 @@ COST = 0.0005  # seconds of a core for each request
 class Machine(http.server.ThreadingHTTPServer):
     """Two cores, to which the connections go in turn; each does one request at a time."""
     daemon_threads = True
+    request_queue_size = 512  # so many connections come at once
 
-    def __init__(self, says_cores=True, late=0, once=None):
+    def __init__(self, says_cores=True, late=0, once=None, waits=0):
         """`late`: for so many seconds a question for its counters stands in line; with `once`,
-        from 1 on, only that one."""
+        from 1 on, only that one. `waits`: so many seconds each request takes of a database that
+        does two at a time."""
         super().__init__(('127.0.0.1', 0), Calls)
+        self.waits, self.database = waits, threading.Semaphore(2)
         self.says_cores, self.late, self.once = says_cores, late, once
         self.connections, self.asked = 0, 0
         self.cores = [threading.Lock(), threading.Lock()]
@@ -64,6 +67,9 @@ class Calls(http.server.BaseHTTPRequestHandler):
             content = json.dumps(self.server.counters()).encode()
         else:
             content = b'Hello, World!'
+            if self.server.waits:
+                with self.server.database:
+                    time.sleep(self.server.waits)
             with self.server.cores[self.core]:
                 time.sleep(COST)  # longer on a busy computer, which is no work of the machine's
                 self.server.busy[self.core] += round(COST * 1e9)
@@ -110,6 +116,7 @@ BESIDE = {
     'late begin': ({'late': 0.6, 'once': 2}, []),
     'late end': ({'late': 0.6, 'once': 3}, []),
     'always late': ({'late': 0.6}, ['--server-cpu=50']),
+    'waits': ({'waits': 0.005}, ['--server-cpu=50']),  # 400 a second are a tenth of both cores
     'no cores': ({'says_cores': False}, []),
     'no cores, a share': ({'says_cores': False}, ['--server-cpu=50']),
 }
@@ -164,6 +171,14 @@ class MachineShare(unittest.TestCase):
         self.assertEqual(done.returncode, 1, done.stdout)
         self.assertEqual(asked, 1 + 3 * 2)  # it is one; three looks
         self.assertIn('its answers came too late for a run of 1 s', done.stderr)
+
+    def test_a_machine_that_waits_for_its_database_is_not_called_full(self):
+        """With any number of connections its requests queue, as those of a full one do."""
+        done, result, _ = self.told['waits']
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertRegex(result['loads'][0]['missing'],
+                         r'^at most \d+\.\d % of 2 processors, core [01] at \d+\.\d %, with up to '
+                         r'512 connections: it waited for something else$')
 
     def test_a_server_that_says_nothing_of_cores_is_no_machine(self):
         shares, *_ = self.told['no cores, a share']

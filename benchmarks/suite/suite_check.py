@@ -70,10 +70,11 @@ CONNECTIONS = 32
 # them: it was 36 to 67 % full.
 TO_FILL_A_MACHINE = 128
 MOST_THREADS = 3  # of the load tool, one on each of its processors
-COUNTED = (  # the difference is measured in servers/vtr/README.md
-    'A machine counts itself how busy its processors are, up to 14 points off from what its host',
-    'counts, and its shares are of `cached-queries`, not of `me`: it answers these alone, without',
-    'a database. So its shares are not to be compared with those of a program on Linux or Windows.')
+COUNTED = (  # the differences are measured in servers/vtr/README.md
+    'A machine counts itself how busy its processors are. Hyper-V counted 2 to 8 points more at',
+    'set rates, and Linux under KVM 14 more at a low one and 11 less at full load. Its shares are',
+    'of `cached-queries`, not of `me`: it answers these alone, without a database. So they are not',
+    'to be compared with the shares of a program on Linux or Windows.')
 IN_WSL = (  # 1,700 requests a second took 0.2 s of each, and the machine said 0.25 to 0.76
     'A machine in WSL takes the time in which it waits for its processor for work of its own. QEMU',
     'itself and every other program there make it wait, so its shares move while its work does',
@@ -103,10 +104,10 @@ FAULTS = ('connections ended with an error', 'the server broke a rule', 'at most
 TOOL_WAITED = share_cell.TOOL_WAITED
 WORDS = textwrap.wrap(
     'ok: right answers alone, the database has the work, and P50, P90, P99, processors and memory '
-    'are there. 1 of 3: of the three shares the server reached one, and is full with it: that is a '
-    'result, and no fault. open: its share moves too much by itself for these runs to tell '
-    'anything. A number alone: a fault. ?: not tried yet. -: no cell. The measured numbers '
-    'themselves mean nothing.', 96)
+    'are there. 1 of 3: of the three shares the server reached one, and is full with it, or the '
+    'way to its machine is: that is a result, and no fault. open: its share moves too much by '
+    'itself for these runs to tell anything. A number alone: a fault. ?: not tried yet. -: no '
+    'cell. The measured numbers themselves mean nothing.', 96)
 
 
 class Hung(Exception):
@@ -563,6 +564,8 @@ def table_of(cells, servers, rows, ways):
         out.append('')
         out += ['%d) %s: %s' % (i + 1, suite_page.TITLES[name], why)
                 for i, (name, why) in enumerate(whys)]
+    if any(suite_page.WAY_FULL in why and share_cell.word_of(why) for _, why in whys):
+        out += ['', *textwrap.wrap(suite_page.WAY_IS, 96)]
     again, took = (['%s, %s, %s: %s' % (suite_page.TITLES[name], row, way, more) for name in servers
                     for row in rows for way in ways if (more := cells[name].get(note % (row, way)))]
                    for note in (AGAIN, TOOK))

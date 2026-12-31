@@ -39,6 +39,14 @@ struct cache_use {
   std::uint64_t at_once = 0;       // the most requests on all connections together
 };
 
+// The processor of this computer that spent the largest part of its time for devices
+// (time_for_devices()). Beside a machine that is asked over Hyper-V's switch it is the way there:
+// one processor takes the packets.
+struct device_look {
+  int number = 0;
+  double share = 0;
+};
+
 // What the server computed in the measured time of the runs, when the tool can see it, and what the
 // shop's databases say of them.
 struct server_use {
@@ -74,6 +82,8 @@ struct server_use {
   // As `busiest`, of the databases' threads; one for each share. A full one can be what the others
   // wait for though processors are idle: memcached has a few threads and no more.
   std::vector<double> databases_busiest = {};
+  // Of a machine, on Windows: outcome::way of each run that has one.
+  std::vector<device_look> ways = {};
 };
 
 // Over this part of standing in line the server's times are not its own.
@@ -95,11 +105,21 @@ inline constexpr double full_server = 0.85;
 struct server_look {
   double share = 0, busiest = 0, in_line = 0;
 };
+// The busiest core of a machine, and the part of the time for which it computed.
+struct core_look {
+  int number = 0;
+  double share = 0;
+};
+// By two readings, so far apart; nothing when either is not there.
+[[nodiscard]] std::optional<device_look>
+busiest_for_devices(std::span<const vtr::time::duration> before,
+                    std::span<const vtr::time::duration> after, vtr::time::duration between);
 // What kept a server from a share.
 enum class limit : std::uint8_t {
   thread,     // one of its threads is full; more processors would change nothing
   line,       // it stood in line for its processors
   processors, // they are full
+  way,        // a processor of Windows was full with what goes to the machine and comes from it
   tool,       // the tool's own threads were busy
   elsewhere,  // it waited for something that is no processor
   held_up,    // it did not hold a rate for a share that it had been far above before
@@ -107,9 +127,11 @@ enum class limit : std::uint8_t {
 // By the last look and the one with the largest share, and the part of the time for which the
 // tool's threads were busy. A full thread comes first: it stands in line as well, a little, and
 // no other program has to stop for it. A server whose largest share was clearly over the wanted one
-// is never full at less.
+// is never full at less. `way` is of the last look to a machine, when Windows told it: it is the
+// reason when it was full and the machine was not.
 [[nodiscard]] limit what_stops(double wanted, const server_look& last, const server_look& most,
-                               double tool_busy) noexcept;
+                               double tool_busy,
+                               const std::optional<device_look>& way = {}) noexcept;
 // Which of the programs that work together had no more to give, so that no more requests were
 // answered. Only the server's own limit says what the server can do.
 enum class full_one : std::uint8_t {
@@ -127,12 +149,24 @@ enum class full_one : std::uint8_t {
 // that is full at `share`.
 [[nodiscard]] std::string full_text(std::uint32_t wanted, double share, std::size_t processors,
                                     limit why);
-// "not reached: at most 24.6 % of 4 processors, core 0 full, 8,028 requests a second": of the look
-// with the largest share, for the summary and --result. `core` is the full thread of a machine,
-// whose threads are its cores. suite_page.py (NOT_REACHED) knows it by its first words: a server
-// that cannot is a result, and no fault of the measurement.
+// "not reached: at most 24.6 % of 4 processors, core 0 full at 98.1 %, 8,028 requests a second": of
+// the look with the largest share, for the summary and --result. `core` is the full thread of a
+// machine, whose threads are its cores. suite_page.py (NOT_REACHED) knows it by its first words: a
+// server that cannot is a result, and no fault of the measurement.
 [[nodiscard]] std::string not_reached_text(double share, std::size_t processors, double rate,
-                                           limit why, std::optional<int> core);
+                                           limit why, const std::optional<core_look>& core);
+// ", core 0 at 89.7 %", behind the most that a machine of several cores used: how near that core
+// was to being called full (full_thread). Empty without one.
+[[nodiscard]] std::string core_text(const std::optional<core_look>& core);
+// "the way to the machine was full (Windows' processor 5 spent 98 % on the network)".
+// suite_page.py (WAY_FULL) knows it by its words before the bracket.
+[[nodiscard]] std::string way_text(const device_look& way);
+// "not reached: the way ... on the network) at 94,055 requests a second, the machine at 78.2 % of 1
+// processor": a result as not_reached_text() is, and of the same look. It says nothing of the most
+// that the server can do.
+[[nodiscard]] std::string not_by_way_text(const device_look& way, double rate, double share,
+                                          std::size_t processors,
+                                          const std::optional<core_look>& core);
 // For one that did not hold the rate, and that used `share` before (limit::held_up); without a
 // stop.
 [[nodiscard]] std::string held_up_text(std::uint32_t wanted, double share, std::size_t processors);
@@ -162,6 +196,20 @@ enum class full_one : std::uint8_t {
 // Whether as many requests ended in the measured time of these runs together as were due in it, in
 // whatever way they ended. If not, more and more of them wait.
 [[nodiscard]] bool held(const tally& all) noexcept;
+// Whether the requests of `what`, which has a rate, typically waited for a connection to come free.
+// So many can be under way at once, and at this rate each may take places / rate then: when half of
+// them took longer, they came faster than the connections were free again.
+[[nodiscard]] bool queued(const tally& all, const options& what) noexcept;
+// Whether a server could go on so. One that refuses many is at its end, though it answers all at
+// once.
+//
+// A `machine` could not when its requests queued either. The system counts all that a program
+// computes, so one at its limit is seen to be full. A machine counts itself, and nobody sees its
+// host's part or the way to it: one stood at 78 % while requests waited for 20 ms in a queue that
+// held() does not see, since it did not grow. So the queue is measured, and no share is taken for
+// a limit. It says that something is at its end, and not what: what_stops() asks for that, and a
+// server that waits for its database queues as well.
+[[nodiscard]] bool keeps_up(const tally& seen, const options& what, bool machine) noexcept;
 
 // The middle one, or the mean of the two in the middle. There is at least one.
 [[nodiscard]] double median(std::vector<double> values);
@@ -177,11 +225,17 @@ enum class full_one : std::uint8_t {
 [[nodiscard]] std::vector<std::string> flaws(const options& what, std::size_t threads,
                                              std::span<const tally> runs, const server_use& server);
 
+// Of runs at one share that missed it or did not hold the rate, with requests that queued: that the
+// way to the machine was full, as not_by_way_text(). Empty when it was not, or nobody knows.
+[[nodiscard]] std::string missed_by_the_way(const options& what, std::size_t threads,
+                                            std::span<const tally> runs, const server_use& server);
+
 // A set of runs at one share of the server's processors, or why there is none.
 struct share_result {
   std::uint32_t asked = 0;     // percent
   std::string missing;         // "full at 27 % of 4 processors"; then the rest is empty
   bool failed = false;         // the database does not have the work (server_use::not_kept)
+  bool by_way = false;         // `missing` is missed_by_the_way()
   bool ended = false;          // a run ended before its time, so nothing more can be measured
   double share = 0;            // that was measured, the median of the runs
   double busiest = 0;          // of its threads, the same

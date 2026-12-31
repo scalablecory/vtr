@@ -187,6 +187,7 @@ struct doubts {
   double share = 0;   // the median, when it is known
   double busiest = 0; // of all runs
   bool rate_not_held = false;
+  bool queued = false;   // the requests of a machine, as keeps_up() has it
   double tool_stood = 0; // the part of the time, when that is long enough to be the P99
   bool limits = false;   // the report has an upper limit: report() alone sets it
   bool share_moved = false;
@@ -196,6 +197,7 @@ struct doubts {
   double databases = 0;                   // the median share, when it is known
   double databases_busiest = 0;           // of their threads, the same
   full_one full = full_one::nobody;
+  std::optional<device_look> way = {}; // it was full in every run, and the machine was not
 };
 
 // A line for each call of a scenario, over all runs. One that nobody made has none.
@@ -265,6 +267,8 @@ void add_whose_times(std::string& out, const options& what, std::size_t runs, co
   if (known ? in.full == full_one::server : !in.limits)
     out += "The server had all that it could do, so these are the times of a full server. --rate "
            "or --server-cpu shows those at a set load.\n";
+  else if (in.way)
+    out += "The machine was not full: " + way_text(*in.way) + ".\n";
   else if (known && !in.limits && !in.server_in_line &&
            in.tool_busy == 0) // else a line of its own says why
     out += "The server's processors were not full: it waited for something else, as a disk or a "
@@ -324,6 +328,7 @@ doubts doubts_of(const options& what, std::size_t threads, std::span<const tally
     out.all.add(each);
   const tally& all = out.all;
   out.rate_not_held = what.rate > 0 && !held(all);
+  out.queued = server.machine && what.rate > 0 && queued(all, what);
   // Then one request in a hundred waited for it. A P99 of twice its length has another reason. In
   // runs that were like others these parts were under 0.8 %, on a busy Windows too.
   const double stood = static_cast<double>(all.stands.together.ns) /
@@ -352,6 +357,13 @@ doubts doubts_of(const options& what, std::size_t threads, std::span<const tally
     out.databases = median(server.databases_shares);
   if (!server.databases_busiest.empty())
     out.databases_busiest = median(server.databases_busiest);
+  if (!server.ways.empty() && server.ways.size() == runs.size() &&
+      server.shares.size() == runs.size() && out.share <= full_server &&
+      out.busiest <= full_thread) {
+    const device_look least = *std::ranges::min_element(server.ways, {}, &device_look::share);
+    if (least.share > full_thread)
+      out.way = least;
+  }
   if (server.shares.empty() || (what.rate > 0 && !out.rate_not_held))
     return out;
   if (out.share >= full_server || out.one_thread_full)
@@ -454,8 +466,23 @@ std::string percent(double share) {
   return text.data();
 }
 
-limit what_stops(double wanted, const server_look& last, const server_look& most,
-                 double tool_busy) noexcept {
+std::optional<device_look> busiest_for_devices(std::span<const vtr::time::duration> before,
+                                               std::span<const vtr::time::duration> after,
+                                               vtr::time::duration between) {
+  if (before.empty() || before.size() != after.size() || between.ns <= 0)
+    return std::nullopt;
+  device_look most;
+  for (std::size_t i = 0; i < after.size(); ++i) {
+    const double share =
+        static_cast<double>(after[i].ns - before[i].ns) / static_cast<double>(between.ns);
+    if (share > most.share)
+      most = {static_cast<int>(i), std::min(share, 1.0)}; // the two were not read at one moment
+  }
+  return most;
+}
+
+limit what_stops(double wanted, const server_look& last, const server_look& most, double tool_busy,
+                 const std::optional<device_look>& way) noexcept {
   // A look varies by less than that. What a server can do is no reason for less than it did.
   const bool was_over = most.share > wanted + 0.05;
   if (!was_over && most.busiest > full_thread && most.share <= full_server)
@@ -464,6 +491,8 @@ limit what_stops(double wanted, const server_look& last, const server_look& most
     return limit::line;
   if (!was_over && most.share > full_server)
     return limit::processors;
+  if (way && way->share > full_thread && last.share <= full_server && last.busiest <= full_thread)
+    return limit::way;
   if (tool_busy > busy_share)
     return limit::tool;
   return was_over ? limit::held_up : limit::elsewhere;
@@ -480,12 +509,29 @@ std::string full_text(std::uint32_t wanted, double share, std::size_t processors
 }
 
 std::string not_reached_text(double share, std::size_t processors, double rate, limit why,
-                             std::optional<int> core) {
-  const std::string full = why != limit::thread ? "all full"
-                           : core               ? "core " + std::to_string(*core) + " full"
-                                                : "one of its threads full";
+                             const std::optional<core_look>& core) {
+  const std::string full =
+      why != limit::thread ? "all full"
+      : core ? "core " + std::to_string(core->number) + " full at " + percent(core->share)
+             : "one of its threads full";
   return "not reached: at most " + percent(share) + " of " + processors_text(processors) + ", " +
          full + ", " + with_commas(static_cast<std::uint64_t>(rate)) + " requests a second";
+}
+
+std::string core_text(const std::optional<core_look>& core) {
+  return core ? ", core " + std::to_string(core->number) + " at " + percent(core->share) : "";
+}
+
+std::string way_text(const device_look& way) {
+  return "the way to the machine was full (Windows' processor " + std::to_string(way.number) +
+         " spent " + whole_percent(way.share) + " on the network)";
+}
+
+std::string not_by_way_text(const device_look& way, double rate, double share,
+                            std::size_t processors, const std::optional<core_look>& core) {
+  return "not reached: " + way_text(way) + " at " + with_commas(static_cast<std::uint64_t>(rate)) +
+         " requests a second, the machine at " + percent(share) + " of " +
+         processors_text(processors) + core_text(core);
 }
 
 std::string held_up_text(std::uint32_t wanted, double share, std::size_t processors) {
@@ -610,6 +656,15 @@ bool held(const tally& all) noexcept {
   const auto ended = static_cast<double>(all.ended_in_time);
   const double at_the_edges = std::max(0.0, 2 * static_cast<double>(all.asked) - due - ended);
   return due - ended <= 0.02 * due + 5 + 3 * std::sqrt(at_the_edges);
+}
+
+bool queued(const tally& all, const options& what) noexcept {
+  const double places = static_cast<double>(what.connections) * static_cast<double>(what.at_once);
+  return static_cast<double>(all.latency.within(500).time.ns) * what.rate > 1e9 * places;
+}
+
+bool keeps_up(const tally& seen, const options& what, bool machine) noexcept {
+  return held(seen) && seen.went_wrong() * 50 <= seen.asked && !(machine && queued(seen, what));
 }
 
 namespace {
@@ -764,8 +819,15 @@ std::string report(const options& what, std::size_t threads, bool same_content,
   if (in.server_in_line)
     out += in_line_text(server.in_line) + ", so the times are longer than its own.\n";
   if (in.share_moved)
-    out += "That is not the share that the rate was found for: the server's work for a request "
-           "has changed since, or varies.\n";
+    out +=
+        std::string("That is not the share that the rate was found for") +
+        (in.queued ? ".\n" : ": the server's work for a request has changed since, or varies.\n");
+  if (in.queued)
+    out += "Requests came faster than connections were free again, and stood in a queue for them. "
+           "So something was at its limit, whatever the share says: " +
+           (in.way ? way_text(*in.way)
+                   : "the machine, what it waits for, its host, the way to it or this program") +
+           ".\n";
   if (in.tool_in_line > 0)
     out += "The tool's threads stood in line for a processor for " + percent(in.tool_in_line) +
            " of the time that they wanted one, and that is in the times above: stop other "
@@ -779,6 +841,17 @@ std::string report(const options& what, std::size_t threads, bool same_content,
     out += "The page changes: most answers had the status and the length of the first one, and "
            "other bytes. So only status and length were checked.\n";
   return out;
+}
+
+std::string missed_by_the_way(const options& what, std::size_t threads, std::span<const tally> runs,
+                              const server_use& server) {
+  const doubts in = doubts_of(what, threads, runs, server);
+  if (!in.way || !in.queued || !(in.share_moved || in.rate_not_held))
+    return "";
+  return not_by_way_text(*in.way,
+                         static_cast<double>(in.all.done_in_time) /
+                             (static_cast<double>(what.seconds) * static_cast<double>(runs.size())),
+                         in.share, server.processors, std::nullopt);
 }
 
 std::string summary(const options& what, std::string_view server, std::size_t processors,
