@@ -12,6 +12,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   requests in one write are two TLS records, not three (decision 0293). The README names a
   hazard that was there before: "A finished answer waits for a pipelined request's
   handler".
+- Changed behaviour: a server ends no connection for the number of its requests, unless it
+  is told to: `server_config::max_requests_per_connection` is `http::no_limit`, and was
+  1000. Who counted on that sets it.
+  Usage guide unchanged: it never named the limit.
 - Added: a streamed response's writes take a level: `write(piece, io::write)` sends what
   is buffered with the piece, and `write(piece, io::flush)` is a write and `flush()`.
   Without one it is `io::more`, as before (decision 0293).

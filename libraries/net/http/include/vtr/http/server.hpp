@@ -159,11 +159,11 @@ public:
       // allocator at the first request and kept until the connection ends, so a kept-alive
       // connection allocates no frame per request at this level.
       request_frames frames(frames_.get());
-      for (std::uint32_t served = 0;
-           served < cfg_->max_requests_per_connection && !stop.requested(); ++served) {
+      for (std::uint32_t left = cfg_->max_requests_per_connection; left > 0 && !stop.requested();
+           left -= left != no_limit ? 1u : 0u) {
         // The last request this connection may carry is answered with Connection: close
         // (RFC 9112 9.6), so the client does not send another into the closing connection.
-        last_ = served + 1 == cfg_->max_requests_per_connection;
+        last_ = left == 1;
         const bool keep = co_await one_request(std::allocator_arg, frames, in, stop);
         // A handler that asks is told each response is written whole (an event log ends
         // the request when the transport has sent those bytes); others pay nothing.

@@ -3,7 +3,8 @@
 // failure, the server never answers it with a success: 400 when no response has started (so
 // the client learns why), a close when one has, the response never completed. A streaming,
 // a pulling (http_pulled_test) and a buffered handler; a body ended whole and then closed is
-// answered as usual. Over simulated streams with a virtual clock.
+// answered as usual. And a connection that nobody ends goes on. Over simulated streams with a
+// virtual clock.
 #include "http_fixture.hpp"
 #include <stdexcept>
 #include <string>
@@ -187,4 +188,14 @@ TEST_CASE("http cut: a buffered handler's body cut by the client's close gets th
   check_400(reply);
   CHECK(reply.find("POST /x") == std::string::npos);
   CHECK_EQ(f.stats.bad_requests, 1u);
+}
+
+TEST_CASE("http cut: a connection carries as many requests as its client sends") {
+  fixture f;
+  std::string text, reply;
+  for (int i = 0; i < 5000; ++i)
+    text += "GET /one HTTP/1.1\r\nHost: a\r\n\r\n";
+  REQUIRE(f.run(exchange(f, text, &reply, 4000)));
+  CHECK_EQ(count(reply, "HTTP/1.1 200 OK\r\n"), 5000u);
+  CHECK_EQ(count(reply, "Connection: close\r\n"), 0u);
 }

@@ -407,7 +407,7 @@ page that asks for the password takes another 5,344 from the pool while it is an
 - `web_server_clients_test` (10 cases): clients that are slow, silent or gone, that never
   read, that send a hundred requests in one piece, or no HTTP.
 - `web_server_caller_test` (4 cases): `web::testing::caller`.
-- `web_server_test` (25 cases), on a network that the test makes up: who is served, names
+- `web_server_test` (26 cases), on a network that the test makes up: who is served, names
   that only point here, pages of other websites and ports, each limit, failures, lines, a
   port that is not to be had, a machine without other programs, one without descriptors
   or memory for a while, and what its user is told.
@@ -428,10 +428,11 @@ page that asks for the password takes another 5,344 from the pool while it is an
   costs, the page's form, a program's own form, caches, what stays in the file, the lines.
 - `web_server_sign_in_test` (17 cases): each way to say the password, the cookie, the
   page, where it leads, what stays on the stack (16 cases where that cannot be looked at).
-- `web_server_https_test` (27 cases): who believes the certificate; a kept one after a
+- `web_server_https_test` (28 cases): who believes the certificate; a kept one after a
   restart, with other names, out of its dates, damaged at each byte, locked, open to
-  others, made by two at once; what stays of the key on the stack (25 cases where that
-  cannot be looked at); the end during a handshake; clients that speak no TLS.
+  others, made by two at once; what stays of the key on the stack (26 cases where that
+  cannot be looked at); the end during a handshake; clients that speak no TLS; 3,000
+  requests on one connection.
 - `web_server_h2_test` (7 cases): the same answers and refusals in both versions, the
   limit on requests within one connection, a client that is told a limit, a password for
   one request beside others without it, and the end with a slow page, one that is too
