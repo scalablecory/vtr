@@ -798,9 +798,20 @@ also spoils the numbers.
   others, by its own count, and it answers less then. In the row `shares` of 2026-12-30
   (2266ec166, `cached-queries`, the databases in `vtr-databases`) 18 % of 105 pairs of
   neighboring looks at one rate were over 1.35 times apart. The same afternoon, by `json`,
-  without that second machine and at an earlier commit, none of 25 were. Not explained:
-  the second machine, the other thread of a core, the scenario or the commit can be it.
-  `suite_check.py` calls such cells `open`.
+  without that second machine and at an earlier commit, none of 25 were. Open, and shown
+  neither as a defect of vtr's nor as anything else's. `suite_check.py` calls such cells
+  `open`.
+  - The same evening it came again in that row (21:22 to 21:24), and in no load whose rate
+    was held for 20 runs of 2 s: 0 of 114 neighboring runs were over 1.35 times apart at
+    40,000 a second, with the second machine off, idle and in use, and 0 of 57 at 72,000
+    `cached-queries` a second (8.1 to 9.8 us a request). The dear seconds did not come in
+    these runs, so they do not say what those are.
+  - At 72,000 a second the time of the machine's processor still moved between 50 and 64
+    %. The computer's processor 4 moved with it (0.87, 0.96 and 0.83 in three runs), at 64
+    to 68 % on average. Its neighbor in the same core, 5, stood at 89 % and did not. The
+    load tool may run on 2, 4 and 6 alone, so 4 is probably a thread of it. Which
+    processor the machine was on is not known: 8 and 9 took turns, and neither moved with
+    it alone. So a busy neighbor is neither shown nor excluded.
 - Its shares of four processors by HTTP/3 were not found, since the load tool had two
   threads and was full. It has a third one when the databases have their own machine;
   that has not run on Hyper-V yet.

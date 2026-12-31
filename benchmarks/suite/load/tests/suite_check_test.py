@@ -472,7 +472,8 @@ class Test(unittest.TestCase):
             for way, count in zip(suite_check.WAYS, many, strict=False):
                 cells[name].update({'shares ' + way: 'open: it moves', 'shares %s, moved' % way: {
                     'open': count, 'by': 0.1, 'at': 75}})
-            return suite_check.table_of(cells, [name], ['shares'], suite_check.WAYS[:len(many)])
+            ways = list(suite_check.WAYS)[:len(many)]
+            return suite_check.table_of(cells, [name], ['shares'], ways)
         self.assertTrue(good('tokio', 3, 2)[1])
         lines, passed = good('tokio', 3, 3)
         self.assertFalse(passed)

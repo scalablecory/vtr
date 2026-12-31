@@ -47,8 +47,8 @@ struct finding {
   std::string rough;    // what makes it less exact, when something does
   std::string missing;  // when there is none: why, for the summary
   bool servers = false; // it is the server that has no such rate, not this measurement that failed
-  std::uint32_t seconds = 0;   // how long a run has to be; 0: as long as was asked for
-  std::optional<double> moves; // steady_rate::spread, when enough looks said it
+  std::uint32_t seconds = 0; // how long a run has to be; 0: as long as was asked for
+  std::optional<double> moves = std::nullopt; // steady_rate::spread, when enough looks said it
 };
 
 // The part of the time for which this program's threads were busy.
