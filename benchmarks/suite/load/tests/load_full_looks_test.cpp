@@ -112,6 +112,7 @@ TEST_CASE("load: the most that a machine used is that of all looks") {
   full.judged = true;
   CHECK_EQ(full.at_most(full.best), 0.435);
   full.saw(512, look(0.52, 0.8));
+  full.saw(128, look(0.41, 0.8));
   CHECK_EQ(full.at_most(full.best), 0.52);
   CHECK(full.what_stopped(0.5, full.best, full.best) == limit::elsewhere);
   CHECK(full.what_stopped(0.46, full.best, full.best) == limit::held_up);
