@@ -15,7 +15,7 @@ namespace detail {
 // --- the marks ------------------------------------------------------------------------------
 
 bool room_block::is_written(std::uint32_t from, std::uint32_t to) const noexcept {
-  for (std::uint32_t i = 0; i < stretches; ++i)
+  for (std::uint32_t i = 0; i < stretches && from != to; ++i) // no bytes are never written
     if (from < written[i].to && written[i].from < to)
       return true;
   return false;

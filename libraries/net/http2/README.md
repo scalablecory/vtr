@@ -134,6 +134,8 @@ Footprint gate: `http2_footprint`, `http2_only_footprint`, `http1_only_footprint
 - `include/vtr/http2/detail/server_stream.hpp`: pulled bodies: `body_reader`,
   `response_stream`, and the loop's side (DATA stored for the reader, parked when it does
   not fit, the writer's pieces taken and sent).
+- `include/vtr/http2/detail/server_rooms.hpp`: the rooms of a handler that takes them
+  (`vtr/http/room.hpp`): `send_room`, the write of a slice, and the loop's side of both.
 - `include/vtr/http2/detail/fields.hpp`: the field checks applied to field sections
   received and sent (Host against `:authority` is http's `detail::same_authority`, which
   http3 shares).
@@ -394,10 +396,14 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   `http2_told_test`) and the places that a connection looks at (5 cases of
   `http2_places_test`), also against the plain way over random steps (3 cases of
   `http2_places_random_test`).
+- Rooms (decision 0294): http's shared suite over simulated streams and over the native
+  TCP stack with loss (`http2_rooms_test`, 14 cases with those that look at frames), and
+  over io_uring's sockets (1 case of `http2_rooms_linux_test`).
 - h2spec 2.6.0 (146 of 146) and curl with nghttp2 on io_uring sockets (`http2_interop`,
   `http2_stream_interop`).
 - Fuzz targets `http2_connection_fuzz` and `http2_hpack_fuzz`; the usage guide's examples
-  (`http2_first_runs`, `http2_test_runs`). Mutations: `tests/mutations.json`.
+  (`http2_first_runs`, `http2_test_runs`, `http2_rooms_runs`). Mutations:
+  `tests/mutations.json`.
 - Compliance: `research/protocols/compliance/rfc9113.md`, `rfc7541.md`.
 
 ## Benchmarks

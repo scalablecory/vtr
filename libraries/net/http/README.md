@@ -252,6 +252,12 @@ Footprint gate: `http_footprint`, `m1_footprint_linux`, `m1_footprint_tap`, `m1_
 - `include/vtr/http/response_more.hpp`: `response_more`, what a response holds past its
   buffer and its inline fields (further buffers, the field and trailer lists past the
   inline ones, a long head's pieces), and the order its pieces go out in.
+- `include/vtr/http/room.hpp`: `room` and `slice`: a buffer that a response lends to who
+  writes it, whose parts are filled and written in any order, over HTTP/2 (decision 0294);
+  and for a server the list of what was written so. `src/room.cpp`: its bodies.
+- `include/vtr/http/testing/rooms.hpp`: the contract of rooms as pages and what a client
+  must see of each (`run_rooms_suite`), for each version and stream that gives them; its
+  bodies are in `include/vtr/http/testing/detail/rooms_impl.hpp`.
 - `src/response.cpp`: the response's out-of-line paths: a field past `inline_fields`, a
   write past the response buffer.
 - `src/response_more.cpp`: `response_more`'s bodies, every one cold.

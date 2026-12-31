@@ -699,8 +699,6 @@ detail::stream_run server_connection<Stream, Timers, Handler, Storage>::run_stre
     }
   }
   q.out = nullptr;
-  if constexpr (roomy)
-    q.rooms.disown(); // what the handler left behind is nobody's; the pieces are still sent
   co_await end_of_run{&self, &c};
 }
 

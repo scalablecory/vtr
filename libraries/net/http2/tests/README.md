@@ -115,6 +115,13 @@ What each test checks; the README's Verification is the summary.
   was given up: answered when the handlers end within 100 ms, else refused, after one such
   wait and until there is room; after the server's stop refused at once. A head whose rest
   came while the server did something else for longer than `head_timeout`.
+- `http2_rooms_test` (14 cases): the rooms of a response (decision 0294). http's shared
+  suite (`vtr/http/testing/rooms.hpp`, asked through `tests/rooms_over.hpp`) over simulated
+  streams and over the native TCP stack; then what frames show: what a client that reads
+  nothing holds and for how long, writers in line, a request taken back, a buffer, a block
+  and a frame refused, a slow client, trailers, a refused status, `io::more`, and a quiet
+  stream.
+- `http2_rooms_linux_test` (1 case): the same suite over io_uring's sockets.
 - `http2_for_one_test` (8 cases): a handler with `for_one`: requests open at once
   (awaited, with a body, streamed; buffered) each served by their own object; a failure
   told to it and answered by it; when it goes: after an answer, a reset (not before a
@@ -185,6 +192,9 @@ What each test checks; the README's Verification is the summary.
   versions, asked by curl (`examples/http2_first.py`): the reading, a log by each version
   byte for byte, a long log and the reading at once on one connection (the reading ends
   first), 404, 405 with `allow`, and HTTP/1.1 at the HTTP/2 port.
+- `http2_rooms_runs`: the three pages of `examples/http2_rooms.cpp`, asked by curl
+  (`examples/http2_rooms.py`): two halves out of order, 10,000 lines, a file read in three
+  parts at once, alone and eight times on one connection, and the answer to HTTP/1.1.
 - `http2_test_runs`: the station's handler asked by this library's client over simulated
   streams (`examples/http2_test.cpp`): four requests in one exchange, a body cut at its
   storage, and a request after the server's GOAWAY reported `refused`.

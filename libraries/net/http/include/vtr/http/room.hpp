@@ -244,8 +244,6 @@ public:
   // The response takes nothing more, and what is in here is not sent. Who waits is called.
   void close() noexcept;
   [[nodiscard]] bool closed() const noexcept { return closed_; }
-  // The handler has ended: what it left behind belongs to nobody. The pieces stay.
-  void disown() noexcept;
 
 private:
   friend class room_waiter;
@@ -255,6 +253,7 @@ private:
   [[nodiscard]] bool grow() noexcept;
   void call_first() noexcept;
   void sent_one() noexcept; // the last piece of a buffer went
+  void disown() noexcept;   // rooms, slices and leases that are still out belong to nobody
   void clear() noexcept;
 
   alloc::page_supply* memory_ = nullptr;

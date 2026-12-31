@@ -438,11 +438,17 @@ delays a lone answer isn't one.
 - [ ] The parts in the order that the counts give (0293's "Steps").
 - [ ] Who writes a response gets a room, awaited, and writes slices of it in any order
       (the owner, 2026-12-31, on System.IO.Pipelines and after): decision 0294, proposed,
-      nothing built. It waits for no other item here.
+      its step 1 built. It waits for no other item here.
   - [ ] Step 1, small, so that a person can use it: HTTP/2 alone, rooms and the list, with
-        today's `write_data` copying the slices. Users in the tree: the owner's sketch,
-        lines from one room, a file whose parts are read at once. `io::send_ring` goes to
-        the stream contract's own files. A fresh reader takes the code first.
+        today's `write_data` copying the slices. Built, with its users
+        (`libraries/net/http2/examples/rooms.hpp`): the owner's sketch, lines from one
+        room, a file whose parts are read at once. `io::send_ring` is in the stream
+        contract's own files. Left:
+    - [ ] A fresh reader takes the code.
+    - [ ] Over `web-server` too: it takes no streaming handler of a program's own, so the
+          examples run on `http2` itself. With step 3.
+    - [ ] A file to a peer with a delay, with 2, 4 and 16 buffers on their way (a quiet
+          computer): are four right?
   - [ ] Step 2, HTTP/1.1: a pass that alone writes to the stream while it lives. A small
         answer keeps its Content-Length and its one send.
   - [ ] Step 3, HTTP/3. From here one handler works the same over all three.

@@ -92,6 +92,11 @@ void in_order::done(std::size_t i, http::slice&& part, std::size_t want, std::si
 
 ### The contract
 
+- **0. A handler says that it takes rooms:** `static constexpr bool takes_rooms = true;`,
+  as `pulls_body` does. Without it the list isn't in the stream's record and nothing is
+  compiled in: that is what makes "+0" true for a program that streams and takes no room.
+  A call without it doesn't compile, and the message has the line. `Out::gives_rooms` says
+  whether a response has them, for a handler of several versions.
 - **1. `send_room()`** gives a whole buffer of the response's pool, less the 100 bytes or
   so at its front in which the counts lie. One size and no other: who writes small things
   keeps the room and goes on in it.
@@ -99,8 +104,9 @@ void in_order::done(std::size_t i, http::slice&& part, std::size_t want, std::si
   taken at the call, as 0119 item 2 has it for `io::stream`. So one task fills the second
   slice while the first is on its way, and calls without an await between them stay
   together, whoever else writes. False: the response has ended. `more` is the default, as
-  for a response's other writes. A slice in a variable needs `std::move`, and is gone
-  then.
+  for a response's other writes; **a buffer's worth goes by itself,** as text does, so a
+  file written with `more` doesn't wait for its end. A slice in a variable needs
+  `std::move`, and is gone then.
   - The older writes (`co_await out.write(text)`) stay, and are tasks. **One order holds
     for both:** a slice's write first puts text that is still gathered into the list, as a
     piece of its own; a text's write goes behind the slices written before it runs.
@@ -239,8 +245,8 @@ nothing.
 keeps its room), a long slice lent to TCP until its acknowledgment, a writer over the list
 without an await.
 
-**`io::send_ring`** has a `co_await room(n)` too (`send_ring.hpp`). It isn't this: one
-producer has one reservation at a time, its bytes go in the ring's order, and they are
+**`io::send_ring`** has a `co_await room(n)` too (`testing/send_ring.hpp`). It isn't this:
+one producer has one reservation at a time, its bytes go in the ring's order, and they are
 released in that order, so parts read at once or a head behind its body have no place in
 it. It would also be a whole ring for each response. Nothing uses it but its tests and one
 case of the stream contract. **Step 1 takes it out of `io` and into that contract's own
