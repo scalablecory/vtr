@@ -152,11 +152,21 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         Both are written and work on the simulated host. Left:
     - [x] A first run on the real Hyper-V, 2 and 4 processors: the fullest core within
           1.15 of the mean (2026-12-31).
-    - [ ] The number that decides on a quiet computer, and on 8 processors.
+    - [x] One quiet run on 2, 4 and 8 processors (2026-12-31, decision 0292, "Evidence").
+          With `cached-queries` and 128 connections on 4 and 8, all ways but HTTP/3 are
+          within the goal.
+    - [ ] The number that decides as 0292 asks for it: 512 connections, `me` and `browse`
+          too. That run had 128 and `cached-queries` alone.
+    - [ ] HTTP/3 is over the goal: the fullest core 1.46, 1.28 and 1.26 of the mean on 8
+          processors (goal 1.25), 1.22 at 25 % on 4 (goal 1.15). Chance is suspected, not
+          shown: the load tool asks Windows for random UDP ports, and 128 of them on 8
+          cores give 1.37 on average. Runs with more connections would tell.
+    - [ ] A request takes 17 to 24 % more processor time on 8 processors than on 4, at 50
+          %. Not explained.
     - [x] Its hand-over between cores with real threads under ThreadSanitizer
           (`hyperv_board_threads_test`), and what a fresh reader found repaired.
-    - [ ] Whether the real host spreads a group's datagrams over the further channels: the
-          code takes either.
+    - [x] The real host spreads a group's datagrams over the further channels too: 8 came
+          on them in one run (2026-12-31).
     - [ ] A core without a channel sends through core 0, not through another core's
           channel (decision 0292, item 6). The real host gave each core its own.
     - [x] The first core tells the others whether each sends on its lane, before they hear
