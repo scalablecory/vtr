@@ -9,7 +9,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 Usage guide unchanged: only a composition of several stacks calls it.
 - Added: `net::receive_spread` (`receive_spread.hpp`), the rule by which a card with
   several queues spreads frames (Toeplitz's hash and a table), for `net::steer`, which now
-  takes any such rule. Its `draw_key` draws a key that spreads consecutive ports evenly.
+  takes any such rule. Its `draw_key` draws a key that spreads consecutive ports evenly,
+  from whichever port they begin: of 128 connections no core of 2, 4 or 8 gets more than
+  one above the mean.
 Usage guide unchanged: only a composition of several stacks calls them.
 - Added: `stack::retry_output`, for who knows that a device which was full has room: TCP's
   blocked output goes at the next `poll()`, not after its pause.
