@@ -137,13 +137,78 @@ TEST_CASE("channels: an OPEN that is refused, and one that is not answered") {
   hand_guest guest;
   guest.start();
   guest.port.further(1).refuse_open = true;
-  guest.port.further(2).mute_open = true;
+  guest.port.further(2).mute = {model::channel_message_type::open};
   (void)guest.say({133, 1, 3});
   const std::string refused = guest.open_further(1), silent = guest.open_further(2);
   CHECK(refused != ok && silent != ok && refused != silent);
   CHECK_EQ(guest.open_further(3), ok);
   // A table names those that are open, whatever their numbers.
   CHECK_EQ(guest.set_table({0, 3}).value_or(9), 0u);
+}
+
+TEST_CASE("channels: a teardown of one is never answered, and those of the others are") {
+  hand_guest guest;
+  guest.start_with(3);
+  guest.port.further(1).mute = {model::channel_message_type::gpadl_teardown};
+  CHECK_EQ(guest.close_lane(2), ok);
+  CHECK_EQ(guest.close_lane(1), model::said(vtr::hyperv::error::host_timeout));
+  CHECK_EQ(guest.bus->withheld_pages(), std::size_t{8}); // its rings stay with the bus
+  CHECK_EQ(guest.close_lane(0), ok);
+  CHECK_EQ(guest.bus->withheld_pages(), std::size_t{8});
+  guest.port.further(1).mute.clear(); // too late: what was not said is not said later
+  guest.turn(time::seconds(100));
+  CHECK_EQ(guest.bus->withheld_pages(), std::size_t{8});
+}
+
+TEST_CASE("channels: a GPADL of one is never answered") {
+  hand_guest guest;
+  guest.start();
+  guest.port.further(1).mute = {model::channel_message_type::gpadl_header};
+  (void)guest.say({133, 1, 2});
+  CHECK_EQ(guest.open_further(1), model::said(vtr::hyperv::error::host_timeout));
+  CHECK_EQ(guest.open_further(2), ok);
+}
+
+TEST_CASE("channels: one question of RNDIS is not answered, late or twice, and the others are") {
+  hand_guest guest;
+  guest.start_with(2);
+  const std::uint32_t table = 0x00010204;
+  guest.port.mute_rndis = {table};
+  CHECK(!guest.set_table(even(2)).has_value());
+  CHECK(!guest.port.spread.hashing); // nor taken
+  CHECK_EQ(guest.set_filter(1).value_or(9), 0u);
+  guest.port.mute_rndis.clear();
+
+  guest.port.late_rndis = {{table, time::seconds(12)}};
+  CHECK(!guest.set_table(even(2)).has_value());
+  CHECK(guest.port.spread.hashing); // taken at once, and said later
+  CHECK_EQ(guest.set_filter(1).value_or(9), 0u);
+  const std::size_t before = guest.controls.size();
+  guest.turn(time::milliseconds(11900));
+  CHECK_EQ(guest.controls.size(), before);
+  guest.turn(time::milliseconds(200));
+  REQUIRE(guest.controls.size() == before + 1);
+  CHECK_EQ(guest.controls.back()[2], guest.requests - 1); // the table's, not the filter's
+
+  guest.port.late_rndis.clear();
+  guest.port.twice_rndis = {5};
+  CHECK_EQ(guest.set_filter(1).value_or(9), 0u); // by the message's type
+  CHECK_EQ(guest.controls.size(), before + 3);
+  guest.port.twice_rndis = {table};
+  CHECK_EQ(guest.set_filter(1).value_or(9), 0u);
+  CHECK_EQ(guest.controls.size(), before + 4);
+}
+
+TEST_CASE("channels: a late answer of RNDIS does not come to the next guest") {
+  hand_guest guest;
+  guest.start_with(2);
+  guest.port.late_rndis = {{0x00010204, time::seconds(5)}};
+  CHECK(!guest.set_table(even(2)).has_value());
+  guest.leave();
+  guest.start();
+  const std::size_t before = guest.controls.size();
+  guest.turn(time::seconds(10));
+  CHECK_EQ(guest.controls.size(), before);
 }
 
 // --- frames -----------------------------------------------------------------------------
@@ -368,6 +433,33 @@ TEST_CASE("channels: when the first closes the others are withdrawn, and offered
   guest.start_with(2);
   CHECK(guest.further_offer(1)->serial != before);
   CHECK(where(guest) == numbers(16, 0)); // no table is left over
+}
+
+TEST_CASE("channels: a host that keeps the others' offers when the first closes") {
+  hand_guest guest;
+  guest.port.keeps_further = true;
+  guest.start_with(3);
+  const std::uint32_t before = guest.further_offer(1)->serial;
+  guest.leave();
+  CHECK(guest.further_offers() == numbers({1, 2}));
+  guest.start();
+  CHECK_EQ(guest.say({133, 1, 3}).value_or(words(8))[2], 3u);
+  guest.turn(time::seconds(5));
+  CHECK(guest.further_offers() == numbers({1, 2, 3})); // the third is new, and
+  CHECK_EQ(guest.further_offer(1)->serial, before);    // the others are the old ones
+  CHECK_EQ(guest.open_further(1), ok);
+  guest.port.take_away(0); // the adapter's own end takes all of them
+  guest.turn();
+  CHECK(guest.further_offers().empty());
+
+  hand_guest other;
+  other.port.keeps_further = true;
+  other.start_with(2);
+  CHECK_EQ(other.disconnect(), ok);
+  other.lanes.clear();
+  CHECK_EQ(other.connect(), ok);
+  other.turn();
+  CHECK(other.further_offers().empty()); // a guest that left is forgotten
 }
 
 TEST_CASE("channels: a guest that leaves the bus with all of them open breaks no rule") {

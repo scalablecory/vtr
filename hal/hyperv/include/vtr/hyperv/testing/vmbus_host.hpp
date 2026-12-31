@@ -12,11 +12,12 @@
 // still has (guest_memory reports that) and lending such memory again. The host has it until
 // it no longer uses it and has told the guest so: it answered the teardown, refused the GPADL,
 // or answered an unload or a contact. A rescind alone tells the guest nothing.
-// Faults: a message type left unanswered, answered twice or answered late; no buffers for a
-// number of posts; refusals; and `say`, which sends the guest any bytes. A withdrawn channel's
-// requests are answered as OpenVMM does or not at all (`answers_rescinded`), and its device
-// stops using the shared memory at the rescind or, as OpenVMM's, later (`closes_after`). An unload
-// that comes before a late answer to the contact is not heard, as by OpenVMM.
+// Faults: a message type left unanswered, of every channel or of one device's, answered twice or
+// answered late; no buffers for a number of posts; refusals; and `say`, which sends the guest any
+// bytes. A withdrawn channel's requests are answered as OpenVMM does or not at all
+// (`answers_rescinded`), and its device stops using the shared memory at the rescind or, as
+// OpenVMM's, later (`closes_after`). An unload that comes before a late answer to the contact is
+// not heard, as by OpenVMM.
 // Assumes: a contact that is left unanswered (`mute`) has connected the guest all the same; and
 // an unload ends every device at once, also one that was withdrawn and would still write
 // (`closes_after`), so that its answer leaves no late write behind; what the host had answered the
@@ -38,6 +39,7 @@
 #include <set>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/panic.hpp>
@@ -96,8 +98,11 @@ struct host_device {
   std::function<void(vmbus_host&, host_channel&, const host_packet&)> on_packet;
   // on_space: the guest made the room a refused send waits for.
   std::function<void(vmbus_host&, host_channel&)> on_open, on_close, on_space;
-  bool refuse_open = false, mute_open = false; // mute: the OPEN is never answered
-  std::uint16_t subchannel = 0;                // which channel of its instance; 0 is the first
+  bool refuse_open = false;
+  // The guest's messages about this channel alone that are never answered, as vmbus_host::mute:
+  // an OPEN, a GPADL, its teardown.
+  std::set<channel_message_type> mute = {};
+  std::uint16_t subchannel = 0; // which channel of its instance; 0 is the first
 };
 
 // Memory the guest shares, as far as its messages have named the pages.
@@ -269,9 +274,12 @@ private:
 
   void offer(host_device& device);
 
-  // Answers the guest's message of type `asked`, as the faults set for it say.
-  void answer(channel_message_type asked, std::function<void()> what) {
-    if (mute.contains(asked))
+  // Answers the guest's message of type `asked`, about channel `relid` or none, as the faults set
+  // for it say.
+  void answer(channel_message_type asked, std::function<void()> what, std::uint32_t relid = 0) {
+    const auto about = channels_.find(relid);
+    if (mute.contains(asked) ||
+        (about != channels_.end() && about->second.device->mute.contains(asked)))
       return;
     const auto extra = late.find(asked);
     const auto when = extra == late.end() ? delay : extra->second;
@@ -362,18 +370,34 @@ private:
 static_assert(vtr::hyperv::hypercall_port<vmbus_host>);
 
 // Page-aligned memory for a guest to share, as leases. Releasing one the host still has is a
-// violation, and the storage itself is freed only with this object.
+// violation, and the storage itself is freed only with this object. So is releasing memory that
+// another core still looks at, or a frame on another core than its pool's: a test that turns
+// several cores one after another says which, and the guest under test is asked nothing.
 class guest_memory {
 public:
   explicit guest_memory(vmbus_host& host) : host_(&host) {}
-  vtr::lease take(std::size_t pages);
-  int out = 0; // leases not released
+  vtr::lease take(std::size_t pages) { return take_block(pages, std::nullopt); }
+  // From the pool of core `of`, on which alone it may be released.
+  vtr::lease take_of(std::uint32_t of, std::size_t pages) { return take_block(pages, of); }
+  int out = 0;            // leases not released
+  std::uint32_t core = 0; // the core that runs now
+  // Core `by` may look at this memory until done(by).
+  void in_use(std::uint32_t by, std::span<const std::byte> memory) {
+    used_.emplace_back(by, memory);
+  }
+  void done(std::uint32_t by) {
+    std::erase_if(used_, [by](const auto& each) { return each.first == by; });
+  }
 
 private:
   struct block_type {
     guest_memory* owner;
     std::vector<page> pages;
+    std::optional<std::uint32_t> pool;
   };
+  vtr::lease take_block(std::size_t pages, std::optional<std::uint32_t> pool);
+  void released(const block_type& block);
+  std::vector<std::pair<std::uint32_t, std::span<const std::byte>>> used_;
   vmbus_host* host_;
   std::deque<block_type> blocks_; // the leases point at them, so they stay where they are
 };

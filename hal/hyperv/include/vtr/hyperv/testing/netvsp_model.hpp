@@ -13,9 +13,10 @@
 // Where hosts differ, a member picks: how a version is refused, whether lengths are exact or
 // the whole section's, where the frame lies in its message, how many messages share a range
 // and how many ranges a packet, where an indication's buffer is.
-// Faults: a request or message left unanswered; sends held back; answers edited before they
-// go; a link that loses, repeats, reorders or damages frames; channels refused, too few, late,
-// promised and never offered, not opened, or taken away; a table that is refused or not obeyed.
+// Faults: a request or message left unanswered, an RNDIS one also answered late or twice; sends
+// held back; answers edited before they go; a link that loses, repeats, reorders or damages
+// frames; channels refused, too few, late, promised and never offered, not opened, taken away, or
+// still offered when the first closed; a table that is refused or not obeyed.
 // What a guest must not do is recorded in the host's `violations`, among it changing a frame
 // the host has not completed, and closing the first channel before the others.
 // Does not model: send buffers, offloads, accelerated networking.
@@ -63,7 +64,12 @@ public:
   std::uint32_t max_frame = 1500, media = 0;
 
   // --- faults --------------------------------------------------------------------------
-  std::set<std::uint32_t> mute_nvsp, mute_rndis;       // by the type of the guest's message
+  std::set<std::uint32_t> mute_nvsp; // by the type of the guest's message
+  // By the type of the guest's message, or by the object that it is about: not taken at all;
+  // answered that much later; answered twice. A late answer dies with the first channel.
+  std::set<std::uint32_t> mute_rndis;
+  std::map<std::uint32_t, vtr::time::duration> late_rndis;
+  std::set<std::uint32_t> twice_rndis;
   std::map<std::uint32_t, std::uint32_t> rndis_status; // by object; 2: INITIALIZE, 8: KEEPALIVE
   std::function<void(words&)> edit;                    // every NVSP answer and RNDIS reply
   std::uint32_t send_status = 1;                       // of the completions of what the guest sends
@@ -84,8 +90,11 @@ public:
   bool divides_buffer = false;
   bool zeros_first = false;     // a table of nothing before each for sending
   bool mute_send_table = false; // sends none of its own accord
-  // Channel `number`, 1 or more, for its refuse_open and mute_open. It is offered when the guest
-  // asks for channels, and not before.
+  // Still offers the further channels after the first one closed, and offers none anew to a guest
+  // that asks again. Not once the adapter is taken away or the guest leaves the bus.
+  bool keeps_further = false;
+  // Channel `number`, 1 or more, for its refuse_open and mute. It is offered when the guest asks
+  // for channels, and not before.
   host_device& further(std::uint32_t number);
 
   // --- what a test reads ---------------------------------------------------------------
@@ -210,11 +219,7 @@ private:
   void capabilities_asked(std::uint32_t id, const words& message, std::span<const std::byte> bytes);
   // Takes a table for receiving: the status of its answer.
   std::uint32_t take_table(std::span<const std::byte> value);
-  void reply(words message) {
-    if (edit)
-      edit(message);
-    say_rndis(message);
-  }
+  void reply(words message);
 
   std::vector<frame_bytes> through_link(std::vector<frame_bytes> frames);
 
@@ -248,6 +253,7 @@ private:
 
   void rndis(const host_packet& packet, const words& carrier, bool answered, std::uint32_t number);
 
+  // A frame that the guest sends on channel `number`.
   void frame(const words& message, std::span<const std::byte> bytes, std::uint32_t number);
 
   void control(const words& message, std::span<const std::byte> bytes);
@@ -260,6 +266,8 @@ private:
   std::set<std::uint32_t> offered_further_; // and not withdrawn
   bool gave_channels_ = false;
   std::uint64_t guest_ = 0; // counts the openings and closings of the first channel
+  // The control message being answered: its type and its object, or 0.
+  std::array<std::uint32_t, 2> asked_{};
   bool configured_ = false, named_ = false, revoked_ = false;
   std::uint32_t receive_gpadl_ = 0, part_ = 0;
   std::vector<bool> sections_;                       // lent to the guest

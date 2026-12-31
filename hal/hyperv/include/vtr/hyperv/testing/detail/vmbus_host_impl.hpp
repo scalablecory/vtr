@@ -351,13 +351,16 @@ inline void vmbus_host::add_pages(host_gpadl& gpadl, std::span<const std::byte> 
     --refuse_gpadls;
     gpadls_.erase(id);
   }
-  answer(channel_message_type::gpadl_header, [this, relid, id, loan, refused] {
-    if (silent(relid))
-      return;
-    if (refused)
-      give_back(loan);
-    say_numbers(channel_message_type::gpadl_created, {relid, id, refused ? 0xc0000001 : 0});
-  });
+  answer(
+      channel_message_type::gpadl_header,
+      [this, relid, id, loan, refused] {
+        if (silent(relid))
+          return;
+        if (refused)
+          give_back(loan);
+        say_numbers(channel_message_type::gpadl_created, {relid, id, refused ? 0xc0000001 : 0});
+      },
+      relid);
 }
 
 inline void vmbus_host::gpadl_header(std::span<const std::byte> payload) {
@@ -408,22 +411,25 @@ inline void vmbus_host::teardown(std::uint32_t relid, std::uint32_t id) {
   for (const auto& [page, lent] : lent_)
     if (lent.gpadl == id)
       loan = std::max(loan, lent.loan);
-  answer(channel_message_type::gpadl_teardown, [this, relid, id, loan] {
-    if (silent(relid))
-      return;
-    const auto withdrawn = channels_.find(relid);
-    const bool writing =
-        withdrawn != channels_.end() && withdrawn->second.revoked && !withdrawn->second.gone;
-    if (const auto used = gpadls_.find(id); writing && used != gpadls_.end())
-      used->second.torn_down = true;
-    else
-      give_back(loan);
-    if (!writing && gpadls_.erase(id) != 0)
-      for (auto& [other, each] : channels_)
-        if (other == relid && each.gpadl == id)
-          each.open = false;
-    say_numbers(channel_message_type::gpadl_torndown, {id});
-  });
+  answer(
+      channel_message_type::gpadl_teardown,
+      [this, relid, id, loan] {
+        if (silent(relid))
+          return;
+        const auto withdrawn = channels_.find(relid);
+        const bool writing =
+            withdrawn != channels_.end() && withdrawn->second.revoked && !withdrawn->second.gone;
+        if (const auto used = gpadls_.find(id); writing && used != gpadls_.end())
+          used->second.torn_down = true;
+        else
+          give_back(loan);
+        if (!writing && gpadls_.erase(id) != 0)
+          for (auto& [other, each] : channels_)
+            if (other == relid && each.gpadl == id)
+              each.open = false;
+        say_numbers(channel_message_type::gpadl_torndown, {id});
+      },
+      relid);
 }
 
 inline void vmbus_host::open(std::span<const std::byte> payload) {
@@ -438,32 +444,32 @@ inline void vmbus_host::open(std::span<const std::byte> payload) {
     violations.emplace_back("a malformed open");
     return;
   }
-  if (channel->device->mute_open)
-    return;
   const bool refused = channel->device->refuse_open;
   // The channel opens when the answer is sent, so a mute host never opened it.
-  answer(channel_message_type::open,
-         [this, relid, id, gpadl, in_page, refused, serial = channel->serial,
-          vp = word(payload, 20), user = std::vector(payload.begin() + 28, payload.end())] {
-           const auto found = channels_.find(relid);
-           // A withdrawn channel's OPEN is not answered, nor in the name of the relid's next one.
-           if (found == channels_.end() || found->second.revoked || found->second.serial != serial)
-             return;
-           host_channel& opened = found->second;
-           const bool again = std::exchange(opened.last_open, id) == id; // it is said twice
-           if (!refused && !again) {
-             opened.open = true;
-             opened.gpadl = gpadl;
-             opened.in_page = in_page;
-             opened.target_vp = vp;
-             opened.user = user;
-             opened.guest_read = opened.host_write = 0;
-             opened.wanted_space = 0;
-           }
-           say_numbers(channel_message_type::open_result, {relid, id, refused ? 0xc0000001 : 0});
-           if (opened.open && !again && opened.device->on_open)
-             opened.device->on_open(*this, opened);
-         });
+  answer(
+      channel_message_type::open,
+      [this, relid, id, gpadl, in_page, refused, serial = channel->serial, vp = word(payload, 20),
+       user = std::vector(payload.begin() + 28, payload.end())] {
+        const auto found = channels_.find(relid);
+        // A withdrawn channel's OPEN is not answered, nor in the name of the relid's next one.
+        if (found == channels_.end() || found->second.revoked || found->second.serial != serial)
+          return;
+        host_channel& opened = found->second;
+        const bool again = std::exchange(opened.last_open, id) == id; // it is said twice
+        if (!refused && !again) {
+          opened.open = true;
+          opened.gpadl = gpadl;
+          opened.in_page = in_page;
+          opened.target_vp = vp;
+          opened.user = user;
+          opened.guest_read = opened.host_write = 0;
+          opened.wanted_space = 0;
+        }
+        say_numbers(channel_message_type::open_result, {relid, id, refused ? 0xc0000001 : 0});
+        if (opened.open && !again && opened.device->on_open)
+          opened.device->on_open(*this, opened);
+      },
+      relid);
 }
 
 inline std::uint64_t vmbus_host::signal(std::uint32_t connection, std::uint32_t flag) {
@@ -492,18 +498,30 @@ inline std::uint64_t vmbus_host::signal(std::uint32_t connection, std::uint32_t 
   return 0x12;
 }
 
-inline vtr::lease guest_memory::take(std::size_t pages) {
-  block_type& block = blocks_.emplace_back(this, std::vector<page>(pages));
+inline vtr::lease guest_memory::take_block(std::size_t pages, std::optional<std::uint32_t> pool) {
+  block_type& block = blocks_.emplace_back(this, std::vector<page>(pages), pool);
   const std::size_t bytes = pages * sizeof(page);
   ++out;
   return {block.pages[0].bytes, static_cast<std::uint32_t>(bytes),
-          [](void* context, std::byte* storage) noexcept {
-            const block_type& released = *static_cast<block_type*>(context);
-            --released.owner->out;
-            if (released.owner->host_->holds(storage, released.pages.size() * sizeof(page)))
-              released.owner->host_->violations.emplace_back("released memory the host has");
+          [](void* context, std::byte*) noexcept {
+            const block_type& of = *static_cast<block_type*>(context);
+            of.owner->released(of);
           },
           &block};
+}
+
+inline void guest_memory::released(const block_type& block) {
+  --out;
+  const std::span<const std::byte> memory = std::as_bytes(std::span(block.pages));
+  if (host_->holds(memory.data(), memory.size()))
+    host_->violations.emplace_back("released memory the host has");
+  for (const auto& [by, used] : used_)
+    if (std::less<>{}(used.data(), memory.data() + memory.size()) &&
+        std::less<>{}(memory.data(), used.data() + used.size()))
+      host_->violations.emplace_back("released memory that core " + std::to_string(by) +
+                                     " still has");
+  if (block.pool && *block.pool != core)
+    host_->violations.emplace_back("released on another core than its pool's");
 }
 
 } // namespace vtr::hyperv::testing

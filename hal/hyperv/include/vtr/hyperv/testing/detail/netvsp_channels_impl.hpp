@@ -22,7 +22,8 @@ inline void netvsp::serve(host_device& of, std::uint32_t number) {
       for (std::uint32_t each = 1; each <= further_.size(); ++each)
         if (const host_channel* const other = channel(each); other != nullptr && other->open)
           violation("the first channel closed before the others");
-    withdraw_further();
+    if (!keeps_further || host.version == 0 || closed.revoked)
+      withdraw_further();
     forget();
   };
   of.on_packet = [this, number](vmbus_host&, host_channel&, const host_packet& packet) {
@@ -74,8 +75,8 @@ inline void netvsp::offer_further(std::uint32_t number) {
   host_device& of = further(number);
   of.type = device.type;
   of.instance = device.instance;
-  offered_further_.insert(number);
-  host_->add(of);
+  if (offered_further_.insert(number).second) // else it was kept
+    host_->add(of);
 }
 
 inline void netvsp::take_away(std::uint32_t number) {

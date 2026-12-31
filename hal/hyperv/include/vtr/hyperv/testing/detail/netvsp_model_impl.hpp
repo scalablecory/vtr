@@ -299,8 +299,28 @@ inline void netvsp::rndis(const host_packet& packet, const words& carrier, bool 
   }
   if (message[0] == 1 || !keep_control)
     say(11, 0, packet.transaction, {}, {108, status}, number);
-  if (message[0] != 1 && status == 1 && !mute_rndis.contains(message[0]))
+  if (message[0] == 1 || status != 1)
+    return;
+  asked_ = {message[0], message[0] == 4 || message[0] == 5 ? message[3] : 0};
+  if (!mute_rndis.contains(asked_[0]) && !mute_rndis.contains(asked_[1]))
     control(message, bytes);
+}
+
+inline void netvsp::reply(words message) {
+  if (edit)
+    edit(message);
+  vtr::time::duration delay{0};
+  bool twice = false;
+  for (const std::uint32_t each : asked_) {
+    if (const auto found = late_rndis.find(each); found != late_rndis.end())
+      delay = found->second;
+    twice = twice || twice_rndis.contains(each);
+  }
+  later(delay, [this, twice, message = std::move(message)] {
+    say_rndis(message);
+    if (twice)
+      say_rndis(message);
+  });
 }
 
 inline void netvsp::frame(const words& message, std::span<const std::byte> bytes,

@@ -78,6 +78,39 @@ TEST_CASE("the simulated host has a rescinded channel's memory until it tells th
   CHECK(taken(f.host).empty());
 }
 
+TEST_CASE("memory released while a core has it is reported, and any part of it counts") {
+  bus_fixture f;
+  lease rings = f.memory.take(4), others = f.memory.take(1);
+  const std::span<const std::byte> all{rings.storage(), rings.capacity()};
+  f.memory.in_use(2, all.last(1));
+  others.reset();
+  CHECK(taken(f.host).empty()); // another piece
+  rings.reset();
+  CHECK(taken(f.host) == reports({"released memory that core 2 still has"}));
+
+  lease first = f.memory.take(1), second = f.memory.take(1);
+  f.memory.in_use(1, {first.storage(), first.capacity()});
+  f.memory.in_use(2, {second.storage(), second.capacity()});
+  f.memory.done(1);
+  first.reset();
+  CHECK(taken(f.host).empty());
+  second.reset();
+  CHECK_EQ(taken(f.host).size(), std::size_t{1});
+}
+
+TEST_CASE("a frame released on another core than its pool's is reported") {
+  bus_fixture f;
+  lease own = f.memory.take_of(1, 1), stray = f.memory.take_of(1, 1), anybodys = f.memory.take(1);
+  f.memory.core = 1;
+  own.reset();
+  CHECK(taken(f.host).empty());
+  f.memory.core = 0;
+  anybodys.reset();
+  CHECK(taken(f.host).empty());
+  stray.reset();
+  CHECK(taken(f.host) == reports({"released on another core than its pool's"}));
+}
+
 TEST_CASE("the simulated host takes memory again that it gave back or refused") {
   model::host_device echo = model::echo_device();
   bus_fixture f;
