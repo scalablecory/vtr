@@ -588,6 +588,7 @@ TEST_CASE("a device whose host lets go too late stops with everything, on the sa
   f.host.late.clear();
   f.pass(time::seconds(60));
   CHECK_EQ(f.stop(), ok);
+  CHECK(!f.back.work.empty() && !f.back.records.empty());
   CHECK_EQ(f.buffers_free(), f.buffers);
   f.port.hold_sends = false;
   CHECK_EQ(f.start(), ok);

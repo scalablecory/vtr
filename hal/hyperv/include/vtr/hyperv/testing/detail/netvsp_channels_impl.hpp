@@ -20,7 +20,9 @@ inline void netvsp::serve(host_device& of, std::uint32_t number) {
       return forget_channel(number);
     if (host.version != 0 && !closed.revoked) // not a guest that leaves the bus at once
       for (std::uint32_t each = 1; each <= further_.size(); ++each)
-        if (const host_channel* const other = channel(each); other != nullptr && other->open)
+        // One that was withdrawn closes in its own time, whatever the guest says.
+        if (const host_channel* const other = channel(each);
+            other != nullptr && other->open && !other->revoked)
           violation("the first channel closed before the others");
     if (!keeps_further || host.version == 0 || closed.revoked)
       withdraw_further();
@@ -130,14 +132,17 @@ inline std::uint32_t netvsp::take_table(std::span<const std::byte> value) {
     return 0xc00000bb;
   std::vector<bool> open;
   words usable;
+  bool withdrawn = false; // one of them, which the guest may not have heard
   for (std::uint32_t number = 0; number <= further_.size(); ++number) {
     const host_channel* const each = channel(number);
+    withdrawn = withdrawn || (each != nullptr && each->revoked);
     open.push_back(each != nullptr && each->open);
     if (open.back())
       usable.push_back(number);
   }
   if (const char* const wrong = spread.take(value, open)) {
-    violation(wrong);
+    if (!withdrawn)
+      violation(wrong);
     return 0xc0010015;
   }
   // Its own wish for what the guest sends, which is not the guest's table.

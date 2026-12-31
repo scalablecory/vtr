@@ -515,6 +515,8 @@ inline void guest_memory::released(const block_type& block) {
   const std::span<const std::byte> memory = std::as_bytes(std::span(block.pages));
   if (host_->holds(memory.data(), memory.size()))
     host_->violations.emplace_back("released memory the host has");
+  if (read_by_device && read_by_device(memory))
+    host_->violations.emplace_back("released memory of a packet that is not completed");
   for (const auto& [by, used] : used_)
     if (std::less<>{}(used.data(), memory.data() + memory.size()) &&
         std::less<>{}(memory.data(), used.data() + used.size()))
