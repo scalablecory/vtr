@@ -438,10 +438,10 @@ delays a lone answer isn't one.
 - [ ] The parts in the order that the counts give (0293's "Steps").
 - [ ] A stream lends its room for the length of a call, and says what fills a packet (the
       owner, 2026-12-31, on System.IO.Pipelines): decision 0294, proposed, nothing built.
-      A fresh reader takes the record first. Then its steps 0 and 1, after 0293's step 3:
-      a baseline of instructions for one answer, and TLS that seals in our TCP's send
-      ring. If step 1 misses its mark, only the hint and the send ring on demand stay
-      (0294's items 3 and 15).
+      A fresh reader has gone over it. Its steps, after 0293's step 3: a baseline of
+      cycles for one answer, TCP's send ring on demand, TLS without copies of its own, and
+      only then lending, judged against those. The marks are written into the record after
+      the baseline.
 
 ## The installs on the Linux computer (PostgreSQL, memcached, Rust, MsQuic)
 
