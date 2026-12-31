@@ -422,7 +422,12 @@ beside a machine of 4 processors and at 4.37 beside one of 8. A request took 79,
 thousand cycles on 4 (second round: 80, 79 and 82) and 83, 91 and 93 on 8 (86, 91 and 99),
 at 25, 50 and 75 %: 1.06, 1.15 and 1.20 times as many. Left are memory and the third
 cache, which each half of this processor has for itself; two of the machine's processors
-on one core of the computer; the signals to the host; and what our cores share.
+on one core of the computer; the signals to the host; and what our cores share. What
+splits these is a count for each request, on 4 and on 8: passes and sleeps of the loop,
+interrupts and frames, which the machine tells the load tool (`server_did`), and the
+hypercalls, which the hypervisor counts. A count that grows names the work. If none does,
+the same work takes longer. Then only a line of memory that all our cores write is still
+ours, and the rest is the computer's.
 
 *TCP can be uneven too.* By h2c with 35 rows the fullest of 8 cores had 1.47 of the mean
 at 50 % and 1.34 at 75 %, over the goal; in the run before 1.08 and 1.13. The work was
