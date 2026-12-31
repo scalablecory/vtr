@@ -16,7 +16,8 @@ Usage guide unchanged: a machine's network does not use it yet.
 - The simulated host (`testing::vmbus_host`) takes a guest whose cores are threads: its
   ring headers and event flags are atomic, `processors` says whose SynIC gets a channel's
   interrupts, and it looks at the guest's index again after its own is written, without
-  which such a guest could miss an interrupt.
+  which such a guest could miss an interrupt. `take_call` hands a hypercall of another
+  thread to the host's own.
 Usage guide unchanged: only tests see it.
 - `vmbus_channel::unread()`: whether the host left something in the ring.
 Usage guide unchanged: for the driver with several channels.

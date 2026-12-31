@@ -45,6 +45,8 @@ inline void vmbus_host::rescind(host_device& device) {
 
 inline std::uint64_t vmbus_host::call(std::uint64_t control, std::uint64_t input,
                                       std::uint64_t) noexcept {
+  if (take_call && take_call(control, input))
+    return 0;
   if ((control & 0xffff) == 0x5d)
     return signal(static_cast<std::uint32_t>(input), static_cast<std::uint32_t>(input >> 32));
   if (control != 0x5c)

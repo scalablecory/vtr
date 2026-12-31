@@ -110,13 +110,6 @@ public:
       line_ << " " << core << ":" << card.driver().channel_of(static_cast<std::uint16_t>(core));
     return line_.text();
   }
-  // As time_on_bus, and it ends in time for the line about a slow core.
-  template <io::blocking_event_source Events>
-  void wait(Events& events, time::instant deadline) noexcept {
-    const time::instant due =
-        awaited_ && !told_awaited_ && !ends_ ? awaited_since_ + slow_after : deadline;
-    time_on_bus::wait(events, due < deadline ? due : deadline);
-  }
   // How many frames came and went on each core's channel since the board was made, and how many the
   // fullest has, in hundredths of what each has on average. Between two programs, for the cores of
   // the last one.

@@ -211,6 +211,7 @@ the measurements said of it):
 | core 0, end | core k to end its lane | no limit; a line after 5 s | a core that computes has the rings, so nobody may have the memory. There is no network meanwhile |
 | core k, end | its ring to be empty, "sent" for its frames | 1 s for all | detaches; the bus holds the rings, and the lane its frames, until the host lets go |
 | core 0, end | the closes of the further channels | 11 s for all | the bus keeps what is not back, and the next starts ask for one channel until it is. The first channel's or the receive buffer: no network any more, as today |
+| core 0, end | memory for the adapter's stop | 5 tries, a second apart | the lanes end without it, and the first channel is left to the bus |
 | core k, its own end | its lane's memory | 1 s after the adapter's end | core 0 leaves the bus, so that the host forgets all; if that fails, a panic |
 
 **The seam for the flush levels** (`plan/adhoc/phase-16-details.md`, "Writes in the

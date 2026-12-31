@@ -167,6 +167,9 @@ public:
   // Whose SynIC gets the interrupts of a channel opened for that processor. One that is not here
   // has the hypervisor's own.
   std::map<std::uint32_t, hypervisor*> processors;
+  // Asked first for each hypercall. True: it is one of a processor on another thread than the
+  // host's, and the test makes it again on the host's own.
+  std::function<bool(std::uint64_t control, std::uint64_t input)> take_call;
 
   // --- what a test reads ---------------------------------------------------------------
   std::vector<std::string> violations;

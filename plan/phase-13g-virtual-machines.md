@@ -153,8 +153,10 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
     - [x] A first run on the real Hyper-V, 2 and 4 processors: the fullest core within
           1.15 of the mean (2026-12-31).
     - [ ] The number that decides on a quiet computer, and on 8 processors.
-    - [ ] Its hand-over between cores has no test with real threads under
-          ThreadSanitizer.
+    - [x] Its hand-over between cores with real threads under ThreadSanitizer
+          (`hyperv_board_threads_test`), and what a fresh reader found repaired.
+    - [ ] Whether the real host spreads a group's datagrams over the further channels: the
+          code takes either.
     - [ ] A core without a channel sends through core 0, not through another core's
           channel (decision 0292, item 6). The real host gave each core its own.
     - [x] The first core tells the others whether each sends on its lane, before they hear
