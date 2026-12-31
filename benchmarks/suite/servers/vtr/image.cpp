@@ -11,6 +11,7 @@
 #include <vtr/platform/platform.hpp>
 #include <vtr/time/time.hpp>
 
+#include "counted_board.hpp"
 #include "image_shop.hpp"
 #include "pc_board.hpp"
 
@@ -64,7 +65,7 @@ void print_line(std::string_view line) {
 
 int vtr::platform::app_main() noexcept try {
   using board = pc_board<e1000::e1000e_chip, platform::mmio_again>;
-  static net::watched_board<platform::multicore<board>> pc;
+  static shop::counted_board<net::watched_board<platform::multicore<board>>> pc;
   static pc_clock clock(pc.loop());
   return shop::run_image(pc, clock, &print_line);
 } catch (const std::exception& e) {

@@ -171,6 +171,32 @@ std::optional<std::uint64_t> lost_between(const datagram_losses& before,
   return lost;
 }
 
+namespace {
+// Nothing when one of them says nothing, or when it is another machine or one that began anew.
+std::optional<machine_work> did_between(const std::optional<machine_work>& before,
+                                        const std::optional<machine_work>& after) {
+  if (!before || !after || before->cores.size() != after->cores.size())
+    return std::nullopt;
+  machine_work out = *after;
+  bool went_on = true;
+  const auto less = [&went_on](std::uint64_t& now, std::uint64_t was) {
+    went_on = went_on && now >= was;
+    now -= was;
+  };
+  less(out.frames_between_cores, before->frames_between_cores);
+  for (std::size_t i = 0; i < out.cores.size(); ++i) {
+    core_work& its = out.cores[i];
+    const core_work& was = before->cores[i];
+    less(its.passes, was.passes);
+    less(its.sleeps, was.sleeps);
+    less(its.interrupts, was.interrupts);
+    less(its.frames_received, was.frames_received);
+    less(its.frames_sent, was.frames_sent);
+  }
+  return went_on ? std::optional(std::move(out)) : std::nullopt;
+}
+} // namespace
+
 server_work work_between(const server_times& before, const server_times& after) {
   using vtr::time::duration;
   duration computed{};
@@ -192,6 +218,8 @@ server_work work_between(const server_times& before, const server_times& after) 
   server_work out;
   out.computed = computed;
   out.processors = static_cast<double>(computed.ns) / took;
+  out.seconds = took / 1e9;
+  out.machine = did_between(before.machine, after.machine);
   double waited = 0;
   for (const auto& [number, now] : after.threads) {
     const auto old = before.threads.find(number);

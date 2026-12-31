@@ -1,6 +1,10 @@
 // What another processor than the first has on the simulated host (testing/board.hpp) when each has
 // a channel of the network adapter: its own synthetic interrupts, which the host sends to it alone.
 //
+// The simulated host works only when core 0 looks. What this core sends, and tells the host of, is
+// on the cable at that core's next look, up to 250 ms later when it sleeps; a real host takes it
+// at once. A test that measures when another core's frame leaves lets core 0 wake each millisecond.
+//
 // Not for images.
 #pragma once
 

@@ -18,6 +18,7 @@ namespace {
 
 struct counters {
   std::vector<std::vector<std::int64_t>> busy_ns; // of each core: busy, elapsed
+  std::optional<machine_work> machine;
   static constexpr auto json = vtr::json::members();
 };
 
@@ -56,7 +57,7 @@ vtr::task<std::string> text_from(Net& net, const options& what, const belief& wh
 } // namespace
 
 std::optional<server_times> read_machine_times(std::string_view text) {
-  const auto read = vtr::json::read<counters>(text);
+  auto read = vtr::json::read<counters>(text);
   if (!read || read->busy_ns.empty())
     return std::nullopt;
   server_times out;
@@ -68,6 +69,9 @@ std::optional<server_times> read_machine_times(std::string_view text) {
     out.processes[0].computed = out.processes[0].computed + busy;
     out.threads[static_cast<int>(out.threads.size())].computed = busy;
   }
+  if (read->machine && read->machine->cores.size() != read->busy_ns.size())
+    return std::nullopt;
+  out.machine = std::move(read->machine);
   return out;
 }
 

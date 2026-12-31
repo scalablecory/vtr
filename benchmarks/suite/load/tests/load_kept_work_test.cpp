@@ -314,9 +314,33 @@ TEST_CASE("load: a result has how long each core of a machine computed, when the
   REQUIRE(its.runs[0].server_cores.size() == 2 && its.runs[1].server_cores.size() == 2);
   CHECK_EQ(its.runs[0].server_cores[1], 0.6);
   CHECK_EQ(its.runs[1].server_cores[0], 0.7);
+  CHECK(!its.runs[0].server_did);
+  use.did = {{0.5, {.frames_between_cores = 3, .cores = {{.connections = 7}}}}};
+  its = load::kept::of(what, 1, runs, use, "", {});
+  CHECK(!its.runs[0].server_did); // of one run of two: nobody knows of which
+  use.did.push_back({0.25, {.frames_between_cores = 4, .cores = {{.connections = 8}}}});
+  its = load::kept::of(what, 1, runs, use, "", {});
+  REQUIRE(its.runs[1].server_did.has_value());
+  CHECK_EQ(its.runs[1].server_did->seconds, 0.25);
+  CHECK_EQ(its.runs[1].server_did->frames_between_cores, 4u);
+  REQUIRE(its.runs[1].server_did->cores.size() == 1);
+  CHECK_EQ(its.runs[1].server_did->cores[0].connections, 8u);
   use.shares.clear(); // the server ended, or is another one
   its = load::kept::of(what, 1, runs, use, "", {});
   CHECK(its.runs[0].server_cores.empty());
+  CHECK(!its.runs[1].server_did);
+}
+
+TEST_CASE("load: a result has the lowest and the highest port of all threads' connections") {
+  load::tally one, other;
+  CHECK(!load::kept::of({}, 1, {&one, 1}, {}, "", {}).runs[0].first_port);
+  one.ports.add({50'000, 50'003});
+  other.ports.add({49'990, 50'001});
+  one.add(other);
+  one.add(load::tally{}); // had none
+  const load::kept::run its = load::kept::of({}, 1, {&one, 1}, {}, "", {}).runs[0];
+  CHECK_EQ(its.first_port.value_or(0), 49'990);
+  CHECK_EQ(its.last_port.value_or(0), 50'003);
 }
 
 TEST_CASE("load: a result has for each piece how long the server and the tool stood in line") {

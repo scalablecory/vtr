@@ -106,6 +106,14 @@ struct piece {
   static constexpr auto json = vtr::json::members();
 };
 
+// What a machine did between two looks at it, `seconds` apart within the measured time.
+struct machine_run {
+  double seconds = 0;
+  std::uint64_t frames_between_cores = 0;
+  std::vector<core_work> cores; // core 0 first; its connections at the second look
+  static constexpr auto json = vtr::json::members();
+};
+
 // The counts are tally's.
 struct run {
   std::uint64_t asked = 0, right = 0, done_in_time = 0, due_in_time = 0, ended_in_time = 0;
@@ -114,6 +122,9 @@ struct run {
   double rest_seconds = 0;
   std::optional<double> server_share, server_busiest_thread; // from 0 to 1, when they are known
   std::vector<double> server_cores; // the same of each core of a machine, core 0 first; else empty
+  std::optional<machine_run> server_did; // of a machine that tells it
+  // The lowest and the highest port of this computer that a connection of the run had; not by QUIC.
+  std::optional<std::uint16_t> first_port, last_port;
   // Of the shop: those that were new to its cache, and those that the server put there.
   std::optional<std::uint64_t> new_sessions, cached_sessions;
   // What the server held at the end (holding), when it was seen.

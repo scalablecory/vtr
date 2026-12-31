@@ -330,8 +330,12 @@ that they got to. Below the table stands what a machine of several cores said of
 network: which channel each core has, and how many frames went over each core's.
 
 It also says how evenly those cores computed: at each share the busiest core over the mean
-of all, which core that was, and the processor time for a request (`../evenly.py`).
-`--result` keeps the time of each core as `server_cores`. By HTTP/3 the page has the range
+of all, which core that was, how many connections it had at the second look, and the
+processor time for a request (`../evenly.py`). `--result` keeps the time of each core as
+`server_cores`, and as `server_did` what each did between the two looks: its connections,
+passes and sleeps of its loop, interrupts and frames. Beside it stand the lowest and the
+highest port of this computer that the run's TCP connections had, `first_port` and
+`last_port`. By HTTP/3 the page has the range
 that chance gives beside it. Each connection has a UDP port drawn at random, by which the
 machine chooses its core, so of 128 connections on 8 cores the fullest core has 1.19 to
 1.62 times the mean in 9 of 10 draws. A number inside that range is no fault of the
@@ -841,7 +845,7 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `load_scenario_test` (14 cases): each scenario's requests, their shares, and its
   judgement of right and wrong answers, against a shop that works each answer out a second
   time.
-- `load_kept_work_test` (16 cases): what the databases may hold after a run by its
+- `load_kept_work_test` (17 cases): what the databases may hold after a run by its
   answers, at the last number that is right and the first that is not, after an earlier
   run that went wrong; how often the cache is asked and lacks a session; the file with the
   next cold session; a script's answer; and what a result tells of an address, and of runs
@@ -884,7 +888,8 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   nothing of cores, and the longer look: at a machine that waits, that waits at first,
   that has one full core, that falls silent, and of which some connections are silent,
   also in a look that is made again; and the exit status after wrong answers.
-  `load_machine_times_test` (3 cases): which answers are believed.
+  `load_machine_times_test` (5 cases): which answers are believed, and what a machine did
+  between two of them.
 - `load_scenario_program_test`: `--scenario` against a small server in Python: one of
   unknown sources is refused; the sessions that are used once go on in the next run, also
   after one that was broken off, differ between two at once, or run out; and one that
