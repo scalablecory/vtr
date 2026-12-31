@@ -8,7 +8,7 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
 `tests/netstack_test.cpp` runs two or three simulated hosts on a shared segment
 (`simulation`'s `vtr/net/testing/sim_network.hpp`): the stream and datagram contract
 suites (also over loss, duplication, jitter and corruption), the write levels' contract
-(less a held `io::more`, which the stack sends at once), ARP and ICMP, hostile random
+whole, ARP and ICMP, hostile random
 frames, zero windows, refused and timed-out connects, slot recycling, keyed ISNs and ports
 (an open skipping only a four-tuple a connection holds, the port shared with other
 destinations). Its fixture is `tests/netstack_test.hpp`. Over the lossy link the stream

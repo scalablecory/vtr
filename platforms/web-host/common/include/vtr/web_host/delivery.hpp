@@ -214,23 +214,6 @@ struct held_request {
   }
 };
 
-// What a host's receive loop calls after each frame its stack took: the host keeps it (a
-// function-local static, a twin's network) for as long as the loop runs, and passes `ref` to
-// net::receive_loop.
-struct input_tap {
-  void (*fn)(void* sink) noexcept = nullptr; // deliveries' check; null: nothing waits
-  void* sink = nullptr;                      // the deliveries
-  void operator()() const noexcept {
-    if (fn != nullptr)
-      fn(sink);
-  }
-  // A receive loop's `after` over a tap that outlives the loop, read at each frame.
-  struct ref {
-    const input_tap* tap;
-    void operator()() const noexcept { (*tap)(); }
-  };
-};
-
 // One connection the event log follows (the header comment). Neither copied nor moved: a
 // logged_handler and the coroutine that waits refer to it. Its owner (https_server's run_*)
 // starts and ends its operation through the events and calls deliveries::closed before it

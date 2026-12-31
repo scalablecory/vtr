@@ -55,7 +55,6 @@
 #include <vtr/web_host/display_out.hpp>
 #include <vtr/web_host/event_log.hpp>
 #include <vtr/web_host/host_boot.hpp>
-#include <vtr/web_host/host_input.hpp>
 #include <vtr/web_host/ipv6_option.hpp>
 #include <vtr/web_host/log_feed_sink.hpp>
 #include <vtr/web_host/machine.hpp>

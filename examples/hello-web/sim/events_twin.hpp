@@ -153,7 +153,7 @@ struct twin {
   fixed_buffer_pool<2048, 4> dns_pool;
   fixed_buffer_pool<4096, 32> upstream_pool, client_pool;
   web::sim_host::environment env;
-  net::testing::basic_sim_network<net::stack_protocols{}, web_host::input_tap> sim;
+  net::testing::sim_network sim;
   std::optional<client_tls> tls_side{std::in_place, sim.ex, authenticator{test_root()}};
   std::optional<net::udp_socket> dns_socket;
   std::optional<net::legacy::tcp_listener> listener;

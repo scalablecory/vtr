@@ -80,10 +80,9 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
 - `include/vtr/net/stack_stats.hpp`: `stack_stats`, the stack's counters.
 - `include/vtr/net/device.hpp`: `attach_device` and the receive loops that connect a
   `packet_device` to a stack (`steered_receive_loop` for per-core stacks,
-  `sorting_receive_loop` for a stack that does not get every frame), and `receive_loop`'s `after`, a callable it calls after each frame the stack took
-  (`no_input_hook` by default: no call);
-  `attach_device<Edit>` rewrites each frame before the device takes it (the link-local
-  option's ARP broadcast, decision 0112).
+  `sorting_receive_loop` for a stack that does not get every frame); `attach_device<Edit>`
+  rewrites each frame before the device takes it (the link-local option's ARP broadcast,
+  decision 0112).
 - `include/vtr/net/steering.hpp`: `flow_steering` and `steer`, which say which core's
   stack a frame belongs to when per-core stacks share an address.
 - `include/vtr/net/receive_spread.hpp`: `receive_spread`, the rule in place of
@@ -777,7 +776,7 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
 
 ## Verification
 
-- `netstack_test` (84 cases), `netstack_levels_test` (18: which bytes `io::more`,
+- `netstack_test` (83 cases), `netstack_levels_test` (18: which bytes `io::more`,
   `io::write` and `io::flush` hold), `netstack_orphan_test` (2), `netstack_unpinged_test`
   (6), `netstack_ipv4_test`, `netstack_ipv6_test` (with their `_minimal_cubic` builds, the
   TCP features off), `netstack_udp_memory_test` (2: full UDP sockets leave memory to a

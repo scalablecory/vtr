@@ -560,7 +560,7 @@ an image on this host for a file that calls `run_services` itself.
   `fitted_request` and the console's widths: a request line's method and path shortened to
   fit.
 - `common/include/vtr/web_host/delivery.hpp`: `connection_watch`, `held_request`,
-  `tls_pump_marks`, `input_tap`, `deliveries`: a connection's operation, and request ends
+  `tls_pump_marks`, `deliveries`: a connection's operation, and request ends
   held until the frames carrying their responses' last bytes are sent (decision 0244 A1);
   over TLS, the last bytes of the records that seal them (the TLS stream's pump hook);
   held after that until the peer acknowledges them ("acked at"). While a connection holds
@@ -708,9 +708,6 @@ an image on this host for a file that calls `run_services` itself.
 - `uefi/include/vtr/web_host/host_boot.hpp`: `note_nic`, `noted_nic`, `platform_ready_own`,
   `platform_ready`: the boot steps taken before the event log exists, for its boot
   timeline, `platform_ready` on the host's clock (Hyper-V's too).
-- `uefi/include/vtr/web_host/host_input.hpp`: `host_input`, `pass_host_input`: the image's
-  input tap, which its receive loop calls with the event log and the event log's part
-  listens to for the acknowledgments.
 - `uefi/include/vtr/web_host/uefi_https.hpp`: `image_entropy`, `https_server_for` (the
   image's server, its DRBG and clock), `self_signed_for`, `print_identity` and the HTTPS
   part (its reissue on `address_changed`).
