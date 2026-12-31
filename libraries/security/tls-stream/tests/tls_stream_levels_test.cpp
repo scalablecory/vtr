@@ -160,19 +160,3 @@ TEST_CASE("tls levels: a write with io::more that is larger than the buffer comp
   REQUIRE(on.world.run(many(on, 10'000, heard)));
   CHECK_EQ(heard.size(), 10'000u);
 }
-
-namespace {
-task<void> closes(both& on, std::string& heard) {
-  co_await on.connect();
-  co_await says(on, "last words", io::more);
-  on.client.state.close();
-  co_await hears(on, 10, heard);
-}
-} // namespace
-
-TEST_CASE("tls levels: a close sends what was promised") {
-  both on(4096);
-  std::string heard;
-  REQUIRE(on.world.run(closes(on, heard)));
-  CHECK(heard == "last words");
-}

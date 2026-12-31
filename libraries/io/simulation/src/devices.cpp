@@ -423,13 +423,13 @@ void note_stop(stream_end* e) noexcept {
 }
 
 void drop_stream(io_backend* b, stream_end*& e) noexcept {
-  if (e != nullptr && e->promised != 0 && !e->stopped && !(e->peer->closed && e->eof) &&
-      std::uncaught_exceptions() == 0) {
+  if (e != nullptr && e->promised != 0 && !e->stopped && e->writers.empty() &&
+      !(e->peer->closed && e->eof) && std::uncaught_exceptions() == 0) {
     char text[256];
     std::snprintf(text, sizeof text,
-                  "sim::stream: stream %llu was destroyed after %zu bytes written with io::more "
-                  "and no write without it: end with io::write, io::flush or io::end; who stops "
-                  "on purpose calls close()",
+                  "sim::stream: stream %llu was closed after %zu bytes written with io::more and "
+                  "no write without it: end with io::write, io::flush, io::end or "
+                  "shutdown_write(); who stops on purpose calls abort()",
                   static_cast<unsigned long long>(e->tag), e->promised);
     vtr::panic(text);
   }

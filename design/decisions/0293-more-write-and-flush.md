@@ -115,8 +115,12 @@ notifications, where 1, 7 and 1 would do.
   canceled in the middle breaks the output (0119). A failed stream owes nothing.
 - **8. The end is a mark, `end`, beside the level,** and forces nothing. Nobody can redeem
   a promise after it, so with one caller `more` and `end` count as `write`; in HTTP/2 and
-  HTTP/3 the connection redeems it. `shutdown_write()`, `close()` and destruction redeem
-  as `write` does; `abort()` and a reset drop what was not sent.
+  HTTP/3 the connection redeems it. `shutdown_write()` redeems as `write` does; `abort()`
+  and a reset drop what was not sent. **`close()` and destruction promise nothing:** `more`
+  is the caller's promise, so one who closes without an end has broken it, and the bytes
+  may arrive or not. Our TCP still sends them; TLS drops them, as its `close()` is a
+  truncation in any case. Alternative: every stream sends them at `close()`; on RIO a write
+  that is still pending there turns an orderly end into a reset.
 - **9. Nagle is off by default** in `tcp`, `uring` and `iocp`, as `net::machine` and the
   Linux and Windows networks set it, and stays an option. It holds bytes until the peer
   answers, past the turn, and in a system's socket `flush` can't pass it. In our TCP, item
@@ -245,7 +249,7 @@ co_await peer.write(goodbye, io::end);  // and the peer reads the end
 
 | Test | Shows |
 |---|---|
-| Shared contract suite, every stream | `more` completes though nothing follows; order over mixed levels; `end` with each; cancel in the middle; `close()` redeems; after `flush`, before the loop runs again, the device was told |
+| Shared contract suite, every stream | `more` completes though nothing follows; order over mixed levels; `end` with each; cancel in the middle; `shutdown_write()` redeems; after `flush`, before the loop runs again, the device was told |
 | Exact counts in simulation | frames, records, segments and notifications of the two answers above, and of 32 answers on one connection |
 | Three writes of 100 bytes in one turn, no level | on our TCP one segment of 300 bytes and one notification; through TLS 3 records, one segment of 366 bytes, one notification; with `flush` on each 3 segments and 3 notifications. On io_uring's `io::stream` one `send`; through TLS on a system's socket 2 records and 2 sends |
 | A lone write | leaves in the pass that wrote it; written outside a pass, `next_deadline()` is "now" and the next `poll()` sends it; the clock doesn't move in either |

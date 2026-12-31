@@ -88,9 +88,9 @@ concept awaiter_of = requires(A& a) {
 // part ignores it, and write_all passes it again with the rest.
 // Completion means at every level that the memory is the caller's again, never that the bytes
 // were sent. Bytes of one stream never pass each other, whatever their levels. An error after
-// the bytes were taken comes with the next operation. shutdown_write(), close() and
-// destruction redeem a promise as io::write does; abort() and a reset drop what was not sent,
-// and a failed stream owes nothing.
+// the bytes were taken comes with the next operation. io::end and shutdown_write() redeem a
+// promise as io::write does. close() and destruction don't: what is still promised then may
+// arrive or not. abort() and a reset drop what was not sent, and a failed stream owes nothing.
 // A layer with several callers (HTTP/2 with its streams) holds what it was given with io::more
 // only while another caller has bytes that may go now: never for what a caller may do later.
 

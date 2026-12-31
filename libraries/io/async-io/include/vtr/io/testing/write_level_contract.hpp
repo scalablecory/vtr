@@ -123,23 +123,16 @@ vtr::task<void> each_level_ends(F& fixture, report& out) {
   }
 }
 
-// shutdown_write() and close() let go of what was promised. After a close the peer reads an
-// end or a failure, as stream_contract.hpp's peer_close_gives_eof has it.
+// shutdown_write() lets go of what was promised (io::end does in each_level_ends). close()
+// needn't, so it has no case.
 template <class F>
-vtr::task<void> ends_redeem(F& fixture, report& out) {
-  for (const bool closes : {false, true}) {
-    auto [ours, peer] = co_await fixture.connect();
-    co_await says(fixture, ours, "last", more, out);
-    if (!out.ok())
-      co_return;
-    if (closes)
-      ours.close();
-    else
-      ours.shutdown_write();
-    co_await hears(fixture, peer, "last", !closes, out);
-    if (!out.ok())
-      co_return;
-  }
+vtr::task<void> shutdown_redeems(F& fixture, report& out) {
+  auto [ours, peer] = co_await fixture.connect();
+  co_await says(fixture, ours, "last", more, out);
+  if (!out.ok())
+    co_return;
+  ours.shutdown_write();
+  co_await hears(fixture, peer, "last", true, out);
 }
 
 // A canceled write takes back its own bytes alone, or none when the stream took them first:
@@ -215,7 +208,7 @@ report run_write_level_contract(F& fixture, std::span<const later_case> later = 
       {"more_completes", &more_completes<F>},
       {"levels_keep_order", &levels_keep_order<F>},
       {"each_level_ends", &each_level_ends<F>},
-      {"ends_redeem", &ends_redeem<F>},
+      {"shutdown_redeems", &shutdown_redeems<F>},
       {"cancel_keeps_promise", &cancel_keeps_promise<F>},
       {"flush_is_now", &flush_is_now<F>},
       {"more_is_held", &more_is_held<F>},

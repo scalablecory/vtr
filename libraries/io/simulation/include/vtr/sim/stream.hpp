@@ -110,7 +110,7 @@ bool shutdown_stream(stream_end* e);
 void close_stream(io_backend* b, stream_end*& e) noexcept;
 // Closes as close_stream does, but the peer gets a reset instead of EOF.
 void abort_stream(io_backend* b, stream_end*& e) noexcept;
-// Closes a stream that is destroyed: panics when it broke the promise of an io::more.
+// A stream's close() and destruction: panics when it breaks the promise of an io::more.
 void drop_stream(io_backend* b, stream_end*& e) noexcept;
 // A write is made whose token asks it to stop: its caller need not keep the promise.
 void note_stop(stream_end* e) noexcept;
@@ -126,10 +126,11 @@ stream_mode_counts stream_modes(const stream_end* e, bool peer) noexcept;
 // close() or started after it, and a write after the shutdown, throw state_conflict
 // (closed).
 // Bytes written with io::more promise a write without it, or an end (concepts.hpp). A stream
-// destroyed before that panics and says how many there were, and in a world where nothing can
-// happen any more they stand among what waits (world::who_waits). Nothing is owed after
-// close(), abort(), a write that was stopped, or the loss of the other end, nor by a stream
-// that goes because of an exception. A program that stops between two writes calls close().
+// closed or destroyed before that panics and says how many there were, and in a world where
+// nothing can happen any more they stand among what waits (world::who_waits). Nothing is owed
+// after abort(), a write that was stopped, or the loss of the other end, nor by a stream that
+// goes while a write waits for room or because of an exception. A program that stops between
+// two writes calls abort().
 class stream {
 public:
   using read_ops = raising_ops<detail::stream_read_ops>;
@@ -179,8 +180,9 @@ public:
       vtr::raise<vtr::state_conflict>(io::error::closed);
   }
   // Shuts writes down, drops unread data and ends this end's pending reads (state_conflict
-  // (closed)); the peer's later writes fail with connection_reset.
-  void close() noexcept { detail::close_stream(b_, e_); }
+  // (closed)); the peer's later writes fail with connection_reset. Panics when bytes written
+  // with io::more still wait for what they promise (above).
+  void close() noexcept { detail::drop_stream(b_, e_); }
   // io::abortable_stream: closes as close() does, but the peer gets a reset instead of
   // EOF: after the data already written (the latency later), its reads fail with
   // connection_reset.
