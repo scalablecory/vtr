@@ -7,6 +7,8 @@ Usage: suite_check_test.py
 import contextlib
 import io
 import os
+import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -214,7 +216,8 @@ class Test(unittest.TestCase):
         lines, good = suite_check.table_of(cells, ['vtr', 'tokio'], ['me', 'buy'],
                                            ['http1', 'h2c'])
         self.assertFalse(good)
-        self.assertTrue(lines[0].startswith('WHAT WORKS: 4 of 8 cells.'), lines[0])
+        self.assertEqual(lines[0], 'WHAT WORKS: 4 of 8 cells are ok, 0 in part, 0 open, 3 faults, '
+                                   '1 never tried.')
         first = next(i for i, line in enumerate(lines) if line.startswith('me '))
         self.assertEqual([line.replace('|', '').split() for line in lines[first:]], [
             ['me', 'ok', '1)', 'ok', 'ok'], ['buy', '?', '1)', 'ok', '2)'], [],
@@ -229,7 +232,8 @@ class Test(unittest.TestCase):
         cells = {'vtr': {'me http1': '', 'me h2c': why}}
         lines, good = suite_check.table_of(cells, ['vtr'], ['me'], ['http1', 'h2c'])
         self.assertTrue(good)
-        self.assertTrue(lines[0].startswith('WHAT WORKS: 1 of 1 cells.'), lines[0])
+        self.assertEqual(lines[0],
+                         'WHAT WORKS: 1 of 1 cells are ok, 0 in part, 0 open, 0 faults.')
         self.assertEqual((lines[-3].split()[-2:], lines[-1]), (['ok', '-1)'], '1) vtr: ' + why))
 
     def test_a_share_that_a_server_cannot_use_is_a_result_and_is_not_tried_again(self):
@@ -243,12 +247,15 @@ class Test(unittest.TestCase):
             suite.keep_json(file, its)
         part = MadeUp(self.folder, does=full)
         part.run(['shares'], ['h2'])
-        why = 'not reached: 50 and 75 %, at most 33.2 %'
+        why = '1 of 3: not reached: 50 and 75 %, at most 33.2 %'
         self.assertEqual((part.cells, len(part.calls)), ({'shares h2': why}, 1))
         lines, good = suite_check.table_of({'tokio': part.cells}, ['tokio'], ['shares'], ['h2'])
         self.assertTrue(good)
-        self.assertTrue(lines[0].startswith('WHAT WORKS: 1 of 1 cells.'), lines[0])
-        self.assertEqual((lines[-3].split()[-2:], lines[-1]), (['ok', '1)'], '1) Tokio: ' + why))
+        self.assertEqual(lines[0],
+                         'WHAT WORKS: 0 of 1 cells are ok, 1 in part, 0 open, 0 faults.')
+        at = lines.index('1) Tokio: ' + why)
+        self.assertTrue(lines[at - 2].endswith(' | 1 of 3 1)'), lines[at - 2])
+        self.assertTrue(lines[at - 3].endswith(' |        h2'), lines[at - 3])  # as wide as that
         # Nor when another share is looked for once more.
         def at_first(file):
             full(file)
@@ -274,7 +281,7 @@ class Test(unittest.TestCase):
         lines, good = suite_check.table_of({'tokio': part.cells}, ['tokio'], ['many'],
                                            ['http1', 'h2c', 'h2'])
         self.assertTrue(good)
-        self.assertTrue(lines[0].startswith('WHAT WORKS: 2 of 2 cells.'), lines[0])
+        self.assertTrue(lines[0].startswith('WHAT WORKS: 2 of 2 cells are ok, 0 '), lines[0])
         self.assertTrue(lines[-1].endswith('ok     -    ok'), lines[-1])
 
     def test_a_share_that_other_programs_were_in_the_way_of_is_tried_once_more(self):
@@ -410,24 +417,118 @@ class Test(unittest.TestCase):
         self.assertEqual(part.cells['shares h2'], '')
         lines, good = suite_check.table_of({'tokio': part.cells}, ['tokio'], ['shares'], ['h2'])
         self.assertTrue(good)
-        self.assertEqual(lines[-1], 'Tokio, shares, h2: 50 % for 17 s')
+        self.assertIn('Tokio, shares, h2: 50 %: 50.0 (1 s), 50.0 (17 s)', lines)
+        self.assertIn('Tokio: nobody knows how far; 0 of its 3 shares open', lines)
         part = MadeUp(self.folder, does=lambda file: None)  # tried again, without a second run
         part.run(['shares'], ['h2'])
-        self.assertNotIn('for 17 s', str(suite.read_json(part.file)))
+        self.assertEqual(list(suite.read_json(part.file)), ['shares h2'])
 
-    def test_a_share_missed_in_a_longer_run_is_told_with_how_often_chance_does_it(self):
-        load = right()['loads'][0]
+    def moving(self, name, first, second, moves, row='shares', way='h2'):
+        """The cell of a server that used `first` percent at 75 in the first try and `second` in one
+        of 20 s, and whose share moves by so many points."""
+        def measure(file):
+            its = right()
+            load, again = its['loads'][0], len(part.calls) == 2
+            its['loads'] = [{**load, 'asked': {**load['asked'], 'server_cpu': share,
+                                               'seconds': 20 if again else 1},
+                             'doubts': ['not the share asked for'] if abs(used - share) > 5 else [],
+                             'runs': [{**load['runs'][0], 'server_share': used / 100}],
+                             **({'share_moves': moves / 100} if again else {})}
+                            for share, used in ({75: second} if again else
+                                                {25: 25, 50: 50, 75: first}).items()]
+            suite.keep_json(file, its)
+        part = MadeUp(self.folder, name, does=measure)
+        part.run([row], [way])
+        return part.cells['%s %s' % (row, way)]
 
-        def said(share, seconds):
-            load.update(doubts=['not the share asked for'],
-                        asked={**load['asked'], 'server_cpu': share, 'seconds': seconds})
-            return suite_check.missed_by(load).removeprefix(
-                '%d %% was asked for and 50.0 %% measured' % share)
-        self.assertEqual(said(25, 4), '')
-        chance = (' (its share moves by itself from second to second, so a run took %d s, and by '
-                  'chance alone still misses up to %d times in 100)')
-        self.assertEqual(said(25, 5), chance % (5, 12))
-        self.assertEqual(said(75, 20), chance % (20, 4))
+    def test_a_share_that_moves_by_itself_is_open_whether_it_missed_or_hit(self):
+        for second, measured in ((82.4, '82.4 %'), (74.8, '74.8 %')):
+            why = self.moving('tokio', 88.1, second, 9.5)
+            self.assertTrue(why.startswith('open: 75 % was asked for and ' + measured), why)
+            cells = {'tokio': suite.read_json(suite_check.cells_file(self.folder, 'tokio', False))}
+            lines, good = suite_check.table_of(cells, ['tokio'], ['shares'], ['h2'])
+            self.assertTrue(good)
+            self.assertEqual(lines[0],
+                             'WHAT WORKS: 0 of 1 cells are ok, 0 in part, 1 open, 0 faults.')
+            self.assertIn('Tokio, shares, h2: 75 %%: 88.1 (1 s), %.1f (20 s), moves by 9.5' %
+                          second, lines)
+            self.assertIn('Tokio: up to 9.5 at 75 % (shares, h2); 1 of its 3 shares open', lines)
+        self.assertEqual(self.moving('tokio', 88.1, 77, 2), '')
+
+    def test_a_miss_that_the_movement_does_not_explain_is_a_fault_and_is_told_with_it(self):
+        why = self.moving('tokio', 88.1, 92.4, 9.5)
+        self.assertEqual(why, '75 % was asked for and 92.4 % measured (in 20 s; the share moves by '
+                              'up to 9.5 points from one second to the next)')
+        cells = {'tokio': suite.read_json(suite_check.cells_file(self.folder, 'tokio', False))}
+        lines, good = suite_check.table_of(cells, ['tokio'], ['shares'], ['h2'])
+        self.assertFalse(good)
+        self.assertEqual(lines[0], 'WHAT WORKS: 0 of 1 cells are ok, 0 in part, 0 open, 1 faults.')
+
+    def test_too_many_open_shares_of_programs_are_no_pass_and_those_of_a_machine_are(self):
+        self.addCleanup(suite.SERVERS.pop, suite.take_machine())
+
+        def good(name, *many):
+            cells = {name: {}}
+            for way, count in zip(suite_check.WAYS, many, strict=False):
+                cells[name].update({'shares ' + way: 'open: it moves', 'shares %s, moved' % way: {
+                    'open': count, 'by': 0.1, 'at': 75}})
+            ways = list(suite_check.WAYS)[:len(many)]
+            return suite_check.table_of(cells, [name], ['shares'], ways)
+        self.assertTrue(good('tokio', 3, 2)[1])
+        lines, passed = good('tokio', 3, 3)
+        self.assertFalse(passed)
+        self.assertIn('Of the programs, 6 of 6 shares are open. With more than 5 this check is no '
+                      'pass:', lines)
+        lines, passed = good('hyperv', 3, 3)
+        self.assertTrue(passed)
+        self.assertTrue(any(line.startswith('vtr on Hyper-V: up to 10.0 at 75 % (shares, ') and
+                            line.endswith('; 6 of its 6 shares open') for line in lines), lines)
+
+    def test_an_open_cell_is_asked_again_in_another_folder_by_the_command_on_the_page(self):
+        for what, instead in (('stale_of', lambda *_: []), ('run_parts', lambda *_: True),
+                              ('lanes', lambda *_, **__: ([[0, 2]], [4]))):
+            self.addCleanup(setattr, suite_check, what, getattr(suite_check, what))
+            setattr(suite_check, what, instead)
+        self.addCleanup(setattr, sys, 'argv', sys.argv)
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM))
+        self.moving('tokio', 88.1, 82.4, 9.5, way='h3')
+        self.moving('tokio', 88.1, 82.4, 9.5)
+        self.moving('vtr', 88.1, 77, 2)
+
+        def page(*argv):
+            sys.argv = list(argv)
+            with contextlib.redirect_stdout(io.StringIO()) as said:
+                status = suite_check.main()
+            return status, [line for line in said.getvalue().splitlines()
+                            if line.startswith('python3 ')]
+        program = os.path.join(self.folder, 'a shop')
+        with open(program, 'w', encoding='ascii'):
+            pass
+        again = self.folder + '-again'
+        self.addCleanup(shutil.rmtree, again, ignore_errors=True)
+        status, commands = page('suite_check.py', self.folder, '--servers', 'vtr,tokio', '--rows',
+                                'shares', '--ways', 'h2', '--program', 'tokio=' + program)
+        self.assertEqual((status, len(commands)), (0, 1))
+        words = shlex.split(commands[0])
+        self.assertEqual(os.path.realpath(words[1]), os.path.realpath(suite_check.__file__))
+        self.assertEqual(os.path.abspath(words[2]), again)
+        self.assertEqual(words[3:], ['--servers', 'tokio', '--rows', 'shares', '--ways', 'h2',
+                                     '--program', 'tokio=' + program])
+        # It is a command that this program takes; nothing was tried there yet.
+        self.assertEqual(page(*words[1:]), (1, []))
+        self.assertTrue(os.path.exists(os.path.join(again, 'page.txt')))
+
+    def test_nobody_is_told_to_ask_an_open_cell_of_a_machine_again(self):
+        self.addCleanup(suite.SERVERS.pop, suite.take_machine())
+        said = types.SimpleNamespace(folder=self.folder, windows=True, databases='vtr-databases',
+                                     program=[])
+        for name in ('hyperv', 'tokio'):
+            suite.keep_json(suite_check.cells_file(self.folder, name, True),
+                            {'shares h2': 'open: it moves', 'shares h3': ''})
+        self.assertEqual(suite_check.ask_again(said, ['hyperv'], ['shares'], ['h2', 'h3']), [])
+        lines = suite_check.ask_again(said, ['tokio'], ['shares'], ['h2', 'h3'])
+        self.assertTrue(lines[-1].endswith(' --servers tokio --rows shares --ways h2 --windows '
+                                           '--databases vtr-databases'), lines[-1])
 
     def test_a_fault_of_the_check_itself_ends_no_other_cell(self):
         def strange(file):
@@ -540,7 +641,7 @@ class Test(unittest.TestCase):
             return suite_check.table_of({'tokio': part.cells}, ['tokio'], ['many'], ['http1'])
         lines, good = ends(unanswered=21, asked=20_000)
         self.assertFalse(good)
-        self.assertTrue(lines[0].startswith('WHAT WORKS: 0 of 1 cells.'), lines[0])
+        self.assertTrue(lines[0].startswith('WHAT WORKS: 0 of 1 cells are ok, '), lines[0])
         self.assertEqual((lines[-3].split()[-1], lines[-1]),
                          ('1)', '1) Tokio: 21 of 20,000 requests never had an answer'))
         self.assertTrue(ends(rest_seconds=12.5)[1])
@@ -760,6 +861,7 @@ class Test(unittest.TestCase):
         page = '\n'.join(suite_check.tables_of(self.folder, True, 'hyperv')[0])
         self.assertIn(suite_check.COUNTED[0], page)
         self.assertNotIn(suite_check.IN_WSL[0], page)
+        self.assertIn(suite.on_hyperv.PLACED, page)
 
     def test_only_a_machine_behind_the_network_of_qemu_gets_time_for_its_connections(self):
         self.addCleanup(setattr, suite, 'LOAD', suite.LOAD)
@@ -1024,6 +1126,20 @@ class Test(unittest.TestCase):
         with open(page, encoding='utf-8') as f:
             self.assertEqual(f.read(), database.WAITS + ': it\na b\n')
 
+    def test_a_part_gives_the_tool_the_processors_of_databases_that_are_elsewhere(self):
+        self.addCleanup(suite.SERVERS.pop, suite.take_machine())
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM))
+        for its, processors in ((None, 6), (types.SimpleNamespace(), 8)):
+            with mock.patch.object(suite_check, 'take_windows'), \
+                    mock.patch.object(suite_check, 'Part') as part, \
+                    mock.patch.object(suite_check.place, 'of', lambda its=its: its), \
+                    mock.patch.object(suite, 'one_of_each_core', lambda _: list(range(8))), \
+                    mock.patch.object(sys, 'argv', [
+                        'suite_check.py', self.folder, '--hyperv', '--part', 'hyperv', '--lane',
+                        '0', '--rows', 'shares-four', '--ways', 'h3']):
+                self.assertEqual(suite_check.main(), 0)
+            self.assertEqual(part.call_args.args[3], list(range(processors)))
+
     def test_each_lane_has_its_own_processors(self):
         own, stores = suite_check.lanes([0, 2, 4, 6, 8, 10, 12, 14])
         self.assertEqual((own, stores), ([[0, 2], [4, 6], [8, 10]], [12, 14]))
@@ -1039,6 +1155,12 @@ class Test(unittest.TestCase):
                 lane = suite_check.Lane(own, its, on)
                 self.assertEqual((lane.server, lane.tool, lane.databases),
                                  (list(range(on)), tool, stores))
+        # With the databases in a machine of their own, four processors for the server leave three.
+        [own], stores = suite_check.lanes(list(range(8)), alone=True, elsewhere=True)
+        self.assertEqual(suite_check.Lane(own, stores, 4).tool, [4, 5, 6])
+        # Servers beside each other share out the processors as before.
+        self.assertEqual(suite_check.lanes(list(range(8)), elsewhere=True),
+                         suite_check.lanes(list(range(8))))
         with self.assertRaises(suite.Cannot):
             suite_check.lanes([0, 1, 2])
 

@@ -42,7 +42,8 @@ FILE = {'began': str,
                        'data': str, 'began': str, 'bytes': int, 'new_orders': int,
                        'cold_used': int, 'cold': int}),
         'loads': [{'asked': ASKED, 'missing': str, 'failed': bool, 'full': str, 'doubts': [str],
-                   'runs': [RUN], 'ended': Maybe(str), 'until_then': Maybe([PIECE])}]}
+                   'runs': [RUN], 'ended': Maybe(str), 'until_then': Maybe([PIECE]),
+                   'share_moves': Maybe(float)}]}
 KINDS = {str: 'a text', int: 'a whole number that is not negative', float: 'a number',
          bool: 'true or false'}
 

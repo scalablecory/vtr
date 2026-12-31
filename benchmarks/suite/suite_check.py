@@ -22,7 +22,7 @@ within 2.5 points at 25 % and 5 at 50 and 75 % (share_may_move() of load/steady_
 misses is tried once more, since other programs can be in the way, and its text says what was asked
 for and what was measured. Before a second look for a share the server gets full load until it no
 longer becomes faster, since .NET compiles its code again for the first minute or two. Its run then
-takes 4 seconds, or up to 20 when the server computes unevenly; the page says how many. A server
+takes 4 seconds, or up to 20 when the server computes unevenly; the page has both tries. A server
 that only waited gets more connections, up to 512, and the page names them. On Windows the shares
 are tried at normal priority when --servers has one name, and all else at a low one. A request that
 got its answer late is no fault, and one that never got it is: the load tool waits for them after
@@ -30,11 +30,14 @@ the end, as long as answers come (load/README.md). What is there from an earlier
 folder stays in the table, until it is tried again.
 
 The servers run beside each other, each before databases of its own (folders check-SERVER in the
-one of database.py, made once). It ends with 0 when every cell works that was asked for. What a
-server is known not to have (suite.py, SERVERS) is no cell, and stands below the table with its
-reason. A share that a server cannot use, since its processors or one of its threads are full
-before, is a result: the cell is "ok 1)", and 1) says at how much the server was full. A cell that
-was asked for and not tried (?) is no pass.
+one of database.py, made once). What a server is known not to have (suite.py, SERVERS) is no cell,
+and stands below the table with its reason. A cell of shares has two more words than "ok"
+(share_cell.py): "1 of 3" when the server is full with the first, and "open" when its share moves so
+much that no such run tells anything. For an open cell of a program the page has the command that
+asks it again, in another folder.
+
+It ends with 0 without a fault, when every cell was tried that was asked for (?: it was not) and no
+more than 5 shares of the programs are open.
 """
 import argparse
 import concurrent.futures
@@ -54,6 +57,7 @@ import database
 import readable
 import suite  # which knows the folder of `place`
 import place  # noqa: I001
+import share_cell
 import suite_page
 import suite_rows
 import warming
@@ -85,12 +89,9 @@ LONGEST_LOOK = 2  # seconds (look_seconds in load/shares.cpp); shorter when the 
 # from its looks how long the run has to be for that (load/steady_rate.hpp).
 SECOND_TRY, SECOND_TRY_AT_MOST = 4, 20
 MORE_LOOKS, LONGER_LOOKS = 8, 5  # at most for that (enough_looks and longer_looks there)
-# How often a second try misses by chance: by made-up servers whose share moves by 4.5 points from
-# second to second (load_share_test.cpp: at 25 % 4, 10 and 12 in 100, and else 1 to 4).
-UNEVEN = (' (its share moves by itself from second to second, so a run took %d s, and by chance '
-          'alone still misses %s times in 100)')
-AGAIN = '%s %s, looked for again'  # how long those runs were, beside the cell of the row and way
-TOOK = '%s %s, connections'  # and with how many the server had its shares, when it took more
+# What stands beside the cell of a row and way: all tries of the shares that were looked for again,
+# how far they moved (share_cell.moved()), and with how many connections, when it took more.
+AGAIN, MOVED, TOOK = '%s %s, looked for again', '%s %s, moved', '%s %s, connections'
 SIDE_BY_SIDE = (
     'The servers ran beside each other, at a low priority of Windows, which can keep one from a',
     'share. With one name in --servers it is alone, and its shares are tried at normal priority.')
@@ -99,7 +100,13 @@ SIDE_BY_SIDE = (
 BETWEEN, BETWEEN_H3 = 2, 6
 # What the load tool doubts that is a fault and no busy computer.
 FAULTS = ('connections ended with an error', 'the server broke a rule', 'at most ')
-TOOL_WAITED = 'the tool stood in line'  # Windows does not say it of any program
+TOOL_WAITED = share_cell.TOOL_WAITED
+WORDS = textwrap.wrap(
+    'ok: right answers alone, the database has the work, and P50, P90, P99, processors and memory '
+    'are there. 1 of 3: of the three shares the server reached one, and is full with it: that is a '
+    'result, and no fault. open: its share moves too much by itself for these runs to tell '
+    'anything. A number alone: a fault. ?: not tried yet. -: no cell. The measured numbers '
+    'themselves mean nothing.', 96)
 
 
 class Hung(Exception):
@@ -233,17 +240,19 @@ def fault_of(file, shares, stores=True, seen=True):
     loads = file['loads']
     if shares and [load['asked'].get('server_cpu') for load in loads] != list(suite_page.SHARES):
         return 'not each share was measured'
-    return '; '.join(dict.fromkeys(filter(None, (fault_in(load, stores, seen) for load in loads))))
+    moves = share_cell.most_moved(loads)
+    return '; '.join(dict.fromkeys(filter(None, (
+        fault_in(load, stores, seen, moves) for load in loads))))
 
 
-def fault_in(load, stores=True, seen=True):
+def fault_in(load, stores=True, seen=True, moves=0):
     """The same of one load. `stores`: its requests ask PostgreSQL. `seen`: the server is a program
     that the load tool can look at. A machine says itself how much it computed, and nothing of its
-    memory."""
+    memory. `moves` is as in missed_by()."""
     needed = ['server_share', *(['server_memory'] if seen else []),
               *(['databases_share'] if stores else [])]
     if load['missing'].startswith(suite_page.NOT_REACHED):
-        return ''  # limits_of() tells it
+        return ''  # share_cell.limits_text() tells it
     if why := compare.not_all_open(load) or suite.ended_or_wrong(load) or load['missing']:
         return why
     found = [doubt for doubt in load['doubts'] if doubt.startswith(FAULTS)]
@@ -264,32 +273,21 @@ def fault_in(load, stores=True, seen=True):
                                load.get('report', ''), re.MULTILINE)
             return silent.group() if silent else '%s of %s requests never had an answer' % (
                 '{:,}'.format(run['unanswered']), '{:,}'.format(run['asked']))
-    return missed_by(load)
+    return missed_by(load, moves)
 
 
-def limits_of(file):
-    """'not reached: 50 and 75 %, at most 33.2 % of 4 processors, ...': the shares that the server
-    cannot use; empty: it can use all."""
-    shares = {}
-    for load in file['loads']:
-        if load['missing'].startswith(suite_page.NOT_REACHED):
-            shares.setdefault(load['missing'][len(suite_page.NOT_REACHED):], []).append(
-                str(load['asked']['server_cpu']))
-    return suite_page.NOT_REACHED + '; '.join(
-        '%s %%, %s' % (' and '.join(those), most) for most, those in shares.items()
-    ) if shares else ''
-
-
-def missed_by(load):
-    """What a load was asked for and what it measured, when these are not the same; else empty."""
+def missed_by(load, moves=0):
+    """What a load was asked for and what it measured, when these are not the same; else empty. It
+    is so too when the share, which `moves` so far by itself (share_cell.most_moved()), explains the
+    difference: such a cell is open."""
     asked, run, doubts = load['asked'], load['runs'][0], load['doubts']
     out = []
-    if suite_page.OFF_ITS_SHARE in doubts:
+    if suite_page.OFF_ITS_SHARE in doubts and not share_cell.missed_by_chance(load, moves):
         out.append('%d %% was asked for and %s measured' % (
             asked['server_cpu'], compare.share_text(run['server_share'])))
-        if asked['seconds'] > SECOND_TRY:  # which the load tool chose
-            out[-1] += UNEVEN % (asked['seconds'],
-                                 'up to 12' if asked['server_cpu'] == 25 else 'up to 4')
+        if moves:
+            out[-1] += ' (in %d s; the share moves by up to %s points from one second to the ' \
+                       'next)' % (asked['seconds'], share_cell.points(moves))
     if suite_page.NOT_HELD in doubts:
         out.append('%s%s requests a second were asked for and %s answered' % (
             # The file leaves the share out when none was asked for.
@@ -311,13 +309,14 @@ def why_none(name):
                 lines[-1] if lines else 'the load tool said nothing')
 
 
-def lanes(there, alone=False):
+def lanes(there, alone=False, elsewhere=False):
     """For each server that runs beside the others: two processors of its own, the second one the
-    load tool's too; and those of all databases. One that runs `alone` has all but the last two."""
+    load tool's too; and those of all databases. One that runs `alone` has all but the last two, and
+    these too when the databases are `elsewhere`, in a machine of their own."""
     if len(there) < 4:
         raise suite.Cannot('this shell may use %d cores, and it takes 4' % len(there))
     if alone:
-        return [there[:-2]], there[-2:]
+        return [there if elsewhere else there[:-2]], there[-2:]
     many = min(len(suite.SERVERS), (len(there) - 2) // 2)
     return [there[2 * i:2 * i + 2] for i in range(many)], there[2 * many:]
 
@@ -366,12 +365,12 @@ class Part:
         suite.keep_json(self.file, self.cells)
 
     def cell(self, shop, row, way):
-        """Why it does not work, or limits_of() when it does; empty: it does and has none."""
+        """Why it does not work, or share_cell.text_of() when it does; empty: it is ok."""
         base = os.path.join(self.folder, '%s%s-%s-%s' % (
             'windows-' if self.made.on_windows else '', self.name, row, way))
         its = row_of(self.name, row)
         look = {'stores': its.asked.stores, 'seen': self.name not in suite.MACHINES}
-        for beside in (AGAIN, TOOK):
+        for beside in (AGAIN, MOVED, TOOK):
             self.cells.pop(beside % (row, way), None)
         suite.remove(*(base + '-again' + end for end in ('.json', '.txt')))  # an earlier check's
         try:
@@ -384,7 +383,7 @@ class Part:
             first = fault_of(file, its.shares, **look)
             self.note_connections(row, way, its, file)
         if not first or shop.server.poll() is not None:
-            return first or limits_of(file)
+            return first or share_cell.text_of(file['loads'])
         # Other programs can hide a rate, or change what the server does for a request. So a share
         # that is not right is looked for once more, and a rate that was not held is asked again.
         # A server that still compiles its code is another one from look to look: for .NET the same
@@ -404,13 +403,12 @@ class Part:
         except (Hung, readable.Unreadable, NoResult):
             return first
         if its.shares:
-            self.cells[AGAIN % (row, way)] = ', '.join(
-                '%d %% for %d s' % (load['asked']['server_cpu'], load['asked']['seconds'])
-                for load in again['loads'] if load['runs'])
+            self.cells[AGAIN % (row, way)] = share_cell.tries_text(file['loads'], again['loads'])
             right.update((load['asked']['server_cpu'], load) for load in again['loads'])
             again['loads'] = [right[share] for share in sorted(right)]
+            self.cells[MOVED % (row, way)] = share_cell.moved(again['loads'])
             self.note_connections(row, way, its, again)
-        return fault_of(again, its.shares, **look) or limits_of(again)
+        return fault_of(again, its.shares, **look) or share_cell.text_of(again['loads'])
 
     def note_connections(self, row, way, its, file):
         """Beside the cell: the shares that took more of them than the row has."""
@@ -475,7 +473,7 @@ class Part:
                 if shop.server.poll() is not None:
                     self.note(row, way, 'the server ended: ' + (why or 'after its last answer'))
                     return
-                if (not why or why.startswith(suite_page.NOT_REACHED)) and self.made.strayed(shop):
+                if share_cell.word_of(why) and self.made.strayed(shop):
                     why = 'a thread of the server left its processors'
                 self.note(row, way, why)
 
@@ -520,41 +518,47 @@ class Part:
 
 
 def table_of(cells, servers, rows, ways):
-    """The page's lines, and whether all works. `cells` is {server: {'ROW WAY': why not}}."""
-    whys = []
+    """The page's lines, and whether it is a pass: no fault, no cell that was never tried, and not
+    too many open shares of programs. `cells` is {server: {'ROW WAY': why not}}."""
+    whys, count = [], dict.fromkeys(('ok', 'in part', 'open', 'faults', 'never tried'), 0)
 
     def text(name, row, way):
         if way not in row_of(name, row).ways:
             return '-'
         why = cells[name].get('%s %s' % (row, way))
         if not why:
+            count['never tried' if why is None else 'ok'] += 1
             return '?' if why is None else 'ok'
         if (name, why) not in whys:
             whys.append((name, why))
-        before = ('-' if why.startswith(YET) else 'ok ' if why.startswith(suite_page.NOT_REACHED)
-                  else '')
-        return '%s%d)' % (before, whys.index((name, why)) + 1)
+        number = '%d)' % (whys.index((name, why)) + 1)
+        if why.startswith(YET):
+            return '-' + number
+        word = share_cell.word_of(why)
+        count['faults' if not word else 'open' if word == share_cell.OPEN else 'in part'] += 1
+        return (word + ' ' + number).lstrip()
 
     # A machine's own row has its own name where no program stands beside it.
     first = next((name for name in servers if name not in suite.MACHINES), servers[0])
     lines = [[row_of(first, row).title, *(text(name, row, way) for name in servers for way in ways)]
              for row in rows]
-    each = [cell for line in lines for cell in line[1:] if not cell.startswith('-')]
     wide = max(len(line[0]) for line in lines)
-    column = max(5, *map(len, ways)) + 1
-    group = len(ways) * column
-    out = ['WHAT WORKS: %d of %d cells. ok: right answers alone, the database has the work, and '
-           'P50, P90, P99,' % (sum(cell.startswith('ok') for cell in each), len(each)),
-           'processors and memory are there. ?: not tried yet. -: no cell. The numbers themselves '
-           'mean nothing.', *NOT_CROSSED, '',
-           ' ' * wide + ''.join(' |' + suite_page.TITLES[name].center(group) for name in servers),
+    of_server = [[line[1 + i * len(ways):1 + (i + 1) * len(ways)] for line in lines]
+                 for i in range(len(servers))]
+    columns = [1 + max(5, *map(len, ways), *(len(cell) for line in its for cell in line))
+               for its in of_server]
+    out = ['WHAT WORKS: %d of %d cells are ok%s.' % (count['ok'], sum(count.values()), ''.join(
+        ', %d %s' % (count[each], each) for each in list(count)[1:]
+        if count[each] or each != 'never tried')),
+           *WORDS, *NOT_CROSSED, '',
+           ' ' * wide + ''.join(' |' + suite_page.TITLES[name].center(len(ways) * column)
+                                for name, column in zip(servers, columns, strict=True)),
            ' ' * wide + ''.join(' |' + ''.join(way.rjust(column) for way in ways)
-                                for _ in servers)]
-    for line in lines:
+                                for column in columns)]
+    for i, line in enumerate(lines):
         out.append(line[0].ljust(wide) + ''.join(
-            ' |' + ''.join(cell.rjust(column)
-                           for cell in line[1 + i * len(ways):1 + (i + 1) * len(ways)])
-            for i in range(len(servers))))
+            ' |' + ''.join(cell.rjust(column) for cell in its[i])
+            for its, column in zip(of_server, columns, strict=True)))
     if whys:
         out.append('')
         out += ['%d) %s: %s' % (i + 1, suite_page.TITLES[name], why)
@@ -566,15 +570,47 @@ def table_of(cells, servers, rows, ways):
         out += ['', 'Shares that took more connections than the others: with fewer the server '
                     'waited for', 'the next request.', *took]
     if again:
-        out += ['', 'Shares that missed at first, and how long the second run at each was. The '
-                    'more the', 'share moves from second to second, the longer:', *again]
+        out += ['', 'Shares that were not right at first and were looked for again: all that was '
+                    'measured, in', 'percent of the processors, and the seconds of each run.',
+                *again]
+    shares = {name: its for name in servers if (its := [
+        ('%s, %s' % (row, way), len(suite_page.SHARES), cells[name].get(MOVED % (row, way)))
+        for row in rows if row_of(name, row).shares for way in ways
+        if not cells[name].get('%s %s' % (row, way), YET).startswith(YET)])}
+    open_ones = 0
+    if shares:
+        moves, open_ones = share_cell.movement_lines(
+            shares, suite_page.TITLES, [name for name in servers if name not in suite.MACHINES])
+        out += ['', *moves]
     if suite.MACHINES[0] in servers:
         out += ['', suite.on_hyperv.PLACED]
     if any(name in suite.MACHINES for name in servers):
         out += ['', *COUNTED]
     if suite.MACHINES[1] in servers:
         out += ['', *IN_WSL]
-    return out, all(cell.startswith('ok') for cell in each)
+    return out, not count['faults'] and not count['never tried'] and (
+        open_ones <= share_cell.MOST_OPEN)
+
+
+def ask_again(said, servers, rows, ways):
+    """The commands that ask the open cells of programs again, each server's in one. They have
+    another folder, so that this page keeps what was measured, and no command asks until it hits."""
+    out = []
+    for name in servers:
+        cells = suite.read_json(cells_file(said.folder, name, said.windows)) or {}
+        those = [(row, way) for row in rows for way in ways
+                 if share_cell.word_of(cells.get('%s %s' % (row, way), '')) == share_cell.OPEN]
+        if those and name not in suite.MACHINES:
+            out.append('python3 ' + shlex.join([
+                os.path.relpath(__file__), os.path.relpath(said.folder) + '-again',
+                '--servers', name, *(word for i, option in enumerate(('--rows', '--ways'))
+                                     for word in (option, ','.join(dict.fromkeys(
+                                         each[i] for each in those)))),
+                *(['--windows'] if said.windows else []),
+                *(['--databases', said.databases] if said.databases else []),
+                *(word for each in said.program for word in ('--program', each))]))
+    return ['', 'What is open can be asked again. The answer gets a page of its own, and stands '
+                'beside this one:', *out] if out else []
 
 
 def stale_of(servers, rows, elsewhere=()):
@@ -714,7 +750,8 @@ def main():
     said.folder = os.path.abspath(said.folder)
     servers = suite.names_of(said.servers, suite.SERVERS, 'servers')
     ways, rows = (suite.names_of(said.ways, WAYS, 'ways'), suite.names_of(said.rows, ROWS, 'rows'))
-    own, stores = lanes(suite.one_of_each_core(os.sched_getaffinity(0)), alone=machine)
+    own, stores = lanes(suite.one_of_each_core(os.sched_getaffinity(0)), alone=machine,
+                        elsewhere=place.of())  # which a part knows from what started it
     placed = suite.placed_by(said.program)
     if said.part:
         Part(said.folder, said.part, placed, own[said.lane], stores, said.alone).run(rows, ways)
@@ -729,6 +766,7 @@ def main():
     said.alone = said.windows and min(at_once(own), len(servers)) == 1
     whole = run_parts(said, servers, at_once(own))
     lines, good = tables_of(said.folder, said.windows, machine, servers, rows, ways)
+    lines += ask_again(said, servers, rows, ways)
     if said.windows and not said.alone and any(ROWS[row].shares for row in rows):
         lines += ['', *SIDE_BY_SIDE]
     if its := place.of():

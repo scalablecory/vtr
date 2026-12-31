@@ -48,6 +48,7 @@ struct finding {
   std::string missing;  // when there is none: why, for the summary
   bool servers = false; // it is the server that has no such rate, not this measurement that failed
   std::uint32_t seconds = 0; // how long a run has to be; 0: as long as was asked for
+  std::optional<double> moves = std::nullopt; // steady_rate::spread, when enough looks said it
 };
 
 // The part of the time for which this program's threads were busy.
@@ -170,6 +171,7 @@ void steady(finding& found, std::uint32_t wanted, const load::options& what, loa
     return;
   found.rate = std::max(1.0, std::round(its->rate));
   found.seconds = its->seconds;
+  found.moves = its->spread;
   say("  By all looks near it the rate is " +
       load::with_commas(static_cast<std::uint64_t>(*found.rate)) +
       ". From one second to the next the share moves by " + load::percent(its->spread) +
@@ -282,6 +284,8 @@ int measure_shares(const load::options& what, const bench& on) {
         result.seconds = at.seconds;
         result.connections = at.connections != what.connections ? at.connections : 0;
         failed = failed || result.failed || !result.missing.empty();
+        if (on.loads != nullptr)
+          on.loads->back().share_moves = found.moves;
         if (!found.rough.empty()) {
           result.flaws.push_back(found.rough);
           if (on.loads != nullptr)

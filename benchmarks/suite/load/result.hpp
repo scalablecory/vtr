@@ -140,6 +140,9 @@ struct load_runs {
   // pieces until then. Then this load has failed.
   std::string ended;
   std::vector<piece> until_then;
+  // At a share, with --seconds-at-most: how far it moves by itself from one second to the next, as
+  // steady_rate::spread. ../share_cell.py judges by it.
+  std::optional<double> share_moves;
   static constexpr auto json = vtr::json::members();
 };
 

@@ -234,15 +234,31 @@ works when the server used that share within a tenth of it, and within 5 points
 (`share_may_move()` in `steady_rate.hpp`), and one at a set rate when the rate was held.
 Either is tried once more before it counts as a fault, a share with a server that was
 warmed up first. Its run then takes 4 seconds, or up to 20 when the server's share moves
-by itself from second to second; the page lists how long each was, and with how many
-connections when it took more than 32. With `--windows` and one name in `--servers` the
-shares are tried at Windows' normal priority; else all is at a low one, which can keep a
-server from 75 % while the computer is used. A request that got its
-answer late is no fault, and one that never got it is, as is a cell that was asked for and
-never tried. It takes a quarter of an hour or so, or less with `--servers`,
-`--ways` and `--rows`, and may run on a busy computer: its numbers mean nothing. Programs
-that are not built from the sources that are there are refused, with the command that
-builds them.
+by itself from second to second; the page lists what each try measured, and with how many
+connections when it took more than 32.
+
+A cell of the table has one of four words (`../share_cell.py`):
+
+- **ok:** all of it works.
+- **1 of 3:** the server used the first of the three shares, and is full with it: its
+  processors, or one of its threads. That is a result about the server.
+- **open:** the share moves so far by itself from one second to the next that a run of 20
+  seconds can hit or miss by that alone. A hit is no "ok" then either. The page has a
+  command that asks a program's cell again, in another folder.
+- **A number alone:** a fault, with its reason below the table.
+
+The page always says how far each server's share moved, since much more by one server than
+by the others is a finding about that server. The check ends with 0 without a fault and
+with at most 5 open shares of programs. That limit is a reckoning: some 2 of 45 miss by
+chance.
+
+With `--windows` and one name in `--servers` the shares are tried at Windows' normal
+priority; else all is at a low one, which can keep a server from 75 % while the computer
+is used. A request that got its answer late is no fault, and one that never got it is, as
+is a cell that was asked for and never tried. It takes a quarter of an hour or so, or less
+with `--servers`, `--ways` and `--rows`, and may run on a busy computer: its numbers mean
+nothing. Programs that are not built from the sources that are there are refused, with the
+command that builds them.
 
 ### Is anything left when a run ends?
 
@@ -286,8 +302,9 @@ python3 benchmarks/suite/suite_check.py FOLDER --hyperv --databases vtr-database
 
 This starts vtr's shop as a machine of its own, without an operating system, and adds a
 column to the table for Windows. This program runs on Windows and asks the machine over
-Hyper-V's Default Switch. The machine calls PostgreSQL and memcached itself, which are in
-another machine beside it, `vtr-databases`.
+Hyper-V's Default Switch. PostgreSQL and memcached are in a second machine there,
+`vtr-databases`, which this program starts and ends (`../machine/README.md`), and vtr's
+machine calls them itself.
 
 How much the machine computes it says itself, and that is up to 14 points off from what
 its host counts (`../servers/vtr/README.md`): its shares are not to be compared with those
@@ -300,17 +317,19 @@ threads and 128 connections to fill the machine, since a machine on Hyper-V wait
 for each request than a program on this computer. The machine has a core for each
 processor that a server gets in the row, and is alone in having the same shares of 4
 (`--rows shares,shares-four`): this shell has to have 6 cores for that, and with 8 the
-load tool has two threads. Hyper-V puts the machine's cores on processors of its own
-choice. For HTTP/3 this program opens UDP ports that are connected to the machine
-(`--h3-to-machine`). Windows may ask about its firewall then: `--ways http1,https,h2c,h2`
-leaves HTTP/3 out. The column needs the runner of `tools/hyperv/README.md`.
+load tool has three threads. Hyper-V puts the machine's
+cores on processors of its own choice. For HTTP/3 this program opens UDP ports that are
+connected to the machine (`--h3-to-machine`). Windows may ask about its firewall then:
+`--ways http1,https,h2c,h2` leaves HTTP/3 out. The column needs the runner of
+`tools/hyperv/README.md`.
 
 `--machine COMMAND` does the same with a machine that a command starts in WSL, for a trial
 without Hyper-V: `../servers/vtr/image.py shop_uefi.img` is the image in QEMU, which calls
-the databases itself too. QEMU's own network lets one connection wait at a port, so in a
-burst of new ones some of the 32 connections get no answer at first, and Windows asks for
-them again a second later. Each cell of such a machine begins with a warm-up of 2 s, so
-that this second is not the one that is measured.
+the databases itself too. They are in WSL then, on two of this shell's processors, which
+leaves the load tool two threads and not three. QEMU's own network lets one connection
+wait at a port, so in a burst of new ones some of the 32 connections get no answer at
+first, and Windows asks for them again a second later. Each cell of such a machine begins
+with a warm-up of 2 s, so that this second is not the one that is measured.
 
 ### All servers in one command
 
@@ -815,8 +834,9 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   is asked of which program, and what `suite.py` takes from it and what it asks itself.
 - `suite_check_test`: `suite_check.py` with a server and results that are made up: what a
   cell needs to work, which cells a new server gets when one ended, that each row of the
-  suite is tried, and the table of each system. `looks_test`: `looks.py` beside a program
-  with a child that computes and ends.
+  suite is tried, and the table of each system. `share_cell_test`: which of its four words
+  a cell of shares gets. `looks_test`: `looks.py` beside a program with a child that
+  computes and ends.
 - `suite_ends_test`: however a run of `suite.py`, `suite_all.py`, `suite_check.py` or
   `suite_trace.py` ends, `kill -9` among them, nothing that it started is left, and all of
   it ran on the processors of its shell, the server, this program and the databases apart.
