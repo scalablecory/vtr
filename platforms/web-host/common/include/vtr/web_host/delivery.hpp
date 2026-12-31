@@ -20,17 +20,23 @@
 // Which bytes are the response's: the HTTP/1.1 server tells when it has written a response whole
 // (http::connection's response_written hook, through logged_handler), and the end's target is the
 // transport's written mark then. The marks are read at once, and again each time that the stack
-// has done something with that connection: while it holds an end, a coroutine of the connection's
-// own waits for that (net::tcp_stream::changed). So the end comes at the stack's next poll after
-// the frame that carries the target's byte, at the same time on the stack's clock; an answer costs
-// a few looks at its own connection, however many others wait, and the stack itself holds nothing
-// for it (a program without the event log links none of this). Only connections whose server tells
-// (connection_watch::responses_told: HTTP/1.1, over TCP or TLS, and HTTP/2) hold ends. HTTP/2
-// interleaves its streams' bytes, so its server tells each stream's id, at its handler's call and
-// after the flush that carried its last frame (http2's server.hpp, "Told"): the held end with that
-// stream (held_request::stream) alone takes the written mark then. A connection that closes ends
-// its held requests then, and a refused record or coroutine ends the request at once. Over TLS the
-// server's write puts the response in the TLS stream, not yet in TCP: the stream's pump hook
+// has done something with that connection: while a written response is not sent and acknowledged, a
+// coroutine of the connection's own waits for that (net::tcp_stream::changed). It is woken at the
+// stack's next poll after the frame that carries the target's byte, behind what else is ready
+// then, so on a busy core the times that the log gives, elapsed and acked at, are later than the
+// frame by that work. An answer costs a few looks at its own connection, however many others
+// wait; one that is not written yet costs none. An event stream is held only once its handler has
+// ended, which the server brings about in the turn in which it reads its reset or its connection's
+// end. The stack itself holds nothing for it (a program without the event log links none of this).
+//
+// Only connections whose server tells (connection_watch::responses_told: HTTP/1.1, over TCP or TLS,
+// and HTTP/2) hold ends. HTTP/2 interleaves its streams' bytes, so its server tells each stream's
+// id, at its handler's call and after the flush that carried its last frame (http2's server.hpp,
+// "Told"): the held end with that stream (held_request::stream) alone takes the written mark then.
+// A connection that closes ends its held requests then, and a refused record or coroutine ends the
+// request at once.
+//
+// Over TLS the server's write puts the response in the TLS stream, not yet in TCP: the pump hook
 // (tls_pump_marks) places the end of the records that seal its last byte in the transport's byte
 // stream, and once that seal is made the end's target is that place's TCP sequence number, which
 // the sent mark reaches only after the transport took them. A seal takes all the plaintext held, so
@@ -45,6 +51,7 @@
 // whose kernel takes the acknowledgments). Everything runs on the host's core.
 #pragma once
 
+#include <coroutine>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -107,7 +114,9 @@ marks_of(const std::optional<Marks>& got) noexcept {
 // connection after each seal and each pump write (connection_watch::follow_tls sets `moved`). The
 // written plaintext up to a seal's end is in the transport once `taken` reaches that seal's place;
 // TCP carries the TLS stream's bytes alone, so that place is a TCP sequence number too: the written
-// mark plus what is still to take. An HTTPS host without the event log uses tls::no_pump_hook.
+// mark from before the first record plus the place. (Not today's mark plus what is still to take:
+// TCP can have taken a waiting pump write that has not returned yet.) An HTTPS host without the
+// event log uses tls::no_pump_hook.
 //
 // It also follows the stream's reads (tls::read_wait, decision 0244 amendment A4) and tells `waits`
 // once per wait: the peer's flights once a handshake (the handshake's operation has no record
@@ -167,17 +176,17 @@ struct tls_pump_marks {
 
 // One request end held until its response is sent (the header comment). Owns its slot
 // (`self`); deliveries gives it back. Its states: held (no flag), sealing (written to a TLS
-// stream that has not sealed its last byte: `plain_target`), armed (`target`; from either).
+// stream that has not sealed its last byte: `plain_target`), armed (`target`; from either). The
+// first two stand in the connection's `held_`, an armed one in its `sending_` and then `acking_`.
 struct held_request {
   pool_ptr<held_request> self;    // this record's slot, moved in after the acquire
-  held_request* next = nullptr;   // the connection's next held end (newest first)
+  held_request* next = nullptr;   // the next end of the list that it stands in
   operation_parts op{};           // the request's operation
   io::ipv6_address peer{};        // the request's peer, as its end names it
   std::uint64_t plain_target = 0; // the TLS plaintext count its last byte ends, if sealing
-  std::uint32_t target = 0;       // the written mark the end waits for, once `armed`
+  std::uint32_t target = 0;       // the written mark the end waits for, once armed
   std::uint32_t stream = 0;       // its HTTP/2 stream, which arms it alone; 0: HTTP/1.1's
   std::uint16_t status = 0;       // the answer's status
-  bool armed = false;             // `target` taken (deliveries::written)
   bool sealing = false;           // written to TLS, its last byte not yet sealed
   bool waited = false;            // its "sending" step logged (not sent when written)
   bool send_waiting = false;      // its send wait told, its end not yet (deliveries::resumes)
@@ -211,6 +220,25 @@ struct held_request {
   }
   [[nodiscard]] std::string_view version() const noexcept {
     return {text + method_size + target_size, version_size};
+  }
+};
+
+// Armed ends in the order in which they were armed, which is that of their targets, for a
+// transport's written mark and a TLS stream's last place only grow: who looks for those that a
+// mark has reached stops at the first that it hasn't.
+struct held_queue {
+  held_request* first = nullptr;
+  held_request* last = nullptr; // valid while `first` is set
+
+  void push(held_request& record) noexcept {
+    record.next = nullptr;
+    (first != nullptr ? last->next : first) = &record;
+    last = &record;
+  }
+  held_request& pop() noexcept {
+    held_request& record = *first;
+    first = record.next;
+    return record;
   }
 };
 
@@ -265,11 +293,13 @@ public:
   // Follows a TLS stream's transport as follow() does, and the stream's pump (its hook a
   // tls_pump_marks): a response written to the stream counts as written to the transport
   // only once the pump has written its records (deliveries::written). `state` must outlive
-  // this or be forgotten first.
+  // this or be forgotten first, and none of its pump's writes may be on its way.
   template <class State>
   void follow_tls(State& state) noexcept {
     follow(state.transport());
     tls_ = &state.hook();
+    if (const std::optional<send_marks> now = marks())
+      tls_begin_ = now->written - static_cast<std::uint32_t>(tls_->taken);
     tls_state_ = &state;
     tls_held_ = [](const void* s) noexcept -> std::uint64_t {
       return static_cast<const State*>(s)->held_plaintext();
@@ -277,9 +307,10 @@ public:
     tls_->ctx = this;
     tls_->moved = [](void* conn, tls_pump_marks::pump_step step) noexcept {
       auto& self = *static_cast<connection_watch*>(conn);
-      if (self.look_ != nullptr)
-        (void)self.look_(self.sink_, self,
-                         step == tls_pump_marks::pump_step::sealed ? news::sealed : news::changed);
+      if (self.look_ != nullptr &&
+          self.look_(self.sink_, self,
+                     step == tls_pump_marks::pump_step::sealed ? news::sealed : news::changed))
+        self.begin(); // a seal arms an end
     };
   }
   // Stops following the transport (it closes): held ends are ended by closed().
@@ -325,17 +356,27 @@ private:
   // The plaintext written to the TLS stream so far but not yet sealed.
   [[nodiscard]] std::uint64_t tls_held() const noexcept { return tls_held_(tls_state_); }
 
-  // While `conn` holds an end: looks again each time that the stack did something with its
-  // connection. One frame for each connection with an answer on its way, and none for the others.
+  // While `conn` has an armed end: looks again each time that the stack did something with its
+  // connection. While it has only ends that are not armed it stands still, until begin(): the
+  // frame is there for them, since none could be had when they are armed. One frame for each
+  // connection that holds an end, and none for the others.
+  struct stands_still {
+    connection_watch& conn;
+    [[nodiscard]] bool await_ready() const noexcept { return false; }
+    void await_suspend(std::coroutine_handle<> mine) const noexcept { conn.stands_ = mine; }
+    void await_resume() const noexcept {}
+  };
   template <class Transport>
   static task<void> looks_on(connection_watch& conn) {
-    bool holds = true;
-    while (holds) {
+    while (true) {
       const bool open = co_await static_cast<const Transport*>(conn.transport_)->changed();
-      holds = conn.look_(conn.sink_, conn, open ? news::changed : news::closed);
+      if (conn.look_(conn.sink_, conn, open ? news::changed : news::closed))
+        continue;
+      if (conn.held_ == nullptr)
+        break;
+      co_await stands_still{conn};
     }
     conn.looking_ = nullptr; // the frame goes by itself after this
-    conn.waits_ = false;
   }
   // The coroutine above, made and not begun, if it isn't there: false when there is no memory
   // for it. True for a transport that has no changes to wait for. Not inlined: a handler in a
@@ -344,35 +385,41 @@ private:
     if (looks_on_ == nullptr || looking_)
       return true;
     try {
-      looking_ = make_detached(looks_on_(*this));
+      looking_ = stands_ = make_detached(looks_on_(*this));
     } catch (const vtr::out_of_space&) { // its frame was refused, as the starter's below
     }
     return looking_ != nullptr;
   }
+  // An end is armed: the coroutine waits for changes from here on, if it doesn't yet.
   void begin() noexcept {
-    if (looking_ && !std::exchange(waits_, true))
-      looking_.resume();
+    if (stands_)
+      std::exchange(stands_, nullptr).resume();
   }
   void stop() noexcept {
     if (looking_)
       std::exchange(looking_, nullptr).destroy(); // its wait lets go of the stack
-    waits_ = false;
+    stands_ = nullptr;
   }
 
   const void* transport_ = nullptr;   // what follow() was given, or the tcp_stream inside
   marks_fn marks_ = nullptr;          // reads its marks; null: not followed
   send_wait_fn send_wait_ = nullptr;  // reads what its send waits on; null: the transport can't
   looks_on_fn looks_on_ = nullptr;    // looks_on for its type; null: it only tells (follow_told)
-  std::coroutine_handle<> looking_{}; // looks_on's frame; null: no end is held
-  held_request* held_ = nullptr;      // the ends it holds (newest first); deliveries' to change
-  held_request* acking_ = nullptr;    // the sent ends awaiting their acknowledgment; likewise
+  std::coroutine_handle<> looking_{}; // looks_on's frame, made with the first end held. It goes at
+                                      // a change after the last one went, or with closed()
+  std::coroutine_handle<> stands_{};  // who begin() resumes: that frame while it isn't begun, the
+                                      // coroutine in it while it stands still, else null
+  held_request* held_ = nullptr;      // the ends not armed (newest first); deliveries' to change
+  held_queue sending_;                // the armed ends, not sent; likewise
+  held_queue acking_;                 // the sent ends awaiting their acknowledgment; likewise
+  std::uint32_t told_waits_ = 0;      // how many of `sending_` have send_waiting set
+  std::uint32_t tls_begin_ = 0;       // the written mark before the TLS stream's first byte
   tls_pump_marks* tls_ = nullptr;     // follow_tls's stream's hook; null: not TLS, or forgotten
   const void* tls_state_ = nullptr;   // that stream's state, which tls_held_ reads
   held_fn tls_held_ = nullptr;        // its held_plaintext()
   look_fn look_ = nullptr;            // deliveries' look, set by hold() with sink_
   void* sink_ = nullptr;              // the deliveries holding ends here
   bool told_ = false;                 // responses_told()
-  bool waits_ = false;                // looking_ was begun
 };
 
 // The held ends of every connection (the header comment). `Events` (host_events) logs each
@@ -417,7 +464,7 @@ public:
   [[nodiscard]] held_request* holding(const connection_watch& conn,
                                       std::uint32_t stream) const noexcept {
     for (held_request* record = conn.held_; record != nullptr; record = record->next)
-      if (record->stream == stream && !record->armed && !record->sealing)
+      if (record->stream == stream && !record->sealing)
         return record;
     return nullptr;
   }
@@ -453,7 +500,7 @@ public:
   }
 
 private:
-  // Looks at `conn`'s ends again; whether it still holds one.
+  // Looks at `conn`'s ends again; whether one of them waits for the transport to change.
   bool look(connection_watch& conn, connection_watch::news why) noexcept {
     return look(conn, why == connection_watch::news::closed ? std::nullopt : conn.marks(), why);
   }
@@ -465,14 +512,14 @@ private:
       end_all(conn);
       unacked(conn);
     } else if (why == news::sealed) { // not in the transport yet, so none can end now
-      for (held_request* record = conn.held_; record != nullptr; record = record->next)
-        if (record->sealing)
-          place_tls(conn, *record, *now);
+      for (held_request** link = &conn.held_; *link != nullptr;)
+        if (!(*link)->sealing || !place_tls(conn, link))
+          link = &(*link)->next;
     } else {
       end_sent(conn, *now);
       end_acked(conn, *now);
     }
-    return conn.held_ != nullptr || conn.acking_ != nullptr;
+    return conn.sending_.first != nullptr || conn.acking_.first != nullptr;
   }
   // written's: the held ends not armed (`one`: only `stream`'s) take the written mark.
   void arm(connection_watch& conn, bool one, std::uint32_t stream) noexcept {
@@ -486,22 +533,25 @@ private:
   template <bool Tls, class Went>
   void arm_if(connection_watch& conn, Went went) noexcept {
     const std::optional<send_marks> now = conn.marks();
-    for (held_request* record = conn.held_; record != nullptr; record = record->next) {
-      if (record->armed || record->sealing || !now || !went(record->stream))
+    for (held_request** link = &conn.held_; now && *link != nullptr;) {
+      held_request& record = **link;
+      if (record.sealing || !went(record.stream)) {
+        link = &record.next;
         continue;
+      }
       if constexpr (Tls) {
         if (conn.tls_ != nullptr) {
           // Held plaintext ends after the sealed; none held, it ends in the last seal.
-          record->sealing = true;
-          record->plain_target = conn.tls_->plain_sealed + conn.tls_held();
-          place_tls(conn, *record, *now);
-          if (!record->armed)
-            say_sending(*record, nullptr); // the pump holds it, not the transport
+          record.sealing = true;
+          record.plain_target = conn.tls_->plain_sealed + conn.tls_held();
+          if (!place_tls(conn, link)) {
+            say_sending(conn, record, nullptr); // the pump holds it, not the transport
+            link = &record.next;
+          }
           continue;
         }
       }
-      record->armed = true;
-      record->target = now->written;
+      take(conn, link, now->written);
     }
     if (look(conn, now, connection_watch::news::changed))
       conn.begin();
@@ -511,60 +561,61 @@ private:
   // are sending (once), but for what waits only for more to be written or for the turn's end,
   // and tell when a wait that they told is over.
   void end_sent(connection_watch& conn, const send_marks& now) noexcept {
-    held_request** link = &conn.held_;
-    while (*link != nullptr) {
-      held_request& record = **link;
-      if (record.armed && mark_reached(now.sent, record.target)) {
-        *link = record.next;
-        finish(record, conn);
-        continue;
-      }
-      const bool only_held = now.held && mark_reached(now.written, record.target);
-      if (record.armed && (record.waited || !only_held))
-        say_sending(record, &conn, now);
-      link = &record.next;
-    }
+    held_queue& sending = conn.sending_;
+    while (sending.first != nullptr && mark_reached(now.sent, sending.first->target))
+      finish(sending.pop(), conn);
+    const auto only_held = [&now](const held_request& record) {
+      return now.held && mark_reached(now.written, record.target);
+    };
+    // The last one's target is the farthest, so what holds for it holds for all: many answers
+    // written in one turn cost no walk each.
+    if (sending.first == nullptr || (conn.told_waits_ == 0 && only_held(*sending.last)))
+      return;
+    for (held_request* record = sending.first; record != nullptr; record = record->next)
+      if (record->waited || !only_held(*record))
+        say_sending(conn, *record, &conn, now);
   }
   // The sent ends whose target the acknowledged mark reaches are acknowledged.
   void end_acked(connection_watch& conn, const send_marks& now) noexcept {
-    held_request** link = &conn.acking_;
-    while (*link != nullptr) {
-      held_request& record = **link;
-      if (!mark_reached(now.acknowledged, record.target)) {
-        link = &record.next;
-        continue;
-      }
-      *link = record.next;
+    while (conn.acking_.first != nullptr &&
+           mark_reached(now.acknowledged, conn.acking_.first->target)) {
+      held_request& record = conn.acking_.pop();
       events_->request_acked(record);
       give_back(record);
     }
   }
-  // A sealing TLS end is armed once the pump has sealed its last byte, its target the TCP
-  // sequence number where the last seal's records end: `now`'s written mark plus what the
-  // transport has still to take of them (none past them: the last seal ends `out`). TCP
-  // carries the TLS stream's bytes alone, so the place is one sequence number before TCP
-  // holds it, and the sent mark cannot reach it sooner.
-  static void place_tls(const connection_watch& conn, held_request& record,
-                        const send_marks& now) noexcept {
-    const tls_pump_marks& pump = *conn.tls_;
-    if (pump.plain_sealed < record.plain_target)
-      return;
+  // The end that `link` of `conn.held_` names is armed: it goes to `sending_`, with `target`.
+  static void take(connection_watch& conn, held_request** link, std::uint32_t target) noexcept {
+    held_request& record = **link;
+    *link = record.next;
     record.sealing = false;
-    record.armed = true;
-    record.target = now.written + static_cast<std::uint32_t>(pump.last_place - pump.taken);
+    record.target = target;
+    conn.sending_.push(record);
   }
-  // `record`'s "sending" step, once, and then what its send waits on, where the events write
-  // it and the transport of `holder` says (connection_watch::waits_on); that wait ends, once,
-  // at the first later look that `resumes` says ends it (`now`: `holder`'s marks). `holder`:
-  // the connection whose transport holds the response's unsent bytes; null when they wait
+  // The sealing TLS end that `link` names is armed once the pump has sealed its last byte, its
+  // target the TCP sequence number where the last seal's records end; whether it is. TCP carries
+  // the TLS stream's bytes alone, so the place is one sequence number before TCP holds it, and
+  // the sent mark cannot reach it sooner.
+  static bool place_tls(connection_watch& conn, held_request** link) noexcept {
+    const tls_pump_marks& pump = *conn.tls_;
+    if (pump.plain_sealed < (*link)->plain_target)
+      return false;
+    take(conn, link, conn.tls_begin_ + static_cast<std::uint32_t>(pump.last_place));
+    return true;
+  }
+  // The "sending" step of `conn`'s `record`, once, and then what its send waits on, where the
+  // events write it and the transport of `holder` says (connection_watch::waits_on); that wait
+  // ends, once, at the first later look that `resumes` says ends it (`now`: `holder`'s marks).
+  // `holder`: `conn` when its transport holds the response's unsent bytes; null when they wait
   // elsewhere (a TLS pump yet to seal them).
-  void say_sending(held_request& record, const connection_watch* holder,
+  void say_sending(connection_watch& conn, held_request& record, const connection_watch* holder,
                    const send_marks& now = {}) noexcept {
     if constexpr (requires(const send_wait& wait) {
                     events_->request_send_waiting(record, wait);
                   }) {
       if (record.send_waiting && resumes(record, holder, now)) {
         record.send_waiting = false;
+        --conn.told_waits_;
         events_->request_send_waiting(record, send_wait{.resumed = true});
       }
     }
@@ -577,6 +628,7 @@ private:
         if (const std::optional<send_wait> wait = holder->waits_on()) {
           events_->request_send_waiting(record, *wait);
           record.send_waiting = true;
+          ++conn.told_waits_;
           record.wait_window = wait->window_closed;
           record.wait_sent = now.sent;
         }
@@ -597,6 +649,12 @@ private:
   }
   // Its connection closed: every held end ends, none waiting for an acknowledgment.
   void end_all(connection_watch& conn) noexcept {
+    while (conn.sending_.first != nullptr) {
+      held_request& record = conn.sending_.pop();
+      events_->request_delivered(record, conn);
+      give_back(record);
+    }
+    conn.told_waits_ = 0;
     while (conn.held_ != nullptr) {
       held_request& record = *conn.held_;
       conn.held_ = record.next;
@@ -607,10 +665,11 @@ private:
   // `record`'s response is sent: it ends. On a connection with changes to wait for, it waits
   // for its acknowledgment in `conn.acking_`.
   void finish(held_request& record, connection_watch& conn) noexcept {
+    if (record.send_waiting)
+      --conn.told_waits_;
     events_->request_delivered(record, conn);
     if (conn.looks_on_ != nullptr) {
-      record.next = conn.acking_;
-      conn.acking_ = &record;
+      conn.acking_.push(record);
       return;
     }
     give_back(record);
@@ -621,11 +680,8 @@ private:
   }
   // `conn`'s ends awaiting their acknowledgment get none (it closed).
   void unacked(connection_watch& conn) noexcept {
-    while (conn.acking_ != nullptr) {
-      held_request& record = *conn.acking_;
-      conn.acking_ = record.next;
-      give_back(record);
-    }
+    while (conn.acking_.first != nullptr)
+      give_back(conn.acking_.pop());
   }
 
   Events* events_;

@@ -249,6 +249,34 @@ stream_ops ops_of(const std::vector<hello_twin::logged_op>& ops, std::string_vie
 }
 } // namespace
 
+TEST_CASE("hello-web events h2 twin: a live-log stream that its client resets ends in the log at "
+          "once, while its connection stays") {
+  // The client resets the stream as its first DATA arrives, over a link of 40 ms each way. /big
+  // waits for its stream's window for as long as the host lets it, 30 s, and keeps the connection
+  // open meanwhile.
+  constexpr duration one_way = milliseconds(40);
+  twin t(sim::link_config{.latency = one_way});
+  REQUIRE(t.started == 0);
+  hello_tls::h2_seen seen;
+  REQUIRE(t.sim.run(hello_tls::h2_frames(t.sim.hosts[3]->net, *t.tls_side,
+                                         io::ipv4_endpoint{addr(2), 443},
+                                         {hello_tls::h2_get("vtr.local", "/log"),
+                                          hello_tls::h2_get("vtr.local", "/big")},
+                                         {}, 1, &seen, 1000, 0, true),
+                    seconds(120)));
+  REQUIRE(seen.h2);
+  (void)t.sim.run_until([] { return false; }, milliseconds(1));
+  const std::vector<hello_twin::logged_op> ops = hello_twin::logged_ops(t.env.log);
+  const stream_ops log_stream = ops_of(ops, "I http > 10.0.0.4 GET /log HTTP/2");
+  const stream_ops big = ops_of(ops, "I http > 10.0.0.4 GET /big HTTP/2");
+  REQUIRE(log_stream.ended);
+  REQUIRE(big.ended);
+  CHECK(big.done.elapsed >= seconds(30));
+  // The reset is there a round trip after the first DATA, which the request's turn sent, and the
+  // handler ends in the turn that reads it.
+  CHECK_EQ(log_stream.done.elapsed.ns, (one_way * 2).ns);
+}
+
 TEST_CASE("hello-web events h2 twin: each HTTP/2 request ends when its own response's last "
           "byte is sent, its streams interleaved") {
   // Over a link of 40 ms each way, / (stream 1, one segment) and /big (stream 3, 32 KiB, more than
