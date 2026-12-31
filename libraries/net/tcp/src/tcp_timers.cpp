@@ -171,8 +171,7 @@ void connection::on_timer(time::instant now) noexcept {
       enter_closed(io::error::timed_out);
       return;
     }
-    ++probes_unanswered_;
-    probe_now_ = true;
+    probe_now_ = true; // next_output counts it once it goes
     // An unanswered FIN probe goes again from SND.UNA (a data probe re-sends from there
     // by itself).
     if (snd_wnd_ == 0 && fin_sent_ && snd_una_ == data_end() && snd_nxt_ > snd_una_)
