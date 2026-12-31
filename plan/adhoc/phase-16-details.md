@@ -289,12 +289,6 @@ By h2c nobody was full, and the first try by HTTP/1.1 was so too (41.4, 82.6, 60
 under KVM is expected and not shown. The same row by h2c had done more a few minutes
 before, with 512 connections: 140,064 a second at 53.6 %, core 0 at 91.7 %.
 
-## One packet for each answer
-
-vtr sends one packet for each answer, and Hyper-V's switch takes them on one processor of
-Windows: 65,000 exits a second at 95,000 packets (2026-12-30), and that processor was
-full. Whether it can be better is not known.
-
 ## The tests with a database
 
 The tests with a database: `/db`, `/queries` (1 to 500 rows, a query for each),
@@ -331,10 +325,32 @@ Claude's reading, as three parts, each measured before and after with the suite:
   one notification or call: virtio, NetVSC, io_uring, RIO, IOCP. This part is the one for the
   row that filled Hyper-V's network: there each of 128 connections has one answer out at a
   time, so two answers never share a packet, and only the batch can help. Whether it does is
-  not known: the switch may still cost the same for each packet.
-- **Flush control.** The caller can say "send this now", for one write or a connection, and
-  "more follows". The default sends at the end of the pass and never waits on a timer. The
-  layers below say what they hold back; nothing is held without a caller that can tell.
+  not known: the switch may still cost the same for each packet. Measured on 2026-12-30:
+  65,000 exits a second at 95,000 packets, one for each answer, with the one processor of
+  Windows that takes them full.
+- **Flush control**, below.
+
+The owner on flush control, 2026-12-31: "Flush control: none,write,flush,close. None=the
+layer decides whatever is optimal, Just flush this layer (eg to TLS), Flush (eg to wire),
+Shutdoen (flush to wire and close this end of the stream)". Then: "None means that the
+caller isn't done. It's a promise that the caller will eventually flush. I like it. That is a
+conceptual intuition. We need a better name than none."
+
+Claude's proposals on it, told to the owner and not confirmed. They change decision 0027
+(`write_option`: none, flush, flush_and_shutdown_write), so they need a record:
+
+- The names `more`, `push`, `flush`, `shutdown`; `close()` exists and ends both directions.
+- `flush` is the default, where `none` is today: a forgotten flush after a promise would let
+  the peer wait forever, a needless flush costs speed only.
+- `more`: the layer may hold the bytes until it has a full packet or record, or a flush.
+- `push`: this layer hands what it holds to the next one, as `more`; it is for who writes
+  layers (HTTP ends a TLS record, TCP still fills its segments).
+- `flush`: nobody waits for more of this caller. The bytes reach the device or kernel by the
+  end of the loop's pass, in one batch with what other connections flushed in that pass.
+  Who can't wait for that (time stamps) needs a way of its own at the device.
+- `shutdown` ends the layer's own stream: TCP's FIN with the last bytes, TLS's close_notify
+  before it, in HTTP/2 and HTTP/3 the one request's stream and not the connection.
+- The simulated stream reports one that is destroyed, or idle, while it holds `more` bytes.
 
 What stands already: items 4 and 8 of 12k (segmentation in a production image; one
 notification a pass), `UDP_SEGMENT` in 12k, the head with its borrowed body, TLS gathering
@@ -347,8 +363,9 @@ delays a lone answer isn't one.
 - [ ] Count first, for each server path (KVM, Hyper-V, Linux, Windows; HTTP/1.1, HTTP/2,
       HTTP/3): packets, notifications or system calls, and bytes, for each answer, at 1, 128
       and 512 connections and with 1 and 16 requests at once on each.
-- [ ] A design for the flush control through the layers (stream, TLS, HTTP, driver), one for
-      all of them, with a reader before it is built.
+- [ ] A decision record for the flush control through all layers (stream, TLS, HTTP, driver),
+      in place of 0027, with a reader before it is built; and the callers that pass nothing
+      today, which mean `none`, one by one.
 - [ ] The parts in the order that the counts give.
 
 ## The installs on the Linux computer (PostgreSQL, memcached, Rust, MsQuic)
