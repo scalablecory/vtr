@@ -180,10 +180,11 @@ struct row {
 // segment has room for 1,448 bytes, a record for 16,384, a frame for 16,384.
 namespace table {
 constexpr row h2_small{.today = {2, 1, 1, 1}, .goal = {2, 1, 1, 1}};
-constexpr row h2_large{.today = {63, 51, 156, 156}, .goal = {14, 13, 142, each_batch}};
+constexpr row h2_large{.today = {63, 51, 145, 145}, .goal = {14, 13, 142, each_batch}};
 constexpr row h2_32_at_once{.today = {64, 3, 7, 7}, .goal = {64, 1, 7, 1}};
 constexpr row h1_small{.today = {0, 1, 1, 1}, .goal = {0, 1, 1, 1}};
-constexpr row h1_large{.today = {0, 51, 156, 156}, .goal = {0, 13, 142, each_batch}};
+// Told once more than there are segments: the last one is probed for.
+constexpr row h1_large{.today = {0, 51, 143, 144}, .goal = {0, 13, 142, each_batch}};
 constexpr row h3_small{.today = {0, 0, 1, 1}, .goal = {0, 0, 1, 1}};
 // Writes of 100 bytes, one after the other in one turn.
 constexpr row tcp_one{.today = {0, 0, 1, 1}, .goal = {0, 0, 1, 1}};
@@ -251,6 +252,8 @@ void print(std::string_view what, const units& now, const sent_notes& sent) {
     std::printf(" %zu", size);
   for (const std::size_t size : sent.datagrams)
     std::printf(" u%zu", size);
+  if (sent.repeated != 0)
+    std::printf("; %zu repeated", sent.repeated);
   std::printf("\n");
 }
 

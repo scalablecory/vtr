@@ -313,7 +313,8 @@ An answer that you write in small pieces goes out in as many small packets when 
 `next_output` between them. Write all but the last with `write(piece, true)`, which says
 that more follows: the connection then keeps what doesn't fill a packet. The last,
 `write(piece)`, sends it along. Never end with a `true`: those bytes would stay until
-`release()` or `shutdown_write()`.
+`release()` or `shutdown_write()`. Give the connection a send buffer for at least four
+full packets, 6 KB on most lines: with a smaller one it keeps nothing back.
 
 A normal end takes both sides, and `close` does it all. By hand it is:
 

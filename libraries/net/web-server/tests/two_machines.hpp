@@ -38,6 +38,9 @@ struct sent_notes {
   std::vector<std::size_t> segments;  // the size of each that carried something
   std::vector<std::size_t> datagrams; // the size of each UDP datagram
   std::uint64_t told = 0;             // how often the card was told of frames
+  // Segments that began with bytes sent before, which are in none of the above but `told`: a
+  // tail loss probe, when the peer takes its time to acknowledge the last segment.
+  std::size_t repeated = 0;
   void forget() { *this = {}; }
 
   // Of an IPv4 frame. One frame is one segment: this card cuts none.
@@ -56,9 +59,18 @@ struct sent_notes {
     const auto carried = inside.subspan((std::to_integer<std::size_t>(inside[12]) >> 4) * 4);
     if (carried.empty())
       return;
+    const std::uint32_t from = load_be32(inside.data() + 4);
+    if (!segments.empty() && static_cast<std::int32_t>(from - next_) < 0) {
+      ++repeated;
+      return;
+    }
+    next_ = from + static_cast<std::uint32_t>(carried.size());
     segments.push_back(carried.size());
     bytes.insert(bytes.end(), carried.begin(), carried.end());
   }
+
+private:
+  std::uint32_t next_ = 0; // the sequence number behind the last of `segments`
 };
 
 class noting_card : public net::testing::pluggable_card {
