@@ -97,18 +97,19 @@ core:
 
 - `hyperv_netvsc_lanes_test`: the packet-device contract on a further lane; the core of
   each table entry, also of a short table, and the channel of each core; and the start,
-  wait by wait: a core that comes late or stays out; hosts that cannot spread, refuse,
-  give fewer, promise more, are late, or say nothing to one question, after which the next
-  start asks none; a channel without memory, refused, or withdrawn before and after the
-  cores have theirs; a filter refused or not answered; a start canceled at each moment.
-- `hyperv_netvsc_lanes_end_test`: the end, step by step: a core that computes, or
-  never looked; a canceled stop; frames under way, completed late or never; a host that
-  sends without a pause, that is silent to a keepalive, or that does not answer the filter
-  or the HALT; one channel withdrawn or broken, also while its core lets go of it, all
-  withdrawn, the bus left; memory that the host keeps, of a further channel, of the first,
-  or of the receive buffer alone; an adapter destroyed right after its stop, before its
-  cores looked, while the host keeps a lane's memory, or while a core has its lane; and a
-  lane destroyed before its core gave its frames back.
+  wait by wait: a core that comes late, stays out, or has frames of the last life; hosts
+  that cannot spread, refuse, give fewer, promise more, are late, or say nothing to one
+  question, after which the next start asks none; an offer from the last life; a channel
+  without memory, refused, or withdrawn before and after the cores have theirs; a filter
+  refused or not answered; a start canceled at each moment.
+- `hyperv_netvsc_lanes_end_test`: the end, step by step: a core that computes, or never
+  looked; a canceled stop; frames under way, completed late or never; a host that sends
+  without a pause, that is silent to a keepalive, or that does not answer the filter or
+  the HALT; a lane whose ring has no room; one channel withdrawn or broken, also while its
+  core lets go of it, all withdrawn, the bus left; memory that the host keeps, of a
+  further channel, of the first, or of the receive buffer alone; an adapter destroyed
+  right after its stop, before its cores looked, while the host keeps a lane's memory, or
+  while a core has its lane; and a lane destroyed before its core gave its frames back.
 - `hyperv_netvsc_lanes_random_test`: random machines with one to eight channels, 24 kinds
   of fault, cores that stand still and ends at any moment, through four lives each.
 

@@ -313,10 +313,20 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         each of its faults.
   - [x] The bus closes an adapter's first channel after its further ones, though all are
         given up at one moment.
-  - [ ] Step 5: the driver with several lanes on it, from the table of [each wait against
-        each failure](adhoc/phase-13g-details.md), which a fresh reader has seen twice.
+  - [x] Step 5: the driver with several lanes on it, from the table of [each wait against
+        each failure](adhoc/phase-13g-details.md): `netvsc_lanes` and `netvsc_further`,
+        read by a fresh reader. On the simulated host, where one thread plays all cores.
+  - [ ] That driver has not run on the real Hyper-V, nor with a thread for each core.
   - [ ] Step 6: a lane for each core in `net-config`, and ports for what a core opens. Its
-        tests have one with a thread for each core under ThreadSanitizer.
+        tests have one with a thread for each core under ThreadSanitizer. With it, what
+        the reader left for this step:
+    - [ ] The first core tells the others the lane of each core, with the network's news:
+          `lane_of`, `further_channels` and `spreads` are for the first core only.
+    - [ ] A `netvsc_further` can join once, so it and the adapter live for one run of the
+          cores, or it gets a way to leave.
+    - [ ] The thread test covers the pairs that one thread can't show: attach and
+          `end_lanes`, a failure and the first core's look, a rescind and the detach,
+          "returned" and a new start, `join` and a start that waits.
   - [ ] Step 8: the signal once a pass, with decision 0293's levels.
 
 ### On the owner's Windows machine (from phase 15)
