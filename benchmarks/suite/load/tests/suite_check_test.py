@@ -860,6 +860,11 @@ class Test(unittest.TestCase):
         page = '\n'.join(suite_check.tables_of(self.folder, True, 'hyperv')[0])
         self.assertIn(suite_check.COUNTED[0], page)
         self.assertNotIn(suite_check.IN_WSL[0], page)
+        self.assertIn(suite.on_hyperv.IN_WSL, page)
+        with mock.patch.object(suite_check.place, 'of', lambda: types.SimpleNamespace()):
+            page = '\n'.join(suite_check.tables_of(self.folder, True, 'hyperv')[0])
+        self.assertIn(suite.on_hyperv.PLACED, page)
+        self.assertNotIn(suite.on_hyperv.IN_WSL, page)
 
     def test_only_a_machine_behind_the_network_of_qemu_gets_time_for_its_connections(self):
         self.addCleanup(setattr, suite, 'LOAD', suite.LOAD)

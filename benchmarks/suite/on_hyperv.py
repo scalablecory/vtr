@@ -1,11 +1,10 @@
 """vtr's shop as a machine of its own, asked from Windows (suite_check.py --hyperv).
 
 The shop's image needs no operating system. On Hyper-V, tools/hyperv/hv_run.py starts it. Windows
-reaches that machine, and WSL does not, so the load tool runs on Windows too. The machine calls
-PostgreSQL and memcached in WSL itself, at WSL's own address and at DATABASES: Windows has to pass
-on what goes from its one network to the other, and WSL's firewall has to let those two ports in
-(README.md of load/, "vtr's shop on Hyper-V"). With --databases both are in another machine beside
-it, at that one's address, and nothing of this is needed.
+reaches that machine, and WSL does not, so the load tool runs on Windows too. With --databases
+PostgreSQL and memcached are in another machine beside it, which it calls itself, at that one's
+address. Without, they are in WSL, which it does not reach either: then only the rows that ask no
+database work (README.md of load/, "vtr's shop on Hyper-V").
 
 The machine says itself how much it computes; how much memory it uses cannot be seen from outside.
 And Windows puts its processors where it likes: hv_run.py has no way to bind them.
@@ -31,13 +30,13 @@ WINDOWS = '/mnt/c'  # a program of Windows wants a folder that Windows has
 CURL = '/mnt/c/Windows/System32/curl.exe'  # Windows' own
 RUNNER = '/mnt/c/Program Files/vtr-hyperv'
 MEMORY = 4096  # MB, the most that hv_run.py gives; 10,000 connections of HTTP/2 take 2,500
-# PostgreSQL's and memcached's ports for a machine there. A rule of WSL's firewall names them.
+# PostgreSQL's and memcached's ports in WSL for a machine.
 DATABASES = 25432, 21211
 PLACED = ('Hyper-V chooses the processors of its machine: no number of it is to be compared. The '
           'machine is an image without an operating system, as vtr builds one: it knows at each '
           "moment which coroutine runs, which vtr's programs for Linux and Windows leave out.")
-IN_WSL = ('It calls the databases in WSL itself, over a network that Windows makes between the '
-          'two.')
+IN_WSL = ('Its databases are in WSL here, and it does not reach them there: only the rows that ask '
+          'no database can work. With --databases vtr-databases they are in a machine beside it.')
 LONGEST = 1800  # seconds; then Hyper-V ends the machine, whatever became of this program
 START, END = 90, 30  # seconds; the image itself waits 60 for an address, and says that it has none
 ADDRESS = re.compile(r'^address (\S+) at \d+ ms', re.M)  # once all its ports listen
