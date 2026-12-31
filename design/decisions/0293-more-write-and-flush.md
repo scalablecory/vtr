@@ -244,7 +244,11 @@ co_await peer.write(goodbye, io::end);  // and the peer reads the end
   tail; TLS a bit. The card's batch is an optional concept: `try_transmit` with a level,
   and one `noexcept` call that tells. The inline flush and item 13 exist only for
   streaming handlers. `footprint.py diff` must say +0 without TCP. **An image with TCP
-  pays,** levels used or not; steps 3 and 6 bring the number.
+  pays,** levels used or not. Step 3, against the main before it: 2,368 bytes of code for
+  an image with TCP (`mq_http_uefi`), 2,928 with TLS and the event log too (`hello_web`,
+  361 of them TLS's). A program with UDP alone (`netstack_example`) pays 18 bytes and one
+  indirect call for each `poll()`, since a table that its protocols choose says which one
+  it has.
 - **20.** Each test finds a fault that is planted for it:
 
 | Test | Shows |
@@ -257,7 +261,7 @@ co_await peer.write(goodbye, io::end);  // and the peer reads the end
 | Each hanging case above | on HTTP/1.1, HTTP/2 and HTTP/3 |
 | The twins, with link faults and small windows | every answer whole, nothing stalls |
 | Suite rows that should move | `at-once` by HTTP/2 and HTTP/3; `plaintext`, `json`, `cached-queries` on KVM and Hyper-V |
-| What must not get worse | P50 and P99 of one connection at a low rate: the suite's load tool with `--scenario plaintext --connections 1 --rate 1000`, by HTTP/1.1 with and without TLS, HTTP/2 and HTTP/3, against vtr's server on Linux, KVM and Hyper-V, old and new by turns. No row of the suite has one connection (`suite_rows.py`): step 3 adds it |
+| What must not get worse | P50 and P99 of one connection at a low rate: the suite's load tool with `--scenario plaintext --connections 1 --rate 1000`, by HTTP/1.1 with and without TLS, HTTP/2 and HTTP/3, against vtr's server on Linux, KVM and Hyper-V, old and new by turns. The suite's row `one` asks on one connection too, again as soon as it has the answer |
 
 ## Steps
 

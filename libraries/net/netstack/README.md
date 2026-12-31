@@ -459,7 +459,8 @@ code the stack links (`protocols_of(limits)` derives it from constant limits: a 
 connection or reassembly count, IPv6 only with addresses). The core reaches them only
 through `protocol_hooks`, a constant table `protocol_stack<P>` picks at compile time;
 every vtr build compiles with function sections and links with section GC
-(`cmake/vtr.cmake`), so code no hook names is not in the program. Without TCP a segment
+(`cmake/vtr.cmake`), so code no hook names is not in the program. `poll()` is
+an entry too: with TCP it also ends the turns. Without TCP a segment
 draws ICMP protocol unreachable; without reassembly a fragment is dropped and counted
 (`fragments_dropped`). IGMP's code is linked by a call of `join_group`, which installs its
 entry points (`igmp::state`) at the first join: a program that joins no IPv4 group links

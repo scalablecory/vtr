@@ -230,10 +230,12 @@ public:
   template <class Transport>
   void follow(Transport& transport) noexcept {
     send_wait_ = nullptr; // a slot reused for a transport that does not say
-    if constexpr (requires {
-                    transport.send_marks();
-                    transport.changed();
-                  }) {
+    if constexpr (requires { transport.v4(); }) {
+      follow(transport.v4()); // net::tcp6_stream is one inside: one copy of the code for both
+    } else if constexpr (requires {
+                           transport.send_marks();
+                           transport.changed();
+                         }) {
       transport_ = &transport;
       marks_ = [](const void* t) noexcept -> std::optional<send_marks> {
         return marks_of(static_cast<const Transport*>(t)->send_marks());
@@ -357,7 +359,7 @@ private:
     waits_ = false;
   }
 
-  void* transport_ = nullptr;         // what follow() was given
+  const void* transport_ = nullptr;   // what follow() was given, or the tcp_stream inside
   marks_fn marks_ = nullptr;          // reads its marks; null: not followed
   send_wait_fn send_wait_ = nullptr;  // reads what its send waits on; null: the transport can't
   looks_on_fn looks_on_ = nullptr;    // looks_on for its type; null: it only tells (follow_told)

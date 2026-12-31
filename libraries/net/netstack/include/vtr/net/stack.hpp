@@ -430,7 +430,7 @@ private:
     void (*tcp_input)(stack&, const ip::parsed&) noexcept = nullptr;
     void (*tcp_timers)(stack&, time::instant) noexcept = nullptr;
     void (*tcp_retry_output)(stack&) noexcept = nullptr;
-    void (*tcp_end_turn)(stack&) noexcept = nullptr;
+    bool (*poll)(stack&) noexcept = nullptr; // never null: with TCP it also ends the turns
     void (*tcp_abort_all)(stack&) noexcept = nullptr;
     // True when the error concerned a connection (handled or counted as ignored).
     bool (*tcp_icmp_error)(stack&, const ip::icmp::error_info&, io::error, bool hard,
@@ -764,7 +764,8 @@ private:
   static void hook_tcp_input(stack& s, const ip::parsed& pk) noexcept;
   static void hook_tcp_timers(stack& s, time::instant now) noexcept;
   static void hook_tcp_retry_output(stack& s) noexcept;
-  static void hook_tcp_end_turn(stack& s) noexcept;
+  template <bool Tcp>
+  static bool hook_poll(stack& s) noexcept;
   static void hook_tcp_abort_all(stack& s) noexcept;
   static bool hook_tcp_icmp_error(stack& s, const ip::icmp::error_info& e, io::error err, bool hard,
                                   bool frag_needed, std::uint16_t reported) noexcept;

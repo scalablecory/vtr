@@ -479,7 +479,8 @@ public:
     if (promised_ == 0 || !(snd_max_ < data_end()))
       return false;
     const auto unsent = static_cast<std::uint32_t>(data_end() - snd_max_);
-    return unsent < payload_max() && stays(unsent);
+    const std::uint32_t full = payload_max();
+    return unsent < full && stays(unsent, full);
   }
   // Whether something written waits that isn't held(): next_output may have a segment of it.
   [[nodiscard]] bool data_due() const noexcept { return snd_nxt_ < data_end() && !held(); }
@@ -604,11 +605,10 @@ private:
   bool idle() const noexcept {
     return flight() == 0 && (tx_.size() == 0 || held()) && (fin_sent_ || !fin_queued_);
   }
-  // Whether the last `tail` bytes written, less than a full segment, stay for a promise
-  // (held()).
-  bool stays(std::uint32_t tail) const noexcept {
-    return tail <= promised_ && !fin_queued_ &&
-           tx_.ring_capacity() >= holding_segments * payload_max();
+  // Whether the last `tail` bytes written, less than a full segment (`full`: payload_max()),
+  // stay for a promise (held()).
+  bool stays(std::uint32_t tail, std::uint32_t full) const noexcept {
+    return tail <= promised_ && !fin_queued_ && tx_.ring_capacity() >= holding_segments * full;
   }
   void note_write(std::size_t taken, bool more) noexcept;
   seq data_end() const noexcept { return data_seq_ + static_cast<std::uint32_t>(tx_.size()); }

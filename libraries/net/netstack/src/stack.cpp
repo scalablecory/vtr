@@ -122,34 +122,46 @@ void stack::unregister_waiter(wait_node& w) noexcept {
     intrusive_list<wait_node, wake_hook>::erase(w);
 }
 
-bool stack::poll() noexcept {
+bool stack::poll() noexcept { return hooks_->poll(*this); }
+
+// poll() of a stack with TCP, which also ends the turns, and of one without.
+template <bool Tcp>
+bool stack::hook_poll(stack& s) noexcept {
   bool progress = false;
   // What was written since the last poll goes before the timers, which can take long.
-  if (in_turn()) {
-    hooks_->tcp_end_turn(*this);
-    progress = true;
+  if constexpr (Tcp) {
+    if (s.in_turn()) {
+      s.end_turn();
+      progress = true;
+    }
   }
-  const time::instant now = clock_.now();
-  if (now >= next_deadline_) {
-    service_timers(now);
+  const time::instant now = s.clock_.now();
+  if (now >= s.next_deadline_) {
+    s.service_timers(now);
     progress = true;
   }
   // Resume everything queued so far; wakeups queued while resuming wait for the next poll.
   intrusive_list<wait_node, wake_hook> batch;
-  while (auto* w = wake_list_.pop_front())
+  while (auto* w = s.wake_list_.pop_front())
     batch.push_back(*w);
-  unsigned resumed = 0;
+  [[maybe_unused]] unsigned resumed = 0;
   while (auto* w = batch.pop_front()) {
     progress = true;
     w->handle.resume();
     // A long batch is several turns: its first answers don't wait for its last.
-    if (++resumed % detail::turn_resumptions == 0 && in_turn())
-      hooks_->tcp_end_turn(*this);
+    if constexpr (Tcp) {
+      if (++resumed % detail::turn_resumptions == 0 && s.in_turn())
+        s.end_turn();
+    }
   }
-  if (in_turn())
-    hooks_->tcp_end_turn(*this);
+  if constexpr (Tcp) {
+    if (s.in_turn())
+      s.end_turn();
+  }
   return progress;
 }
+template bool stack::hook_poll<false>(stack&) noexcept;
+template bool stack::hook_poll<true>(stack&) noexcept;
 
 time::instant stack::next_deadline() const noexcept {
   return wake_list_.empty() && !in_turn() ? next_deadline_ : time::instant{};
@@ -242,7 +254,6 @@ void stack::hook_tcp_timers(stack& s, time::instant now) noexcept {
   s.service_connections(now);
 }
 void stack::hook_tcp_retry_output(stack& s) noexcept { s.retry_blocked_output(); }
-void stack::hook_tcp_end_turn(stack& s) noexcept { s.end_turn(); }
 void stack::hook_tcp_input(stack& s, const ip::parsed& pk) noexcept { s.on_tcp(pk); }
 void stack::hook_reasm_input(stack& s, const ip::parsed& pk) noexcept { s.on_fragment(pk); }
 void stack::hook_reasm_expire(stack& s, time::instant now) noexcept { s.expire_reassembly(now); }
