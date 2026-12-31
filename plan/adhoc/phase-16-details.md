@@ -426,9 +426,12 @@ delays a lone answer isn't one.
         of today and the goals in one table (0293's step 1).
   - [x] A row of the benchmark suite with one connection, whose P50 is a lone answer's
         time: `one` in `suite_rows.py`. It asks again as soon as it has the answer.
-  - [ ] The P50 of one connection at 1,000 requests a second, old and new by turns, for
-        0293's steps 3 and 6, on Linux, KVM and Hyper-V. It needs a quiet computer. Not
-        measured yet for step 3.
+  - [x] The P50 of one connection at 1,000 requests a second, before and after 0293's step
+        3, six starts each by turns, on KVM and Hyper-V: no difference shown. The table is
+        in 0293 ("What a lone answer pays").
+  - [ ] The same on Linux, where step 3 changed TLS alone, and again on all three for
+        step 6. Over Hyper-V the load tool's own delay is most of the time, but for
+        HTTP/3: a change of a few microseconds needs another way to see it there.
 - [x] A decision record for the flush control through all layers (stream, TLS, HTTP,
       driver), in place of 0027: decision 0293, proposed; its steps 1 and 2 are built. A
       reader held it against the owner's words, and `write` was corrected after that.
@@ -448,6 +451,16 @@ delays a lone answer isn't one.
         counts as one of the twelve tries after which the connection ends (`retries_`).
   - [ ] With jumbo frames (8,960 bytes) a send ring of 16 KiB has no room for four full
         segments (`holding_segments`), so nothing is held: `more` goes at once there.
+  - [ ] A tail loss probe can go microseconds after its segment. With several short
+        segments out it waits two smoothed round trips and no longer: 0.08 ms after the
+        third segment of a stream that writes 494 bytes every 10 ms, while the client
+        delays its acknowledgment for 40 ms (`web_server_units_test`, two probes in 21
+        segments). It is no fault: RFC 8985 7.2 has that formula as a SHOULD, and permits
+        a longer wait only with one segment out. Linux adds `TCP_TIMEOUT_MIN_US` when more
+        than one is out (`tcp_schedule_loss_probe`, 6.18; its value was not read).
+        To find out: whether a floor of 1 to 2 ms is a deviation; how many probes the
+        suite's normal load sends for nothing (`tlp_probes` counts them for a connection);
+        and whether that is worth more than the delay of a real loss's repair.
   - [ ] Steps 4 to 10.
 - [ ] Who writes a response gets a room, awaited, and writes slices of it in any order
       (the owner, 2026-12-31, on System.IO.Pipelines and after): decision 0294, proposed,
@@ -647,6 +660,9 @@ The log's side: a connection with an answer on its way has one small coroutine t
 
 | State of an answer | Said in the log | Looked at |
 |---|---|---|
+| Its handler still runs (an event stream) | nothing; there is no record of it here yet | never |
+| Its handler has ended, and not all of it is written (HTTP/2's window keeps it back) | nothing; its end when it is written, or when the server ends the connection | never |
+| Reset by its client, or its connection ends | its end, in the turn in which the server reads that. A live-log stream over HTTP/2, on a link of 40 ms each way: 80 ms after its request, which is when the reset of its first DATA arrives; and at once when the client ends the connection (`hello_web_events_h2_twin`) | never |
 | Written, and all with the card | its end | at once |
 | Written, waits for the turn's end or the next answer alone (`marks::held`) | nothing | when its connection changes |
 | Written, waits for a window, a card or its TLS stream | "sending", once | when its connection changes, or its TLS stream seals or writes |

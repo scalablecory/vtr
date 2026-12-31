@@ -36,7 +36,7 @@ and other shared waiters retain their original initialization.
 
 ## netstack_levels_test
 
-`tests/netstack_levels_test.cpp` (18 cases): the short writes of one turn leave in one
+`tests/netstack_levels_test.cpp` (21 cases): the short writes of one turn leave in one
 segment as it ends; a flush leaves before it returns, with what the turn held; a lone
 write outside a poll makes the next poll due and leaves in it, the clock unmoved, and
 before that poll's timers; 150 answers of one batch of wakeups leave 64 at a time; bytes
@@ -45,10 +45,12 @@ close; an abort drops them; a promised tail doesn't keep out the owned write aft
 flush taken in part leaves with its turn. A card that refuses in the middle of a turn gets
 all of it later, and a connection aborted then leaves both lists. A write that sends
 nothing yet needs no frame. What waits goes before the reset of a close with input unread,
-in order or behind a gap, and so does `io::accept_loop`'s refusal; an abort sends the
-reset alone. The part that an ending write with `io::more` took doesn't wait. Streams of
-short writes, with send buffers of 2 to 16 KiB, are as fast as with `io::flush` where
-nothing is held, and take at most half as long again elsewhere.
+in order or behind a gap, also what Nagle's algorithm kept back, and so does
+`io::accept_loop`'s refusal; an abort sends the reset alone. At a card that refuses, such
+a close sends nothing and the connection is gone, and what waits there isn't said to wait
+for the turn (`marks::held`). The part that an ending write with `io::more` took doesn't
+wait. Streams of short writes, with send buffers of 2 to 16 KiB, are as fast as with
+`io::flush` where nothing is held, and take at most half as long again elsewhere.
 
 ## netstack_orphan_test
 

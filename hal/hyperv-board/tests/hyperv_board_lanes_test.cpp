@@ -454,6 +454,96 @@ TEST_CASE("board lanes: what one core's program throws ends all of them, and is 
   }
 }
 
+namespace {
+
+// Three short writes in one turn, a second after the guest came, and then nothing for a second.
+// `wrote` says when.
+task<void> writes_thrice(auto guest, exec::executor& loop, char digit,
+                         std::atomic<std::int64_t>& wrote) {
+  std::vector<std::byte> room(100, std::byte(digit));
+  (void)co_await loop.sleep_for(1_s);
+  wrote = loop.now().ns;
+  for (int i = 0; i < 3; ++i) {
+    auto some = lease::borrow(room);
+    some.commit(100);
+    (void)co_await guest.write(std::move(some), {}, io::write);
+  }
+  (void)co_await loop.sleep_for(1_s);
+}
+// The simulated host does its work when core 0 looks, so that one wakes each millisecond: what
+// another core sent and told the host of is on the cable as soon.
+task<void> looks_often(exec::executor& loop, io::cancel_token stop) {
+  while (true) {
+    const auto slept = co_await loop.sleep_for(1_ms, stop);
+    if (!slept)
+      co_return;
+  }
+}
+struct tail_heard {
+  char who = '-';             // the core that wrote it
+  std::size_t bytes = 0;      // in the first read
+  std::uint64_t segments = 0; // that brought them
+  time::duration late;        // from the writes to the read's end
+};
+task<void> hears_tails(pc& at, shared_address& own, std::atomic<std::int64_t>& wrote,
+                       std::vector<tail_heard>& heard) {
+  (void)co_await at.office.loop.sleep_for(12_s);
+  const auto to = own.with([](const auto& now) { return now.value_or(io::ipv4_address{}); });
+  for (int i = 0; i < 40; ++i) {
+    auto line = co_await at.guest.tcp6_connect(io::ipv6_endpoint(io::ipv4_endpoint(to, door_port)));
+    REQUIRE(line.has_value());
+    (void)co_await at.office.loop.sleep_for(500_ms);
+    const std::uint64_t before = at.guest.stats().tcp_segments_in;
+    std::vector<std::byte> room(2000);
+    const auto got = co_await line->read(lease::borrow(room));
+    REQUIRE(got.status.value_or(0) != 0);
+    heard.push_back({std::to_integer<char>(room[0]), *got.status,
+                     at.guest.stats().tcp_segments_in - before,
+                     at.office.loop.now() - time::instant{wrote.load()}});
+    // To its end and past it, so that nothing of this line counts for the next one.
+    CHECK_EQ((co_await line->read(lease::borrow(room))).status.value_or(1), 0u);
+    line->close();
+    (void)co_await at.office.loop.sleep_for(500_ms);
+  }
+  at.board.power.ask();
+}
+
+} // namespace
+
+TEST_CASE("board lanes: short writes of one turn leave as it ends in one frame, and the host is "
+          "told, on every core's channel") {
+  pc at(4);
+  shared_address own;
+  std::atomic<std::int64_t> wrote = 0;
+  std::vector<tail_heard> heard;
+  at.office.loop.spawn(hears_tails(at, own, wrote, heard));
+  net::run_on_every_core(
+      at.board, {.hostname = "pc"},
+      [](auto& net, shared_address& mine, std::atomic<std::int64_t>& when) -> task<void> {
+        (void)co_await net.loop().sleep_for(10_s);
+        if (net.core().index() == 0) {
+          mine.with([&](auto& to) {
+            const auto now = net.own_address();
+            to = now ? std::optional(now->v4()) : std::nullopt;
+          });
+          net.loop().spawn(looks_often(net.loop(), net.core().stop()));
+        }
+        auto door = net.listen({io::ipv6_address::any(), door_port});
+        while (auto guest = co_await door.accept(net.core().stop()))
+          net.loop().spawn(writes_thrice(std::move(*guest), net.loop(),
+                                         static_cast<char>('0' + net.core().index()), when));
+      },
+      own, wrote);
+  std::string who;
+  for (const tail_heard& one : heard) {
+    who += one.who;
+    CHECK_EQ(one.bytes, 300u);
+    CHECK_EQ(one.segments, 1u);
+    CHECK(one.late < 5_ms); // no timer of a core that would send it comes so soon
+  }
+  CHECK_EQ(cores_of(who), all_of(4));
+}
+
 TEST_CASE("board lanes: with fewer channels than cores each core still answers") {
   for (const std::uint32_t channels : {1u, 2u, 3u}) {
     pc at(4, channels);
