@@ -252,9 +252,9 @@ change 2), each under a line naming its old parent.
       https shared-pool worker, 2026-12-16), over the one-minute limit: split the
       testssl.sh checks across more tests or narrow each run's checks.
 - [ ] `hello_web_qemu` (kvm-x86_64) fails when the clock is set before the IPv4 address
-      comes: `zoned_screen`'s check of the BOOT rows takes "clock synchronized" only as
-      the last row, and NTP over IPv6 can be earlier. 1 of 13 runs on the Windows PC,
-      2026-12-31, beside a gate; the image is the same to the byte at main.
+      comes: `check_boot_screen` takes "clock synchronized" only as the last BOOT row, and
+      NTP over IPv6 can be earlier. 1 of 13 runs on the Windows PC, 2026-12-31, on a
+      branch whose image had each symbol at main's size.
 - [ ] `hello_web_qemu` (kvm-x86_64-1core) failed once, unexplained: the guest got no DHCP
       lease and "mDNS resolution of vtr.local timed out" (branch `pool-release` at
       42905fa17, load about 25, 2026-12-24, on the Windows PC). dnsmasq logged
