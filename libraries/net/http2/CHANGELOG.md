@@ -8,6 +8,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `out.write(slice, level)` for a handler whose `stream` takes
   `http::room_stream auto& out`. At most four buffers of a response are on their way to a
   slow client; a fifth is waited for.
+- Fixed: a HEAD whose streaming handler writes the page had `content-length: 0`. It has the
+  length of what was written, as its GET.
+- Fixed: a streamed handler that was refused a buffer and then threw had two answers, the
+  503 and `failure_response`'s, the second cut by the first. It has `failure_response`'s.
 - Added: a streamed response's writes take a level: with `io::write` or `io::flush` a
   write is followed by what `flush()` does. Without one it is `io::more`, as before
   (decision 0293).

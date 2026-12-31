@@ -271,14 +271,12 @@ public:
         abort();
         co_return false;
       }
-      if (!c_->body.head_sent && content_length == unknown_length && !rooms().empty())
-        content_length = rooms().bytes();
     }
-    // A failure's answer may hold buffers past pending_ (answer_with): they count, and are
-    // posted after it, the last with the end.
+    // Nothing has gone, so all that was written is known: also what a HEAD dropped, whose
+    // length is its GET's (RFC 9110 8.6), and the buffers of a failure's answer past pending_
+    // (answer_with), which are posted after it, the last with the end.
     if (!c_->body.head_sent && content_length == unknown_length)
-      content_length =
-          (pending_.empty() ? 0 : pending_.size()) + more_.size(http::response_more::part::body);
+      content_length = written_;
     if (content_length != unknown_length && written_ != content_length && !dropped()) {
       abort();
       co_return false;
@@ -747,6 +745,7 @@ template <io::byte_stream Stream, io::timer_service Timers, class Handler, class
 void server_connection<Stream, Timers, Handler, Storage>::took(pulled_state& q,
                                                                bool refused) noexcept {
   q.posting = false;
+  q.answer = 0; // and over a refused buffer's 503 (no_buffer): one answer, not two
   q.refused = refused;
   q.posted.reset();
   if (q.writer != nullptr)

@@ -686,6 +686,63 @@ TEST_CASE("h2 streaming: a HEAD whose handler throws gets failure_response's hea
   CHECK_EQ(f.h.answered, 1);
 }
 
+namespace {
+
+// "/dry" is refused its first buffer and throws; any other path is a page of 12 bytes.
+struct dry_h {
+  exec::executor* ex = nullptr;
+  buffer_pool* pool = nullptr;
+  bool refused = false;
+  vtr::task<void> stream(const http::request_head& head, auto&, auto& out) {
+    if (head.target == "/dry") {
+      std::vector<lease> taken;
+      for (lease each = pool->try_acquire(); !each.empty() && taken.size() < 1000;
+           each = pool->try_acquire())
+        taken.push_back(std::move(each));
+      refused = !co_await out.write(std::string_view("page"));
+      taken.clear();
+      throw std::runtime_error("no buffer");
+    }
+    (void)co_await out.write(std::string_view("twelve bytes"));
+  }
+  void failure_response(const http::request_head&, const std::exception*,
+                        http2::response& rs) noexcept {
+    rs.status = 500;
+    (void)rs.write("sorry");
+  }
+};
+
+} // namespace
+
+TEST_CASE("h2 streaming: a HEAD declares the length of the page that its handler writes") {
+  stream_fixture<dry_h> f;
+  f.start();
+  peer_stream& head = open(f.st, "HEAD", "/page", 0);
+  REQUIRE(f.until([&] { return head.ended; }));
+  CHECK_EQ(head.length, "12");
+  CHECK_EQ(head.got, "");
+  CHECK(!head.reset);
+}
+
+TEST_CASE("h2 streaming: a throw after a refused buffer gets failure_response's answer whole, and "
+          "no 503 beside it") {
+  stream_fixture<dry_h> f;
+  f.h.pool = &f.resp_pool;
+  f.stream_cfg.latency = milliseconds(1);
+  f.connect();
+  http2::config offers;
+  offers.initial_window_size = 2; // the answer takes three turns
+  f.peer.emplace(*f.client, http2::role::client, offers);
+  f.st.peer = &*f.peer;
+  f.start();
+  peer_stream& s = open(f.st, "GET", "/dry", 0);
+  REQUIRE(f.until([&] { return s.ended; }));
+  CHECK(f.h.refused);
+  CHECK_EQ(s.heads, 1);
+  CHECK_EQ(s.status, 500);
+  CHECK_EQ(s.got, "sorry");
+}
+
 TEST_CASE("h2 streaming: a failure answer takes the buffer the handler's unsent response held "
           "when every other response buffer is in use") {
   stream_fixture<answering_streaming_h> f;
