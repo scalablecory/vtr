@@ -55,6 +55,12 @@ struct level_lab : lab {
   std::uint64_t told(sim::stream&, sim::stream&) { return world.pending_events(); }
 };
 
+// The same, but nothing that was sent is ever seen: to the suite, a flush that waits.
+struct late_lab : lab {
+  using lab::lab;
+  static std::uint64_t told(sim::stream&, sim::stream&) { return 0; }
+};
+
 // What became of one operation: "waits", a count of bytes, "canceled" or what was thrown.
 struct outcome {
   std::string text = "waits";
@@ -123,6 +129,18 @@ TEST_CASE("sim pipe: the levels' contract refuses a list of later cases that is 
   };
   CHECK_EQ(says("more_is_held"), "holds now: take it out of the list of later cases");
   CHECK_EQ(says("more_is_herd"), "names a case that the suite does not have");
+}
+
+TEST_CASE("sim pipe: the levels' contract refuses a flush that is not seen before it returns") {
+  static constexpr io::testing::later_case known[] = {{"flush_is_now", "a step"}};
+  for (const bool listed : {false, true}) {
+    late_lab all({.holds_more = true});
+    const std::span<const io::testing::later_case> later(known, listed ? 1 : 0);
+    const auto result = io::testing::run_write_level_contract(all, later);
+    CHECK_EQ(result.ok(), listed);
+    if (!listed)
+      CHECK_EQ(std::string(result.expr), "the flush left something for a later turn");
+  }
 }
 
 TEST_CASE("sim pipe: bytes written with io::more wait for what redeems them, or for a full pipe") {

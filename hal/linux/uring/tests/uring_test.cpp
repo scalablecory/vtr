@@ -1090,10 +1090,8 @@ struct level_fixture : stream_fixture {
 };
 } // namespace
 
-TEST_CASE("uring: the write levels' contract, but a flush waits for the ring's next poll and "
-          "io::more goes with it") {
-  static constexpr io::testing::later_case later[] = {{"flush_is_now", "0293 step 4"},
-                                                      {"more_is_held", "0293 step 5"}};
+TEST_CASE("uring: the write levels' contract, but io::more goes with the ring's next poll") {
+  static constexpr io::testing::later_case later[] = {{"more_is_held", "0293 step 5"}};
   level_fixture levels;
   const auto result = io::testing::run_write_level_contract(levels, later);
   print(result);

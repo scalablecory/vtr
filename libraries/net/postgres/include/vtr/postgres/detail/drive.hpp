@@ -44,7 +44,10 @@ inline constexpr std::uint32_t rounds_at_once = 256;
 // send_all and read_some are mirrored in libraries/net/memcached/include/vtr/memcached/detail/
 // drive.hpp: change both.
 //
-// Writes all of it, now. False when that was not possible.
+// Writes all of it, which leaves at the end of the loop's turn, with what other connections
+// wrote in it. False when that was not possible, as far as is known by then: over TLS a later
+// read or write tells of a line that broke meanwhile. So who closes the stream first waits for
+// an answer to its last bytes.
 template <io::byte_stream Stream>
 task<bool> send_all(Stream& to, std::span<const std::byte> bytes, io::cancel_token stop) {
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast): a write only reads
@@ -52,7 +55,7 @@ task<bool> send_all(Stream& to, std::span<const std::byte> bytes, io::cancel_tok
   lease.commit(static_cast<std::uint32_t>(bytes.size()));
   bool sent = false;
   try {
-    const auto written = co_await io::write_all(to, std::move(lease), stop, io::flush);
+    const auto written = co_await io::write_all(to, std::move(lease), stop, io::write);
     sent = written.status.has_value();
   } catch (const failure&) { // the connection is gone, which is all there is to know
   }

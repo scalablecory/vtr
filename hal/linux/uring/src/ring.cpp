@@ -579,6 +579,8 @@ io::result<bool> submit_send(ring& r, ring::table_type::slot& s, const send_para
     if (p.shut_on_submit)
       *p.shut_on_submit = true;
   }
+  if (p.o.level() == io::flush)
+    r.flush();
   return false;
 }
 
@@ -683,6 +685,8 @@ io::result<bool> gather_send_ops::submit(ring& r, table_type::slot& s,
     if (p.shut_on_submit)
       *p.shut_on_submit = true;
   }
+  if (p.o.level() == io::flush)
+    r.flush();
   return false;
 }
 

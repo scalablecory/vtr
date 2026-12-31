@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- An answer that closes its connection, and the end of a `client`'s request, go with
+  `io::write` and not `io::flush`: they leave at the turn's end, on io_uring in one system
+  call with what other connections wrote. `flush()` is a flush as before.
 - The server gives all pieces of an answer but the last, and held answers in front of the
   one that no longer fits behind them, to the stream with `io::more`: 16 small answers to
   requests in one write are two TLS records, not three (decision 0293). The README names a

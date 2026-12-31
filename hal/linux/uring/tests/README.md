@@ -5,12 +5,17 @@ rings, so they are registered only where io_uring works (`VTR_URING_RUNS`: not u
 qemu-user).
 
 - `uring_test` (60 cases): the stream, datagram, clock and socket source contracts over
-  loopback; the write levels' contract, less a flush at once and a held `io::more`;
+  loopback; the write levels' contract, less a held `io::more`;
   abandonment; operations in flight growing the table past a chunk, and one that cannot
   get memory failing at once; deferred submissions neither reaped inside `flush` nor
   retried in a spin; cancels sent later when the submission queue is full; shutdown writes
   that need two SQEs, to a reset peer, and abandoned; zero-copy sends, abandoned and
   canceled; a persistent submission error panicking with its message.
+- `uring_levels_test` (4 cases): eight connections that write in one turn share one system
+  call, and with `io::flush` each has its own before the write returns, for plain, owned
+  and gathered writes, with `io::end` and without; a flush takes other connections' writes
+  along; one that the kernel has no room for goes with the next poll; the same on an
+  exchange stream, whose flush of no bytes lets the write before it go.
 - `uring_descriptor_test` (8 cases): a stream closed with operations in flight keeps its
   descriptor until their terminal completions, the next socket never shut down by a stale
   linked shutdown; several receives on one socket each ended by close; at once with none;

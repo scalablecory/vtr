@@ -91,8 +91,9 @@ What each test covers, the evidence behind the README's Verification.
   answer, the handler's writes refused; a body ended whole, then closed, is answered as
   usual; a buffered handler's cut body is answered 400 without the handler. The pulling
   handler's case is `http_pulled_test`'s.
-- `tests/http_levels_test.cpp` (`http_levels_test`, 1 case): which writes of a streamed
-  response wait for more of it, and how `io::write` and `io::flush` reach the stream.
+- `tests/http_levels_test.cpp` (`http_levels_test`, 2 cases): which writes of a streamed
+  response wait for more of it, and how `io::write` and `io::flush` reach the stream; a
+  whole answer goes with `io::write`, one that closes the connection too.
 - `tests/http_bodies_test.cpp` (`http_bodies_test`, 9 cases): bodies and responses past
   one buffer: a 60 KiB Content-Length body (and a request pipelined after it) and a 60 KiB
   chunked one with its trailer to a buffered handler, a 100 KiB buffered response, its

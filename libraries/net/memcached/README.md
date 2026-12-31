@@ -180,7 +180,7 @@ the values found; so a small value that is kept keeps 16 KiB.
 - `memcached_cache_test` (26 cases): the calls, who may fill, and what ends the program.
 - `memcached_orders_test` (2 cases): every order in which programs ask, read, change,
   remove and fill, with the server standing still for each stretch of it.
-- `memcached_trouble_test` (30 cases): a server that is away, silent, slow, full, started
+- `memcached_trouble_test` (31 cases): a server that is away, silent, slow, full, started
   again or no memcached; late answers, and callers that leave.
 - `memcached_line_test` (8 cases): when a connection is given up, also by a program that
   computed for seconds.

@@ -224,6 +224,7 @@ task<void> borrowed_gather(fixture& f, bool chunked, std::string* wire,
   REQUIRE(co_await c.write_borrowed(std::as_bytes(std::span(big))));
   *writes = cs.write_modes(); // before finish
   REQUIRE(co_await c.finish());
+  CHECK_EQ(cs.write_modes().flush, 0u); // a request's end leaves with its turn
   const std::string head = chunked
                                ? "PUT /g HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chunked\r\n\r\n"
                                : "PUT /g HTTP/1.1\r\nHost: h\r\nContent-Length: 9003\r\n\r\n";

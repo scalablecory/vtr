@@ -475,10 +475,12 @@ breaks a registered connection off when it is closed before the other end has cl
 so the engine keeps it for up to `close_wait`. The [README](README.md#closing) has the
 whole of it.
 
-A write goes to Windows when the loop next polls the engine, whatever it says of its bytes
-([more, write or
-flush](../../../libraries/io/async-io/USAGE.md#say-whether-more-is-coming)): an
-`io::flush` has not left yet when a computation follows it at once.
+A write goes to Windows when the loop next polls the engine, one call for all that the
+stream wrote until then. With `io::flush` ([more, write or
+flush](../../../libraries/io/async-io/USAGE.md#say-whether-more-is-coming)) it goes before
+the call returns, so it leaves although a long computation follows at once. But a stream
+has only `stream_options::sends` sends under way, two unless you say more: a flush behind
+those goes when one of them ends.
 
 ## When it goes wrong
 
