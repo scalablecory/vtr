@@ -152,13 +152,16 @@ struct threads_fixture : bus_fixture<24, 40> {
 
     [[nodiscard]] vtr::time::instant now() const noexcept { return bell::now(); }
     void wait(vtr::time::instant deadline) noexcept { sleep.wait(deadline); }
-    // It computes for a while before it looks at a lane that was given, or is asked for.
+    // It computes for a while before it looks at a lane that was given, is asked for, or has
+    // frames of its own to release.
     bool poll() noexcept {
       const hv::lane_state seen = lane().state();
       if (seen == hv::lane_state::open)
         compute(takes_after);
       if (seen == hv::lane_state::ending)
         compute(leaves_after);
+      if (seen == hv::lane_state::returned)
+        compute(releases_after);
       return false;
     }
     hv::netvsc_further& lane() const noexcept { return world->further[number - 1]; }
@@ -174,7 +177,8 @@ struct threads_fixture : bus_fixture<24, 40> {
     vtr::exec::executor ex{vtr::time::clock_ref(*this)};
     echo_app app;
     // In microseconds.
-    std::atomic<std::uint32_t> joins_after = 0, takes_after = 0, leaves_after = 0;
+    std::atomic<std::uint32_t> joins_after = 0, takes_after = 0, leaves_after = 0,
+                               releases_after = 0;
     std::atomic<std::uint32_t> taken = 0; // lanes that it attached
     std::atomic<bool> leaves = false;
     std::thread thread;

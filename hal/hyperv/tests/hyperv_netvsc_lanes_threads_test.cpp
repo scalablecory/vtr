@@ -202,6 +202,8 @@ TEST_CASE("threads: cores release the frames of one life while the next one star
   for (std::uint32_t round = 0; round < rounds; ++round) {
     threads_fixture world;
     world.drain_timeout = vtr::time::milliseconds(1);
+    for (auto& core : world.cores)
+      core.releases_after = round * 25;
     world.begin_cores();
     world.play(frames_left(world, round % 2 != 0));
   }
