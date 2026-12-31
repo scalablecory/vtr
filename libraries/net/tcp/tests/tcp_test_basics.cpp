@@ -246,6 +246,42 @@ TEST_CASE("tcp: a lost segment is recovered by fast retransmit") {
   CHECK(h.c[1].stats().out_of_order > 0u);
 }
 
+TEST_CASE("tcp: a retransmission takes no bytes with it that were never sent") {
+  // A full segment and the short last one are lost, and Nagle's algorithm holds 200 bytes
+  // behind them. Resent with the short one they would draw an acknowledgment past SND.MAX,
+  // which is refused (RFC 9293 3.10.7.4), and both ends would answer each other until the
+  // retransmission timeout.
+  for (const bool selective : {false, true}) {
+    tcp::config cfg = test_config();
+#if VTR_TCP_SACK
+    cfg.sack = selective;
+#else
+    (void)selective;
+#endif
+    harness h(cfg, cfg);
+    h.connect();
+    h.w.drop_set = {1, 5};
+    const auto d = pattern(4500, 11);
+    const std::span all(d);
+    REQUIRE(h.c[0].write(all.first(4000)) == 4000u);
+    h.flush(0);
+    REQUIRE(h.c[0].write(all.subspan(4000, 300)) == 300u);
+    h.c[0].push();
+    h.flush(0);
+    REQUIRE(h.c[0].write(all.subspan(4300)) == 200u);
+    h.flush(0);
+    REQUIRE(h.w.sent_data == 5u); // the 200 are held
+    REQUIRE(h.run_until([&] { return h.c[0].unsent_or_unacked() == 0; }));
+    CHECK_EQ(h.w.dropped, 2u);
+    CHECK_EQ(h.c[0].stats().fast_retransmits, 1u);
+    CHECK_EQ(h.c[0].stats().challenge_acks, 0u);
+    CHECK_EQ(h.c[0].stats().timeouts, 0u);
+    std::vector<std::byte> g(d.size());
+    REQUIRE(h.c[1].read(g) == d.size());
+    CHECK(g == d);
+  }
+}
+
 TEST_CASE("tcp: random loss and reordering still deliver every byte in order") {
   // Even seeds with timestamps: PAWS must not take reordered segments (each carries a
   // TSval no older than the ones the receiver has acknowledged past) for old duplicates.
@@ -366,6 +402,39 @@ TEST_CASE("tcp: a lost probe is sent again at the next persist expiry") {
   CHECK(p2.seg.sequence == p1.seg.sequence);
   CHECK_EQ(p2.payload_length, 1u);
   CHECK_EQ(h.c[0].stats().timeouts, 0u);
+}
+
+TEST_CASE("tcp: a window probe that never leaves is not counted against the peer") {
+  // 20 expiries, more than max_retransmissions: with no frame to send from nobody asks for
+  // output, or the device refuses what it gives.
+  for (const bool refused : {false, true})
+    for (const bool fin : {false, true}) {
+      harness h(8192, 2000);
+      close_window(h);
+      if (fin) { // the FIN alone is left, and goes as the probe
+        while (h.c[0].unsent_or_unacked() > 0)
+          peer_ack(h, next_probe(h).seg.sequence + 1, 0);
+        h.c[0].shutdown_write();
+        REQUIRE(!h.c[0].next_output(h.now).has_value());
+      }
+      for (int i = 0; i < 20; ++i) {
+        h.now = h.c[0].next_deadline();
+        REQUIRE(h.now != instant::max());
+        h.c[0].on_timer(h.now);
+        if (refused) {
+          const auto probe = h.c[0].next_output(h.now);
+          REQUIRE(probe.has_value());
+          h.c[0].not_sent(*probe);
+        }
+      }
+      CHECK_EQ(h.c[0].probes_unanswered(), 0u);
+      REQUIRE(!h.c[0].error().has_value());
+      // The device takes frames again: the probe goes at once, and counts.
+      const auto probe = h.c[0].next_output(h.now);
+      REQUIRE(probe.has_value());
+      CHECK_EQ(probe->payload_length, fin ? 0u : 1u);
+      CHECK_EQ(h.c[0].probes_unanswered(), 1u);
+    }
 }
 
 TEST_CASE("tcp: a window closed under data in flight goes to the persist timer") {

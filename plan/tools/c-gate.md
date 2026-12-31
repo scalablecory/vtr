@@ -15,6 +15,10 @@
   followed it. The http2 gate said 10 min 01 s and took 20 min 21 s. (Phase 11 review
   fixes, 2026-12-26.)
 
+- [ ] **C83.** `check.py gate --only release,lint` runs the release step first (50 s for 14
+  components), and goes on after a failed step: the lint's nine minutes stopped at a fault
+  of main's, and the release step's own finding came later. (Write levels 1 and 2
+  self-review, 2026-12-31.)
 - [ ] **C22.** `check.py gate A,B,C` runs tidy once over the named components' units: six
   gates in a row tidied the same translation units about ten times over (over 15 min).
   (12g async log, 2026-12-24.)
