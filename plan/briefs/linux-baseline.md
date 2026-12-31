@@ -153,6 +153,13 @@ send its message, and `--servers vtr,tokio` compares two meanwhile.
   same question for a shop that has other settings by then, a minute for each. One that
   fails there has this reason on the page, in place of numbers, and the others are
   measured.
+- **The check's table** (`check-.../page.txt`) has four words. `ok`: it works. `1 of 3`:
+  the server is full with the first of its three shares, which is a result. `open`: its
+  share moves too much by itself for 20 seconds to tell, hit or miss; the page has the
+  command that asks that cell again, in another folder. A number alone, as `2)`: a fault,
+  with its reason below. Only a fault, a cell that was never tried or more than 5 open
+  shares end the command. The page always says how far each server's share moved: send it
+  when one moves much more than the others.
 - **vtr by HTTP/3** has limits still. They stand on the page and in the check's table as
   what cannot be asked, and end no step.
 

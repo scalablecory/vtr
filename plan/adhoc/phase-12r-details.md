@@ -794,6 +794,16 @@ also spoils the numbers.
 
 - Hyper-V's machine runs on processors that Hyper-V chooses: `tools/hyperv/` cannot bind
   it. Its times are not comparable with the programs' until it can.
+- At one rate a request costs that machine 1.5 to 1.7 times as much in some seconds as in
+  others, by its own count, and it answers less then. In the row `shares` of 2026-12-30
+  (2266ec166, `cached-queries`, the databases in `vtr-databases`) 18 % of 105 pairs of
+  neighboring looks at one rate were over 1.35 times apart. The same afternoon, by `json`,
+  without that second machine and at an earlier commit, none of 25 were. Not explained:
+  the second machine, the other thread of a core, the scenario or the commit can be it.
+  `suite_check.py` calls such cells `open`.
+- Its shares of four processors by HTTP/3 were not found, since the load tool had two
+  threads and was full. It has a third one when the databases have their own machine;
+  that has not run on Hyper-V yet.
 - That machine ends early only by a line on its console: one that hangs stays for the 30
   minutes that it was started for.
 - `conformance.py` with a server on Windows leaves some 7,800 connections in `TIME_WAIT`
