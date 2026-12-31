@@ -320,7 +320,8 @@ private:
 
   static words words_of(std::span<const std::byte> bytes) {
     words out(bytes.size() / 4);
-    std::memcpy(out.data(), bytes.data(), out.size() * 4);
+    for (std::size_t i = 0; i < out.size(); ++i) // none of a packet without a descriptor
+      out[i] = vtr::load_le32(bytes, 4 * i);
     return out;
   }
   static void write_head(std::span<std::byte> out, const std::array<std::uint32_t, 7>& head) {
