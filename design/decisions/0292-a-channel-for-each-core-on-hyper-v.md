@@ -224,7 +224,8 @@ largest packets")
   lock. It takes a frame with "more may come", and has one call that signals the host.
   `flush` calls it at once; else the core does at the end of its pass, or after a bounded
   number. Until that is there a lane signals as today. What crosses to another lane
-  (item 6) carries the level with it.
+  (item 6) carries the level with it. Not built, and not planned: the count that was to
+  come first says that it saves little (step 8, "What stops the machine").
 
 ## Alternatives
 
@@ -272,7 +273,9 @@ here tests any of it but the interrupts (`hyperv_vmbus_smp_demo`).
 | 5. The driver with N lanes on that host | the packet contract on a further lane; each row of the waits; random machines with "no memory back while the host may write" | | |
 | 6. SynIC on each core, `core_card` with lanes, fewer channels than cores; ports for what a core opens, which have their first user here | `with_cores`, 2, 3, 4 and 8 cores and 1 to 8 channels, no more than cores: every frame once and in order; the adapter taken away; ThreadSanitizer on the hand-over | the ferry on 4 and 8 | the counts below |
 | 7. A faster way for item 9 | | | falls away: the host spreads UDP by its ports |
-| 8. The signal once a pass, with the flush levels | signals counted in the model | exits for each packet | P50 of one connection not above today's |
+| 8. The signal once a pass, with the flush levels | | hypercalls for each frame: done | falls away: there is little to join ("Evidence", "What stops the machine") |
+| 9. Proposed: a lane's ring lets the host interrupt again only before its core sleeps, and not each time that the ring is empty | interrupts counted in the model, for a core awake, asleep and falling asleep; planted: no second look after it | intercepts from outside for a frame | they fall by what is above the sleeps, and P50 of one connection is not above today's |
+| 10. Proposed: the end of an interrupt without an intercept (EOI assist) | an interrupt that ends with the bit set, without it, and one inside another | register writes for a frame | they fall towards 0 |
 
 **The number that decides** (step 6, at 2, 4 and 8 processors, for `cached-queries`, `me`
 and `browse`, by all five ways, 512 connections): busy time of the fullest core over the
@@ -442,6 +445,87 @@ and first ports, 128 connections on 8 cores: the fullest had more than 1.25 of t
 over 40,000: 1.06 at worst, 1.19 when one port in 20 is taken by others, and 1.03 on 4
 cores. That this was the cause of the 1.47 is suspected: it is seldom, and nobody noted
 the ports or the connections of each core in that run.
+
+**A quiet run with the repaired key** (2026-12-31, commit 8dd3778b0, the same host, 35
+rows, 128 connections whose ports were in a row; each figure once, for a second). At 75 %
+of 8 processors the load tool was full.
+
+| | 4 processors at 25, 50, 75 % | 8 processors at 25, 50 % |
+|---|---|---|
+| The fullest core, by connections: HTTPS | 1.02, 1.02, 1.02 | 1.07, 1.02 |
+| h2c | 1.02, 1.05, 1.05 | 1.07, 1.07 |
+| The same by time: HTTPS | 1.12, 1.13, 1.07 | 1.18, 1.12 |
+| h2c | 1.06, 1.09, 1.04 | 1.09, 1.09 |
+| us a request: HTTPS | 18.2, 17.5, 17.4 | 19.0, 20.3 |
+| h2c | 16.1, 15.7, 15.1 | 17.8, 18.6 |
+
+So TCP is even. No frame went from one core to another.
+
+*The dearer request is no more work of ours.* At 50 % a request on 8 processors had 0.90
+times the passes of one on 4, 0.86 to 0.88 of the sleeps, 0.91 to 0.92 of the interrupts
+and as many frames, and took 1.16 (HTTPS) and 1.18 times (h2c) as long. At 25 % the counts
+are within 5 % and the time is 1.04 and 1.11 times. What stops the machine does not grow
+either (below). So the same work takes longer. With answers of 500 rows, on a computer in
+use, the counts were 0.78 to 1.21 times as many and the time 1.06 to 1.39 times.
+
+**What stops the machine** (2026-12-31, the same commit and calls, on a computer in use:
+the counts are to be used, the times less so). The hypervisor counts for each virtual
+processor what it had to do for it, and what one took. Its counter's unit is a nanosecond:
+number times cost gives the time that it says it was busy. For one frame sent, which is
+one request here, on 4 processors by HTTPS:
+
+| | busy for 10-25 % | 40-55 % | 55-70 % | ns for one |
+|---|---|---|---|---|
+| `hlt`, a core that sleeps | 0.73 | 0.29 | 0.09 | 3,508 to 4,126 |
+| Register writes, all but 0.01 of them ends of interrupts | 1.05 | 0.70 | 0.37 | 590 to 622 |
+| Signals to the host, a hypercall | 0.78 | 0.47 | 0.19 | 1,465 to 1,717 |
+| Interrupts from outside while the machine runs | 0.38 | 0.51 | 0.40 | 1,170 to 1,403 |
+| All: no CPUID, no port, no page fault | 2.95 | 1.96 | 1.04 | 1,412 to 1,615 |
+
+By h2c the signals are 0.53, 0.30 and 0.17. On 8 processors by HTTPS all are 2.90 at 10-25
+%, 2.00 at 25-40 and 1.27 at 40-55, of the same four kinds.
+
+- *Signals told together (step 8) would save next to nothing.* At a quiet load each answer
+  is a pass of its own, with 1.7 to 2.3 passes for a request. At a busy one the host is
+  awake and has not read the frame before, so nobody signals. Nor does an answer of many
+  frames open the step again: with 500 rows it is 12 frames by HTTPS, and they take 2.1
+  signals at 10-25 %, 1.5 at 40-55 and 0.8 at 70-85, on 4 processors. One for each answer
+  would save 1.8 us of a request's 138. What would open it: a burst whose frames each
+  signal. An answer of 200 KiB was not tried.
+- *The timer is written for one small answer in a hundred.* It is in direct mode where the
+  host offers that, and is armed only for a deadline that is nearer. An answer of 12
+  frames has one register write that is no end of an interrupt, and at 10-25 % half an
+  interrupt that is not the bus's. That this is the timer is suspected, and for which
+  deadline is not known.
+- *Some interrupts come to a core that is awake:* those above its sleeps, 0.31 for a
+  request at 25 %, 0.40 at 50 % and 0.34 at 75 %, by the machine's own count. The reader
+  of a ring lets the host interrupt again each time that it finds the ring empty
+  (`ring_reader::refill`), also when its core goes on and will look again. Each ends with
+  a register write, and is suspected to be one of the interrupts from outside, by which
+  the hypervisor stops a processor that runs. Of those 0.08, 0.11 and 0.12 are left over
+  on 4 processors in the three columns above, and 0.13 to 0.22 on 8: the host's own.
+
+| What could go | us a request at 25, 50 and 75 % | Where Hyper-V allows it |
+|---|---|---|
+| Interrupts to a core that is awake (step 9) | 0.55, 0.74 and 0.70 at most | the ring's own mask; no document of Microsoft's on the rings was found |
+| The end of the interrupts that are left (step 10) | 0.43, 0.18 and 0.05 | TLFS, "Virtual Interrupt Controller", "EOI Assist": no intercept when no lower interrupt waits |
+| The same by auto-EOI | the same, not both | "Inter-Partition Communication", "SINTx Registers"; "Implementation Recommendations", bit 9, may advise against it |
+| The timer | 0.01 | "Timers", "Direct Synthetic Timers": in use |
+| Signals (step 8) | little | |
+| Sleeps | 2.5, 1.2 and 0.3 | none: `HV_X64_MSR_GUEST_IDLE` is an intercept too, and a core that looks on for a while burns a processor |
+
+These are the machine's counts times the hypervisor's cost, on 4 processors by HTTPS,
+beside 19.2, 18.5 and 17.7 us that a request took in that run. What an intercept costs the
+machine's caches is not in them. The machine counts the end of the interrupt that wakes a
+core as sleep, so most of step 10's saving shows in Hyper-V's count of the processor and
+not in ours.
+
+*A sleep also moves the processor.* Hyper-V put a virtual processor on another one of the
+computer 1.43 times for a request at 10-25 %, 0.59 at 40-55 % and 0.18 at 55-70 %, on 4;
+1.42 at 10-25 % and 0.24 at 40-55 % on 8. So a core that is as busy moves no more often on
+8. Each move leaves the first and second cache behind, and the third when it is to the
+other half. Where it moved to is not counted, so this can still be a part of the dearer
+request.
 
 **Bytes of images** (`footprint.py diff` against ba95f63fc215, 2026-12-31, `.text`):
 `hello_web_hyperv` and `hello_web` on `kvm-x86_64`, `hello_web` on `kvm-x86_64-1core`:

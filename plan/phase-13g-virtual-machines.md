@@ -160,15 +160,15 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
     - [x] HTTP/3 is within the goal on 8 processors with 1,024 connections: the fullest
           core 1.22, 1.17 and 1.18 of the mean (2026-12-31). With 128 it was 1.46, 1.28
           and 1.26, and chance alone gives 1.37 on average there.
-    - [ ] TCP is over the goal in one run of two: by h2c with 128 connections on 8
-          processors 1.47 at 50 % and 1.34 at 75 %, before that 1.08 and 1.13. The key of
-          the start and ports in a row are suspected (0292, "Evidence"). To tell: a run
-          with the repaired key.
+    - [x] TCP is within the goal with the repaired key (2026-12-31): by HTTPS and h2c with
+          128 connections the fullest core has 1.02 to 1.07 of the mean by connections, on
+          4 and on 8, and 1.04 to 1.18 by time. Before that it was 1.47 at 50 % in one run
+          of two. The key was suspected; no run has shown that it was the cause.
       - [x] A drawn key spreads ports in a row evenly from any port on (2026-12-31): of
             128 connections the fullest of 8 cores has 1.06 of the mean at worst.
       - [x] A result has how many connections each core had at the run's second look, what
             it did between the two looks, and the run's first and last port
-            (2026-12-31). Not yet run on Hyper-V.
+            (2026-12-31), on Hyper-V too.
       - [x] By HTTP/1.1, HTTPS too, the shop ends no connection for the number of its
             requests (2026-12-31; it was after 1,000, and the client's next port need not be
             in a row). 100,000 requests on one connection: the server's memory stays the
@@ -178,8 +178,10 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
     - [ ] A request takes 18 to 23 % more processor time on 8 processors than on 4, at 50
           %, by h2c and HTTPS. It is not the lock around the rows of `cached-queries`:
           `json` by HTTPS becomes dearer by as much. Nor is it the computer's clock: 4.39
-          and 4.37 GHz (0292, "Evidence"). To tell: what the machine does for a request on
-          4 and on 8, counted by itself.
+          and 4.37 GHz. Nor is it more work: passes, sleeps, interrupts, frames, signals
+          and all that stops the machine are as many for a request on 8 as on 4, or fewer
+          (0292, "Evidence"). Left: the halves of the processor, two of the machine's
+          processors on one core, or lines of memory that all our cores write.
     - [x] The suite's page has how evenly a machine's cores computed, with the range by
           chance for HTTP/3, and a trial may ask for other connections, rows or `json`
           (2026-12-31).
@@ -201,7 +203,19 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
           "returned" and a new start, `join` and a start that waits.
     - [x] The first core's loop goes on asking `ex.has_ready()` before it sleeps: what a
           poll of the adapter wakes is ready then. A line at that place says so.
-  - [ ] Step 8: the signal once a pass, with decision 0293's levels.
+  - [ ] Step 8, the signal once a pass with decision 0293's levels, is not built: its gate
+        failed (2026-12-31). A frame takes 0.78 signals at a quiet load, each from a pass
+        of its own, and 0.19 at a busy one (0292, "What stops the machine"). An answer of
+        12 frames takes 2.1 and 0.8. A burst whose frames each signal would open it again.
+        For the lead to close.
+  - [ ] An answer of 12 frames by HTTPS writes a register once more than it ends
+        interrupts, and gets half an interrupt that is not the bus's; an answer of one
+        frame does neither. The timer is suspected. For which deadline?
+  - [ ] Proposed, step 9: the host interrupts a core only when it is about to sleep. At
+        most 0.55 us of a request's 19.2 at 25 %, 0.74 of 18.5 at 50 % and 0.70 of 17.7 at
+        75 %.
+  - [ ] Proposed, step 10: an interrupt ends without an intercept (EOI assist). 0.43, 0.18
+        and 0.05 us beside step 9, so not worth its code once step 9 is there.
 
 ### On the owner's Windows machine (from phase 15)
 
