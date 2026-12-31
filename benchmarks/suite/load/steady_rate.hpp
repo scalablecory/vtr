@@ -42,7 +42,8 @@ inline constexpr std::size_t longer_looks = 5;
   return one.rate >= 0.6 * rate && one.rate <= 1.4 * rate;
 }
 
-// How far the share of the runs may be from the one that the rate was found for.
+// How far the share of the runs may be from the one that the rate was found for. ../share_cell.py
+// has this and seconds_for() too: change both.
 [[nodiscard]] constexpr double share_may_move(double wanted) noexcept {
   return std::clamp(0.1 * wanted, 0.01, 0.05);
 }
