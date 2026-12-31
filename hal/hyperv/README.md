@@ -1,6 +1,6 @@
 # hyperv
 
-Status: experimental (0.1.0). Decisions 0200 to 0203, 0209, 0265 and 0269.
+Status: experimental (0.1.0). Decisions 0200 to 0203, 0209, 0265, 0269 and 0292.
 
 Names: target `vtr::hyperv`, include `<vtr/hyperv/...>`, namespace `vtr::hyperv`.
 
@@ -54,6 +54,10 @@ And for who makes a machine or a driver from parts:
 - `vtr/hyperv/netvsc.hpp`: `netvsc`, a network adapter as an `io::packet_device`: `start`,
   `stop`, `receive`, `try_transmit`, `poll`, `link_up`, `stats`; `netvsc_slots`, how many
   frames it keeps track of, and `netvsc_slots::most`, as many as its memory can need.
+- `vtr/hyperv/netvsc_lanes.hpp`: `netvsc_lanes`, that adapter with a channel for each
+  core: `start`, `stop` and `poll` on the first, `lane_of`, `waits_for`;
+  `vtr/hyperv/netvsc_further.hpp`: `netvsc_further`, another core's side of it, an
+  `io::packet_device` too: `join` or `stay_out`, `poll`, `idle`.
 - `vtr/hyperv/storvsc.hpp`: `storvsc`, a SCSI controller: `start`, `stop`, `find_disks`,
   `poll`, `stats`; `storvsc_disk`, a disk behind it as an `io::block_device`: `open`,
   `read_blocks`, `write_blocks`, `flush`, `changed`, `last_failure`.
@@ -75,7 +79,7 @@ attached to `vmbus_interrupts` (`hyperv_vmbus_demo.cpp`), also on another core t
 bus's (`hyperv_vmbus_smp_demo.cpp`). `find_disks` lists the units of a target; other
 guests look at targets 0 and 1.
 
-Untrusted input: the host's message slots and reference TSC page, fuzzed by `hyperv_host_fuzz`; its VMBus messages and rings, by `hyperv_vmbus_fuzz`; its NVSP and RNDIS messages, by `hyperv_netvsc_fuzz`; its storage packets, SCSI results and disks' answers, by `hyperv_storvsc_fuzz`; its time messages, by `hyperv_time_sync_fuzz`; its shutdown messages, by `hyperv_shutdown_fuzz`
+Untrusted input: the host's message slots and reference TSC page, fuzzed by `hyperv_host_fuzz`; its VMBus messages and rings, by `hyperv_vmbus_fuzz`; its NVSP and RNDIS messages, by `hyperv_netvsc_fuzz`, and on several channels, by `hyperv_lanes_fuzz`; its storage packets, SCSI results and disks' answers, by `hyperv_storvsc_fuzz`; its time messages, by `hyperv_time_sync_fuzz`; its shutdown messages, by `hyperv_shutdown_fuzz`
 Footprint gate: `hyperv_footprint`
 
 Compliance matrices (`research/protocols/compliance/`): `ms-rndis.md`.
@@ -116,7 +120,8 @@ Compliance matrices (`research/protocols/compliance/`): `ms-rndis.md`.
 - `include/vtr/hyperv/vmbus_channel.hpp`, `src/vmbus_channel.cpp`: an open channel, and a
   core's channel interrupts.
 - `include/vtr/hyperv/vmbus.hpp`: the bus; `src/vmbus.cpp`, what callers ask of it;
-  `src/vmbus_poll.cpp`, its exchange with the host.
+  `src/vmbus_poll.cpp`, its exchange with the host; `src/vmbus_further.cpp`, what a driver
+  with several channels asks besides.
 - `include/vtr/hyperv/detail/condition_wait.hpp`: waits for a condition that a poll makes
   true.
 - `include/vtr/hyperv/detail/slot_table.hpp`: the bus's slots, and the pages of more.
@@ -124,11 +129,20 @@ Compliance matrices (`research/protocols/compliance/`): `ms-rndis.md`.
   messages, NVSP and RNDIS: writers, and parsers of the host's.
 - `include/vtr/hyperv/netvsc_error.hpp`: the adapter's error codes, in a domain of their
   own, so that an image without it does not link their texts.
-- `include/vtr/hyperv/netvsc.hpp`: the adapter; `src/netvsc.cpp`, its start and stop;
-  `src/netvsc_data.cpp`, its own messages and the host's control messages.
+- `include/vtr/hyperv/netvsc.hpp`: the adapter;
+  `include/vtr/hyperv/detail/netvsc_life.hpp`, its start and stop; `src/netvsc.cpp`, the
+  single questions of a start and what a stop says; `src/netvsc_data.cpp`, its own
+  messages and the host's control messages.
 - `include/vtr/hyperv/netvsc_lane.hpp`: `netvsc_lane`, the frames both ways over one
   channel, which an adapter is built on;
-  `include/vtr/hyperv/detail/netvsc_lane_impl.hpp`, its bodies.
+  `include/vtr/hyperv/detail/netvsc_lane_impl.hpp`, its bodies, and
+  `include/vtr/hyperv/detail/netvsc_records.hpp`, where its records lie.
+- `include/vtr/hyperv/netvsc_lanes.hpp`, `src/netvsc_lanes.cpp`: the adapter with a
+  channel for each core, the first core's side: asking for the channels, opening them,
+  giving them away and getting them back; `include/vtr/hyperv/netvsc_further.hpp`,
+  `src/netvsc_further.cpp`: the side of each other core.
+- `include/vtr/hyperv/netvsc_spread.hpp`, `src/netvsc_spread.cpp`: the messages by which a
+  host gives channels and spreads frames over them.
 - `include/vtr/hyperv/storvsc_message.hpp`, `src/storvsc_message.cpp`: the SCSI
   controller's packets, the SCSI commands a disk needs, and what their results mean.
 - `include/vtr/hyperv/storvsc_error.hpp`: the controller's error codes, a domain too.
@@ -148,7 +162,8 @@ Compliance matrices (`research/protocols/compliance/`): `ms-rndis.md`.
 - `include/vtr/hyperv/testing/vmbus_host.hpp`: the simulated VMBus host;
   `tests/vmbus_fixture.hpp`, a guest on it.
 - `include/vtr/hyperv/testing/netvsp_model.hpp`: a virtual switch port on that host, with
-  one channel or several; `tests/netvsc_fixture.hpp`, the adapter on it, and
+  one channel or several; `tests/netvsc_fixture.hpp`, the adapter on it,
+  `tests/lanes_fixture.hpp`, the one with a channel for each core, and
   `tests/hand_guest.hpp`, a guest by hand on several channels.
 - `include/vtr/hyperv/testing/switch_spread.hpp`: how that port spreads frames over its
   channels.
@@ -163,8 +178,9 @@ Compliance matrices (`research/protocols/compliance/`): `ms-rndis.md`.
   `include/vtr/hyperv/testing/detail/storvsp_model_impl.hpp`: the longer bodies of
   the simulated host, the port and the controller.
 - `tests/mutations.json`, `tests/vmbus_mutations.json`, `tests/netvsc_mutations.json`,
-  `tests/netvsp_mutations.json`, `tests/storvsc_mutations.json`,
-  `tests/time_sync_mutations.json`: the mutations the tests kill.
+  `tests/netvsp_mutations.json`, `tests/lanes_mutations.json`,
+  `tests/storvsc_mutations.json`, `tests/time_sync_mutations.json`: the mutations the
+  tests kill.
 
 ## Ownership, cancellation, allocation
 A `guest` is made before its devices and destroyed after them; a device that is left
@@ -225,6 +241,17 @@ to the caller's lease: its header is copied out and checked first, so what the h
 to the shared buffer later changes a frame's bytes at most, never where they are read
 from. A pending `receive` can be canceled or destroyed at any moment. It lives on one
 core, the channel's, and the loop polls it after the bus and the interrupts.
+
+**`netvsc_lanes`** lives on the first core with the bus, and owns what a `netvsc` does.
+The memory of its further channels comes from the caller's `pages`, on that core, and is
+released there. Each `netvsc_further` belongs to another core, which alone sends and
+receives on it, and releases the frames that it was given. `stop` waits, without a limit,
+until each core has let go of its channel. A core goes on polling its lane until `idle()`,
+and the first core the adapter: that is after `stop` when the host still has a frame. What
+a host keeps of a further channel is the bus's, and `stop` returns all the same; until it
+lets go the adapter starts with one channel. A `stop` that was canceled before every core
+let go is called again. No lane or adapter is destroyed while a core uses it: that panics.
+Nor is a `netvsc_further` before it is `idle()`, though the adapter may go before that.
 
 **`storvsc`** owns a request's lease from the call until the host completes the request or
 has closed the channel. After a timeout, a rescind or a corrupt ring, the caller is told
@@ -298,6 +325,14 @@ not lose it.
   free slot, a cancellation, and a frame longer than the lease. Its conversion boundaries
   are where it calls the channel from `poll` and `try_transmit`, which remember a throw
   for the next call, and the close in `stop`, which goes on to the next piece of memory.
+- `netvsc_lanes`: as `netvsc`, and `start` throws `io_failure` (`host_timeout`) for a
+  question about the further channels that is not answered; the next start on that offer
+  does not ask. What ends one channel ends the adapter: that core's calls and the
+  first core's throw it, and those of the others `state_conflict` (`closed`) once `stop`
+  asks for their channels. Values: a refusal of
+  channels, of one channel or of the table, and no memory for a further channel: the
+  adapter runs with what it has (`further_channels`, `spreads`). `netvsc_further::poll`
+  remembers a throw of its channel, as `netvsc::poll` does.
 - `storvsc` and `storvsc_disk`: `start`, `stop`, `find_disks` and `open` throw what
   `storvsc.hpp` says at each, a `storvsc_error` when the controller's side of the host is
   at fault. A disk's requests throw as every `io::block_device`'s do: `io_failure` with
@@ -351,7 +386,9 @@ poll and 64 messages to a range. Each answer has
 said nothing for 5 s (`keepalive_idle`) is sent a keepalive, and given up after as long
 again; each may take a quarter more. One timer counts that, and wakes an idle core every
 1.25 s. `start` and `stop` are coroutines over those of `vmbus`; `receive` and
-`try_transmit` have no frame and allocate nothing.
+`try_transmit` have no frame and allocate nothing. With several channels: as many as there
+are cores, and a table of up to 128 entries. The host has 1 s (`offers_timeout`) to offer
+those it promised, and 11 s to close them, all together.
 
 StorVSC: 64 requests in flight for all disks of a controller, fewer if the ring is short
 (`geometry().queue_depth`); 256 KiB to a request, or the host's limit; blocks of 512 bytes
@@ -395,6 +432,9 @@ frame. `read_blocks`, `write_blocks` and `flush` have no frame and allocate noth
   pages: a `page` that is not at the start of one panics.
 - **A `netvsc` destroyed without `stop()` loses memory.** The leases of frames being sent
   are dropped, not released, as the host may still read them.
+- **A core that computes holds up the end of an adapter with several channels.** It has
+  its channel's rings until it polls again, so `netvsc_lanes::stop` waits for it, and
+  there is no network on any core meanwhile. `waits_for()` names it.
 - **Frames nobody receives hold the host's buffers.** A device that is polled but not read
   keeps up to its slots, then drops what comes.
 - **A write that failed may have been carried out,** in whole, in part or not at all, and

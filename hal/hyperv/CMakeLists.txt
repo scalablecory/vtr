@@ -6,7 +6,8 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 # 0201), whose objects an image links only if it names them. x86-64 only.
 set(hyperv_deps core allocators buffer time coro executor async-io x86_64)
 set(hyperv_vmbus src/vmbus.cpp src/vmbus_channel.cpp src/vmbus_message.cpp src/vmbus_poll.cpp
-  src/vmbus_ring.cpp src/netvsc.cpp src/netvsc_data.cpp src/netvsc_message.cpp
+  src/vmbus_ring.cpp src/vmbus_further.cpp src/netvsc.cpp src/netvsc_data.cpp
+  src/netvsc_message.cpp src/netvsc_further.cpp src/netvsc_lanes.cpp src/netvsc_spread.cpp
   src/storvsc.cpp src/storvsc_data.cpp src/storvsc_message.cpp src/time_sync.cpp
   src/guest.cpp src/guest_clock.cpp src/guest_storage.cpp src/kept_adapter.cpp src/shutdown.cpp)
 if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
@@ -40,6 +41,13 @@ elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
   vtr_test(NAME hyperv_switch_spread_test SOURCES tests/hyperv_switch_spread_test.cpp DEPS hyperv)
   vtr_test(NAME hyperv_netvsp_channels_test SOURCES tests/hyperv_netvsp_channels_test.cpp
            DEPS hyperv)
+  # The network driver with several channels, on that switch port.
+  vtr_test(NAME hyperv_netvsc_lanes_test SOURCES tests/hyperv_netvsc_lanes_test.cpp
+           DEPS hyperv pools)
+  vtr_test(NAME hyperv_netvsc_lanes_end_test SOURCES tests/hyperv_netvsc_lanes_end_test.cpp
+           DEPS hyperv)
+  vtr_test(NAME hyperv_netvsc_lanes_random_test SOURCES tests/hyperv_netvsc_lanes_random_test.cpp
+           DEPS hyperv)
   # The storage driver on the simulated storage controller (testing/storvsp_model.hpp).
   vtr_test(NAME hyperv_storvsc_message_test SOURCES tests/hyperv_storvsc_message_test.cpp
            DEPS hyperv)
@@ -68,6 +76,8 @@ elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
            CORPUS ${CMAKE_CURRENT_LIST_DIR}/fuzz/vmbus_corpus)
   vtr_fuzz(NAME hyperv_netvsc_fuzz SOURCES fuzz/netvsc_fuzz.cpp DEPS hyperv
            CORPUS ${CMAKE_CURRENT_LIST_DIR}/fuzz/netvsc_corpus)
+  vtr_fuzz(NAME hyperv_lanes_fuzz SOURCES fuzz/lanes_fuzz.cpp DEPS hyperv
+           CORPUS ${CMAKE_CURRENT_LIST_DIR}/fuzz/lanes_corpus)
   vtr_fuzz(NAME hyperv_storvsc_fuzz SOURCES fuzz/storvsc_fuzz.cpp DEPS hyperv
            CORPUS ${CMAKE_CURRENT_LIST_DIR}/fuzz/storvsc_corpus)
   vtr_benchmark(NAME hyperv_bench SOURCES benchmarks/hyperv_bench.cpp DEPS hyperv)

@@ -52,6 +52,39 @@ struct netvsc_transfer {
   std::uint32_t next = 0;        // free slots, and those to be completed: lists
 };
 
+// How many records of each kind a lane keeps, and the memory they take.
+struct netvsc_slots {
+  std::size_t sends = 0;     // frames that can be on their way out
+  std::size_t received = 0;  // frames that can wait for a receive()
+  std::size_t transfers = 0; // packets those are from, and one more
+
+  // As many as the other memory can ever have in it: the smallest packets that fill the ring
+  // out, and a frame in each part of the receive buffer, which hold one of the MTU at least.
+  // Then no frame is lost for want of a slot, unless the host puts several in one part.
+  static constexpr netvsc_slots most(std::size_t out_ring_bytes, std::size_t receive_bytes,
+                                     std::uint16_t mtu = 1500) noexcept {
+    // The count of ranges, and two ranges of a page each: the header's and the frame's.
+    constexpr std::size_t descriptor = 8 + 2 * 16;
+    constexpr std::size_t smallest = packet_bytes(descriptor, sizeof(nvsp_message));
+    const std::size_t parts =
+        receive_bytes / (mtu + rndis_packet_bytes + io::ethernet_header_bytes);
+    return {.sends = (out_ring_bytes - shared_page_bytes) / smallest,
+            .received = parts,
+            .transfers = parts + 1};
+  }
+  // The header of each frame sent, and two control messages.
+  [[nodiscard]] constexpr std::size_t work_bytes() const noexcept {
+    return (sends + 2) * rndis_request_bytes;
+  }
+  [[nodiscard]] constexpr std::size_t record_bytes() const noexcept {
+    return sends * sizeof(netvsc_send) + transfers * sizeof(netvsc_transfer) + longest_packet +
+           received * sizeof(netvsc_received);
+  }
+  // The longest packet of the host's: one with 562 frames, more than any host is known to
+  // send in one.
+  static constexpr std::size_t longest_packet = 4608;
+};
+
 // Counters. Every frame lost here is in one of them.
 struct netvsc_stats {
   std::uint64_t received = 0, sent = 0;
@@ -136,6 +169,9 @@ protected:
   explicit netvsc_lane(exec::executor& executor) noexcept : channel_(executor) {}
   ~netvsc_lane() = default;
 
+  // Makes the records in records_, which is large enough. They end with its use: none owns
+  // anything once the frames are emptied. (detail/netvsc_records.hpp)
+  void lay_out(netvsc_slots slots) noexcept;
   // Everything but the memory and the counters, as in a new lane.
   void reset_lane() noexcept;
   sent send(const outgoing_packet& packet) noexcept;

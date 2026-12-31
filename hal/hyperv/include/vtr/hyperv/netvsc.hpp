@@ -46,39 +46,6 @@ struct netvsc_memory {
   lease records;        // netvsc_slots::record_bytes: what it never sees
 };
 
-// How many records of each kind the device keeps, and the memory they take.
-struct netvsc_slots {
-  std::size_t sends = 0;     // frames that can be on their way out
-  std::size_t received = 0;  // frames that can wait for a receive()
-  std::size_t transfers = 0; // packets those are from, and one more
-
-  // As many as the other memory can ever have in it: the smallest packets that fill the ring
-  // out, and a frame in each part of the receive buffer, which hold one of the MTU at least.
-  // Then no frame is lost for want of a slot, unless the host puts several in one part.
-  static constexpr netvsc_slots most(std::size_t out_ring_bytes, std::size_t receive_bytes,
-                                     std::uint16_t mtu = 1500) noexcept {
-    // The count of ranges, and two ranges of a page each: the header's and the frame's.
-    constexpr std::size_t descriptor = 8 + 2 * 16;
-    constexpr std::size_t smallest = packet_bytes(descriptor, sizeof(nvsp_message));
-    const std::size_t parts =
-        receive_bytes / (mtu + rndis_packet_bytes + io::ethernet_header_bytes);
-    return {.sends = (out_ring_bytes - shared_page_bytes) / smallest,
-            .received = parts,
-            .transfers = parts + 1};
-  }
-  // The header of each frame sent, and two control messages.
-  [[nodiscard]] constexpr std::size_t work_bytes() const noexcept {
-    return (sends + 2) * rndis_request_bytes;
-  }
-  [[nodiscard]] constexpr std::size_t record_bytes() const noexcept {
-    return sends * sizeof(netvsc_send) + transfers * sizeof(netvsc_transfer) + longest_packet +
-           received * sizeof(netvsc_received);
-  }
-  // The longest packet of the host's: one with 562 frames, more than any host is known to
-  // send in one.
-  static constexpr std::size_t longest_packet = 4608;
-};
-
 // How to start the device.
 struct netvsc_config {
   std::uint32_t vp;                                 // this core: vp_index()
@@ -118,6 +85,9 @@ public:
   // channel, or netvsc_error's `no_version`, `refused` and `halted`; `protocol_failure`
   // (`netvsc_error::bad_reply`); `state_conflict` (`channel_in_use`) unless the device is
   // new or was stopped.
+  // `Device` is left alone here: netvsc_lanes, which has steps of its own between these, names
+  // itself (detail/netvsc_life.hpp). The same for stop().
+  template <class Device = netvsc>
   task<bool> start(channel_offer offer, netvsc_memory memory, netvsc_config config,
                    io::cancel_token token = {});
 
@@ -133,6 +103,7 @@ public:
   // rest: once no memory is withheld (vmbus::withheld_pages), as after vmbus::disconnect.
   // `out_of_space` without memory for its frames: then nothing has begun.
   // The same state, and no throw, when `token` ends it.
+  template <class Device = netvsc>
   task<netvsc_memory> stop(io::cancel_token token = {});
   // Whether it is new or was stopped, so that it can be started.
   [[nodiscard]] bool idle() const noexcept { return stage_ == stage::idle; }
@@ -147,7 +118,7 @@ public:
   [[nodiscard]] bool link_up() const noexcept { return link_up_; }
   [[nodiscard]] nvsp_version version() const noexcept { return version_; }
 
-private:
+protected: // for netvsc_lanes, which starts and ends it in its own way
   friend class netvsc_lane<netvsc>;
   // What start() waits for, in order: each is answered before the next is asked.
   enum class step : std::uint8_t {
@@ -178,14 +149,21 @@ private:
     bool refused = false;          // completed with an error
   };
 
-  // netvsc.cpp: starting and stopping.
+  // What start() and stop() ask of the class that they are for.
+  static constexpr bool several = false; // channels
+  static constexpr goodbye first_goodbye = goodbye::drain;
+  static constexpr goodbye after(goodbye what) noexcept {
+    return static_cast<goodbye>(static_cast<std::uint8_t>(what) + 1);
+  }
+  bool withheld() const noexcept { return bus_->withheld_pages() != 0; }
+
+  // netvsc.cpp: the single questions, and what is said at the end.
   void begin(step what) noexcept;
   step finish(step what);
   bool begin(goodbye what) noexcept;
   step finish_version();
   void finish_receive_buffer();
   std::uint32_t reply_number() const;
-  void lay_out(netvsc_slots slots) noexcept;
   void reset() noexcept;
 
   // netvsc_data.cpp: the adapter's own messages.
@@ -249,5 +227,8 @@ private:
   probe probe_ = probe::none;
 };
 static_assert(io::packet_device<netvsc> && io::event_source<netvsc>);
+extern template task<bool> netvsc::start<netvsc>(channel_offer, netvsc_memory, netvsc_config,
+                                                 io::cancel_token);
+extern template task<netvsc_memory> netvsc::stop<netvsc>(io::cancel_token);
 
 } // namespace vtr::hyperv

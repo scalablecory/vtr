@@ -1,4 +1,5 @@
 // NVSP and RNDIS messages: the bytes written, and what the parsers take from exact-size copies.
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstring>
@@ -12,6 +13,7 @@
 #include <vtr/hyperv/error.hpp>
 #include <vtr/hyperv/netvsc_error.hpp>
 #include <vtr/hyperv/netvsc_message.hpp>
+#include <vtr/hyperv/netvsc_spread.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr::hyperv;
@@ -55,6 +57,59 @@ words with_entries(const words& entries) {
 }
 
 } // namespace
+
+TEST_CASE("what a host can spread over: the question, and the answers that are one") {
+  std::array<std::byte, rndis_request_bytes> area;
+  area.fill(std::byte{0xff});
+  const std::size_t bytes = write_spread_question(area, 7);
+  CHECK_EQ(bytes, 46u);
+  // Type, length, id, object, the value's length and place, zero; then the head of the value.
+  CHECK(written(std::span(area).first(44)) ==
+        words({4, 46, 7, 0x00010203, 18, 20, 0, 0x00120288, 0, 0, 0}));
+  CHECK(area[44] == std::byte{0} && area[45] == std::byte{0});
+
+  const auto answer = [](words value, std::size_t size) {
+    const exact copy(value, size);
+    return parse_spread_capabilities(copy.span());
+  };
+  const auto can = answer({0x00120288, 0x301, 1, 64, 0x1234'0080}, 18);
+  REQUIRE(can.has_value());
+  CHECK_EQ(can->channels, 64u);
+  CHECK_EQ(can->entries, 128u);
+  CHECK(answer({0x00200288, 0x301, 1, 2, 16, 0, 0, 0}, 32).has_value()); // a longer one
+  CHECK(!answer({0x00120288, 0x301, 1, 64, 128}, 17));
+  CHECK(!answer({0x00120289, 0x301, 1, 64, 128}, 18));
+  CHECK(!answer({0x00110288, 0x301, 1, 64, 128}, 18)); // which says that it is shorter
+  CHECK(!answer({0x00120288}, 0));
+}
+
+TEST_CASE("a table for receiving is written with its key behind it") {
+  spread_key key;
+  for (std::size_t i = 0; i < key.size(); ++i)
+    key[i] = static_cast<std::byte>(i + 1);
+  std::array<std::byte, spread_request_bytes> area;
+  for (const bool udp : {true, false}) {
+    area.fill(std::byte{0xff});
+    const std::array<std::uint16_t, 4> table = {0, 3, 1, 2};
+    const std::size_t bytes = write_spread(area, 9, key, table, udp);
+    CHECK_EQ(bytes, 28u + 40 + 16 + 40);
+    const words message = written(std::span(area).first(bytes));
+    CHECK(words(message.begin(), message.begin() + 21) ==
+          words({5,          124, 9,
+                 0x00010204, 96,  20,
+                 0, // as every SET
+                 0x00280289, 0,   udp ? 0xd701u : 0x1701u,
+                 16,         40, // the table's bytes and place
+                 40,         56,  0,
+                 0,          0, // the key's
+                 0,          3,   1,
+                 2}));
+    CHECK(std::ranges::equal(std::span(area).subspan(84, 40), key));
+  }
+  // The longest fills the place for it.
+  const std::array<std::uint16_t, spread_entries_max> longest{};
+  CHECK_EQ(write_spread(area, 9, key, longest, true), area.size());
+}
 
 TEST_CASE("each RNDIS message is written as specified, a query's offset apart") {
   std::array<std::byte, rndis_request_bytes> area;

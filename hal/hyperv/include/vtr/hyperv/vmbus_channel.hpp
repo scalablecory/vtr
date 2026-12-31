@@ -109,6 +109,10 @@ public:
         *ex_, [this, bytes]() noexcept { return request_space(bytes); }, deadline, token);
   }
 
+  // Whether the host has put something in the ring that was not read. For whoever has the channel,
+  // or had it last, until it is closed.
+  [[nodiscard]] bool unread() noexcept { return in_->readable(); }
+
   // Whether the hypervisor refused a signal and the host has had none since: it may sleep on what
   // it would find in the rings. try_send and try_receive signal again, and so does signal_again():
   // true when nothing is owed any more. Between two tries the caller lets time pass.
@@ -120,6 +124,9 @@ public:
   // Not open: never opened, closed, or rescinded by the host. Any core.
   [[nodiscard]] bool ended() const noexcept { return ended_.load(std::memory_order_acquire); }
   [[nodiscard]] std::uint32_t relid() const noexcept { return relid_; }
+  // The number by which vmbus::holds knows the rings, also after the close; 0 before the first
+  // opening.
+  [[nodiscard]] std::uint32_t rings_share() const noexcept { return rings_id_; }
   // The longest packet (packet_bytes) the out ring takes.
   [[nodiscard]] std::size_t packet_max() const noexcept { return out_ ? out_->packet_max() : 0; }
   // Packets received and dropped.

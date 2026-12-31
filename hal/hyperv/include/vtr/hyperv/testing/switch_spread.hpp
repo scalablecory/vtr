@@ -57,6 +57,7 @@ public:
   };
   obedience obeys = obedience::table;
   unsigned stray_every = 0; // of the frames with a hash, on another channel of the table; 0: none
+  std::optional<std::uint32_t> only = {}; // every frame comes on this channel
 
   // --- what a test reads ---------------------------------------------------------------
   bool hashing = false;
@@ -198,6 +199,8 @@ inline std::optional<std::uint32_t> switch_spread::hash(std::span<const std::byt
 }
 
 inline std::uint32_t switch_spread::channel_of(std::span<const std::byte> frame) {
+  if (only)
+    return *only;
   const std::optional<std::uint32_t> of = hash(frame);
   if (!of || obeys == obedience::first_channel)
     return 0;
