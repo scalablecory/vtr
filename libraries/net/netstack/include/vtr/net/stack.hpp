@@ -123,8 +123,7 @@ public:
   // event_source
   bool poll() noexcept;
   [[nodiscard]] time::instant next_deadline() const noexcept;
-  // For who knows that a device which was full has room: the next poll() sends TCP's blocked
-  // output.
+  // When a device that was full has room again: the next poll() sends TCP's blocked output.
   void retry_output() noexcept;
 
   // Interface addressing. Configuring sends a gratuitous ARP announcement. IPv4 connections end
@@ -316,8 +315,9 @@ public:
   // Diagnostics for tests.
   [[nodiscard]] const tcp::connection* connection_for(const tcp_stream& s) const noexcept;
   [[nodiscard]] tcp::seq isn_for(io::ipv4_endpoint local, io::ipv4_endpoint remote) noexcept;
-  // The port a tcp_connect to `to` would take now.
+  // The port a tcp_connect to `to` would take now; and its choice for a core (receive_spread.hpp).
   [[nodiscard]] std::uint16_t next_ephemeral_port(io::ipv4_endpoint to) noexcept;
+  void next_connect_from(io::ipv6_endpoint to, const class receive_spread&, int core) noexcept;
   // The flow label this stack gives an IPv6 flow (0 without IPv6).
   [[nodiscard]] std::uint32_t ipv6_flow_label(const io::ipv6_address& src,
                                               const io::ipv6_address& dst, std::uint8_t protocol,

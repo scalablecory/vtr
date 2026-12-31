@@ -95,6 +95,8 @@ inline constexpr std::uint16_t crew_mtu = 1500;
 struct passed_frame {
   static constexpr std::size_t most = 14 + 4 + crew_mtu; // Ethernet's header, a VLAN tag
   static constexpr std::uint8_t to_that_core = 0xff;     // in `asked`: it goes no further
+  static constexpr std::uint8_t from_lane =
+      0xfe; // in `asked`: core 0 is to lead it (crew_lanes.hpp)
 
   std::uint32_t network = 0; // to send: in which network it was written (network_news::network)
   std::uint16_t size = 0;
@@ -216,7 +218,10 @@ public:
   // --- any core
 
   [[nodiscard]] std::size_t cores() const noexcept { return steering_.cores; }
-  [[nodiscard]] const flow_steering& steering() const noexcept { return steering_; }
+  // Whose a received frame is, by its addresses and ports.
+  [[nodiscard]] steer_result where(std::span<const std::byte> frame) const noexcept {
+    return steer(steering_, frame);
+  }
   [[nodiscard]] const io::packet_capabilities& capabilities() const noexcept { return card_; }
 
   // Its inbox takes frames from now on, or no more.
@@ -383,10 +388,13 @@ public:
     members_[core].left.store(true, std::memory_order_release);
     something_new();
   }
+  [[nodiscard]] bool has_left(std::size_t core) const noexcept {
+    return members_[core].left.load(std::memory_order_acquire);
+  }
   // The first of the others that has not, for core 0.
   [[nodiscard]] std::optional<std::size_t> still_there() const noexcept {
     for (std::size_t core = 1; core < cores(); ++core)
-      if (!members_[core].left.load(std::memory_order_acquire))
+      if (!has_left(core))
         return core;
     return {};
   }
@@ -528,6 +536,14 @@ public:
     return std::min<std::size_t>(its - 1u, each_has_it);
   }
 
+protected:
+  // Something was written that every core looks at.
+  void something_new() noexcept {
+    news_.fetch_add(1, std::memory_order_acq_rel);
+    for (std::size_t core = 0; core < cores(); ++core)
+      wake(core);
+  }
+
 private:
   static constexpr std::size_t spare_ports = 16; // whose last connections are still open
   // What others write of a core has cache lines apart from its neighbor's.
@@ -588,11 +604,6 @@ private:
   void wake(std::size_t core) noexcept {
     if (members_[core].flag.should_ring())
       ring_(board_, core);
-  }
-  void something_new() noexcept {
-    news_.fetch_add(1, std::memory_order_acq_rel);
-    for (std::size_t core = 0; core < cores(); ++core)
-      wake(core);
   }
   // One from 32768 to 49151 that no port has.
   [[nodiscard]] std::uint16_t free_number(std::uint64_t chance) const noexcept {

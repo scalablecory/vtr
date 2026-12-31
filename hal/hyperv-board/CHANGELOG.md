@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- `platform::multicore<hv::board>` is made of `hv::lanes_board`: each processor sends and
+  receives its own connections on a channel of its own (decision 0292), as far as the host
+  gives them. It prints which has which, and with `tell_shares()` how many frames each
+  had, and how many datagrams to groups came on further channels.
+  `hv::testing::lanes_board` is the same on the simulated host. `hv::board` itself has one
+  channel, as before. When the adapter has waited 5 s for a processor whose program
+  computes, the board says for which.
+Usage guide unchanged: its clipboard is a program for one processor.
 - `network_adapter` passes on `tx_places()` and `tx_in_flight()` of its `kept_adapter`.
 Usage guide unchanged: the network asks, and a program does not.
 - `platform::multicore<hv::board>` runs a program on every processor of the machine

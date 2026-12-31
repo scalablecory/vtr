@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `with_cores<Board>`: a `Board` with a type `core_part` gives each further core what it
+  has of the devices, as a queue of the network card. `with_cores::compute`: a core whose
+  loop does not turn for a time, while the others go on.
+Usage guide unchanged: a board says it, and a test does not.
 - The neighbor writes with an `io::write_mode`.
   Usage guide unchanged: a test sees no difference.
 - `pluggable_card` says how many places it has and how many are taken, which a machine

@@ -1,9 +1,7 @@
 // What another virtual processor than the first has below its network, when a program runs on every
 // core of a machine on Hyper-V (net::run_on_every_core): a loop on the machine's clock, which
-// sleeps on this processor's own synthetic timer. board.hpp names it for the board of many cores
-// that a platform makes of hv::board (platform::multicore).
-//
-// The bus and the network adapter stay the first processor's: the host interrupts that one alone.
+// sleeps on this processor's own synthetic timer. lanes_core.hpp has a channel of the network
+// adapter besides, and is what the board of many cores takes (platform::multicore).
 //
 // For an image only.
 #pragma once
@@ -43,10 +41,16 @@ public:
   bool poll() noexcept { return arrivals_.poll(); }
   void wait(time::instant deadline) noexcept { idle_.wait(deadline); }
 
-private:
+protected: // for lanes_core.hpp
   features offered_ = require_hyperv();
+
+private:
   detail::system_pages pages_;
+
+protected:
   synic interrupts_;
+
+private:
   idle_source idle_;
   exec::executor loop_;
   exec::interrupt_source arrivals_{loop_};

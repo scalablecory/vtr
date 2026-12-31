@@ -25,7 +25,7 @@ void print_line(std::string_view line) {
 // The host's time, for what expires. Such a machine has no clock of its own that tells the date.
 class host_clock {
 public:
-  explicit host_clock(hv::board& on) noexcept : on_(&on) {}
+  explicit host_clock(hv::lanes_board& on) noexcept : on_(&on) {}
   // Awaited before anybody asks. Throws: what hv::read_host_time throws, as `io_failure`
   // (`no_clock`) where the machine's settings keep the time from it.
   task<void> learn() { told_ = co_await hv::read_host_time(on_->vm()); }
@@ -35,7 +35,7 @@ public:
   }
 
 private:
-  hv::board* on_;
+  hv::lanes_board* on_;
   hv::host_time told_; // from learn() on
 };
 

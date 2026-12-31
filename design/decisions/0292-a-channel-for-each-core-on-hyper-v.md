@@ -121,7 +121,10 @@ the measurements said of it):
 - **3.** The same function says where a flow goes, in the host and here: one key from
   entropy, and `core = cores_of[Toeplitz(flow) & mask]`. The table that the host gets has
   that core's channel in the same entry. In a machine with such a card it takes the place
-  of `steer`'s SipHash.
+  of `steer`'s SipHash. The key is drawn so that the ports of a client's connections,
+  which follow each other, meet every entry alike (`receive_spread::draw_key`). A key
+  drawn blindly need not: of 4,000, 13.7 % gave the fullest of 8 cores more than 1.25
+  times the mean of 64 connections, and 6.9 % the fullest of 4.
 - **4.** Correctness never rests on the host. A core that gets a frame of another passes
   it on as core 0 does today (`finds`), and counts it. For TCP that count is to stay
   near 0. A frame for a connection that the core knows needs no hash.
@@ -129,7 +132,11 @@ the measurements said of it):
   order within a flow holds. Measurement 3 found no reason to follow the table.
 - **6.** With fewer channels than cores, core k uses lane `k % channels` for what it
   receives, through the inbox, and sends through a ring to that lane's core. With one
-  channel, or a host that refuses, that is today's way, by today's code.
+  channel, or a host that refuses, that is today's way, by today's code. As built, a core
+  without a lane sends through the ring to core 0, however many channels there are: its
+  frames then cost core 0 a copy and a place, and core 0 does more than the others. The
+  host that was measured gave every core its channel, so the ring to another lane's core
+  is not written.
 - **7.** Pay for use: a machine of one core, and many cores with another card, link none
   of this. The driver becomes a template of its set of lanes, with `netvsc` as the name of
   the form for one; each form is an object file of its own. A pointer or an `if` in
@@ -204,6 +211,7 @@ the measurements said of it):
 | core 0, end | core k to end its lane | no limit; a line after 5 s | a core that computes has the rings, so nobody may have the memory. There is no network meanwhile |
 | core k, end | its ring to be empty, "sent" for its frames | 1 s for all | detaches; the bus holds the rings, and the lane its frames, until the host lets go |
 | core 0, end | the closes of the further channels | 11 s for all | the bus keeps what is not back, and the next starts ask for one channel until it is. The first channel's or the receive buffer: no network any more, as today |
+| core 0, end | memory for the adapter's stop | 5 tries, a second apart | the lanes end without it, and the first channel is left to the bus |
 | core k, its own end | its lane's memory | 1 s after the adapter's end | core 0 leaves the bus, so that the host forgets all; if that fails, a panic |
 
 **The seam for the flush levels** (`plan/adhoc/phase-16-details.md`, "Writes in the
@@ -240,7 +248,8 @@ largest packets")
   next start has lanes and memory of its own. It is safe, for one parked generation. It
   costs two sets of lanes in the driver and, for 8 cores, some 14 MiB that are parked. It
   helps only a core that computes for seconds at the moment when the adapter goes away,
-  and long computations are to give way anyway. So the end waits, and says for whom.
+  and long computations are to give way anyway. So the end waits, and says for whom: the
+  board prints a line once it has waited 5 s for the same core.
 
 ## Steps
 
@@ -331,6 +340,31 @@ each.
    host sent a table for sending: all 0 for "off", its new one for "on".
 
 The adapter's end with 8 channels took 60 ms, and the machine started again after it.
+
+**Step 6 on the same host** (2026-12-31, commit ccbb6c9e9, the shop's image; one run, not
+a quiet computer: others were building). The host gave 4 channels to 4 processors, each
+its own. No answer was wrong in any of the five ways, and the machine ended without a
+panic. The fullest core's channel had 1.01 of the mean number of frames on 4 processors,
+1.05 on 2. Busy time, the fullest core over the machine's share: HTTP/1.1 1.05, h2c 1.07,
+HTTP/3 1.09, HTTP/2 1.14. Requests a second at a share of the 4 processors, where one
+channel had been full at 104,000 to 127,000:
+
+| Way | 25 % | 50 % | 75 % |
+|---|---|---|---|
+| HTTP/1.1 | 72,421 | 146,227 | the load tool is full |
+| HTTPS | 58,147 | 121,850 | 183,819 asked, not held while measured |
+| h2c | 71,138 | the load tool is full | |
+| HTTP/2 | 56,238 | 101,288 | the load tool is full |
+| HTTP/3 | 40,667 | 94,421 | the load tool is full |
+
+So the load tool's processors are the limit now. The number that decides ("Steps") waits
+for a run on a quiet computer, and for 8 processors.
+
+**Bytes of images** (`footprint.py diff` against ba95f63fc215, 2026-12-31, `.text`):
+`hello_web_hyperv` and `hello_web` on `kvm-x86_64`, `hello_web` on `kvm-x86_64-1core`:
++0. `clipboard_uefi`, whose board has one channel: +0, and 52 bytes of names. `ferry_uefi`,
+several cores with another card: -64 on `kvm-x86_64`, +0 on `qemu-aarch64`. With a channel
+for each core `ferry_hyperv_uefi` has 58,816 more, and `shop_hyperv` some 60,000.
 
 **Read** on 2026-12-31: Microsoft's "RSS Hashing Types", "RSS Hashing Functions",
 "Introduction to Receive Side Scaling" and `NDIS_RECEIVE_SCALE_PARAMETERS`; Linux v6.12's

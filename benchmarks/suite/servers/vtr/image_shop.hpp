@@ -345,6 +345,8 @@ int run_image(Board& on, Clock& clock, print_line print) try {
       on, {.hostname = "shop", .limits = {.connections = most_connections}},
       [](auto& net, auto& here, auto& shared) { return serve_from_image(net, here, shared); },
       net::one_each<core_of_shop<net::core_machine<typename Board::card_type>>>(all), all);
+  if constexpr (requires { on.tell_shares(); }) // how evenly the card divided the frames
+    on.tell_shares();
   print("shop: ended");
   return 0;
 } catch (const std::exception& e) {

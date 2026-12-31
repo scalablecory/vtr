@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `multicore<Board>` is made of `Board::on_every_core` where a `Board` names that type:
+  `hv::board` does, for a channel of the network adapter for each processor.
 - Fixed: every image (hello-web too) ran uncached in the RAM that firmware puts between 3
   and 4 GiB. Hyper-V does so with 4 GiB of memory or more, as do many PCs, and QEMU's `pc`
   machine; q35 does not. That RAM is write-back now. Where the page tables have no room for
