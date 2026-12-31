@@ -93,7 +93,7 @@ What each test covers, the evidence behind the README's Verification.
   handler's case is `http_pulled_test`'s.
 - `tests/http_levels_test.cpp` (`http_levels_test`, 1 case): which writes of a streamed
   response wait for more of it, and how `io::write` and `io::flush` reach the stream.
-- `tests/http_room_test.cpp` (`http_room_test`, 17 cases, one of them in a Debug build
+- `tests/http_room_test.cpp` (`http_room_test`, 21 cases, one of them in a Debug build
   only): a room, its slices and the list of what was written, without a server: the order,
   what stops the program, who holds a buffer and until when, refused memory, who waits in
   line, and random writers beside a plain string. Served, rooms are `http2`'s

@@ -29,24 +29,23 @@ void room_block::mark(std::uint32_t from, std::uint32_t to) noexcept {
   all[count++] = {from, to};
   while (at < stretches)
     all[count++] = written[at++];
-  // Joins stretch `i` and the one behind it.
-  const auto join = [&](std::uint32_t i) {
-    all[i].to = all[i + 1].to;
-    std::copy(all + i + 2, all + count, all + i + 1);
+  const auto take_out = [&](std::uint32_t i) {
+    std::copy(all + i + 1, all + count, all + i);
     --count;
   };
   for (std::uint32_t i = 0; i + 1 < count;) {
-    if (all[i].to == all[i + 1].from)
-      join(i);
-    else
+    if (all[i].to == all[i + 1].from) { // they touch: one
+      all[i + 1].from = all[i].from;
+      take_out(i);
+    } else {
       ++i;
+    }
   }
   if (count > most_stretches) {
-    std::uint32_t nearest = 0;
-    for (std::uint32_t i = 1; i + 1 < count; ++i)
-      if (all[i + 1].from - all[i].to < all[nearest + 1].from - all[nearest].to)
-        nearest = i;
-    join(nearest);
+    const auto shorter = [](const stretch& a, const stretch& b) {
+      return a.to - a.from < b.to - b.from;
+    };
+    take_out(static_cast<std::uint32_t>(std::min_element(all, all + count, shorter) - all));
   }
   std::copy(all, all + count, written);
   stretches = count;
@@ -81,12 +80,21 @@ std::uint32_t sum_of(std::span<const std::byte> bytes) noexcept {
     sum += static_cast<std::uint32_t>(b) + 1;
   return sum;
 }
+// What the byte at `at` holds in a new room. It hangs on the address, so nobody outside can send
+// bytes that look like it: a peer whose bytes are copied into a room must not stop the program.
+std::byte unfilled(const std::byte* at) noexcept {
+  const auto address = reinterpret_cast<std::uintptr_t>(at);
+  std::uint64_t word = (address / 8 + 1) * 0x9e3779b97f4a7c15u; // splitmix64's
+  word = (word ^ word >> 30) * 0xbf58476d1ce4e5b9u;
+  word = (word ^ word >> 27) * 0x94d049bb133111ebu;
+  word ^= word >> 31;
+  return static_cast<std::byte>(word >> address % 8 * 8);
+}
 // Whether it ends in what a new room is filled with: longer than what was written into it.
 bool ends_unfilled(std::span<const std::byte> bytes) noexcept {
   constexpr std::size_t run = 8;
-  return bytes.size() >= run && std::ranges::all_of(bytes.last(run), [](std::byte b) {
-           return b == std::byte{vtr::returned_byte};
-         });
+  return bytes.size() >= run &&
+         std::ranges::all_of(bytes.last(run), [](const std::byte& b) { return b == unfilled(&b); });
 }
 #endif
 
@@ -106,7 +114,7 @@ room_list& room_list::operator=(room_list&& other) noexcept {
   clear();
   memory_ = other.memory_;
   first_ = held_ = reads_ = 0;
-  due_ = closed_ = false;
+  due_ = closed_ = abandoned_ = false;
   return *this;
 }
 
@@ -132,7 +140,10 @@ room room_list::lend(vtr::lease buffer) noexcept {
     blocks_->before = block;
   blocks_ = block;
   block->buffer = buffer.detach();
-  vtr::fill_returned(block->data(), block->size);
+#ifdef VTR_DEBUG_FILL
+  for (std::uint32_t i = 0; i < block->size; ++i)
+    block->data()[i] = unfilled(block->data() + i);
+#endif
   return room(block);
 }
 
@@ -218,6 +229,17 @@ bool room_list::add(slice s, io::write_level level) noexcept {
   return true;
 }
 
+void room_list::pass_over(slice s, io::write_level level, std::uint64_t written) noexcept {
+  if (level != io::more || written >= s.block_->size)
+    due_ = true;
+}
+
+void room_list::going() noexcept {
+  due_ = false;
+  while (for_going_ != nullptr)
+    call_first(for_going_);
+}
+
 vtr::lease room_list::take() noexcept {
   piece& oldest = table_[first_];
 #ifdef VTR_DEBUG_FILL
@@ -234,7 +256,6 @@ vtr::lease room_list::take() noexcept {
 
 void room_list::close() noexcept {
   closed_ = true;
-  due_ = false;
   while (count_ != 0) {
     piece& oldest = table_[first_];
     first_ = (first_ + 1) % places_;
@@ -242,8 +263,9 @@ void room_list::close() noexcept {
     oldest.~piece();
   }
   bytes_ = 0;
-  while (first_waiter_ != nullptr)
-    call_first();
+  going();
+  while (for_room_ != nullptr)
+    call_first(for_room_);
 }
 
 void room_list::disown() noexcept {
@@ -256,35 +278,39 @@ void room_list::disown() noexcept {
   reads_ = 0;
 }
 
-void room_list::call_first() noexcept {
-  room_waiter* const first = first_waiter_;
-  first_waiter_ = first->next_;
+void room_list::call_first(room_waiter*& line) noexcept {
+  room_waiter* const first = line;
+  line = first->next_;
   first->called_ = true;
   if (first->source != nullptr)
     first->source->request_cancel(); // resumes nobody here: the wake is posted
 }
 
 void room_list::call_next() noexcept {
-  if (first_waiter_ != nullptr && !full())
-    call_first();
+  if (for_room_ != nullptr && !full())
+    call_first(for_room_);
 }
 
 void room_list::sent_one() noexcept {
   --held_;
+  ++sent_;
   call_next();
 }
 
-room_waiter::room_waiter(room_list& list) noexcept : list_(&list) {
-  room_waiter** end = &list.first_waiter_;
+room_waiter::room_waiter(room_list& list, room_line line) noexcept : list_(&list), line_(line) {
+  room_waiter** end = &list.line(line);
   while (*end != nullptr)
     end = &(*end)->next_;
   *end = this;
 }
 
 room_waiter::~room_waiter() {
-  if (called_)
-    return; // out of the line already
-  for (room_waiter** at = &list_->first_waiter_; *at != nullptr; at = &(*at)->next_) {
+  if (called_) { // out of the line already
+    if (line_ == room_line::room)
+      list_->call_next();
+    return;
+  }
+  for (room_waiter** at = &list_->line(line_); *at != nullptr; at = &(*at)->next_) {
     if (*at == this) {
       *at = next_;
       return;

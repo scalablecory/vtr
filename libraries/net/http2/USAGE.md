@@ -334,7 +334,8 @@ Three things to know:
 - Ask for the room after the event that it is for. A handler that holds one while it waits
   for news holds a buffer for each quiet client.
 - When the client is slow, `send_room()` waits while four buffers are on their way. An
-  empty room means that the client has gone or the response has failed: return. For files,
+  empty room means that nobody reads any further (the client has gone, it asked with HEAD,
+  or the response has failed): return. For files,
   give the server a pool of 16 KiB buffers: four of 4 KiB are soon empty on a long line.
 - Say `out.content_length` where the size is known. A slice that was forgotten then fails
   the response, instead of ending it as a shorter one that looks whole.

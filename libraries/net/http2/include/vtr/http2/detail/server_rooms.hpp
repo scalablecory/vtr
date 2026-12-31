@@ -6,7 +6,17 @@
 // The handler's side puts slices into the stream's list (pulled_state::rooms) and wakes the loop.
 // The loop writes the head, makes the list known to the connection (take_slices), and sends it
 // piece by piece with the other streams (fill_output), a DATA frame for each piece at least. A
-// piece's buffer is held by its lease alone, so a reset lets go of all by dropping the list.
+// piece's buffer is held by its lease alone, so a reset lets go of all by dropping the list and
+// the piece in `resp`.
+//
+// Who waits for what, each for write_timeout at most, and what else ends the wait:
+//   send_room()  a buffer that is sent (its time starts anew with each); the stop; the list's end
+//   flush()      the loop's next turn with room for a head (take_slices); the list's end
+//   finish()     the same; then the list goes on without the handler's task, as text's last
+//                buffer does, and window_timeout alone bounds it
+// The list ends (close) with the stream, when nobody reads the body, and with the connection
+// (stop_handlers), so a flush and a finish need not hear the stop: what a stopped handler wrote
+// is still sent.
 #pragma once
 
 #include <vtr/http2/server.hpp> // IWYU pragma: keep
@@ -16,18 +26,26 @@
 namespace vtr::http2 {
 
 // What send_room() returns. It has a frame only when it waits. Its await throws out_of_space
-// when that frame is refused.
+// when that frame is refused, and the response has failed then, as with a refused buffer.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 class server_connection<Stream, Timers, Handler, Storage>::response_stream::room_awaiter {
 public:
   static constexpr bool enters_async_frames = true; // the wait's task leaves and enters them
   explicit room_awaiter(response_stream& out) noexcept : out_(&out) {}
   [[nodiscard]] bool await_ready() const noexcept {
-    return out_->takes_no_more() || out_->rooms().has_room();
+    return out_->takes_no_more() || (out_->rooms().has_room() && !out_->nobody_reads());
   }
   template <class Promise>
   std::coroutine_handle<> await_suspend(std::coroutine_handle<Promise> caller) {
+    struct refusal { // while it lives, a throw is a refused frame
+      response_stream* out;
+      ~refusal() {
+        if (out != nullptr)
+          (void)out->no_buffer();
+      }
+    } fails{out_};
     wait_ = out_->wait_for_room();
+    fails.out = nullptr;
     waiter_ = std::move(wait_).operator co_await();
     return waiter_.await_suspend(caller);
   }
@@ -46,6 +64,13 @@ bool server_connection<Stream, Timers, Handler, Storage>::response_stream::takes
   return failed_ || finished_ || c_->body.rooms.closed();
 }
 
+// A response without a body whose head is about to go: the list ends with it.
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+bool server_connection<Stream, Timers, Handler, Storage>::response_stream::nobody_reads()
+    const noexcept {
+  return dropped() && c_->body.rooms.due();
+}
+
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 http::room
 server_connection<Stream, Timers, Handler, Storage>::response_stream::next_room() noexcept {
@@ -60,7 +85,8 @@ server_connection<Stream, Timers, Handler, Storage>::response_stream::next_room(
 }
 
 // Four buffers are on their way: waits until one is sent. All that they hold is written, so it
-// needs no act of a writer. The wait itself asks for what `more` held back.
+// needs no act of a writer. The wait itself asks for what `more` held back. Nobody reads the
+// body: waits until the head has gone.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 vtr::task<http::room>
 server_connection<Stream, Timers, Handler, Storage>::response_stream::wait_for_room() {
@@ -69,17 +95,44 @@ server_connection<Stream, Timers, Handler, Storage>::response_stream::wait_for_r
     http::detail::room_waiter turn(rooms());
     io::linked_cancel_source woken(stop_);
     turn.source = &woken.source();
-    co_await io::pause_until(*s_->t_, s_->t_->now() + s_->cfg_->write_timeout, woken.token());
+    std::uint32_t before = 0;
+    do {
+      before = rooms().sent();
+      co_await io::pause_until(*s_->t_, s_->t_->now() + s_->cfg_->write_timeout, woken.token());
+    } while (!turn.called() && !stop_.requested() && rooms().sent() != before); // others' turns
     turn.source = nullptr;
     if (!turn.called()) { // time ran out, or the client or the server ends
-      c_->body.reset = true;
-      s_->wake();
-      (void)fail();
+      give_up();
       co_return http::room{};
     }
   }
-  rooms().call_next();
   co_return next_room();
+}
+
+// flush(): asks, and waits until the loop has taken what is written (the head has gone, and the
+// connection sends the slices as the client's windows let it).
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+vtr::task<bool> server_connection<Stream, Timers, Handler, Storage>::response_stream::hand_over() {
+  if (!rooms().closed()) {
+    ask_to_send();
+    http::detail::room_waiter taken(rooms(), http::detail::room_line::going);
+    io::cancel_source woken;
+    taken.source = &woken;
+    co_await io::pause_until(*s_->t_, s_->t_->now() + s_->cfg_->write_timeout, woken.token());
+    taken.source = nullptr;
+    if (!taken.called())
+      give_up();
+  }
+  if (rooms().closed() && !(dropped() && c_->body.head_sent))
+    failed_ = true;
+  co_return !failed_;
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+void server_connection<Stream, Timers, Handler, Storage>::response_stream::give_up() noexcept {
+  c_->body.reset = true; // a response that cannot go on is reset, not left cut short
+  s_->wake();
+  (void)fail();
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
@@ -95,10 +148,10 @@ bool server_connection<Stream, Timers, Handler, Storage>::response_stream::put(
   if (!rooms().claim(piece))
     return false;
   written_ += size;
-  if (dropped())
-    return true;
   const bool asked = rooms().due();
-  if (!rooms().add(std::move(piece), level))
+  if (dropped())
+    rooms().pass_over(std::move(piece), level, written_);
+  else if (!rooms().add(std::move(piece), level))
     return no_buffer();
   if (rooms().due() && !asked)
     s_->wake();
@@ -143,10 +196,8 @@ bool server_connection<Stream, Timers, Handler, Storage>::take_slices(stream_ctx
   pulled_state& q = c.body;
   if (c.sent || c.answered || c.run.orphaned || q.out == nullptr) {
     q.rooms.close();
-    if (q.posting && q.end_after && !c.run.orphaned) { // the end went with the last piece
-      took(q, false);
-      return true;
-    }
+    if (c.sent || c.run.orphaned)
+      c.resp.reset(); // the rest of a piece that a reset cut
     return !q.posting;
   }
   if (!q.posting && !q.rooms.due())
@@ -161,22 +212,15 @@ bool server_connection<Stream, Timers, Handler, Storage>::take_slices(stream_ctx
   const std::uint64_t left = c.resp.size() + q.rooms.bytes();
   if (left == 0)
     return !q.posting;
-  if (q.posting && q.end && q.posted.size() == 0 && !q.end_after) {
-    q.end_after = true; // finish(): the last piece ends the stream
+  const bool ends = q.posting && q.end && q.posted.size() == 0;
+  if (ends) { // finish(): the last piece ends the stream, and the handler's task need not wait
+    q.end_after = true;
     keep_trailers(c);
   }
   c_->set_pending(c.id, left, q.end_after);
-  return true; // a post is done with when all in front of it has gone
-}
-
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-void server_connection<Stream, Timers, Handler, Storage>::response_stream::more_time(
-    time::instant& until) noexcept {
-  if (!c_->body.posting || stop_.requested() || s_->t_->now() < until ||
-      rooms().bytes() >= in_front_)
-    return;
-  in_front_ = rooms().bytes();
-  until = s_->t_->now() + s_->cfg_->write_timeout;
+  if (ends)
+    took(q, false);
+  return true; // a post with bytes of its own waits until those in front of it have gone
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>

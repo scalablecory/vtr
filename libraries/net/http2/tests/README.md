@@ -122,6 +122,14 @@ What each test checks; the README's Verification is the summary.
   and a frame refused, a slow client, trailers, a refused status, `io::more`, and a quiet
   stream.
 - `http2_rooms_linux_test` (1 case): the same suite over io_uring's sockets.
+- `http2_rooms_ends_test` (22 cases): how a response with rooms gets its last bytes out: a
+  flush after a window that cut a slice, two at once; a stop, `ending`, `cut`, a slow
+  client, one that leaves or breaks off, all while the handler writes or after it has
+  returned; HEAD and 204, a page without an end among them; a throw or a refusal with a
+  read or a wait under way; a mixed handler, and one with an object for each request.
+- `http2_rooms_random_test` (1 case, 1,500 seeds): one to three writers with slices, text,
+  flushes and pauses, windows down to a byte, a stop at any time, a client that leaves.
+  Its first comment lists what it leaves out.
 - `http2_rooms_refused_*` (compile only): the forms in which a handler takes rooms, or
   none, and the message for each that asks in a way the server can't see.
 - `http2_for_one_test` (8 cases): a handler with `for_one`: requests open at once

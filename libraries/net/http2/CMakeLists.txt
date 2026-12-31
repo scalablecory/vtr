@@ -56,6 +56,10 @@ if(TARGET http2_rooms_test AND VTR_COMPILE_TESTS)
     endif()
   endforeach()
 endif()
+vtr_test(NAME http2_rooms_ends_test SOURCES tests/http2_rooms_ends_test.cpp
+  DEPS http2 executor simulation REFUSES_NTH)
+vtr_test(NAME http2_rooms_random_test SOURCES tests/http2_rooms_random_test.cpp
+  DEPS http2 executor simulation)
 vtr_test(NAME http2_rooms_linux_test SOURCES tests/http2_rooms_linux_test.cpp
   DEPS http2 uring executor)
 vtr_test(NAME http2_for_one_test SOURCES tests/http2_for_one_test.cpp DEPS http2 executor simulation)

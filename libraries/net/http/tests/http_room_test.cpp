@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <optional>
 #include <random>
 #include <string>
 #include <string_view>
@@ -181,6 +182,13 @@ TEST_CASE(
   CHECK(has(stopped([&] { (void)f.list.take(); }), "changed after it was written"));
   kept[1] = std::byte{'h'};
   CHECK_EQ(f.send_all(), "short");
+  // Bytes that a peer could guess are only bytes: what a returned buffer is filled with.
+  CHECK(write(f.list, filled(buf, 50, std::string(16, static_cast<char>(vtr::returned_byte)))));
+  // What another place of a new room holds is no less so.
+  http::slice copied = buf.slice(70, 8);
+  std::memcpy(copied.bytes().data(), buf.slice(200, 8).bytes().data(), 8);
+  CHECK(write(f.list, std::move(copied)));
+  CHECK_EQ(f.send_all().size(), 24u);
   // One that was read into may end in anything.
   http::slice read = buf.slice(100, 32);
   {
@@ -301,24 +309,92 @@ TEST_CASE("room: four buffers with a piece are the most, of any length, and one 
     CHECK(write(f.list, filled(each, 8, "b"))); // two pieces of one buffer count once
   }
   CHECK(f.list.full() && !f.list.has_room());
+  CHECK_EQ(f.list.sent(), 0u);
   {
-    room_waiter first(f.list);
-    room_waiter gone(f.list);
+    std::optional<room_waiter> first, second;
+    first.emplace(f.list);
+    second.emplace(f.list);
     {
       const room_waiter left(f.list);
     } // it gave up
     room_waiter third(f.list);
     CHECK_EQ(f.send(), "a");
-    CHECK(!first.called()); // its buffer has another piece
+    CHECK(!first->called()); // its buffer has another piece
+    CHECK_EQ(f.list.sent(), 0u);
     CHECK_EQ(f.send(), "b");
-    CHECK(first.called() && !gone.called() && !third.called());
+    CHECK_EQ(f.list.sent(), 1u);
+    CHECK(first->called() && !second->called() && !third.called());
     CHECK(!f.list.full() && !f.list.has_room()); // two are in line before a newcomer
-    f.list.call_next();
-    CHECK(gone.called() && !third.called());
-    f.list.call_next();
+    first.reset(); // whether it took its room or was destroyed before it could
+    CHECK(second->called() && !third.called());
+    const room taken = f.lend();
+    second.reset();
     CHECK(third.called());
   }
   CHECK(f.list.has_room());
+}
+
+TEST_CASE("room: who was called and goes calls nobody while there is no room for the next") {
+  fixture f;
+  std::vector<room> rooms;
+  for (int i = 0; i < 4; ++i) {
+    rooms.push_back(f.lend());
+    CHECK(write(f.list, filled(rooms.back(), 0, "a")));
+  }
+  std::optional<room_waiter> first;
+  first.emplace(f.list);
+  const room_waiter second(f.list);
+  CHECK_EQ(f.send(), "a");
+  CHECK(first->called());
+  room fifth = f.lend();
+  CHECK(write(f.list, filled(fifth, 0, "a"))); // four again
+  first.reset();
+  CHECK(!second.called());
+  CHECK_EQ(f.send(), "a");
+  CHECK(second.called());
+}
+
+TEST_CASE("room: all who flush are called when what is written goes, and nobody who waits for "
+          "room") {
+  fixture f;
+  const room_waiter one(f.list, http::detail::room_line::going);
+  const room_waiter two(f.list, http::detail::room_line::going);
+  const room_waiter for_room(f.list);
+  {
+    const room_waiter left(f.list, http::detail::room_line::going);
+  }
+  f.list.ask();
+  CHECK(f.list.due() && !one.called());
+  f.list.going();
+  CHECK(!f.list.due());
+  CHECK(one.called() && two.called() && !for_room.called());
+  const room_waiter late(f.list, http::detail::room_line::going);
+  CHECK(!late.called());
+  f.list.abandon();
+  CHECK(late.called() && for_room.called());
+  CHECK(f.list.closed() && f.list.abandoned());
+}
+
+TEST_CASE("room: where no body is sent a slice asks as it would, and nothing is kept") {
+  fixture f;
+  room buf = f.lend();
+  const std::size_t whole = buf.size();
+  const auto pass = [&](std::string_view text, io::write_level level, std::uint64_t written) {
+    http::slice piece = filled(buf, 0, text);
+    CHECK(f.list.claim(piece));
+    f.list.pass_over(std::move(piece), level, written);
+    buf.consume(text.size());
+  };
+  pass("abcd", io::more, whole - 1);
+  CHECK(!f.list.due());
+  pass("abcd", io::more, whole);
+  CHECK(f.list.due());
+  f.list.going();
+  pass("abcd", io::write, 4);
+  CHECK(f.list.due());
+  CHECK(f.list.empty());
+  buf = {};
+  CHECK_EQ(f.pool.in_use(), 0u);
 }
 
 TEST_CASE("room: a room in hand with nothing written does not count") {
@@ -357,21 +433,43 @@ TEST_CASE("room: more waits to be asked for, and a buffer's worth goes by itself
   CHECK(g.list.due());
 }
 
-TEST_CASE("room: a fifth stretch joins the nearest two, and a consume frees places") {
+TEST_CASE("room: of five stretches the shortest is forgotten, never a gap taken for written, and "
+          "a consume frees places") {
   fixture f;
   room buf = f.lend();
-  for (const std::size_t at : {0u, 100u, 108u, 300u})
-    CHECK(write(f.list, filled(buf, at, "abcd")));
-  CHECK_EQ(buf.slice(104, 4).size(), 4u); // a gap between two stretches is free
-  CHECK(write(f.list, filled(buf, 500, "abcd")));
-  CHECK(has(stopped([&] { (void)buf.slice(104, 4); }), "are written"));
-  CHECK_EQ(buf.slice(4, 96).size(), 96u);
-  CHECK_EQ(buf.slice(112, 188).size(), 188u);
-  buf.consume(304);
+  CHECK(write(f.list, filled(buf, 0, "abcdef")));
+  CHECK(write(f.list, filled(buf, 100, "abcdef")));
+  CHECK(write(f.list, filled(buf, 108, "ab"))); // the shortest
+  CHECK(write(f.list, filled(buf, 300, "abcdef")));
+  CHECK_EQ(buf.slice(106, 2).size(), 2u); // a gap between two stretches is free
+  CHECK(has(stopped([&] { (void)buf.slice(108, 2); }), "are written"));
+  CHECK(write(f.list, filled(buf, 500, "abcdef")));
+  CHECK_EQ(buf.slice(6, 94).size(), 94u);
+  CHECK_EQ(buf.slice(106, 194).size(), 194u); // over the one that is forgotten
+  for (const std::size_t at : {0u, 100u, 300u, 500u})
+    CHECK(has(stopped([&] { (void)buf.slice(at + 5, 1); }), "are written"));
+  buf.consume(306);
   for (const std::size_t at : {0u, 50u, 100u}) // with that at 500 there are four again
-    CHECK(write(f.list, filled(buf, at, "abcd")));
-  CHECK_EQ(buf.slice(4, 46).size(), 46u);
-  CHECK_EQ(buf.slice(54, 46).size(), 46u);
+    CHECK(write(f.list, filled(buf, at, "ab")));
+  for (const std::size_t at : {0u, 50u, 100u})
+    CHECK(has(stopped([&] { (void)buf.slice(at, 1); }), "are written"));
+}
+
+TEST_CASE("room: slices taken first and written in any order are all taken") {
+  std::vector<std::size_t> order{0, 1, 2, 3, 4, 5, 6};
+  do {
+    fixture f;
+    room buf = f.lend();
+    std::vector<http::slice> all;
+    std::string want;
+    for (std::size_t i = 0; i < order.size(); ++i)
+      all.push_back(filled(buf, i, std::string(1, static_cast<char>('a' + i))));
+    for (const std::size_t each : order) {
+      want += static_cast<char>('a' + each);
+      CHECK(write(f.list, std::move(all[each])));
+    }
+    CHECK_EQ(f.send_all(), want);
+  } while (std::next_permutation(order.begin(), order.end()));
 }
 
 namespace {
@@ -381,7 +479,7 @@ namespace {
 struct writers {
   struct open_room {
     room it;
-    std::size_t next = 0, dropped = 0;
+    std::size_t next = 0;
     std::vector<std::pair<http::slice, std::string>> kept;
   };
   fixture under;
@@ -391,14 +489,14 @@ struct writers {
 
   void step(std::mt19937& any) {
     if (rooms.size() < 3 && under.list.has_room() && any() % 4 == 0)
-      rooms.push_back({under.lend(), 0, 0, {}});
+      rooms.push_back({under.lend(), 0, {}});
     if (rooms.empty())
       return;
     const std::size_t at = any() % rooms.size();
     open_room& of = rooms[at];
     const std::size_t size = any() % 40;
-    // Three gaps at most, so four stretches: a fifth would close a gap that is still to come.
-    if (of.next + size <= of.it.size() && of.kept.size() + of.dropped < 3 && any() % 2 == 0) {
+    // Up to nine at once, so more gaps than a room keeps count of.
+    if (of.next + size <= of.it.size() && of.kept.size() < 9 && any() % 3 != 0) {
       std::string text(size, '\0');
       for (char& each : text)
         each = static_cast<char>('a' + any() % 26);
@@ -411,12 +509,10 @@ struct writers {
       if (any() % 8 != 0) { // else it is dropped: its bytes are never sent
         want += text;
         CHECK(write(under.list, std::move(piece)));
-      } else {
-        ++of.dropped;
       }
     } else if (of.next != 0) {
       of.it.consume(of.next);
-      of.next = of.dropped = 0;
+      of.next = 0;
     }
     kept_most = std::max(kept_most, of.kept.size());
     if (of.it.size() < 40 && of.kept.empty())
@@ -447,7 +543,7 @@ TEST_CASE("room: random writers against a plain string") {
     CHECK_EQ(all.under.pool.in_use(), 0u);
   }
   // It was where it should have been: slices kept, places full, tables that grew.
-  CHECK_EQ(kept_most, 3u);
+  CHECK_EQ(kept_most, 9u);
   CHECK(full > 0);
   CHECK(tables > 400);
 }

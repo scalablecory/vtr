@@ -396,9 +396,10 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   `http2_told_test`) and the places that a connection looks at (5 cases of
   `http2_places_test`), also against the plain way over random steps (3 cases of
   `http2_places_random_test`).
-- Rooms (decision 0294): http's shared suite over simulated streams and over the native
-  TCP stack with loss (`http2_rooms_test`, 14 cases with those that look at frames), and
-  over io_uring's sockets (1 case of `http2_rooms_linux_test`).
+- Rooms (decision 0294): http's shared suite over simulated streams, the native TCP stack
+  with loss (`http2_rooms_test`, 14 cases) and io_uring's sockets
+  (`http2_rooms_linux_test`); how the last bytes get out (`http2_rooms_ends_test`, 22
+  cases), and random writers, lines and stops (`http2_rooms_random_test`).
 - h2spec 2.6.0 (146 of 146) and curl with nghttp2 on io_uring sockets (`http2_interop`,
   `http2_stream_interop`).
 - Fuzz targets `http2_connection_fuzz` and `http2_hpack_fuzz`; the usage guide's examples

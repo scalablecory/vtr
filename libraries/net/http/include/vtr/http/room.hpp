@@ -11,7 +11,9 @@
 //   buf.consume(12);                       // the next slice counts from behind these
 //
 // `write` takes the slice and never waits. `send_room` waits while four buffers of the response
-// are on their way to a client that is slow.
+// are on their way to a client that is slow. Several coroutines may fill, write and flush at the
+// same time. A response without a body (HEAD, 204, 304) takes a buffer's worth, sends its head,
+// and then gives empty rooms, so a page without an end finds one.
 //
 // Who has rooms: a streaming handler whose signature asks for them, over HTTP/2 only for now.
 //
@@ -28,11 +30,13 @@
 //
 // What stops the program (a panic, in every build), at the line that does it: a slice of bytes
 // that are written already and not consumed, a second write of the same bytes, a slice or a
-// consume() past the end. What nothing stops: writing more than was filled. The client then gets
-// what the buffer held before, perhaps another client's answer, so cut the slice to what was
-// filled: `out.write(std::move(line).first(n))`. A Debug build (VTR_DEBUG_FILL) fills a new room
-// with vtr::returned_byte and panics when a slice that is written ends in eight of them, or when
-// a slice is changed after its write.
+// consume() past the end. The first two are found while the written bytes lie in at most four
+// stretches; with more, some of them are forgotten, and nothing that is right is ever stopped.
+// What nothing stops: writing more than was filled. The client then gets what the buffer held
+// before, perhaps another client's answer, so cut the slice to what was filled:
+// `out.write(std::move(line).first(n))`. A Debug build (VTR_DEBUG_FILL) fills a new room with a
+// pattern made from the buffer's address, and panics when a slice that is written ends in eight
+// bytes of it, or when a slice is changed after its write.
 //
 // A room, a slice and a lease of one may outlive the response: each then belongs to nobody, and
 // gives its buffer back when it goes. All of them stay on the connection's core.
@@ -104,8 +108,9 @@ class room_list;
 
 // At the front of a room's buffer: who holds it, and which of its bytes are written.
 struct room_block {
-  // The most stretches of written bytes that are known apart. Those that touch are one. One
-  // more joins the nearest two, and what lies between them counts as written.
+  // The most stretches of written bytes that are known. Those that touch are one. When there is
+  // one more the shortest is forgotten: a second write of its bytes is then not found, and
+  // bytes that nobody wrote never count as written.
   static constexpr std::uint32_t most_stretches = 4;
   struct stretch {
     std::uint32_t from, to;
@@ -223,19 +228,27 @@ private:
 
 namespace detail {
 
-// Who waits in send_room(), in line. For a server only.
+// What a room_waiter waits for.
+enum class room_line : std::uint8_t {
+  room, // in send_room(): called one by one, each when a buffer was sent
+  going // in flush(): all are called when what is written goes (room_list::going)
+};
+
+// Who waits for one of these, in line. The list's end calls both lines. For a server only.
 class room_waiter {
 public:
-  explicit room_waiter(room_list& list) noexcept;
+  explicit room_waiter(room_list& list, room_line line = room_line::room) noexcept;
   room_waiter(const room_waiter&) = delete;
+  // Leaves the line. One that was called for a room then calls the next, whether it still
+  // takes a room or its coroutine was destroyed: a turn is never lost.
   ~room_waiter();
-  // Its turn came: a buffer was sent, or the list was closed.
   [[nodiscard]] bool called() const noexcept { return called_; }
   io::cancel_source* source = nullptr; // what ends its wait, while it waits
 
 private:
   friend class room_list;
   room_list* list_;
+  room_line line_;
   room_waiter* next_ = nullptr;
   bool called_ = false;
 };
@@ -260,23 +273,27 @@ public:
   // A room in `buffer`; an empty one when the buffer is too small to be one.
   [[nodiscard]] room lend(vtr::lease buffer) noexcept;
   // Whether send_room() need not wait.
-  [[nodiscard]] bool has_room() const noexcept { return first_waiter_ == nullptr && !full(); }
+  [[nodiscard]] bool has_room() const noexcept { return for_room_ == nullptr && !full(); }
   [[nodiscard]] bool full() const noexcept { return held_ >= most_held; }
-  // Calls the next in line when there is room for it too.
-  void call_next() noexcept;
+  // How many buffers were sent so far, modulo 2^32: who waits in line sees that the client reads.
+  [[nodiscard]] std::uint32_t sent() const noexcept { return sent_; }
 
   // Marks the slice's bytes as written; false when its response has ended. Panics when it is
   // another response's, was moved from, or has bytes that are written already.
   [[nodiscard]] bool claim(slice& piece) noexcept;
   // Puts a claimed slice at the end; false when its memory refuses.
   [[nodiscard]] bool add(slice piece, io::write_level level) noexcept;
+  // In place of add() where the response has no body: the slice is let go, and the list is due
+  // as if it held the `written` bytes that came so far.
+  void pass_over(slice piece, io::write_level level, std::uint64_t written) noexcept;
 
   [[nodiscard]] bool empty() const noexcept { return count_ == 0; }
   [[nodiscard]] std::uint64_t bytes() const noexcept { return bytes_; }
   // Whether what is in here has been asked to go: by a level, or for being a buffer's worth.
   [[nodiscard]] bool due() const noexcept { return due_; }
   void ask() noexcept { due_ = true; }
-  void going() noexcept { due_ = false; }
+  // The layer below knows of all that is in here: not due, and who flushes is called.
+  void going() noexcept;
   // The oldest piece, now the caller's: its buffer is held until the lease goes.
   [[nodiscard]] vtr::lease take() noexcept;
 
@@ -286,6 +303,12 @@ public:
   // The response takes nothing more, and what is in here is not sent. Who waits is called.
   void close() noexcept;
   [[nodiscard]] bool closed() const noexcept { return closed_; }
+  // The same where the whole connection has ended: nobody is left to wait for.
+  void abandon() noexcept {
+    close();
+    abandoned_ = true;
+  }
+  [[nodiscard]] bool abandoned() const noexcept { return abandoned_; }
 
 private:
   friend class room_waiter;
@@ -293,9 +316,13 @@ private:
   friend struct room_block;
   struct piece;
   [[nodiscard]] bool grow() noexcept;
-  void call_first() noexcept;
-  void sent_one() noexcept; // the last piece of a buffer went
-  void disown() noexcept;   // rooms, slices and leases that are still out belong to nobody
+  [[nodiscard]] room_waiter*& line(room_line which) noexcept {
+    return which == room_line::room ? for_room_ : for_going_;
+  }
+  static void call_first(room_waiter*& line) noexcept;
+  void call_next() noexcept; // the next in line for a room, when there is one for it
+  void sent_one() noexcept;  // the last piece of a buffer went
+  void disown() noexcept;    // rooms, slices and leases that are still out belong to nobody
   void clear() noexcept;
 
   alloc::page_supply* memory_ = nullptr;
@@ -303,10 +330,12 @@ private:
   std::uint32_t places_ = 0, first_ = 0, count_ = 0;
   std::uint32_t held_ = 0;  // buffers with a piece
   std::uint32_t reads_ = 0; // leases out
-  bool due_ = false, closed_ = false;
+  std::uint32_t sent_ = 0;  // sent()
+  bool due_ = false, closed_ = false, abandoned_ = false;
   std::uint64_t bytes_ = 0;
   room_block* blocks_ = nullptr;
-  room_waiter* first_waiter_ = nullptr;
+  room_waiter* for_room_ = nullptr;  // the first of each line
+  room_waiter* for_going_ = nullptr; // likewise
 };
 
 } // namespace detail
