@@ -6,7 +6,7 @@
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/io/reader.hpp>
-#include <vtr/io/send_ring.hpp>
+#include <vtr/io/testing/send_ring.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>

@@ -1,9 +1,8 @@
 // The stream contract of decision 0054 (proposed): the stream owns its operations, gives
 // the reader the buffers it received, and borrows the writer's bytes. It stands beside
 // concepts.hpp's `byte_stream`, which keeps working; `stream_adapters.hpp` converts
-// either into the other. Helpers over it: `reader.hpp` (a contiguous window for parsers)
-// and `send_ring.hpp` (writing slices of one large buffer). An implementation builds its
-// operations from `stream_ops.hpp`.
+// either into the other. `reader.hpp` is a contiguous window over it for parsers. An
+// implementation builds its operations from `stream_ops.hpp`.
 //
 // Reading:
 // - read(token) completes with the next received bytes, as the active region of a lease
