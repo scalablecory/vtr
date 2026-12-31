@@ -120,6 +120,9 @@ public:
   // Not open: never opened, closed, or rescinded by the host. Any core.
   [[nodiscard]] bool ended() const noexcept { return ended_.load(std::memory_order_acquire); }
   [[nodiscard]] std::uint32_t relid() const noexcept { return relid_; }
+  // The number by which vmbus::holds knows the rings, also after the close; 0 before the first
+  // opening.
+  [[nodiscard]] std::uint32_t rings_share() const noexcept { return rings_id_; }
   // The longest packet (packet_bytes) the out ring takes.
   [[nodiscard]] std::size_t packet_max() const noexcept { return out_ ? out_->packet_max() : 0; }
   // Packets received and dropped.

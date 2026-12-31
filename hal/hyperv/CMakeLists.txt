@@ -6,7 +6,8 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 # 0201), whose objects an image links only if it names them. x86-64 only.
 set(hyperv_deps core allocators buffer time coro executor async-io x86_64)
 set(hyperv_vmbus src/vmbus.cpp src/vmbus_channel.cpp src/vmbus_message.cpp src/vmbus_poll.cpp
-  src/vmbus_ring.cpp src/netvsc.cpp src/netvsc_data.cpp src/netvsc_message.cpp
+  src/vmbus_ring.cpp src/vmbus_further.cpp src/netvsc.cpp src/netvsc_data.cpp
+  src/netvsc_message.cpp
   src/storvsc.cpp src/storvsc_data.cpp src/storvsc_message.cpp src/time_sync.cpp
   src/guest.cpp src/guest_clock.cpp src/guest_storage.cpp src/kept_adapter.cpp src/shutdown.cpp)
 if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")

@@ -116,7 +116,8 @@ Compliance matrices (`research/protocols/compliance/`): `ms-rndis.md`.
 - `include/vtr/hyperv/vmbus_channel.hpp`, `src/vmbus_channel.cpp`: an open channel, and a
   core's channel interrupts.
 - `include/vtr/hyperv/vmbus.hpp`: the bus; `src/vmbus.cpp`, what callers ask of it;
-  `src/vmbus_poll.cpp`, its exchange with the host.
+  `src/vmbus_poll.cpp`, its exchange with the host; `src/vmbus_further.cpp`, what a driver
+  with several channels asks besides.
 - `include/vtr/hyperv/detail/condition_wait.hpp`: waits for a condition that a poll makes
   true.
 - `include/vtr/hyperv/detail/slot_table.hpp`: the bus's slots, and the pages of more.

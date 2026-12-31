@@ -179,8 +179,7 @@ public:
 
   // Closes a channel, rescinded or not, and returns its rings' memory. The caller has detached
   // it from its interrupts. An offer not rescinded can be opened again at once. After a rescind
-  // the memory comes rescind_linger later at the earliest. Of a device's channels that are to be
-  // closed at one time, the first (subchannel 0) is closed last.
+  // the memory comes rescind_linger later at the earliest.
   // Empty if canceled, or if the channel was not open: canceled memory is released later.
   // Throws: `io_failure` (`host_timeout`, `host_unreachable`): the channel is closed, and the
   // memory released when the host lets go of it. `out_of_space` from the call itself, without
@@ -202,6 +201,27 @@ public:
   // host has let go of those. For a channel that was open, closed since or not, and one piece for
   // each time that it was: it panics at a second.
   void hold(const vmbus_channel& channel, lease memory) noexcept;
+
+  // --- a device's further channels (vmbus_further.cpp) ---
+  // Only a driver with several channels calls these, and only its program links them.
+
+  // The newest offer of channel `number`, 1 or more, of the device `instance`, among those that
+  // came with the serial number `since` or a later one.
+  [[nodiscard]] std::optional<channel_offer>
+  find_further(const guid& instance, std::uint16_t number, std::uint32_t since) const noexcept;
+  // The serial number that the next offer will have.
+  [[nodiscard]] std::uint32_t next_serial() const noexcept { return next_serial_; }
+  // Closes a channel without waiting, open or not: its rings are released once the host has let go
+  // of them. The caller has detached it from its interrupts.
+  void give_up(vmbus_channel& channel) noexcept;
+  // Tells the host at once to close each further channel of the device that is given up. A host
+  // takes the first channel's CLOSE for the end of the whole device, so a driver that cannot wait
+  // calls this before it gives up that one. False if the host has no room for a message now: poll()
+  // then posts them in any order.
+  bool post_further_closes(const guid& instance) noexcept;
+  // Whether the host may still use the shared memory with this number (vmbus_channel's
+  // rings_share, or share()'s).
+  [[nodiscard]] bool holds(std::uint32_t share) const noexcept;
 
   // Takes the host's messages and posts what is due. For the event loop.
   bool poll() noexcept;

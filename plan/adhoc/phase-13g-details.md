@@ -164,10 +164,17 @@ that failure (`farewell`) and says what it can, as today (N8).
   it.
 - **E6:** a lane says with "detached" whether it completed all that it read. A also looks
   whether the lane's ring is empty, since one that never attached has read nothing.
-- **E7 before E8 is an order of answers.** Where E7 gives up, the bus keeps the order that
-  is left: a CLOSE of subchannel 0 waits while another channel of its instance has one to
-  post (a change of the bus, with its own test, before step 5). It can't help when an OPEN
-  was never answered: that channel has no CLOSE to post yet, and channel 0 goes first.
+- **E7 before E8 is an order of answers.** Where E7 gives up, and in the destructor, the
+  order that is left is that of the messages: the driver has the bus post the further
+  CLOSEs at once (`post_further_closes`) before it gives up channel 0. That is a call of
+  the lanes' and no rule of the bus, so an image with one channel pays nothing for it. It
+  can't help in two cases, where the host may take the whole adapter for closed first:
+  - The host has no room for a message just then. The bus posts the CLOSEs later, in the
+    order of its offers.
+  - An OPEN was never answered. That channel has no CLOSE to post yet, and the bus sends
+    one when a late yes comes.
+- **A CLOSE that is due from an earlier connection** holds nobody up: the bus has
+  forgotten that offer, posts nothing about it, and the call says that all is posted.
 - **"Begun together":** A makes the tasks of all closes before E1, so a lack of memory for
   their frames comes while nothing has begun, and starts all before it waits for one. One
   after another, 7 silent lanes would take 70 s.

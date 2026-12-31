@@ -487,18 +487,93 @@ TEST_CASE("channels: a guest that starts anew hears nothing of its old channels"
   guest.start_with(2);
 }
 
-TEST_CASE("channels: given up together, the first one is closed last, also without buffers") {
-  for (const int busy : {0, 1, 5}) {
-    hand_guest guest;
-    guest.start_with(4);
-    const std::size_t before = guest.host.count(model::channel_message_type::close);
-    guest.host.busy_posts = busy;
-    for (auto& lane : guest.lanes) // the first one first, and all before the bus looks
-      lane.reset();
-    guest.turn(time::seconds(1));
-    CHECK_EQ(guest.host.count(model::channel_message_type::close) - before, std::size_t{4});
-    CHECK(guest.host.violations.empty());
+TEST_CASE("channels: given up without a wait, the further ones are closed at once") {
+  hand_guest guest;
+  guest.start_with(4);
+  const auto closes = [&] { return guest.host.count(model::channel_message_type::close); };
+  const vtr::hyperv::guid adapter = guest.port.device.instance;
+  vtr::hyperv::guid other = adapter;
+  other.bytes[15] ^= std::uint8_t{1};
+  for (std::uint32_t number = 1; number < 4; ++number) {
+    guest.bus->give_up(*guest.lanes[number]);
+    CHECK(guest.bus->holds(guest.lanes[number]->rings_share()));
   }
+  CHECK_EQ(closes(), std::size_t{0});
+  CHECK(guest.bus->post_further_closes(other));
+  CHECK_EQ(closes(), std::size_t{0});
+  CHECK(guest.bus->post_further_closes(adapter));
+  CHECK_EQ(closes(), std::size_t{3});
+  guest.lanes[0].reset();
+  guest.turn(time::seconds(1));
+  CHECK_EQ(closes(), std::size_t{4});
+  CHECK(guest.host.violations.empty());
+  for (std::uint32_t number = 1; number < 4; ++number)
+    CHECK(!guest.bus->holds(guest.lanes[number]->rings_share()));
+  guest.bus->give_up(*guest.lanes[1]); // a second time is none
+  guest.lanes.clear();
+}
+
+TEST_CASE("channels: a host without room for a CLOSE is asked again later") {
+  hand_guest guest;
+  guest.start_with(3);
+  const vtr::hyperv::guid adapter = guest.port.device.instance;
+  guest.host.busy_posts = 2;
+  guest.lanes[1].reset();
+  guest.lanes[2].reset();
+  CHECK(!guest.bus->post_further_closes(adapter));
+  const std::uint64_t tries = guest.host.posts;
+  CHECK(!guest.bus->post_further_closes(adapter)); // not before its time
+  CHECK_EQ(guest.host.posts, tries);
+  guest.turn(time::milliseconds(50));
+  CHECK(guest.bus->post_further_closes(adapter));
+  CHECK_EQ(guest.host.count(model::channel_message_type::close), std::size_t{2});
+}
+
+TEST_CASE("channels: the CLOSEs of a connection that is over go to nobody") {
+  hand_guest guest;
+  guest.start_with(3);
+  const vtr::hyperv::guid adapter = guest.port.device.instance;
+  guest.host.busy_posts = 1; // so the CLOSE is still due when the guest leaves the bus
+  guest.lanes[1].reset();
+  CHECK(!guest.bus->post_further_closes(adapter));
+  CHECK_EQ(guest.disconnect(), ok);
+  const std::size_t before = guest.host.count(model::channel_message_type::close);
+  guest.lanes.clear();
+  CHECK_EQ(guest.connect(), ok);
+  CHECK(guest.bus->post_further_closes(adapter));
+  CHECK_EQ(guest.host.count(model::channel_message_type::close), before);
+  guest.start_with(2);
+}
+
+TEST_CASE("channels: the newest offer of a number counts, and none from before a request") {
+  hand_guest guest;
+  guest.start_with(3);
+  const vtr::hyperv::guid adapter = guest.port.device.instance;
+  vtr::hyperv::guid other = adapter;
+  other.bytes[15] ^= std::uint8_t{1};
+  const auto first = guest.bus->find_further(adapter, 1, 0);
+  REQUIRE(first.has_value());
+  CHECK_EQ(first->subchannel, std::uint16_t{1});
+  CHECK(!guest.bus->find_further(adapter, 3, 0).has_value());
+  CHECK(!guest.bus->find_further(other, 1, 0).has_value());
+  CHECK(guest.bus->find_further(adapter, 1, first->serial).has_value());
+  CHECK(!guest.bus->find_further(adapter, 1, first->serial + 1).has_value());
+  CHECK(!guest.bus->find_further(adapter, 1, guest.bus->next_serial()).has_value());
+  model::host_device again; // the same number once more
+  again.type = guest.port.device.type;
+  again.instance = adapter;
+  again.subchannel = 1;
+  guest.host.add(again);
+  guest.turn();
+  const auto second = guest.bus->find_further(adapter, 1, 0);
+  REQUIRE(second.has_value());
+  CHECK(second->serial > first->serial);
+  guest.host.rescind(again);
+  guest.turn();
+  const auto left = guest.bus->find_further(adapter, 1, 0);
+  REQUIRE(left.has_value());
+  CHECK_EQ(left->serial, first->serial);
+  guest.turn(time::seconds(20)); // the bus releases it while `again` is there
 }
 
 // --- what a guest must not do -----------------------------------------------------------
