@@ -64,26 +64,29 @@ using core_part = void (*)(void* with, std::size_t core) noexcept;
 namespace detail {
 // What a board has besides (many_core_board) when its card has a queue for each core:
 //
-//   shares_out(cores, key, ring)  on core 0, once these cores are there: starts the card for them.
-//                                 `key` is receive_spread's, and ring(board, core) the board's
-//   stay_out(core)                on that core: it will not join()
-//   take_lanes_back()             on core 0, when no core's program works any more
-//   lanes_back()                  likewise, once in each turn after that: whether all came back.
-//                                 It does what it has to when they don't
-//   lane_waited_for()             the core whose queue that waits for, if it waits for one
+//   shares_out(cores, most, key, ring, with)
+//                       on core 0, once these cores are there: starts the card for them. No program
+//                       has more than `most`. `key` is receive_spread's, and ring(with, core) is
+//                       ring(core) from any core
+//   stay_out(core)      on that core: it will not join()
+//   take_lanes_back()   on core 0, when no core's program works any more
+//   lanes_back()        likewise, once in each turn after that: whether all came back. It does what
+//                       it has to when they don't
+//   lane_waited_for()   the core whose queue that waits for, if it waits for one
 //
 // and its core_type has lane(), the queue, and join(), after which the queue is the core's.
 template <class B>
-concept spreading_board = requires(B& on, typename B::core_type& core, std::size_t number,
-                                   const lanes_crew::key_type& key, crew::ring_core ring) {
-  on.shares_out(number, key, ring);
-  { on.stay_out(number) } noexcept;
-  { on.take_lanes_back() } noexcept;
-  { on.lanes_back() } noexcept -> std::same_as<bool>;
-  { on.lane_waited_for() } noexcept -> std::same_as<std::optional<std::size_t>>;
-  { core.lane() } noexcept -> std::same_as<typename B::card_type::lane_type&>;
-  { core.join() } noexcept;
-};
+concept spreading_board =
+    requires(B& on, typename B::core_type& core, std::size_t number,
+             const lanes_crew::key_type& key, crew::ring_core ring, void* with) {
+      on.shares_out(number, number, key, ring, with);
+      { on.stay_out(number) } noexcept;
+      { on.take_lanes_back() } noexcept;
+      { on.lanes_back() } noexcept -> std::same_as<bool>;
+      { on.lane_waited_for() } noexcept -> std::same_as<std::optional<std::size_t>>;
+      { core.lane() } noexcept -> std::same_as<typename B::card_type::lane_type&>;
+      { core.join() } noexcept;
+    };
 } // namespace detail
 
 // A board whose computer has several cores. Core 0 is the one that made it, and calls all but
@@ -145,9 +148,9 @@ public:
     all_->settle(wanted == 1 ? 1 : std::min(wanted, on_->start_cores(wanted)),
                  card_type::shared(card.itself().capabilities()));
     if constexpr (spreading)
-      on_->shares_out(all_->cores(), all_->key(), [](void* on, std::size_t core) noexcept {
-        static_cast<Board*>(on)->ring(core);
-      });
+      on_->shares_out(
+          all_->cores(), on_->cores(), all_->key(),
+          [](void* on, std::size_t core) noexcept { static_cast<Board*>(on)->ring(core); }, on_);
   }
   bool poll() noexcept { return on_->poll(); }
   void wait(time::instant deadline) noexcept { on_->wait(deadline); }

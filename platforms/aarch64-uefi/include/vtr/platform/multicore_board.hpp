@@ -116,17 +116,30 @@ template <class Board>
 struct core_of<Board> {
   using type = typename Board::other_core;
 };
+// What a board of many cores is made of: the board itself, or the one that it names for them.
+template <class Board>
+struct made_of {
+  using type = Board;
+};
+template <class Board>
+  requires requires { typename Board::on_every_core; }
+struct made_of<Board> {
+  using type = typename Board::on_every_core;
+};
 } // namespace detail
 
 // See the top of this file. `Board` is a net::board whose interrupts go to a sink that its poll()
 // asks, as platform::set_interrupt_sink has it, and that maps registers with `mmio_again`. One
 // with another clock than platform::clock names its `other_core`, which sleeps by that clock. One
+// that has another form for several cores names it `on_every_core`, and this is made of that. One
 // for a program at a time.
 template <class Board>
-class multicore : public Board {
+class multicore : public detail::made_of<Board>::type {
+  using below = typename detail::made_of<Board>::type;
+
 public:
-  using Board::Board;
-  using core_type = typename detail::core_of<Board>::type;
+  using below::below;
+  using core_type = typename detail::core_of<below>::type;
 
   [[nodiscard]] static std::size_t cores() noexcept { return platform::cores(); }
   static std::size_t start_cores(std::size_t most) noexcept { return core_crew::start(most); }

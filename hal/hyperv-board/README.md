@@ -17,7 +17,8 @@ adds no protocol of its own. x86-64 only. How to use it: [USAGE.md](USAGE.md).
 - "Shut Down" in Hyper-V Manager is a token, `off()`, as each board has one for the
   program of a device.
 - With `platform::multicore<hv::board>`, a program on all of the machine's processors, at
-  one address (`net::run_on_every_core`).
+  one address (`net::run_on_every_core`). Each has a channel of the adapter for its own
+  connections, as far as the host gives them, and the board prints which has which.
 - A simulated board, on a simulated host in a simulated office, for tests.
 
 API: `vtr/hyperv_board/board.hpp` (`board`), `vtr/hyperv_board/network_adapter.hpp`
@@ -40,16 +41,23 @@ Untrusted input: none of its own; what the host and the network send is parsed b
 Footprint gate: `hyperv_footprint`, which this shares.
 
 ## Files
-- `include/vtr/hyperv_board/board.hpp`: the board of an image.
-- `include/vtr/hyperv_board/network_adapter.hpp`: the card that it makes, a handle that
-  can be moved.
+- `include/vtr/hyperv_board/board.hpp`: the boards of an image: `board`, and `lanes_board`
+  with a channel for each processor.
+- `include/vtr/hyperv_board/network_adapter.hpp`: the card that `board` makes, a handle
+  that can be moved.
+- `include/vtr/hyperv_board/lanes_adapter.hpp`: the one that `lanes_board` makes.
 - `include/vtr/hyperv_board/other_core.hpp`: what each further processor has: a loop that
   sleeps on that processor's own timer of the host.
-- `include/vtr/hyperv_board/detail/time_on_bus.hpp`: joining and leaving the bus, for both
+- `include/vtr/hyperv_board/lanes_core.hpp`: the same with its own channel.
+- `include/vtr/hyperv_board/detail/time_on_bus.hpp`: joining and leaving the bus, for all
   boards.
+- `include/vtr/hyperv_board/detail/lanes_on_bus.hpp`: when the adapter works for the
+  processors of a program, when it comes back, and the lines about its channels.
+- `include/vtr/hyperv_board/testing/lanes_core.hpp`: a further processor of the simulated
+  machine.
 - `include/vtr/hyperv_board/detail/power_button.hpp`: what `off()` listens with.
 - `include/vtr/hyperv_board/detail/adapter_news.hpp`: the lines about the adapter.
-- `include/vtr/hyperv_board/testing/board.hpp`: the board on the simulated host.
+- `include/vtr/hyperv_board/testing/board.hpp`: both boards on the simulated host.
 - `examples/clipboard.hpp`, `examples/clipboard_page.hpp`: the guide's program and its
   page; `examples/clipboard_image.cpp` runs it in an image, `examples/clipboard_day.cpp`
   on the simulated board, with two neighbors of the office.
@@ -142,8 +150,9 @@ The objects on x86-64 with Clang 20: `board` 3,392 bytes, `network_adapter` 32, 
 ## Not supported
 
 - More than one network adapter: the first that the host offers.
-- More than one channel of the adapter: with several processors the first takes the frames
-  from it and hands them on. The bus and the devices are the first one's too.
+- More channels than processors. A processor for which the host gives no channel sends
+  through the first one, and gets its frames from the others. The bus and all other
+  devices are the first processor's.
 - Hyper-V on Arm.
 
 ## Verification
@@ -165,7 +174,12 @@ adapter. `hyperv_board_memory_test` (3 cases): each block of memory that a join 
 asks for, refused in its turn. `clipboard_day_runs`: the clipboard by its name, across a
 change of the adapter.
 
-`hyperv_board_cores_test` (3 cases), four processors on the simulated host: the network's
+`hyperv_board_lanes_test` (8 cases), a channel for each processor: 2, 3, 4 and 8 of them,
+fewer channels than processors, another adapter with fewer, one program after another, a
+host that keeps memory at the end, a program that throws, and what the board prints.
+
+`hyperv_board_cores_test` (3 cases), four processors with the one channel of the first:
+the network's
 contract on each, guests at each before and after another adapter, and "Shut Down". What
 one of them sleeps on is tested in QEMU, `every_core_hyperv_qemu` and
 `every_core_hyperv_old_apic_qemu` of `examples/every-core`. Its `ferry_hyperv_uefi`

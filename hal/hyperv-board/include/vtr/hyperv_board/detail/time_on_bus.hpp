@@ -21,7 +21,6 @@
 #include <vtr/hyperv/kept_adapter.hpp>
 #include <vtr/hyperv_board/detail/adapter_news.hpp>
 #include <vtr/hyperv_board/detail/power_button.hpp>
-#include <vtr/hyperv_board/network_adapter.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/pools/buffer_pool.hpp>
@@ -34,6 +33,8 @@ namespace vtr::hyperv::detail {
 inline constexpr time::duration host_answers_within = time::seconds(1);
 
 // `Events` is the board without its loops: the machine's events and what else goes on beside it.
+// `Kept` is the adapter: a kept_adapter, or a kept_lanes (lanes_on_bus.hpp).
+template <class Kept>
 class time_on_bus {
 public:
   // `vm` outlives this.
@@ -85,7 +86,7 @@ public:
     if (has_network_)
       panic("hv::board: a net::machine is made on it while the last one lives: a board has one "
             "network at a time");
-    using enum kept_adapter::standing;
+    using enum kept_standing;
     // At its first network an adapter is often being started, and the host has had no time.
     if (under_way_ && served_ && card.stands() == under_way)
       wait_for([this] { return card.stands() != under_way; }, events);
@@ -143,10 +144,8 @@ public:
     events.wait(own < deadline ? own : deadline);
   }
 
-private:
-  struct ended : detached_hook {
-    time_on_bus* of = nullptr;
-  };
+protected:
+  [[nodiscard]] guest& vm() noexcept { return *vm_; }
   // Until `done()`, or for as long as a host that works takes.
   template <class Done, io::blocking_event_source Events>
   void wait_for(Done done, Events& events) noexcept {
@@ -155,6 +154,11 @@ private:
     const exec::executor::deadline limit(loop, late, loop.now() + host_answers_within);
     exec::event_loop(loop, [&] { return done() || late.requested(); }, events);
   }
+
+private:
+  struct ended : detached_hook {
+    time_on_bus* of = nullptr;
+  };
   task<void> stay() {
     joined_ = true;
     (void)co_await vm_->loop().sleep_until(time::instant::max(), end_->token());
@@ -189,7 +193,7 @@ private:
   nobody_waits last_;
 
 public:
-  kept_adapter card;
+  Kept card;
 
 private:
   exec::executor program_loop_;
