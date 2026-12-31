@@ -769,7 +769,7 @@ class Test(unittest.TestCase):
         self.assertEqual([line.split('|')[0].strip() for line in lines if '25,50,75' in line],
                          ['cached-queries of 35 rows at 25,50,75 %',
                           'cached-queries of 35 rows at 25,50,75 %, 4 processors'])
-        self.assertIn('`cached-queries`, not of `me`', suite_check.COUNTED[2])
+        self.assertIn('without a database, and not of `me`', suite_check.COUNTED[2])
         # Beside the others once one of these was tried, and in their own table too.
         suite.keep_json(suite_check.cells_file(self.folder, 'tokio', True), {'me h2': ''})
         self.assertEqual(titles(), 'vtr Tokio ASP.NET Core vtr on Hyper-V'.split())
@@ -959,6 +959,92 @@ class Test(unittest.TestCase):
                         '--rows', 'shares-eight', '--tool-threads', many]), \
                     self.assertRaisesRegex(suite.Cannot, says):
                 suite_check.main()
+
+    def main(self, *more):
+        """What suite_check.main() refuses, up to the start of the first part."""
+        self.addCleanup(suite.SERVERS.pop, 'hyperv', None)
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM))
+        parts = []
+        with mock.patch.dict(suite_check.ON_A_MACHINE), \
+                mock.patch.object(suite_check, 'take_windows'), \
+                mock.patch.object(suite_check, 'stale_of', lambda *_: []), \
+                mock.patch.object(suite_check.place, 'take', lambda *_, **__: None), \
+                mock.patch.object(suite_check, 'run_parts', lambda said, servers, _: parts.extend(
+                    suite_check.words_of(said, name, 0) for name in servers) or True), \
+                mock.patch.object(suite, 'one_of_each_core', lambda _: list(range(16))), \
+                mock.patch.object(sys, 'argv', ['suite_check.py', self.folder, *more]), \
+                contextlib.redirect_stdout(io.StringIO()) as page:
+            suite_check.main()
+            options = suite_check.row_of('hyperv', 'shares-eight').options
+        return parts, options, page.getvalue()
+
+    def test_a_trial_asks_a_machine_for_something_else_and_the_page_says_so(self):
+        eight = ('--hyperv', '--rows', 'shares-eight')
+        parts, options, page = self.main(*eight, '--connections', '1024', '--count', '1')
+        part, = parts
+        for name, its in (('--connections', '1024'), ('--count', '1')):
+            for words in (part, options):
+                self.assertEqual(words[words.index(name) + 1], its)
+        self.assertNotIn('--scenario', part)
+        self.assertIn('cached-queries of 1 rows at 25,50,75 %, 8 processors, 1,024 connections',
+                      page)
+        # These cells have the names of the usual ones, so no other run gets into the folder.
+        for more in ((), ('--connections', '1024'), ('--scenario', 'json')):
+            with self.assertRaisesRegex(suite.Cannot, 'name another folder'):
+                self.main(*eight, *more)
+        self.assertEqual(self.main(*eight, '--count', '1', '--connections', '1024')[1], options)
+
+    def test_a_trial_may_be_of_a_call_that_has_no_rows(self):
+        parts, options, page = self.main('--hyperv', '--rows', 'shares-eight', '--scenario', 'json')
+        self.assertEqual(parts[0][parts[0].index('--scenario') + 1], 'json')
+        self.assertEqual(options[:4], ['--scenario', 'json', '--connections', '128'])
+        self.assertNotIn('--count', options)
+        self.assertIn('json at 25,50,75 %, 8 processors ', page)
+
+    def test_without_a_trial_the_parts_get_none_of_its_words(self):
+        parts, options, _ = self.main('--hyperv', '--rows', 'shares-eight')
+        self.assertFalse({'--scenario', '--connections', '--count'} & set(parts[0]))
+        self.assertEqual(options, suite_check.row_of('hyperv', 'shares-eight').options)
+
+    def test_a_trial_that_is_not_possible_is_refused_before_anything_starts(self):
+        for words, why in ((('--connections', '64'), 'a machine alone'),
+                           (('--hyperv', '--scenario', 'browse'), 'without a database'),
+                           (('--hyperv', '--connections', '0'), '1 to 2,000'),
+                           (('--hyperv', '--connections', '2001'), '1 to 2,000'),
+                           (('--hyperv', '--count', '0'), '1 to 500'),
+                           (('--hyperv', '--count', '501'), '1 to 500'),
+                           (('--hyperv', '--count', '1', '--scenario', 'json'), 'alone')):
+            with self.assertRaisesRegex(suite.Cannot, why):
+                self.main(*words)
+
+    def test_the_page_says_how_evenly_the_cores_of_a_machine_computed(self):
+        def measure(cores):
+            def does(file):
+                loads = [right()['loads'][0] for _ in range(3)]
+                for load, share in zip(loads, (25, 50, 75), strict=True):
+                    load['asked'].update(server_cpu=share, connections=128, seconds=1)
+                    load['runs'][0].update(server_cores=cores)  # and 5,000 answers
+                suite.keep_json(file, {**right(), 'loads': loads})
+            return does
+
+        def page(cores, ways):
+            part = self.as_a_machine(list(range(0, 32, 2)), 6, measure(cores))
+            part.run(['shares-four'], ways)
+            return '\n'.join(suite_check.tables_of(self.folder, True, 'hyperv', ['hyperv'],
+                                                   ['shares-four'], ways)[0])
+        said = page([0.1, 0.1, 0.1, 0.3], ['h2', 'h3'])
+        self.assertIn(suite_check.evenly.HEAD[0], said)
+        line = '\n  with 128 connections: 25 %: 2.00 (core 3), 120.0 us; 50 %: 2.00 (core 3),'
+        self.assertIn('vtr on Hyper-V, shares-four, h2:' + line, said)
+        self.assertIn('vtr on Hyper-V, shares-four, h3:' + line, said)
+        self.assertEqual(' '.join(said.split()).count('By chance 1.06 to 1.34'), 1)
+        self.assertIn(suite_check.evenly.DRAWN[0], said)
+        # The next check of the same cells takes the old lines away.
+        said = page([], ['h2', 'h3'])
+        self.assertNotIn(suite_check.evenly.HEAD[0], said)
+        said = page([0.1, 0.1, 0.1, 0.3], ['h2'])
+        self.assertIn(suite_check.evenly.HEAD[0], said)
+        self.assertNotIn(suite_check.evenly.DRAWN[0], said)
 
     def test_the_shares_of_eight_are_tried_by_their_name_alone(self):
         self.assertEqual([row for row in suite_check.ROWS if row not in suite_check.USUAL],

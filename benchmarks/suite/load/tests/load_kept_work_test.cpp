@@ -303,6 +303,22 @@ TEST_CASE("load: a result has what the databases used in each run, and who was f
   CHECK_EQ(load::kept::of(what, 1, {}, use, "", {}).full, ""); // no run was made
 }
 
+TEST_CASE("load: a result has how long each core of a machine computed, when there is a share") {
+  load::options what;
+  what.runs = 2;
+  load::server_use use{.name = "the machine", .processors = 2, .shares = {0.4, 0.5}};
+  use.busiest = {0.6, 0.7};
+  use.cores = {{0.2, 0.6}, {0.7, 0.3}};
+  const std::vector<load::tally> runs(2);
+  load::kept::load_runs its = load::kept::of(what, 1, runs, use, "", {});
+  REQUIRE(its.runs[0].server_cores.size() == 2 && its.runs[1].server_cores.size() == 2);
+  CHECK_EQ(its.runs[0].server_cores[1], 0.6);
+  CHECK_EQ(its.runs[1].server_cores[0], 0.7);
+  use.shares.clear(); // the server ended, or is another one
+  its = load::kept::of(what, 1, runs, use, "", {});
+  CHECK(its.runs[0].server_cores.empty());
+}
+
 TEST_CASE("load: a result has for each piece how long the server and the tool stood in line") {
   load::options what;
   std::vector<load::tally> runs(1);
