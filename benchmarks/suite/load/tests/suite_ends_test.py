@@ -106,6 +106,25 @@ class Test(unittest.TestCase):
         self.assertEqual(suite_ends.not_apart({'server': {0, 1}, 'load': {1}, 'databases': {2}}),
                          'load and server share processors')
 
+    def test_databases_in_a_machine_of_their_own_are_not_looked_for_here(self):
+        screen = ('Processors: the server on 0,2, the load tool on 4, left for the machine of the '
+                  'databases: 6. A server on 2 of them says nothing of one on more.')
+        places = {'server': {0, 2}, 'load': {4}}
+        for note, wrong in (('/a/place.json', ''), ('', 'not found: databases')):
+            with mock.patch.dict(os.environ, {suite_ends.NOTE: note}):
+                its = suite_ends.Run([sys.executable, '-c', 'import time; time.sleep(20)'],
+                                     set(self.given), {})
+                self.addCleanup(its.close)
+                its.screen = lambda: screen
+                self.assertEqual(its.wrong_with({}, places), wrong)
+        with mock.patch.dict(os.environ, {suite_ends.NOTE: '/a/place.json'}):
+            its = suite_ends.Run([sys.executable, '-c', 'import time; time.sleep(20)'],
+                                 set(self.given), {})
+        self.addCleanup(its.close)
+        its.screen = lambda: screen
+        self.assertIn('it printed [{0, 2}, {4}] first', its.wrong_with(
+            {}, {'server': {0, 6}, 'load': {4}}))
+
     def test_the_suite_that_is_told_which_server_to_start_is_not_that_server(self):
         """It would be ended for the server, and be found on the load tool's processors."""
         code = "import subprocess, time; subprocess.Popen(['sleep', '31']); time.sleep(33)"

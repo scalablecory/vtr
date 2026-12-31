@@ -2,8 +2,8 @@
 
 It listens on 127.0.0.1 of Windows, which WSL cannot reach, and no port is opened for it. So
 servers/beside/Beside.cs starts it there and carries every connection over its own standard input
-and output; here they are ports of 127.0.0.1 again. The other way needs nothing: Windows' programs
-reach what listens on WSL's own address, as the databases do then (database.open_to_windows).
+and output; here they are ports of 127.0.0.1 again. The server calls its databases by itself, in the
+machine that they have (machine/place.py).
 
 That is for what a server answers, never for how fast: a measured one is asked on Windows itself,
 at its own ports (Server.there), by the load tool that run() starts there.
@@ -82,8 +82,7 @@ def run(program, args, processors, **options):
         return subprocess.run(
             [starter(program), 'run', allowed(processors), path(program), *args], stdin=ours,
             cwd='/mnt/c', check=False,
-            # For what it asks of database.py, here in WSL again.
-            env={**os.environ, 'WSLENV': 'VTR_BENCH:' + database.NOTE}, **options)
+            env=database.environment_for(program), **options)
     finally:
         os.close(ours)
         os.close(theirs)
@@ -108,8 +107,7 @@ class Server:
         self.beside = subprocess.Popen(
             [beside, 'serve', allowed(given), path(program), *args],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, cwd='/mnt/c',
-            # Windows gets those alone that WSLENV names.
-            env={**os.environ, **environment, 'WSLENV': ':'.join(environment)})
+            env=database.environment_for(program, environment))
         asking.Relay.start(self.read)
 
     def poll(self):

@@ -13,6 +13,9 @@ benchmarks/suite/suite.py FOLDER --windows --databases vtr-databases
 benchmarks/suite/conformance.py --databases vtr-databases SERVER.exe
 ```
 
+Servers on Windows and on Hyper-V are refused without `--databases`, since they do not
+reach databases in WSL.
+
 Each of them starts the machine, and turns it off when it ends. On Hyper-V that needs the
 runners of `tools/hyperv/README.md`, once installed. `--databases vtr-test` takes the
 machine that is there for images, for an hour at most. `--databases qemu` is a trial for

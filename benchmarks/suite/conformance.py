@@ -94,11 +94,9 @@ class Shop:
         self.command, self.way = command, way
         self.on_windows = command[0].endswith('.exe')
         self.server = None
-        if self.on_windows:
-            self.data.open_to_windows()
-        its = place.of()
+        its = place.of(self.on_windows)
         self.relay, self.cache_relay = self.relays = [
-            wire.Wire(its.way, port) if its else asking.Relay(port, self.data.host)
+            wire.Wire(its.way, port) if its else asking.Relay(port)
             for port in (self.data.postgres, self.data.memcached)]
         self.port, self.safe_port = database.free_port(), database.free_port()
         self.clear_port = database.free_port()
@@ -148,7 +146,7 @@ class Shop:
             else:
                 self.server = subprocess.Popen(
                     command, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                    env={**os.environ, **environment, 'HOME': self.home},
+                    env=database.environment_for(command[0], {**environment, 'HOME': self.home}),
                     preexec_fn=database.ends_with_us(signal.SIGKILL))
                 for relay in self.relays:
                     relay.pid = self.server.pid

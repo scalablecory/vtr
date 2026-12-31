@@ -1,11 +1,8 @@
 """The suite with the servers and the load tool as programs of Windows (suite.py --windows).
 
-This script stays in WSL, and so do PostgreSQL and memcached unless --databases gives them a machine
-of their own (machine/place.py). The servers call them at WSL's own address (database.own_address),
-not at Windows' 127.0.0.1, whose way into WSL stands still when much goes both ways on one
-connection. Each server and the load tool run in a job object, on the processors that the division
-gives them, by Windows' numbers (servers/beside/Beside.cs). WSL is a virtual machine whose
-processors Windows puts where it likes, so the databases can be on any of them.
+This script stays in WSL. PostgreSQL and memcached have a machine of their own (machine/place.py),
+which the servers call at its own address. Each server and the load tool run in a job object, on the
+processors that the division gives them, by Windows' numbers (servers/beside/Beside.cs).
 """
 import contextlib
 import fcntl
@@ -18,9 +15,6 @@ import beside
 
 TREE = 'build/windows-clang'
 LOAD = TREE + '/vtr/load/load.exe'
-PLACE = ('The databases ran in WSL, and each server called them there itself, at the address that '
-         'WSL has on its own network with Windows. Windows puts the processors of WSL where it '
-         'likes: at times the databases may have stood in the way of the server or the load tool.')
 PRIORITY = ("The servers and the load tool ran at Windows' normal priority: at a low one Windows "
             'left them without a processor for up to half a second.')
 # Options of the load tool whose value is a file's name.

@@ -110,6 +110,9 @@ class Test(unittest.TestCase):
         self.program = 'pass'
         beside.run('load.exe', [], [4], timeout=20)
         self.assertEqual(self.passed_on, 'VTR_BENCH:VTR_DATABASES')
+        self.program = STARTER % (None, None)
+        beside.Server(['shop.exe'], self.ports, self.log, {'A': '1'}, [2]).kill()
+        self.assertEqual(self.passed_on, 'A:VTR_BENCH:VTR_DATABASES')
 
 
 class StarterTest(unittest.TestCase):

@@ -263,7 +263,7 @@ command that builds them.
 ### Is anything left when a run ends?
 
 ```sh
-python3 benchmarks/suite/suite_ends.py              # and with --windows
+python3 benchmarks/suite/suite_ends.py    # and with --windows --databases vtr-databases
 ```
 
 This starts the suite with real programs, ends it during a load and during the look at the
@@ -277,16 +277,15 @@ program and the databases were not apart.
 ```sh
 tools/check.py build -p windows-clang load,shop
 python3 benchmarks/suite/servers/build.py tokio-windows     # and aspnet-windows
-python3 benchmarks/suite/suite_check.py FOLDER --windows
+python3 benchmarks/suite/suite_check.py FOLDER --windows --databases vtr-databases
 ```
 
 `suite.py` has `--windows` too. Both are typed in WSL and run the servers and this program
 as programs of Windows, each in a job object on its own processors, without a window, over
-127.0.0.1. PostgreSQL and memcached stay in WSL, where a script (`../looks.py`) tells this
-program how much they compute. Every server calls the two itself, at the address that WSL
-has on its own network with Windows: they listen there too as long as such a run lasts,
-and nothing stands between them and a server. PostgreSQL lets the servers' user in there,
-with its password, and memcached has none, so all that they hold is made up.
+127.0.0.1. PostgreSQL and memcached have a machine of their own (`../machine/README.md`),
+where a script (`../looks.py`) tells this program how much they compute. Every server
+calls the two itself, at that machine's address. Without `--databases` such a run is
+refused: a server on Windows does not reach databases in WSL.
 
 Windows has 16,384 ports for the connections of all programs together, a browser's too.
 So this program ends its connections there with a reset, which gives the port back at
@@ -305,9 +304,7 @@ This starts vtr's shop as a machine of its own, without an operating system, and
 column to the table for Windows. This program runs on Windows and asks the machine over
 Hyper-V's Default Switch. PostgreSQL and memcached are in a second machine there,
 `vtr-databases`, which this program starts and ends (`../machine/README.md`), and vtr's
-machine calls them itself. Without `--databases` they are in WSL, which a machine on
-Hyper-V does not reach: only the rows without a database work then (`plaintext`, `json`,
-`cached-queries` and the shares).
+machine calls them itself.
 
 How much the machine computes it says itself, and that is up to 14 points off from what
 its host counts (`../servers/vtr/README.md`): its shares are not to be compared with those
@@ -320,7 +317,7 @@ threads and 128 connections to fill the machine, since a machine on Hyper-V wait
 for each request than a program on this computer. The machine has a core for each
 processor that a server gets in the row, and is alone in having the same shares of 4
 (`--rows shares,shares-four`): this shell has to have 6 cores for that, and with 8 the
-load tool has three threads, or two without `--databases`. Hyper-V puts the machine's
+load tool has three threads. Hyper-V puts the machine's
 cores on processors of its own choice. For HTTP/3 this program opens UDP ports that are
 connected to the machine (`--h3-to-machine`). Windows may ask about its firewall then:
 `--ways http1,https,h2c,h2` leaves HTTP/3 out. The column needs the runner of
@@ -328,10 +325,11 @@ connected to the machine (`--h3-to-machine`). Windows may ask about its firewall
 
 `--machine COMMAND` does the same with a machine that a command starts in WSL, for a trial
 without Hyper-V: `../servers/vtr/image.py shop_uefi.img` is the image in QEMU, which calls
-the databases itself too. QEMU's own network lets one connection wait at a port, so in a
-burst of new ones some of the 32 connections get no answer at first, and Windows asks for
-them again a second later. Each cell of such a machine begins with a warm-up of 2 s, so
-that this second is not the one that is measured.
+the databases itself too. They are in WSL then, on two of this shell's processors, which
+leaves the load tool two threads and not three. QEMU's own network lets one connection
+wait at a port, so in a burst of new ones some of the 32 connections get no answer at
+first, and Windows asks for them again a second later. Each cell of such a machine begins
+with a warm-up of 2 s, so that this second is not the one that is measured.
 
 ### All servers in one command
 
@@ -433,7 +431,8 @@ no fault then.
 ### Where does a server spend its time?
 
 ```sh
-python3 benchmarks/suite/suite_trace.py vtr --windows --counters core
+python3 benchmarks/suite/suite_trace.py vtr --windows --databases vtr-databases \
+    --counters core
 python3 benchmarks/suite/suite_trace.py vtr --rate 50% --scenario buy --way https
 ```
 

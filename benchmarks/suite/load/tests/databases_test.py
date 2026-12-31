@@ -5,9 +5,12 @@ on which addresses ../../database.py lets them listen. No database and no server
 Usage: databases_test.py
 """
 import contextlib
+import glob
 import http.server
 import io
+import json
 import os
+import pathlib
 import socket
 import sys
 import tempfile
@@ -25,7 +28,7 @@ import on_hyperv  # noqa: E402
 import suite  # noqa: E402
 import warmed  # noqa: E402
 
-ELSEWHERE = '127.0.0.2'  # in the place of WSL's own address
+ELSEWHERE = '192.0.2.7'  # of the databases' machine
 DIVISION = types.SimpleNamespace(databases=[0], server=[0, 2])
 
 
@@ -39,7 +42,7 @@ class Test(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.folder = folder.name
         self.put(os.environ, VTR_BENCH=self.folder)
-        self.replace(database, own_address=lambda: ELSEWHERE)
+        os.environ.pop(database.NOTE, None)
         for name in ('debs/usr/lib/postgresql/16/bin/postgres', 'debs/usr/bin/memcached',
                      'run/none'):
             name = os.path.join(self.folder, name)
@@ -57,6 +60,16 @@ class Test(unittest.TestCase):
         change.start()
         self.addCleanup(change.stop)
 
+    def in_a_machine(self):
+        """From here on the databases are in one of their own, as place.take() notes it."""
+        name = os.path.join(self.folder, 'place.json')
+        with open(name, 'w', encoding='utf-8') as f:
+            json.dump({'at': ELSEWHERE, 'address': ELSEWHERE, 'ports': None}, f)
+        os.environ[database.NOTE] = name
+        os.makedirs(database.run_folder(), exist_ok=True)
+        self.replace(conformance.place.Place, way=mock.Mock())
+        self.replace(conformance.wire, Wire=lambda way, port: mock.Mock(port=port))
+
     def words_of(self, shop):
         """What the server is started with; the databases themselves do not start."""
         def started(command, *_, **__):
@@ -73,37 +86,67 @@ class Test(unittest.TestCase):
         return [words[words.index(name) + 1] for name in ('--postgres', '--memcached')]
 
     def test_every_measured_server_calls_the_databases_at_their_own_ports(self):
-        programs = {'shop': '127.0.0.1', 'shop.exe': ELSEWHERE}
-        for program, host in programs.items():
-            shop = suite.Measured([program], 'http1', DIVISION, database.COLD, [])
-            self.assertNotEqual(shop.data.postgres, shop.data.memcached)
-            self.assertEqual(self.words_of(shop), ['%s:%d' % (host, shop.data.postgres),
-                                                   '%s:%d' % (host, shop.data.memcached)])
+        self.calls_its_own_ports('shop', '127.0.0.1')
+        self.in_a_machine()
+        self.replace(conformance.place.Place, refuse_faults=lambda _: None)
+        self.calls_its_own_ports('shop.exe', ELSEWHERE)
         machine = suite.AsMachine(on_hyperv.HyperV('image'), DIVISION, database.COLD, [])
         machine.data.start, machine.data.sql = lambda: None, lambda text: ''
-        self.assertEqual((machine.data.postgres, machine.data.memcached), (25432, 21211))
         seen = []
         self.replace(on_hyperv, Machine=lambda *words: seen.extend(words))
         self.replace(machine, certify=lambda key: None, key_file=lambda: 'key')
         machine.start()
-        self.assertEqual(seen[2], ['--postgres', ELSEWHERE + ':25432', '--memcached',
-                                   ELSEWHERE + ':21211', '--connections', '20'])
+        self.assertEqual(seen[2], [
+            '--postgres', '%s:%d' % (ELSEWHERE, machine.data.postgres), '--memcached',
+            '%s:%d' % (ELSEWHERE, machine.data.memcached), '--connections', '20'])
+
+    def calls_its_own_ports(self, program, host):
+        shop = suite.Measured([program], 'http1', DIVISION, database.COLD, [])
+        self.assertNotEqual(shop.data.postgres, shop.data.memcached)
+        self.assertEqual(self.words_of(shop), ['%s:%d' % (host, shop.data.postgres),
+                                               '%s:%d' % (host, shop.data.memcached)])
 
     def test_the_conformance_test_has_a_relay_before_each(self):
-        for program, host in {'shop': '127.0.0.1', 'shop.exe': ELSEWHERE}.items():
-            shop = conformance.Shop([program])
-            for relay in shop.relays:
-                self.addCleanup(relay.close)
-            self.assertEqual(self.words_of(shop),
-                             ['%s:%d' % (host, relay.port) for relay in shop.relays])
-            for relay in shop.relays:
-                self.assertNotIn(relay.port, (shop.data.postgres, shop.data.memcached))
-                socket.create_connection((host, relay.port), 5).close()
+        shop = conformance.Shop(['shop'])
+        for relay in shop.relays:
+            self.addCleanup(relay.close)
+        self.assertEqual(self.words_of(shop),
+                         ['127.0.0.1:%d' % relay.port for relay in shop.relays])
+        for relay in shop.relays:
+            self.assertNotIn(relay.port, (shop.data.postgres, shop.data.memcached))
+            socket.create_connection(('127.0.0.1', relay.port), 5).close()
+
+    def test_the_conformance_test_has_none_before_those_in_a_machine(self):
+        self.in_a_machine()
+        shop = conformance.Shop(['shop.exe'])
+        self.assertEqual(self.words_of(shop), ['%s:%d' % (ELSEWHERE, shop.data.postgres),
+                                               '%s:%d' % (ELSEWHERE, shop.data.memcached)])
+
+    def test_a_server_that_does_not_reach_them_in_wsl_is_not_started(self):
+        for start in (lambda: suite.Measured(['shop.exe'], 'http1', DIVISION, database.COLD, {}),
+                      lambda: conformance.Shop(['shop.exe']),
+                      lambda: suite.AsMachine(on_hyperv.HyperV('image'), DIVISION, database.COLD,
+                                              {})):
+            with self.assertRaisesRegex(database.Missing, 'do not reach databases in WSL: --data'):
+                start()
+        # A machine that runs in WSL finds them.
+        suite.AsMachine(on_hyperv.Here(['image.py']), DIVISION, database.COLD, {})
+
+    def test_what_a_program_of_windows_is_to_know_is_named_to_windows(self):
+        """In database.environment_for() alone: one that was forgotten is not seen on Linux."""
+        here = database.environment_for('shop', {'A': '1'})
+        self.assertEqual({**os.environ, 'A': '1'}, here)
+        there = database.environment_for('shop.exe', {'A': '1'})
+        self.assertEqual(there, {**here, 'WSLENV': 'A:VTR_BENCH:VTR_DATABASES'})
+        said = {os.path.basename(name) for folder in ('.', 'machine', 'servers')
+                for name in glob.glob(os.path.join(HERE, '../..', folder, '*.py'))
+                if 'WSLENV' in pathlib.Path(name).read_text(encoding='utf-8')}
+        self.assertEqual(said, {'database.py'})
 
     def test_a_measured_start_with_the_settings_of_the_cases_is_refused(self):
         """PostgreSQL itself is asked."""
         for shop in (suite.Measured(['shop'], 'http1', DIVISION, database.COLD, {}),
-                     suite.AsMachine(mock.Mock(), DIVISION, database.COLD, {})):
+                     suite.AsMachine(mock.Mock(elsewhere=False), DIVISION, database.COLD, {})):
             asked = []
             self.replace(suite.conformance.Shop, start=lambda shop: None)
             self.replace(shop, certify=lambda key: None, key_file=lambda: 'key')
@@ -130,6 +173,8 @@ class Test(unittest.TestCase):
         for program, expected in {'shop.exe': [3001, 3000, 'http1', 2, 'https'],
                                   'shop': ['http1', 'https']}.items():
             waiting, seen = [3001, 3000, 2], []
+            if program == 'shop.exe':
+                self.in_a_machine()
 
             def ports(waiting=waiting, seen=seen):
                 seen.append(waiting.pop(0))
@@ -165,7 +210,7 @@ class Test(unittest.TestCase):
         self.assertEqual(memcached[memcached.index('-l') + 1], '127.0.0.1')
 
         both = database.Databases()
-        both.open_to_windows()
+        both.host = ELSEWHERE  # as machine/serve.py says it
         postgres, memcached = self.started(both)
         self.assertIn('-clisten_addresses=127.0.0.1,' + ELSEWHERE, postgres)
         self.assertEqual(memcached[memcached.index('-l') + 1], '127.0.0.1,' + ELSEWHERE)
@@ -187,24 +232,6 @@ class Test(unittest.TestCase):
             postgres, _ = self.started(database.Databases(more))
             with self.subTest(gigabytes=gigabytes, told=told):
                 self.assertIn('-cmax_wal_size=' + told, postgres)
-
-    def test_a_port_that_a_machine_needs_is_never_changed_for_another(self):
-        for host in ('127.0.0.1', ELSEWHERE):
-            # Not port 0: that one is free at this address, and a connection of another program
-            # may have had it at the other a moment ago.
-            with socket.create_server((host, database.free_port())) as taken:
-                port = taken.getsockname()[1]
-                both = database.Databases()
-                both.open_to_windows((database.free_port(), port))
-                self.addCleanup(both.stop)
-                with self.assertRaisesRegex(
-                        database.Missing, r'port %d, .* taken by \S.* \(process %d\)' % (
-                            port, os.getpid())):
-                    both.start()
-                self.assertEqual(both.running, {})
-                self.assertEqual(both.memcached, port)
-                both.stop()
-            database.refuse_taken(ELSEWHERE, (port,))  # free again
 
 
 class Lock(unittest.TestCase):
@@ -291,25 +318,6 @@ class Warmed(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()) as said:
                 warmed.tell_strangers(log, opened)
             self.assertEqual(told in said.getvalue() and bool(said.getvalue()), bool(told))
-
-
-class OwnAddress(unittest.TestCase):
-    def ask(self, way, address):
-        def run(command, **_):
-            return types.SimpleNamespace(stdout=way if command[0] == 'wslinfo' else address)
-        with mock.patch.object(database.subprocess, 'run', run):
-            return database.own_address()
-
-    def test_it_is_the_one_of_the_network_that_windows_and_wsl_have_alone(self):
-        its = ('2: eth0: <UP> mtu 1500\n    inet 192.0.2.7/20 brd 192.0.2.255 scope global eth0\n'
-               '       valid_lft forever\n')
-        self.assertEqual(self.ask('nat\n', its), '192.0.2.7')
-        # Else eth0 can be a network with other computers on it.
-        for way in ('mirrored\n', 'bridged\n', ''):
-            with self.assertRaisesRegex(database.Missing, 'here it says "%s"' % way.strip()):
-                self.ask(way, its)
-        with self.assertRaisesRegex(database.Missing, 'no address at eth0'):
-            self.ask('nat\n', '')
 
 
 class HashesTest(unittest.TestCase):

@@ -162,8 +162,14 @@ class Taking(unittest.TestCase):
                 place.take(name, windows, self.folder)
 
     def test_without_a_name_nothing_is_started(self):
-        place.take(None, True, self.folder)
+        place.take(None, False, self.folder)
         self.assertIsNone(place.of())
+        # Servers on Windows need one, which may be there: a program above took it.
+        with self.assertRaisesRegex(database.Missing, '--databases vtr-test or vtr-databases'):
+            place.take(None, True, self.folder)
+        its = self.note()
+        place.take(None, True, self.folder)
+        self.assertEqual(place.of().note, its.note)
 
     def test_the_machine_ends_with_the_program_and_what_that_started_uses_it(self):
         pathlib.Path(self.folder, 'databases.vhdx').touch()

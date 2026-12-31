@@ -106,9 +106,13 @@ class Place:
             raise database.Missing('the databases\' machine is not to be measured: ' + wrong)
 
 
-def of():
-    """The Place, or None: the databases run in WSL."""
+def of(elsewhere=False):
+    """The Place, or None: the databases run in WSL. Raises database.Missing instead of None for
+    servers `elsewhere`, on Windows or on Hyper-V, which do not reach them there."""
     name = os.environ.get(NOTE)
+    if elsewhere and not name:
+        raise database.Missing('servers on Windows and on Hyper-V do not reach databases in WSL: '
+                               '--databases %s starts a machine for them' % ' or '.join(MACHINES))
     return place_in(name) if name else None
 
 
@@ -145,6 +149,7 @@ def take(name, windows, folder=FOLDER):
     NAME; None leaves them where they are. `windows` says where the servers run. Raises
     database.Missing."""
     if not name:
+        of(windows)
         return
     if name not in (*MACHINES, QEMU):
         raise database.Missing('--databases takes one of %s, not "%s"' % (

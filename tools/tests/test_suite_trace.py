@@ -149,6 +149,15 @@ class Refusals(Fake):
             self.assertIn('build -p linux-clang-shipped shop',
                           self.refused(self.trace('--with', 'samples')))
 
+    def test_the_databases_machine_is_taken_before_anything_is_made(self):
+        trace = self.trace('--with', 'samples', '--databases', 'qemu')
+        with mock.patch.object(suite.place, 'take', side_effect=database.Missing('gone')) as take, \
+                mock.patch.object(trace, 'about', side_effect=AssertionError), \
+                self.assertRaisesRegex(database.Missing, 'gone'):
+            trace.run()
+        take.assert_called_once_with('qemu', False)
+        self.assertFalse(os.path.exists(trace.folder))
+
     def test_a_folder_with_files_is_left_alone(self):
         trace = self.trace('--with', 'samples')
         os.makedirs(trace.folder)

@@ -893,6 +893,12 @@ class SuiteTest(InAFolder):
                             (suite.programs_of, 'folder_on_windows')):
             self.addCleanup(setattr, where, name, getattr(where, name))
         suite.programs_of.folder_on_windows = lambda: '/there'
+        with self.assertRaisesRegex(database.Missing, 'do not reach databases in WSL'):
+            suite.asked_for([self.folder, '--windows'])
+        note = os.path.join(self.temporary.name, 'place.json')  # as place.take() leaves one
+        suite.keep_json(note, {'at': '192.0.2.7', 'address': '192.0.2.7', 'ports': None})
+        os.environ[database.NOTE] = note
+        self.addCleanup(os.environ.pop, database.NOTE)
         for asked_for in (suite.asked_for, connections.asked_for, suite_long.asked_for):
             for words, normal in ((['--windows'], True), ([], False),
                                   (['--windows', '--try'], False)):
