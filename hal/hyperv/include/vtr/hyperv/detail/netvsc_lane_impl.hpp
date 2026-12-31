@@ -457,12 +457,13 @@ bool netvsc_lane<Owner>::receive_awaiter::finish() noexcept {
     result_.status = std::unexpected(io::error::closed);
     return true;
   }
-  if (auto taken = lane_->take(result_.buffer)) {
-    result_ = std::move(*taken);
-    return true;
+  auto taken = lane_->take(result_.buffer);
+  if (!taken) {
+    failed_ = lane_->failed_;
+    return failed_.has_value();
   }
-  failed_ = lane_->failed_;
-  return failed_.has_value();
+  result_ = std::move(*taken);
+  return true;
 }
 
 template <class Owner>
