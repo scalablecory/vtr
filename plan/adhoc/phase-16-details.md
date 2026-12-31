@@ -443,8 +443,9 @@ delays a lone answer isn't one.
 
 ### Step 3: which bytes are held, and who lets them go
 
-A proposal for a reader, before any code. Where a line says "today", it was read in the code
-at 1ffce4779. Nothing here has run.
+What step 3 builds. A fresh reader checked it before any code, and its findings and the
+lead's decisions are in it. Where a line says "today", it was read in the code at
+1ffce4779.
 
 **The states.** Three places hold bytes that could leave:
 
@@ -461,26 +462,64 @@ written below without it.
 
 - `tcp::connection` has one count, `promised_` (4 bytes): how many bytes at the end of the
   ring may wait. `write(bytes, more)` adds to it, saturating, or sets it to 0; `release()`
-  sets it to 0. A short segment goes only when more than `promised_` bytes are unsent. Full
-  segments always go: an output of several segments is cut at the last full one, and the
-  tail stays. A count and not a sequence number, since a mark left behind would mean the
+  sets it to 0. A count and not a sequence number, since a mark left behind would mean the
   opposite after 2 GiB.
+- **One question, `held()`,** says whether what is unsent stays: it is less than a full
+  segment, it is at most `promised_`, and no writer waits for room while fewer than two
+  full segments are unacknowledged. It is asked for a segment of new data that would empty
+  the ring, before Nagle's rule, so that it arms no persist timer; never for a
+  retransmission, a probe or behind a queued FIN. Full segments always go: an output of
+  several is cut at the last full one.
+- `idle()` counts a held tail as nothing: nothing is in flight, and the rest is `held()`.
+  So the keep-alive goes on, and a persist timer that runs is stopped. Without that, the
+  timer counts probes that never leave and resets a live connection. Being promised isn't
+  enough for it: with a closed window and full segments or a waiting writer behind it, the
+  probes go on, or a lost window update would stop the connection for good.
+- **A writer that begins to wait says so,** for whatever reason it waits: `await_suspend`
+  registers it, tells the connection, and runs the output. A ring that is not full can
+  make it wait too: an owned write waits for `lend_room()`, or for room for its whole
+  copy.
+- `write_now` runs the output only when a full segment or something else is due. A `more`
+  or a short `write` that would send nothing takes no frame, and blocks nobody when there
+  is none.
 - T is P plus a place in a list. For a `write` the stack gives the bytes to the connection
   as promised, and puts the slot in the list. The list's pass calls `release()` and sends.
   So the connection knows one state, and not two. A `more` after a `write` in the same turn
   is let go with it: allowed, and the count of segments is the same.
-- The list uses the links of `blocked`. A slot is in neither, in `turn` or in `blocked`: one
-  that is blocked needs no turn, since its retry sends all, and a retry releases first.
-- The pass runs at the end of `poll()` and after every 64 resumptions inside it. One batch
-  of wakeups has no bound today: 33 to 39 ms for 10,000 connections ("`stack::poll()` in
-  turns of a millisecond"), and the first answer would wait that long. It takes as many
-  slots as the list had when it began, for a frame to our own address can bring in a new one.
+- The list uses the links of `blocked`. A slot is in neither, in `turn` or in `blocked`:
+  one that is blocked needs no turn, since its retry sends all, and a retry releases
+  first, a promise with it. The transitions:
+
+  | From | To | When |
+  |---|---|---|
+  | neither | `turn` | a short `write` was taken; a `write` or `flush` that was taken in part counts as one |
+  | `blocked` | `blocked` | the same: a write enters `turn` only when the slot isn't blocked |
+  | `turn` | `blocked` | any output finds no frame or a refusing card (an acknowledgment, a timer, a read's window update): out of `turn` first |
+  | `turn` | neither | the pass unlinks the slot before it sends; `flush`, an end, `shutdown_write()` and `close()` unlink it as they send |
+  | either | neither | the slot is released, by an abort inside the pass too: from the list that it is in |
+
+- The pass calls `after_change` as the retry does. That can release the slot, or write for
+  a waiting writer and enter the slot again. Nothing resumes inline there, so no handler
+  runs in the middle of a pass, and a pass is not entered from itself.
+- The pass runs at the start of `poll()`, at its end, and after every 64 resumptions
+  inside it. At the start for what was written outside `poll()`, which would else wait for
+  all timers that are due. One batch of wakeups has no bound today: 33 to 39 ms for 10,000
+  connections ("`stack::poll()` in turns of a millisecond"), and the first answer would
+  wait that long. It takes as many slots as the list had when it began, for a frame to our
+  own address can bring in a new one.
 - While the list has a slot, `next_deadline()` is "now". That is asked of the list itself:
   a lowered `next_deadline_` would be lost when `recompute_deadline()` runs.
 - TLS has the same count over `plain`, and a bit for D. The pump starts when `plain` has
   more than the promised bytes, or is full, or a flush or an end is wanted, or `out` has
-  something. It passes `more` below while it will itself write again at once, or when it
-  sealed only because `plain` was full; else what the caller said.
+  something.
+- **The level below comes from the bytes that are sealed,** decided before they are:
+  `flush` if a flush covers the last of them, else `write` if any of them is not promised,
+  else `more`; and `more` while the pump will itself write again at once. A `more` that
+  came after a `write` can't take the written bytes back. The level stays with the record
+  until the transport has all of it.
+- **Before the pump stops,** and when a write ends without starting it: if a flush is
+  owed, or D stands and nothing is promised, it makes one empty write below with that
+  level.
 
 **What happens to them.** A row is an event; "goes" means to the card, as far as the windows
 and the card allow.
@@ -490,36 +529,38 @@ and the card allow.
 | more `more` | stays; each full segment goes at once | stays in the turn; goes with the new bytes | stays; `plain` full: a record, passed with `more` (D begins) |
 | `write` | becomes T with it | joined, one segment at the turn's end | sealed with it at once, passed with `write`; D ends |
 | `write` of 0 bytes | becomes T | stays T | sealed. With nothing in `plain` and D: an empty `write` below |
-| `flush` | goes inline, before the call returns | the same, and leaves the list | sealed, passed with `flush`. **Also with nothing held:** an empty `flush` below, else it lies about T. Today the pump doesn't start then |
-| `end` beside a level | goes inline with the FIN, also with `more`: nothing can join it any more | the same | sealed with close_notify; passed with `end`. Which level goes with it is question 4 |
+| `flush` | goes inline, before the call returns | the same, and leaves the list | sealed, passed with `flush`. **Also with nothing held:** an empty `flush` below, else it lies about T; also when a pump runs and `plain` is empty: the pump makes it before it stops. Today neither happens |
+| `end` beside a level | goes inline with the FIN, also with `more`: nothing can join it any more | the same | sealed with close_notify; passed as `write` with `end`, for an end forces nothing. No transport here makes a difference |
 | `shutdown_write()` | as `end` | as `end` | as `end` |
-| `close()`, destruction | goes inline, the FIN behind it. With unread input: a reset, as today | the same | **New work:** today `close()` drops what is in `plain`. If no pump runs, S is sealed and offered below before the transport's `close()`. If one runs (transport busy), it is lost, as today |
+| `close()`, destruction | goes inline, the FIN behind it. With unread input: a reset, as today | the same | S is dropped, as today: `close()` is a truncation. D goes with the transport's `close()`. The contract promises neither: `io::end` and `shutdown_write()` let go of a promise, `close()` doesn't |
 | `abort()` | dropped, reset | dropped; out of the list when released | dropped; no alert |
 | Reset by the peer, time-out, address lost | dropped; the next operation says so. Nobody is woken for the promise alone | dropped; out of the list. A pass that meets it sends nothing | S stays until the next write or read finds the failure, then is dropped |
-| Peer's window closed or smaller than the tail | stays; full segments wait for the window as today. A held tail alone starts no window probe | at the turn's end the persist timer takes over, as today | a record waits in TCP; `plain` fills behind it |
-| Peer's largest window under one segment | what fits goes by the rule for silly windows, for more is unsent than fits. If all fits: held | goes | - |
-| Send ring full, the writer waits | goes when fewer than two full segments are unacknowledged; else an acknowledgment is due at once and makes room first. Asked again at each acknowledgment | the same rule | `plain` full always seals, so a write waits for the pump alone, never for a promise |
-| Ring smaller than two segments | the rule above: goes at once | goes | - |
-| No frame, or the card's ring is full | stays; nothing of it is due | goes to `blocked`, and leaves with the retry | - |
+| Peer's window closed or smaller than the tail | stays; full segments wait for the window as today, and are probed for. A held tail alone starts no window probe, and a persist timer that runs is stopped | at the turn's end the persist timer takes over, as today | a record waits in TCP; `plain` fills behind it |
+| Peer's largest window under one segment | a full segment or more is unsent: what fits goes by the rule for silly windows, also when all of it is promised. A short tail that fits whole: held | goes | - |
+| A writer waits, for whatever reason (a full ring, an owned write without room) | goes when fewer than two full segments are unacknowledged; else an acknowledgment is due at once and makes room first. Asked when the writer begins to wait, and again at each acknowledgment | the same rule | `plain` full always seals, so a write waits for the pump alone, never for a promise |
+| Ring smaller than two segments | the rule above: goes when the next write has to wait | goes | - |
+| No frame, or the card's ring is full | nothing of it is due. When something else blocks the slot, it goes with the retry | goes to `blocked`, and leaves with the retry | - |
 | No memory for the pump's frame | - | - | both directions end (`lose_output`), as today: D is then TCP's `close()` to redeem |
 | Record can't be made (`conn_->write` refuses) | - | - | output ends with `connection_aborted`, as today; S is dropped |
-| Retransmission, tail loss probe | what is sent again may take held bytes with it, and a probe does: more of use than the old segment | the same | - |
+| Retransmission, tail loss probe | a retransmission ends at SND.MAX, so it takes none: the peer's acknowledgment would else be past what we count as sent, and be dropped. A tail loss probe, and what goes again after a timeout, are sent as new data and may take held bytes | the same | - |
 | Segment size falls or grows | asked again at the next output: a tail may now be a full segment, and goes | the same | - |
 | Write canceled before it took a byte | the promise before it stands; its caller still owes | T stands and goes | the same |
-| Write canceled, or completed short, after some bytes | what was taken counts as the level it had: `more` stays P | T: goes at the turn's end, for the caller needn't come back | TLS: with a pump running, the cancellation ends the output, as today. Without: as the level said |
+| Write canceled, or completed short, after some bytes | of a `more`: stays P | of a `write` or a `flush`: T, goes at the turn's end, for the caller needn't come back | with a pump running, the cancellation ends the output, as today. Without: as the level said; with nothing in `plain` and D, an empty `write` below |
 | Owned write (a lent lease) over one segment | the tail keeps the caller's lease in the ring until it is acknowledged | for one turn | - |
 | Keep-alive | held bytes alone count as idle, so its probes go on. Today unsent bytes stop them | no difference | - |
 | KeyUpdate, alert, an answer to a peer's record | - | - | leaves alone, passed with `write`; S stays, and is sealed under the new key. D ends |
-| An acknowledgment is owed | goes alone; the tail doesn't ride with it | goes alone at once, so that duplicates keep their number; else the turn's end takes it along | - |
+| An acknowledgment is owed | goes alone at once; the connection doesn't tell P from T | the same, so that duplicates keep their number. A delayed one rides with the turn's end | - |
 | Never redeemed | held until `close()`; no timer. `send_marks()` has `sent < written`. A dead peer is found by keep-alive alone, where it is on | can't happen | held; `held_plaintext()` tells it. The peer waits for good |
-| The stack is destroyed, or its loop stops, before the turn's end | lost, as all that is unsent | **lost; today it was with the card.** In `exec::run` the stack is still polled after a task that ends in the ready queue or in the stack's own `poll()`; not after one that ends in a source polled behind the stack, for `done()` is asked first. `close()` sends inline, so it takes a stream left open | - |
+| The stack is destroyed, or its loop stops, before the turn's end | lost, as all that is unsent | **lost; today it was with the card.** In `exec::run` the stack is still polled after a task that ends in the ready queue or in the stack's own `poll()`; not after one that ends in a source polled behind the stack, nor after one that never suspends, for `done()` is asked first: its T waits for the next `run()` on that stack. `close()` sends inline, so it takes a stream left open | - |
 
 **What is later than today.** Three things, all within one pass:
 
 1. A program that writes and then computes for 5 ms without an await: its bytes leave after
    that, and today before it. That is what `flush` is for; the guides of `netstack` and
    `net-config` get the sentence.
-2. In a pass that resumes many, an answer waits for the rest of its 64.
+2. In a pass that resumes many, an answer waits for the rest of its 64. The bound counts
+   resumptions and not time: a first TLS flight can wait for up to 63 other signatures. A
+   write made outside `poll()` waits for the rest of the executor's own 64.
 3. `send_marks().sent` moves at the turn's end. hello-web's page of deliveries reads it.
 
 A lone write in a turn with nothing else ready leaves in the same `poll()`, before the loop
@@ -534,20 +575,20 @@ and a flag, no new links. A TLS stream: 8 bytes and a bit.
 SHLD-7 (no longer the default), MAY-15 (a send can now say it), MUST-60 (bytes are held
 only on request).
 
-**Questions for the reader.**
+**Decided after the reading.**
 
-1. Is there an event, or a pair of them, that has no row? Above all: two coroutines on one
-   connection, and what a handler does to the slot while the pass walks the list.
-2. Can anything stand still? The candidates are a full ring behind a held tail, D without a
-   later write below, and the list with a loop that doesn't ask `next_deadline()`.
-3. The rule of two unacknowledged segments: a peer that acknowledges more rarely than every
-   second segment delays a waiting writer by its timer, 40 to 200 ms. Better let the tail
-   go whenever a writer waits, at the price of a short segment for each full ring, as today?
-4. TLS's end: today it passes `flush | end`. 0293's item 8 says that an end forces nothing,
-   so `write | end`. TCP sends an end inline anyway. Is there a transport for which it matters?
-5. TLS's `close()` seals S and offers it below. A pump may then still run where a caller
-   thought the stream at rest, and the state may not go before `quiesce()`. Is it better to
-   say that `close()` drops what was promised, and to change 0293's item 8?
+1. The rule of two unacknowledged segments stays: with two out, today's writer waits for
+   the same acknowledgment.
+2. `close()` neither seals nor promises. `more` is the caller's promise, so a `close()`
+   without an end is a broken one: TCP still sends what it has, TLS drops it. Sealing
+   there would help on our TCP alone, and make a reset of an orderly close on RIO.
+3. Two faults of today that holding makes ordinary are repaired before it, each by itself:
+   a window probe counts as unanswered though it never left, and a retransmission takes
+   unsent bytes with it.
+
+**What the simulator can't show:** latency that comes from computing (count the order of
+frames instead), the time of real handshakes, and an empty flush or a close on io_uring,
+IOCP and RIO, which steps 4 and 5 test on their own systems.
 
 ## The installs on the Linux computer (PostgreSQL, memcached, Rust, MsQuic)
 
