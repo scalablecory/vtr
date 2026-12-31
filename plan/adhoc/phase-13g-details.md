@@ -6,8 +6,9 @@ The whole text of open items that are too long for
 ## The start and the end of an adapter's lanes
 
 For step 5 of decision 0292 (the driver with a channel for each core), written before its
-code. A fresh reader found 16 faults in the first form by reading; this is the second, and
-"What the first reader changed" says where each went. Nothing here is built.
+code. A fresh reader found 16 faults in the first form by reading and 8 in the second
+(N1 to N8); this is the third, and "What the reader changed" says where each went. The
+driver can be written from it. Nothing here is built.
 
 **Who takes part.** *A*: the adapter's coroutine, on core 0, with the bus. *H*: the host.
 *Lane k*: channel k, its rings, slots and counts; *core k* has it while it is attached.
@@ -27,15 +28,28 @@ of core k's pool, which only core k may touch.
   are over, core 0's own network leaves, then A ends all lanes, then each core goes. A
   program that fails ends all the others (as today), so "all over" comes for a failure
   too, and A needn't begin sooner. A core that failed before it had a loop counts as over.
+  - An "over" core also empties the ring of the cores that send through it (fewer channels
+    than cores), and keeps its pool and the news of the network for that until all are
+    over (N5).
+  - The order on core 0: all "over"; its own network leaves; A's end; it turns its loop
+    until each core has destroyed its part and called `left`; `board.rest()` last, which
+    turns no loop (N7).
+  - The end of a run is a token of its own, given to every wait of `keep_going`: the one
+    for an offer, the pause between two starts, S0. A's end is over at once when there is
+    no adapter or `keep_going` has returned after "lost"; E10 comes before `stop()` throws
+    that. It holds on every way out of `run_first_core`, a throw of `net.start()` too
+    (N4).
 - **R3. A never releases a frame of a further lane,** and gives none to the bus
   (`vmbus::hold`). The bus gets the rings and the lane's work memory alone; the leases
   stay in the lane's slots until core k releases them in state "returned".
 - **R4. A change of a state rings the other core always,** without asking whether it
   sleeps: `board.ring(k)`, and `board.ring(0)` from core k. `crew::may_sleep` does not
   look at a lane, and a ring that comes before the sleep ends the next one.
-- **R5. A wait of A's looks at `ended()` of each open channel** whenever the bus has
-  moved. A's wait while the adapter runs is one of them. So a dead channel is seen though
-  its core computes or never attached.
+- **R5. A's waits are looked at in every poll of core 0,** whatever moved, also when lane
+  0 has failed (whose poll skips `served()` today). They look at each lane's state, its
+  failure flag, `ended()` of its channel, and for a "detached" lane at whether the host
+  still has its rings. A's wait while the adapter runs is one of them. So a dead channel
+  is seen though its core computes or never attached (N1).
 - **R6. Every end goes through E2 and E4,** also after a rescind, a failure, a stop, or
   when the bus was left. Only what is said to the host is left out then.
 
@@ -51,7 +65,7 @@ compare-and-exchange; no others can.
 | attached * | core k, from open | core k reads, completes, sends | core k |
 | ending | A, from attached | no new frame goes out; core k drains, for 1 s at most | core k |
 | detached | core k, from ending; or A *, from open | nobody looks any more | A; the frames nobody |
-| returned | A, when the host is done with the lane's memory | the frames may go | core k |
+| returned | A, when the host is done with the lane's memory, or at once when no frame was under way | the frames may go | core k |
 
 - Core k reads the lane's other fields only after its change to "attached" succeeded. So a
   lane that is "open" again in a later start, or that A took away, is never read by
@@ -80,6 +94,11 @@ Each row is one wait of A's. "Alone" is a start as today's, with one channel.
 | S7. Key and table, 10 s | with UDP's kinds: once more without them. Again: see below | as refused | start fails, the next is alone | as S2 | start fails | start fails | end |
 | S8. The filter, 10 s | as today | as today | as today | as today | start fails | start fails | end |
 
+- **S0 begins when the network has said how many cores it has;** a plain `net::machine`
+  says one, and then there is no S0. Meanwhile `kept_adapter::stands()` is "settled", or
+  the next run would leave the bus after 1 s. What the cores reported belongs to one run
+  and is cleared at its end. The lanes' words lie in the adapter, as the crew goes before
+  A does (N6).
 - **S6 gives the lanes to the cores at its end,** all at once, after a look at each
   channel's `ended()`. Until then every lane is A's, and to leave one out is A's alone.
   From "open" on, a rescind is the end of the adapter (S7).
@@ -92,9 +111,11 @@ Each row is one wait of A's. "Alone" is a start as today's, with one channel.
   offers the adapter anew. It is one start of 10 s for each offer. Whether a move to
   another host brings a new offer is not known.
 - **While the bus holds memory of a further lane** (its rings unanswered), each start is
-  alone too, with new memory. So one set of lanes is the most that can be lost. The lane
-  stays "detached" until the bus holds nothing; then A writes "returned". S0 does not wait
-  for such a lane.
+  alone too, with new memory. So one set of lanes is the most that can be lost. A lane
+  with a frame under way stays "detached" until the bus says that the host has let go of
+  this lane's rings, by the number of their share and not by all that the bus holds (N3).
+  A asks in every look of R5, so also while a later adapter runs. S0 does not wait for
+  such a lane.
 - **A table that is refused for good:** the channels stay open. The host then sends
   everything on channel 0, core 0 passes it on as today, and each core still sends on its
   own lane. Correctness never rests on the host, and a second way to close channels falls
@@ -117,7 +138,9 @@ Each row is one wait of A's. "Alone" is a start as today's, with one channel.
 
 It begins when all cores are over (R2), by a stop, by a failure of any lane, by a rescind
 of any channel, or by a host that is silent to a keepalive. Then always all lanes end.
-"Silent" below: channel 0 ended, or failed, or still owes an answer, or the bus was left.
+"Silent" below: channel 0 ended, or is broken, or still owes an answer, or the bus was
+left. A keepalive that was refused or not answered is no broken channel: `stop()` clears
+that failure (`farewell`) and says what it can, as today (N8).
 
 | Step | A waits for | At most | Never, or refused | A lane fails meanwhile | A channel is rescinded meanwhile | Silent |
 |---|---|---|---|---|---|---|
@@ -130,7 +153,7 @@ of any channel, or by a host that is silent to a keepalive. Then always all lane
 | E7. CLOSE of the further channels, begun together, and their memory | the bus | 10 s for all, 1 s more after a rescind | the bus keeps that lane's memory; goes on | - | the bus has it | done |
 | E8. CLOSE of channel 0 | the bus | 10 s | "lost" if the offer still stands, as today | - | as today | done |
 | E9. The receive buffer | the bus | 10 s; none if E8 had no answer | as E8 | - | - | done |
-| E10. "returned" to each lane whose memory is back, "none" to one that never attached | no answer here; S0, or the core's own end, waits for "none" | - | a lane whose memory the bus still has stays "detached" | - | - | done |
+| E10. "returned" to each lane whose memory is back or that has no frame under way, "none" to one that never attached | no answer here; S0, or the core's own end, waits for "none" | - | a lane with a frame whose memory the host still has stays "detached", and R5 looks again | - | - | done |
 
 - **E4 has no limit of A's:** a core that computes has the rings, and nobody may have
   their memory while it does. The network is gone meanwhile, and a line says which core.
@@ -177,7 +200,7 @@ of any channel, or by a host that is silent to a keepalive. Then always all lane
    whose serial is older than its request, and goes on with one channel after 1 s.
 5. How long a core of a real program computes without a turn of its loop.
 
-### What the first reader changed
+### What the reader changed
 
 | Finding | Now | Differs from the reader's proposal |
 |---|---|---|
@@ -197,15 +220,11 @@ of any channel, or by a host that is silent to a keepalive. Then always all lane
 | F14 no memory for the buffer | "The receive buffer" | no |
 | F15 a new key at each start | "One key" | no |
 | F16 an offer twice | S4 | no |
-
-### Questions for the second look
-
-1. R2: may a core be "over" and yet be needed by another in a way that turning its lane
-   does not serve?
-2. "Open" for all lanes at once after S6: which event between an OPEN's answer and that
-   moment is lost?
-3. E10 and the core's own end: is there an order in which "returned" is never written, or
-   written while the host still reads a frame?
+| N1 A sleeps on a lane's word | R5 | no |
+| N2 a leave of the bus for no frame | "returned", E10 | no |
+| N3 one lane's memory comes late | "While the bus holds memory" | no |
+| N4 to N7, for step 6 | R2 and S0 | no |
+| N8 "failed" is a broken channel | "Silent" | no |
 
 ### Tests that follow
 
