@@ -319,6 +319,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   out. So has a new call that waits for room, memory or an acknowledgment, also in a
   proposal: which event wakes it, and can that event always still come?
 - A proposal that is shortened keeps each open question, as a row under "What is not known".
+  One that sets a limit works it out with the smallest thing that a program can ask for too
+  (12 bytes from a buffer of 4 KiB); one that adds a writer to a stream lists all who write
+  to it today.
 - A feature that a program asks for begins with that program's code, compiled, before the
   feature's own tests.
 - A repair of something shared (a file, a port, a clock) asks again who else has it at that
