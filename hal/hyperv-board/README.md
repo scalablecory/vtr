@@ -174,12 +174,13 @@ adapter. `hyperv_board_memory_test` (5 cases): each block of memory that a join,
 a program on three processors asks for, refused in its turn, and none at the end.
 `clipboard_day_runs`: the clipboard by its name, across a change of the adapter.
 
-`hyperv_board_lanes_test` (15 cases), a channel for each processor: 2, 3, 4 and 8 of them,
-connections in both directions, a group's datagrams, fewer channels than processors,
+`hyperv_board_lanes_test` (16 cases), a channel for each processor: 2, 3, 4 and 8 of them,
+the short writes of one turn, which leave as it ends in one frame that the host is told
+of, connections in both directions, a group's datagrams, fewer channels than processors,
 another adapter with fewer or more, one that goes while processors join or end, one
 program after another, a host that is silent or keeps memory at the end, a processor that
-computes, a program that throws, and what the board prints. `hyperv_board_threads_test`
-(3 cases): such programs with a thread for each processor, which ThreadSanitizer judges.
+computes, a program that throws, and what the board prints. `hyperv_board_threads_test` (3
+cases): such programs with a thread for each processor, which ThreadSanitizer judges.
 
 `hyperv_board_cores_test` (3 cases), four processors on the simulated host with its one
 channel: the network's contract on each, guests at each before and after another adapter,
