@@ -297,8 +297,9 @@ private:
   receive_awaiter receive_;
 };
 
+// `inline` for Clang, which else calls it and the constructor: 370 bytes of an image.
 template <class Nic>
-basic_kept_adapter<Nic>::receive_awaiter
+inline basic_kept_adapter<Nic>::receive_awaiter
 basic_kept_adapter<Nic>::receive(lease buffer, io::cancel_token token) noexcept {
   return {*this, std::move(buffer), token};
 }
