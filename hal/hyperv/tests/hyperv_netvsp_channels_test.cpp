@@ -573,6 +573,9 @@ TEST_CASE("channels: the newest offer of a number counts, and none from before a
   const auto left = guest.bus->find_further(adapter, 1, 0);
   REQUIRE(left.has_value());
   CHECK_EQ(left->serial, first->serial);
+  guest.port.take_away(1); // the bus still has the offer, as the channel is open
+  guest.turn();
+  CHECK(!guest.bus->find_further(adapter, 1, 0).has_value());
   guest.turn(time::seconds(20)); // the bus releases it while `again` is there
 }
 
