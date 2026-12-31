@@ -47,7 +47,6 @@ inline char rooms_file_byte(std::uint64_t at);
 template <io::timer_service Timers>
 class rooms_site {
 public:
-  static constexpr bool takes_rooms = true;
   static constexpr int line_count = 5000;
   static constexpr std::uint64_t file_size = 60'001;
 
@@ -60,7 +59,7 @@ public:
   std::optional<slice> kept; // likewise
   vtr::lease kept_lease;     // of /leased, likewise
 
-  template <class Body, class Out>
+  template <class Body, room_stream Out>
   vtr::task<void> stream(const request_head& head, Body&, Out& out);
 
 private:

@@ -190,6 +190,9 @@ private:
       requires(Handler& h, const request_head& hd, body_reader& b, response_stream& w) {
         { h.stream(hd, b, w) } -> std::same_as<vtr::task<void>>;
       };
+  static_assert(!room_handler<Handler, body_reader> || has_stream,
+                "this handler's stream() wants a response with rooms, which HTTP/1.1 doesn't give "
+                "yet: write one beside it that takes `http::plain_stream auto& out` (room.hpp)");
   // Awaited, and streaming for the requests `streams(head)` claims (mixed_handler).
   static constexpr bool mixed = has_stream && mixed_handler<Handler> &&
                                 requires(Handler& h, const request& rq, response& rs) {

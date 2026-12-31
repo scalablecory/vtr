@@ -213,14 +213,22 @@ public:
     }
     co_return co_await flush();
   }
-  // A response of a handler that takes rooms (vtr/http/room.hpp) gives them.
-  static constexpr bool gives_rooms = roomy;
+  // For http::room_stream: whether this response gives rooms. Who asks without having said that
+  // the handler takes them would hear "no" in silence, so the question doesn't compile then.
+  static consteval bool gives_rooms() noexcept {
+    static_assert(
+        roomy || requires { one::takes_rooms; },
+        "http::room_stream asked of a response whose handler doesn't say that it takes "
+        "rooms: let the other stream() take `http::plain_stream auto& out`, or say "
+        "`static constexpr bool takes_rooms = true;` in the handler (vtr/http/room.hpp)");
+    return roomy;
+  }
   // A buffer to fill, at once or when one of the four on their way is sent (write_timeout at
   // most: the stream is then reset). Empty when the response has ended or failed; refused
   // memory fails it, as a write's does. Any number of tasks may ask, and get theirs in turn.
   [[nodiscard]] auto send_room() noexcept {
-    static_assert(roomy, "send_room(): a handler that takes rooms says "
-                         "`static constexpr bool takes_rooms = true;` (vtr/http/room.hpp)");
+    static_assert(roomy, "send_room(): the handler's stream() says that it takes rooms: "
+                         "`http::room_stream auto& out` (vtr/http/room.hpp)");
     return room_awaiter(*this);
   }
   // Takes the slice and puts it at the end of the body, without waiting. It goes to the client

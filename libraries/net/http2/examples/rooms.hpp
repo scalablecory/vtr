@@ -28,8 +28,7 @@ inline void fill(std::span<std::byte> to, std::string_view text) {
 
 // guide: sketch
 // Two halves of one buffer. The order of the writes is the order of the page.
-template <class Out>
-vtr::task<void> sketch(Out& out) {
+vtr::task<void> sketch(http::room_stream auto& out) {
   auto buf = co_await out.send_room();
   if (!buf)
     co_return; // the response has ended or failed: nothing to say
@@ -43,8 +42,7 @@ vtr::task<void> sketch(Out& out) {
 
 // guide: lines
 // Many lines from one buffer, and another buffer when it is used up.
-template <class Out>
-vtr::task<void> lines(Out& out, int count) {
+vtr::task<void> lines(http::room_stream auto& out, int count) {
   constexpr std::size_t longest = 32;
   http::room buf;
   for (int i = 1; i <= count; ++i) {
@@ -103,7 +101,7 @@ vtr::task<void> read_part(in_order<Out>& to, std::size_t i, http::slice into, di
   to.done(i, std::move(into), wanted, got);
 }
 
-template <class Out>
+template <http::room_stream Out>
 vtr::task<void> send_file(Out& out, disk_file& file) {
   out.content_type = "application/octet-stream";
   out.content_length = file.in_blocks() + file.tail.size(); // so a part forgotten is found
@@ -125,26 +123,26 @@ vtr::task<void> send_file(Out& out, disk_file& file) {
 
 // guide: pages
 struct pages {
-  static constexpr bool takes_rooms = true; // so its responses have send_room()
   disk_file& file;
 
-  template <class Body, class Out>
-  vtr::task<void> stream(const http::request_head& request, Body&, Out& out) {
-    if constexpr (http::room_stream<Out>) {
-      if (request.target == "/sketch") {
-        co_await sketch(out);
-      } else if (request.target == "/lines") {
-        co_await lines(out, 10'000);
-      } else if (request.target == "/file") {
-        co_await send_file(out, file);
-      } else {
-        out.status = 404;
-        (void)co_await out.write("ask for /sketch, /lines or /file\n");
-      }
+  // For HTTP/2, whose responses give rooms.
+  vtr::task<void> stream(const http::request_head& request, auto&, http::room_stream auto& out) {
+    if (request.target == "/sketch") {
+      co_await sketch(out);
+    } else if (request.target == "/lines") {
+      co_await lines(out, 10'000);
+    } else if (request.target == "/file") {
+      co_await send_file(out, file);
     } else {
-      out.status = 505; // HTTP Version Not Supported
-      (void)co_await out.write("These pages need HTTP/2, and this was HTTP/1.1.\n");
+      out.status = 404;
+      (void)co_await out.write("ask for /sketch, /lines or /file\n");
     }
+  }
+
+  // For HTTP/1.1, whose responses don't yet.
+  vtr::task<void> stream(const http::request_head&, auto&, http::plain_stream auto& out) {
+    out.status = 505; // HTTP Version Not Supported
+    (void)co_await out.write("These pages need HTTP/2, and this was HTTP/1.1.\n");
   }
 };
 // guide: end

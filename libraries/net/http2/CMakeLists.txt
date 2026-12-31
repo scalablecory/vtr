@@ -33,6 +33,29 @@ vtr_test(NAME http2_ending_test SOURCES tests/http2_ending_test.cpp DEPS http2 e
 vtr_test(NAME http2_room_test SOURCES tests/http2_room_test.cpp DEPS http2 executor simulation)
 vtr_test(NAME http2_rooms_test SOURCES tests/http2_rooms_test.cpp
   DEPS http2 netstack executor simulation REFUSES_NTH)
+# How a handler says that it takes rooms: case 0 compiles, and each other case is refused with
+# the message that says what to write.
+if(TARGET http2_rooms_test AND VTR_COMPILE_TESTS)
+  set(rooms_flags ${CMAKE_CURRENT_BINARY_DIR}/rooms_refused_flags.rsp)
+  set(rooms_includes "$<TARGET_PROPERTY:http2_rooms_test,INCLUDE_DIRECTORIES>")
+  file(GENERATE OUTPUT ${rooms_flags} CONTENT "-I$<JOIN:${rooms_includes},\n-I>\n")
+  set(rooms_refused_1 "says that it takes rooms: .http::room_stream auto& out")
+  set(rooms_refused_2 "let the other stream.. take .http::plain_stream auto& out")
+  set(rooms_refused_3 "static constexpr bool takes_rooms = true")
+  set(rooms_refused_4 "which HTTP/1.1 doesn't give")
+  set(rooms_refused_5 "HTTP/1.1 gives no rooms yet")
+  foreach(n RANGE 5)
+    add_test(NAME http2_rooms_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
+      -fsyntax-only -DVTR_CASE=${n} @${rooms_flags}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/http2_rooms_refused.cpp)
+    set_tests_properties(http2_rooms_refused_${n} PROPERTIES TIMEOUT 60 LABELS
+      "build-nothing;compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/http2_rooms_refused.cpp")
+    if(NOT n EQUAL 0)
+      set_tests_properties(http2_rooms_refused_${n} PROPERTIES
+        PASS_REGULAR_EXPRESSION "${rooms_refused_${n}}")
+    endif()
+  endforeach()
+endif()
 vtr_test(NAME http2_rooms_linux_test SOURCES tests/http2_rooms_linux_test.cpp
   DEPS http2 uring executor)
 vtr_test(NAME http2_for_one_test SOURCES tests/http2_for_one_test.cpp DEPS http2 executor simulation)

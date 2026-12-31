@@ -412,6 +412,9 @@ private:
   static constexpr bool one_each = handler_for_each<Handler>;
   static_assert(!one_each || std::is_constructible_v<one, Handler&>,
                 "a handler's for_one is made from the handler: for_one(Handler&)");
+  // The handler asks for rooms (vtr/http/room.hpp), so its responses give them. This comes first:
+  // has_stream may ask response_stream for it.
+  static constexpr bool roomy = http::room_handler<one, body_reader>;
   // The handler streams (the header comment's third kind).
   static constexpr bool has_stream =
       requires(one& h, const http::request_head& hd, body_reader& b, response_stream& w) {
@@ -437,8 +440,6 @@ private:
   // Responses written by a streaming handler: every stream's, or a mixed handler's streamed
   // requests' (streams_out).
   static constexpr bool streamed = streaming || mixed;
-  // Such a response gives rooms (vtr/http/room.hpp): the handler said that it takes them.
-  static constexpr bool roomy = streamed && http::room_handler<one>;
   // Each stream's handler runs as a task of its own.
   static constexpr bool tasked = awaited || streaming;
   // The handler is told each stream's id before its call and when its response is written

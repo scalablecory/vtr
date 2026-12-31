@@ -5,8 +5,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 ## Unreleased
 
 - Added: rooms (`vtr/http/room.hpp`, decision 0294): `co_await out.send_room()` and
-  `out.write(slice, level)` for a streaming handler that says `takes_rooms`. At most four
-  buffers of a response are on their way to a slow client; a fifth is waited for.
+  `out.write(slice, level)` for a handler whose `stream` takes
+  `http::room_stream auto& out`. At most four buffers of a response are on their way to a
+  slow client; a fifth is waited for.
 - Added: a streamed response's writes take a level: with `io::write` or `io::flush` a
   write is followed by what `flush()` does. Without one it is `io::more`, as before
   (decision 0293).

@@ -95,7 +95,6 @@ TEST_CASE("rooms: the shared suite passes over HTTP/2 on the native TCP stack, w
 namespace {
 
 struct frames_site {
-  static constexpr bool takes_rooms = true;
   exec::executor* ex = nullptr;
   int rooms = 0, refused = 0;  // rooms had, and those that were not given
   int waiting = 0;             // writers in send_room
@@ -135,8 +134,7 @@ struct frames_site {
       taken.push_back(std::move(each));
   }
 
-  template <class Body, class Out>
-  vtr::task<void> stream(const http::request_head& head, Body&, Out& out) {
+  vtr::task<void> stream(const http::request_head& head, auto&, http::room_stream auto& out) {
     const std::string_view path = head.target;
     if (path == "/crumbs") {
       co_await crumbs(out, 1366);

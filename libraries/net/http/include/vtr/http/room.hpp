@@ -13,9 +13,18 @@
 // `write` takes the slice and never waits. `send_room` waits while four buffers of the response
 // are on their way to a client that is slow.
 //
-// Who has rooms: a streaming handler that says `static constexpr bool takes_rooms = true;`
-// (room_handler), over HTTP/2. `Out::gives_rooms` says whether this response does (room_stream),
-// for a handler that serves other versions too.
+// Who has rooms: a streaming handler whose signature asks for them, over HTTP/2 only for now.
+//
+//   vtr::task<void> stream(const http::request_head& request, auto& body,
+//                          http::room_stream auto& out);  // this one has them
+//   vtr::task<void> stream(const http::request_head& request, auto& body,
+//                          http::plain_stream auto& out); // beside it, for the other versions
+//
+// Its server keeps what rooms need for each stream, about 80 bytes; a handler that takes any
+// `auto& out` pays nothing and has none. One function for every version, which asks `if constexpr
+// (http::room_stream<Out>)` in its body, looks from outside like one that never asks. It says
+// `static constexpr bool takes_rooms = true;` beside it, and the question doesn't compile
+// without that.
 //
 // What stops the program (a panic, in every build), at the line that does it: a slice of bytes
 // that are written already and not consumed, a second write of the same bytes, a slice or a
@@ -32,9 +41,11 @@
 // holding a buffer.
 #pragma once
 
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <type_traits>
 #include <utility>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/panic.hpp>
@@ -47,14 +58,45 @@ struct page_supply;
 
 namespace vtr::http {
 
-// A streaming handler that asks its response for rooms. Its server then keeps what they need for
-// each stream, about 64 bytes; another handler's keeps nothing.
-template <class Handler>
-concept room_handler = requires { requires Handler::takes_rooms; };
+struct request_head;
 
-// A response that gives rooms: `if constexpr (http::room_stream<Out>)`.
+namespace detail {
+
+// Stand-ins for a response, to ask what a handler's signature takes. The second is neither kind,
+// so only a handler that takes any `auto& out` takes it.
+struct roomy_out {
+  static consteval bool gives_rooms() noexcept { return true; }
+};
+struct any_out {};
+
+template <class Handler, class Body, class Out>
+concept streams_into = requires(Handler& h, const request_head& head, Body& body, Out& out) {
+  h.stream(head, body, out);
+};
+
+template <class Handler, class Body>
+consteval bool asks_for_rooms() noexcept {
+  if constexpr (requires { Handler::takes_rooms; })
+    return Handler::takes_rooms;
+  else
+    return streams_into<Handler, Body, roomy_out> && !streams_into<Handler, Body, any_out>;
+}
+
+} // namespace detail
+
+// A response that gives rooms (the header comment), or a reference to one (`decltype(out)`).
 template <class Out>
-concept room_stream = requires { requires Out::gives_rooms; };
+concept room_stream = requires { requires std::remove_cvref_t<Out>::gives_rooms(); };
+
+// A response that gives none: for the second of two `stream` functions.
+template <class Out>
+concept plain_stream =
+    !room_stream<Out> && !std::same_as<std::remove_cvref_t<Out>, detail::any_out>;
+
+// A streaming handler that asks for rooms, by its signature or by `takes_rooms`. `Body` is its
+// server's body reader.
+template <class Handler, class Body>
+concept room_handler = detail::asks_for_rooms<Handler, Body>();
 
 namespace detail {
 

@@ -5,10 +5,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 ## Unreleased
 
 - Added: `http::room` and `http::slice` (`room.hpp`, decision 0294). A streaming handler
-  with `static constexpr bool takes_rooms = true;` asks its response for a buffer
+  whose `stream` takes `http::room_stream auto& out` asks its response for a buffer
   (`co_await out.send_room()`), fills parts of it in any order, and writes them in the
-  order that the body has. Over HTTP/2 only: HTTP/1.1's `send_room()` does not compile and
-  says so. Another handler's server is as before.
+  order that the body has. Over HTTP/2 only: for HTTP/1.1 it has a second `stream` that
+  takes `http::plain_stream auto& out`, and without one its server does not compile and
+  says so. A handler that takes any `auto& out` is served as before.
   Usage guide: `http2`'s has it.
 - Added: a streamed response's writes take a level: `write(piece, io::write)` sends what
   is buffered with the piece, and `write(piece, io::flush)` is a write and `flush()`.

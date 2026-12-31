@@ -92,11 +92,23 @@ void in_order::done(std::size_t i, http::slice&& part, std::size_t want, std::si
 
 ### The contract
 
-- **0. A handler says that it takes rooms:** `static constexpr bool takes_rooms = true;`,
-  as `pulls_body` does. Without it the list isn't in the stream's record and nothing is
-  compiled in: that is what makes "+0" true for a program that streams and takes no room.
-  A call without it doesn't compile, and the message has the line. `Out::gives_rooms` says
-  whether a response has them, for a handler of several versions.
+- **0. The handler's signature says that it takes rooms:**
+  `stream(request, body, http::room_stream auto& out)`. One that takes any `auto& out`
+  pays nothing: the list isn't in the stream's record and nothing is compiled in. That is
+  what makes "+0" true for a program that streams and takes no room. For the versions
+  without rooms a second `stream` stands beside it, with `http::plain_stream auto& out`.
+  - One case needs a flag, `static constexpr bool takes_rooms = true;`: one function for
+    every version, with the question inside,
+
+    ```cpp
+    vtr::task<void> stream(const http::request_head& request, auto& body, auto& out) {
+      if constexpr (http::room_stream<decltype(out)>) ...
+    ```
+
+    Its signature is that of a handler which never asks, and C++ shows a server no more
+    than the signature. The same holds for a pair whose second takes any `auto& out`.
+  - Both without the flag, and `send_room()` in a handler that didn't ask, don't compile,
+    and the message has the line to write. None gets "no rooms" in silence.
 - **1. `send_room()`** gives a whole buffer of the response's pool, less the 100 bytes or
   so at its front in which the counts lie. One size and no other: who writes small things
   keeps the room and goes on in it.

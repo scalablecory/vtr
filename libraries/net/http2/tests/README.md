@@ -122,6 +122,8 @@ What each test checks; the README's Verification is the summary.
   and a frame refused, a slow client, trailers, a refused status, `io::more`, and a quiet
   stream.
 - `http2_rooms_linux_test` (1 case): the same suite over io_uring's sockets.
+- `http2_rooms_refused_*` (compile only): the forms in which a handler takes rooms, or
+  none, and the message for each that asks in a way the server can't see.
 - `http2_for_one_test` (8 cases): a handler with `for_one`: requests open at once
   (awaited, with a body, streamed; buffered) each served by their own object; a failure
   told to it and answered by it; when it goes: after an answer, a reset (not before a

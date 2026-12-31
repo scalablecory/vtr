@@ -214,14 +214,13 @@ Link `vtr::http2` and `vtr::http`, and for the program as it stands `vtr::uring`
 
 `out.write(text)` copies the text. A handler that makes its bytes itself can ask for the
 buffer instead, a **room**, and fill parts of it, its **slices**, in any order. The order
-in which they are written is the order of the page. The handler says once that it wants
-rooms (`takes_rooms`), and then `co_await out.send_room()` gives one:
+in which they are written is the order of the page. A response that has rooms is an
+`http::room_stream`, and `co_await out.send_room()` gives one:
 
 <!-- example: examples/rooms.hpp#sketch -->
 ```cpp
 // Two halves of one buffer. The order of the writes is the order of the page.
-template <class Out>
-vtr::task<void> sketch(Out& out) {
+vtr::task<void> sketch(http::room_stream auto& out) {
   auto buf = co_await out.send_room();
   if (!buf)
     co_return; // the response has ended or failed: nothing to say
@@ -243,8 +242,7 @@ One room holds many small pieces:
 <!-- example: examples/rooms.hpp#lines -->
 ```cpp
 // Many lines from one buffer, and another buffer when it is used up.
-template <class Out>
-vtr::task<void> lines(Out& out, int count) {
+vtr::task<void> lines(http::room_stream auto& out, int count) {
   constexpr std::size_t longest = 32;
   http::room buf;
   for (int i = 1; i <= count; ++i) {
@@ -311,7 +309,7 @@ vtr::task<void> read_part(in_order<Out>& to, std::size_t i, http::slice into, di
   to.done(i, std::move(into), wanted, got);
 }
 
-template <class Out>
+template <http::room_stream Out>
 vtr::task<void> send_file(Out& out, disk_file& file) {
   out.content_type = "application/octet-stream";
   out.content_length = file.in_blocks() + file.tail.size(); // so a part forgotten is found
@@ -340,37 +338,38 @@ Three things to know:
 - Say `out.content_length` where the size is known. A slice that was forgotten then fails
   the response, instead of ending it as a shorter one that looks whole.
 
-The handler that serves the three, with what it says to a client of HTTP/1.1, whose
-responses have no rooms yet:
+The handler that serves the three. Its first `stream` asks for a response with rooms,
+which only HTTP/2 gives for now; the second answers a client of HTTP/1.1:
 
 <!-- example: examples/rooms.hpp#pages -->
 ```cpp
 struct pages {
-  static constexpr bool takes_rooms = true; // so its responses have send_room()
   disk_file& file;
 
-  template <class Body, class Out>
-  vtr::task<void> stream(const http::request_head& request, Body&, Out& out) {
-    if constexpr (http::room_stream<Out>) {
-      if (request.target == "/sketch") {
-        co_await sketch(out);
-      } else if (request.target == "/lines") {
-        co_await lines(out, 10'000);
-      } else if (request.target == "/file") {
-        co_await send_file(out, file);
-      } else {
-        out.status = 404;
-        (void)co_await out.write("ask for /sketch, /lines or /file\n");
-      }
+  // For HTTP/2, whose responses give rooms.
+  vtr::task<void> stream(const http::request_head& request, auto&, http::room_stream auto& out) {
+    if (request.target == "/sketch") {
+      co_await sketch(out);
+    } else if (request.target == "/lines") {
+      co_await lines(out, 10'000);
+    } else if (request.target == "/file") {
+      co_await send_file(out, file);
     } else {
-      out.status = 505; // HTTP Version Not Supported
-      (void)co_await out.write("These pages need HTTP/2, and this was HTTP/1.1.\n");
+      out.status = 404;
+      (void)co_await out.write("ask for /sketch, /lines or /file\n");
     }
+  }
+
+  // For HTTP/1.1, whose responses don't yet.
+  vtr::task<void> stream(const http::request_head&, auto&, http::plain_stream auto& out) {
+    out.status = 505; // HTTP Version Not Supported
+    (void)co_await out.write("These pages need HTTP/2, and this was HTTP/1.1.\n");
   }
 };
 ```
 
-`http2_rooms [FILE]` is the whole program (`examples/http2_rooms.cpp`). Asked with curl:
+`http2_rooms [FILE]` is the whole program (`examples/http2_rooms.cpp`), on this library's
+server: `web-server` doesn't take a program's own streaming handler. Asked with curl:
 
 <!-- output: examples/http2_rooms.out -->
 ```text

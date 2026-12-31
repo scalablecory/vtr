@@ -12,7 +12,7 @@ inline char rooms_file_byte(std::uint64_t at) {
 }
 
 template <io::timer_service Timers>
-template <class Body, class Out>
+template <class Body, room_stream Out>
 vtr::task<void> rooms_site<Timers>::stream(const request_head& head, Body&, Out& out) {
   ++running;
   const counted here{&running};
