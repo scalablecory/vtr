@@ -748,6 +748,24 @@ TEST_CASE("web server https: names that leave no room for the numbers are refuse
   }
 }
 
+TEST_CASE("web server https: a connection carries as many requests as its client sends") {
+  scene at;
+  play(
+      at,
+      [](scene& on) -> task<void> {
+        secure_caller one(on.net);
+        co_await one.connect();
+        int answered = 0;
+        for (int i = 0; i < 3000 && !one.goodbye; ++i) {
+          co_await one.say(get("/porch"));
+          answered += (co_await one.hear(1_ms)).ends_with("\r\n\r\noff") ? 1 : 0;
+        }
+        CHECK_EQ(answered, 3000);
+        on.stop();
+      },
+      kept);
+}
+
 TEST_CASE("web server https: a certificate that has run out is made anew, with the same key") {
   using namespace web::detail;
   random::seeded_source chance(8);

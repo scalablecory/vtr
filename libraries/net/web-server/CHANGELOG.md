@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Changed behaviour: over HTTP/1.1 the server closed each connection after 1,000 requests,
+  which no option could change. Now it closes none for that, unless
+  `web::limits::requests_until_close` says after how many.
+Usage guide unchanged: a server like the guide's has no reason to close a connection.
 - `web::port{0}` with `web::h3` starts on Linux and Windows whatever UDP ports others
   have: the port is one that is free for TCP and UDP. Windows keeps blocks of numbers back
   for UDP, and a server that got one of them did not start.

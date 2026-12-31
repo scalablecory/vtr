@@ -368,6 +368,16 @@ TEST_CASE("http: the last request a connection may carry is answered with Connec
   CHECK(reply.find("GET /three") == std::string::npos);
 }
 
+TEST_CASE("http: a connection carries as many requests as its client sends") {
+  fixture f;
+  std::string text, reply;
+  for (int i = 0; i < 5000; ++i)
+    text += "GET /one HTTP/1.1\r\nHost: a\r\n\r\n";
+  REQUIRE(f.run(exchange(f, text, &reply, 4000)));
+  CHECK_EQ(count(reply, "HTTP/1.1 200 OK\r\n"), 5000u);
+  CHECK_EQ(count(reply, "Connection: close\r\n"), 0u);
+}
+
 TEST_CASE("http: server decodes chunked bodies split across many segments") {
   fixture f;
   std::string reply;

@@ -205,7 +205,7 @@ public:
     const auto& stack = on_->tcp_ip();
     const auto& frames = stack.stats();
     const x86_64::interrupt_counts came = x86_64::interrupts_taken();
-    // One that the shop ended, after its thousandth request, stays in the table for a minute.
+    // One that the shop ended stays in the table for a minute.
     std::uint64_t open = 0;
     stack.for_each_connection([&open](const tcp::connection& each, const auto&, const auto&) {
       open += each.current() == tcp::state::established ? 1u : 0u;

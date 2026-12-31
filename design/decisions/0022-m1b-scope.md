@@ -191,32 +191,33 @@ its own phase with the infrastructure it needs (crypto, multicore, a second addr
   SYNs with valid checksums wedged the server.
 - **13. Keep-alive**: off by default (RFC 1122 4.2.3.6 MUST default off), per-connection
   opt-in with interval at least 2 hours by default.
-- **14. SYN backlog under flood**: (Phase 9, 2026-12-10: SYN cookies, on by default, answer
-  a SYN that would evict; the options ride in the timestamp, decision 0042's timestamps
-  having made that possible. What follows is the policy with `syn_cookies` off, and
-  where a cookie's ACK needs a slot.) A half-open connection may take any free slot. When none is free,
-  whoever needs one (a new SYN or an outgoing connect) first reclaims a connection the
-  application has closed and that has nothing left to deliver: TIME-WAIT, then FIN-WAIT-2,
-  LAST-ACK or CLOSING with all data acknowledged (only FINs outstanding; the peer has
-  everything we sent). Failing that, a SYN is dropped while any connection is draining
-  (closing, or in TIME-WAIT with the application yet to close its stream): those free
-  their slots within a round trip or a scheduling pass, and the client retransmits its
-  SYN, as when a Linux backlog is full. Only with nothing draining, as under a SYN flood,
-  is the oldest SYN-RECEIVED connection evicted (reset silently; RFC 4987 3.3, "oldest
-  drop"); legitimate clients that complete the handshake within one eviction cycle (as
-  many new SYNs as there are slots) succeed. Drops and evictions are telemetry counters.
-  History: a per-listener budget first capped half-open connections at the accept
-  backlog (8), then at half the slots (16), each time until a wave of wrk clients
-  reconnecting together (the HTTP server closes a connection after 1,000 requests, so they
-  all reach it at once) exceeded it and the budget evicted legitimate handshakes while
-  slots were free. Removing the budget was not enough: the wave's old connections were
-  still draining (the server's lingering close holds a stream until its task sees EOF, and
-  the SYNs arrive in the same receive batch), so the evictions moved to a full table.
-  Measured 2026-12-07 with 24 wrk connections against the image: 8 read errors with the
-  budget of 16, 6 with eviction on a full table, none with reclaim and drop-while-draining.
-  The cost: an attacker who can complete handshakes and keep connections draining (zero
-  window on our FIN) turns a concurrent SYN flood's evictions into drops; that is the
-  connection-exhaustion class the HTTP server's limits already address.
+- **14. SYN backlog under flood**: (Phase 9, 2026-12-10: SYN cookies, on by default,
+  answer a SYN that would evict; the options ride in the timestamp, decision 0042's
+  timestamps having made that possible. What follows is the policy with `syn_cookies` off,
+  and where a cookie's ACK needs a slot.) A half-open connection may take any free slot.
+  When none is free, whoever needs one (a new SYN or an outgoing connect) first reclaims a
+  connection the application has closed and that has nothing left to deliver: TIME-WAIT,
+  then FIN-WAIT-2, LAST-ACK or CLOSING with all data acknowledged (only FINs outstanding;
+  the peer has everything we sent). Failing that, a SYN is dropped while any connection is
+  draining (closing, or in TIME-WAIT with the application yet to close its stream): those
+  free their slots within a round trip or a scheduling pass, and the client retransmits
+  its SYN, as when a Linux backlog is full. Only with nothing draining, as under a SYN
+  flood, is the oldest SYN-RECEIVED connection evicted (reset silently; RFC 4987 3.3,
+  "oldest drop"); legitimate clients that complete the handshake within one eviction cycle
+  (as many new SYNs as there are slots) succeed. Drops and evictions are telemetry
+  counters. History: a per-listener budget first capped half-open connections at the
+  accept backlog (8), then at half the slots (16), each time until a wave of wrk clients
+  reconnecting together (the HTTP server closed a connection after 1,000 requests then, so
+  they all reached it at once) exceeded it and the budget evicted legitimate handshakes
+  while slots were free. Removing the budget was not enough: the wave's old connections
+  were still draining (the server's lingering close holds a stream until its task sees
+  EOF, and the SYNs arrive in the same receive batch), so the evictions moved to a full
+  table. Measured 2026-12-07 with 24 wrk connections against the image: 8 read errors with
+  the budget of 16, 6 with eviction on a full table, none with reclaim and
+  drop-while-draining. The cost: an attacker who can complete handshakes and keep
+  connections draining (zero window on our FIN) turns a concurrent SYN flood's evictions
+  into drops; that is the connection-exhaustion class the HTTP server's limits already
+  address.
 - **15. DHCP**: INIT-REBOOT when the composition supplies lease storage (a `dhcp::lease_store`
   template argument; none by default, compiled out); RELEASE on orderly stop (configurable;
   the TAP build with a lease file keeps the lease instead), holding the address 100 ms so
@@ -285,7 +286,8 @@ its own phase with the infrastructure it needs (crypto, multicore, a second addr
 
 - **26. Last request on a connection**: the response to the last request a connection may
   carry (`max_requests_per_connection`) says `Connection: close` (RFC 9112 9.6); closing
-  without saying so made wrk lose the request it had already sent on the connection.
+  without saying so made wrk lose the request it had already sent on the connection. The
+  server has no such limit by default (the owner: no limit that nobody configured).
 - **27. Accept backlog overflow**: a connection that completes its handshake while the
   listener's backlog is full stays established and is queued as soon as `accept` makes
   room, so clients of server-speaks-first protocols are not left waiting.

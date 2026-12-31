@@ -422,9 +422,9 @@ A response head is built in the first 512 bytes of a response buffer
 counted in `response_refusals`); a streamed response's longer head gets 500 and counts
 `oversized_heads`. Added fields and trailers have no count limit (`inline_fields` and
 `inline_trailers` are the inline fast path); a trailer section is written into one
-response buffer. 1000 requests per
-connection (`max_requests_per_connection`). Allocation and frames: see "Ownership,
-cancellation, allocation" above.
+response buffer. A connection carries as many requests as its client sends, unless
+`max_requests_per_connection` says how many: nothing that it holds grows with their
+number. Allocation and frames: see "Ownership, cancellation, allocation" above.
 
 Each config has a `valid()` saying what it refuses (`server_config::valid`,
 `client_config::valid`, `pipeline_config::valid`: no head budget, a timeout or the accept backoff that is not positive, a server name with CR, LF

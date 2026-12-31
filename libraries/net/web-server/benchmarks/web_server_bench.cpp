@@ -33,10 +33,8 @@ std::uint16_t port_in(std::string_view line) {
   return static_cast<std::uint16_t>(port);
 }
 
-// Asks `times` times over one connection, at most as often as the server answers on one
-// (http::server_config's max_requests_per_connection). An answer comes whole over this interface.
-constexpr std::uint64_t most_on_one = 1000;
-task<void> asks_on_one(net::system_network& net, std::uint16_t port, std::uint64_t times) {
+// Asks `times` times over one connection. An answer comes whole over this interface.
+task<void> asks(net::system_network& net, std::uint16_t port, std::uint64_t times) {
   auto stream = co_await net.connect({web::detail::loopback, port});
   std::string text(asked);
   std::byte heard[1024];
@@ -49,11 +47,6 @@ task<void> asks_on_one(net::system_network& net, std::uint16_t port, std::uint64
     if (!sent.status || !said.starts_with("HTTP/1.1 200 ") || !said.ends_with("off\n"))
       panic("another answer");
   }
-}
-task<void> asks(net::system_network& net, std::uint16_t port, std::uint64_t times) {
-  for (; times > most_on_one; times -= most_on_one)
-    co_await asks_on_one(net, port, most_on_one);
-  co_await asks_on_one(net, port, times);
 }
 
 enum class over { one_kept, eight_kept, fresh };

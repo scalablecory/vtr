@@ -76,6 +76,8 @@ serving::serving(const web::limits& most, const web::times& waits, alloc::arena_
       most_requests(most.requests), last_answers(waits.last_answers) {
   config.limits.max_head = most.header_bytes;
   config.limits.max_body = most.body_bytes;
+  static_assert(web::no_limit == http::no_limit);
+  config.max_requests_per_connection = most.requests_until_close;
   config.idle_timeout = waits.silence;
   config.head_timeout = waits.head;
   config.body_timeout = waits.body;
