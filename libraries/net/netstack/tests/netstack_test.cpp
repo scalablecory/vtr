@@ -513,10 +513,12 @@ task<void> last_write(stream_fixture& f, bool option, std::uint64_t* frames) {
 } // namespace
 
 namespace {
-// Three one-byte writes with Nagle on; the third with `last`. frames[i]: host 1's frames
-// sent by the time write i returned (no ACK can have arrived: the network has not run).
+// Three one-byte writes with Nagle on, each in a turn of its own; the third with `last`.
+// frames[i]: host 1's frames sent by the end of write i's turn (no ACK can have arrived: the
+// network takes longer).
 task<void> tinygram_writes(stream_fixture& f, io::write_mode last, std::uint64_t* frames) {
   auto [a, b] = co_await f.connect();
+  a.set_nodelay(false);
   auto& st = f.n.hosts[0]->net;
   const auto before = st.stats().tx_frames;
   for (int i = 0; i < 3; ++i) {
@@ -524,6 +526,7 @@ task<void> tinygram_writes(stream_fixture& f, io::write_mode last, std::uint64_t
     out.append(1);
     auto w = co_await a.write(std::move(out), {}, i == 2 ? last : io::write);
     VTR_ASSERT(w.status && *w.status == 1);
+    (void)co_await f.n.ex.sleep_for(microseconds(1));
     frames[i] = st.stats().tx_frames - before;
   }
 }
@@ -546,7 +549,8 @@ TEST_CASE("netstack: a flushed write sends what Nagle holds without waiting for 
   CHECK_EQ(flushed[2], 2u); // the flush sent both held bytes in one segment
 }
 
-TEST_CASE("netstack: a write that shuts down sends its data and FIN in one segment") {
+TEST_CASE("netstack: a write that shuts down sends its data and FIN in one segment, and so does "
+          "a shutdown in the write's turn") {
   std::uint64_t with_option = 0, separate = 0;
   {
     stream_fixture f;
@@ -557,7 +561,7 @@ TEST_CASE("netstack: a write that shuts down sends its data and FIN in one segme
     REQUIRE(f.run(last_write(f, false, &separate)));
   }
   CHECK_EQ(with_option, 1u); // data and FIN together
-  CHECK_EQ(separate, 2u);    // the data went at once; the FIN followed on its own
+  CHECK_EQ(separate, 1u);    // the data still waited for the turn's end
 }
 
 namespace {

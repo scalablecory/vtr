@@ -35,10 +35,14 @@ public:
   class read_awaiter;
   class write_awaiter;
   read_awaiter read(vtr::lease l, io::cancel_token t = {}) noexcept;
-  // The mode applies when the write takes its whole region: io::flush sends
-  // what Nagle's algorithm would hold; io::end queues the FIN before the
-  // data goes out, so it rides on the last segment when the window has room. Writes after
-  // a shutdown (either form) throw state_conflict (closed).
+  // Full segments go at once, whatever the mode. A shorter tail waits: with io::write for the
+  // end of the stack's turn, with the other writes of that turn (the stack's next poll(), or
+  // the end of the one that runs); with io::more for a write or an end that follows, with no
+  // limit in time; with io::flush for nothing. A send buffer of fewer than four segments
+  // holds nothing, and a write that waits for room lets go of what is held. io::end queues
+  // the FIN before the data goes out, so it rides on the last segment when the window has
+  // room. A flush or an end applies when the write takes its whole region; else it counts as
+  // io::write. Writes after a shutdown (either form) throw state_conflict (closed).
   write_awaiter write(vtr::lease l, io::cancel_token t = {}, io::write_mode o = io::write) noexcept;
   // write() with `watch` told what the write waits on when it waits (tcp_waits.hpp).
   template <tcp_watch W>
@@ -65,8 +69,8 @@ public:
   [[nodiscard]] endpoint_type peer_endpoint() const noexcept;
   [[nodiscard]] endpoint_type local_endpoint() const noexcept;
   [[nodiscard]] bool valid() const noexcept { return s_ != nullptr; }
-  // Per-connection options (RFC 1122 4.2.3.4, 4.2.3.2, 4.2.3.6): Nagle off, delayed ACK
-  // off, keep-alive on. Defaults come from stack_config::tcp.
+  // Per-connection options (RFC 1122 4.2.3.4, 4.2.3.2, 4.2.3.6): Nagle off (the
+  // default), delayed ACK off, keep-alive on. Defaults come from stack_config::tcp.
   void set_nodelay(bool on) noexcept;
   void set_quickack(bool on) noexcept;
   void set_keepalive(bool on) noexcept;

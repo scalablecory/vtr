@@ -452,8 +452,10 @@ public:
   [[nodiscard]] std::size_t sunk() const noexcept { return sunk_; }
   // Takes what the send ring has room for and returns how much. `more` is the writer's
   // promise that another write, release(), push() or shutdown_write() follows: until then
-  // what is left after the last full segment may stay here (held()). A write without it
-  // lets go of all that was promised before.
+  // what is left after the last full segment may stay here (held()), with a send ring of at
+  // least `holding_segments` full segments. A write without it lets go of all that was
+  // promised before.
+  static constexpr unsigned holding_segments = 4;
   std::size_t write(std::span<const std::byte> in, bool more = false) noexcept;
   // Lends `in` to the connection, which sends from it without copying it to the send ring.
   // False (nothing taken) when it cannot write or the send buffer has no free range. The

@@ -16,6 +16,7 @@ const stack::protocol_hooks& stack::hooks_for() noexcept {
       table.tcp_input = &hook_tcp_input;
       table.tcp_timers = &hook_tcp_timers;
       table.tcp_retry_output = &hook_tcp_retry_output;
+      table.tcp_end_turn = &hook_tcp_end_turn;
       table.tcp_abort_all = &hook_tcp_abort_all;
       table.tcp_icmp_error = &hook_tcp_icmp_error;
       table.tcp_path_mtu = &hook_tcp_path_mtu;

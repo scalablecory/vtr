@@ -128,6 +128,9 @@ after the last full segment then stays (`held()`) until a write without the prom
 for it, no probe asks a closed window for it, and keep-alive takes the connection as idle.
 A writer that waits for room says so with `writer_waits()`: what is held then goes, unless
 two full segments are unacknowledged, for which the peer owes an acknowledgment at once.
+A send ring of fewer than four full segments (`holding_segments`) holds nothing: joined
+bytes that fill one are often a full segment and a tail, and then the writer waits for the
+peer's delayed acknowledgment (measured through `netstack`: up to 500 times as long).
 `push()` also sends what Nagle holds, once. Delayed ACK is on (`quickack` turns it off; at
 most `delayed_ack`, 40 ms, immediate for every second full segment and for anything out of
 order), window scaling offered, keep-alive off (2 h idle, 75 s interval, 9 probes when

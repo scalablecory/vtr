@@ -7,7 +7,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Added (decision 0293): `write(data, true)` and `write_external(data, token, true)`
   promise that more follows. What is left after the last full segment then stays until a
   write without the promise, `release()`, `push()`, `shutdown_write()`, or until it fills
-  a segment. `held()` and `data_due()` say what a driver has to do, and `writer_waits()`
+  a segment. A send ring of fewer than four full segments (`holding_segments`) holds
+  nothing. `held()` and `data_due()` say what a driver has to do, and `writer_waits()`
   lets go of what is held for a writer that waits for room.
 - Changed: Nagle's algorithm is off by default (`config::nodelay` is true). A short
   segment behind unacknowledged data goes at once; set `nodelay = false` for the old

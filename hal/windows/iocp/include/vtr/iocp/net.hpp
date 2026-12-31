@@ -130,7 +130,7 @@ private:
 using tcp_stream = basic_tcp_stream<io::ipv4_endpoint>;
 using tcp6_stream = basic_tcp_stream<io::ipv6_endpoint>;
 
-// Options for TCP sockets. Nagle's algorithm is on by default, as elsewhere in the tree.
+// Options for TCP sockets. Nagle's algorithm is on by default, as in Windows.
 struct tcp_options {
   bool nodelay = false; // TCP_NODELAY, on a listener's accepted streams too
   // Sockets made for Registered I/O (WSA_FLAG_REGISTERED_IO), a listener's accepted ones

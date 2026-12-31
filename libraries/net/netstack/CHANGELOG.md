@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed (decision 0293): a TCP write's tail that is shorter than a segment leaves with
+  `io::write` at the end of the stack's turn, joined with the other writes of that turn,
+  with `io::flush` before the write returns, and with `io::more` when more follows.
+  `next_deadline()` is "now" while short writes wait. `tcp_stream::send_marks().sent`
+  moves when the turn ends. A program that writes and then computes without an await sends
+  after that: `io::flush` is for it.
 - `tcp_stream`, `tcp_listener`, `tcp6_stream` and `tcp6_listener` moved, unchanged, from
   `stack.hpp` into `tcp_sockets.hpp`, which `stack.hpp` includes.
 Usage guide unchanged: the guide includes `stack.hpp`, which still gives them.

@@ -193,6 +193,12 @@ TEST_CASE("netstack-ipv4: a path that drops large segments silently is detected 
   CHECK_EQ(a.stats().path_mtu_black_holes, 1u);
   CHECK_EQ(a.path_mtu(far(2)), 576);
   CHECK(r.icmp_sent == 0);
+  // From now on; before it, a tail of up to 1000 bytes got through.
+  r.largest_forwarded = 0;
+  got = 0;
+  REQUIRE(n.run(push(client, server, 20000, &got), seconds(60)));
+  CHECK_EQ(got, 20000u);
+  CHECK(r.largest_forwarded > 0);
   CHECK(r.largest_forwarded <= 576);
 }
 

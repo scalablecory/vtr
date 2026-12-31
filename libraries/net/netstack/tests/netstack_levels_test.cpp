@@ -203,51 +203,61 @@ TEST_CASE("netstack levels: an abort drops what was promised") {
 }
 
 namespace {
-constexpr std::size_t piece = 700, pieces = 300;
+constexpr std::size_t whole = 210'000;
 
-task<void> streams(level_network& on, both_ends& at, bool owned, bool& written) {
+// `piece` bytes at a time until `whole` are written.
+task<void> streams(level_network& on, both_ends& at, bool owned, std::size_t piece,
+                   io::write_mode how, bool& written) {
   paged_buffer_pool<> buffers(2048);
   co_await on.connect(at);
   std::size_t heard = 0;
   bool ended = false;
   co_await when_all(
-      [](net::tcp_stream& to, buffer_pool& from, bool lends, bool& done) -> task<void> {
-        for (std::size_t i = 0; i < pieces; ++i) {
+      [](net::tcp_stream& to, buffer_pool& from, bool lends, std::size_t each, io::write_mode level,
+         bool& done) -> task<void> {
+        for (std::size_t sent = 0; sent < whole; sent += each) {
           if (lends)
-            (void)co_await to.write_owned(letters(from, piece), {}, io::more);
+            (void)co_await to.write_owned(letters(from, each), {}, level);
           else
-            (void)co_await io::write_all(to, letters(from, piece), {}, io::more);
+            (void)co_await io::write_all(to, letters(from, each), {}, level);
         }
         done = true; // nothing redeems the last ones but the close
         to.close();
-      }(at.ours, buffers, owned, written),
-      hears(at.peer, buffers, piece * pieces + 1, heard, ended));
-  CHECK_EQ(heard, piece * pieces);
+      }(at.ours, buffers, owned, piece, how, written),
+      hears(at.peer, buffers, whole + 1, heard, ended));
+  CHECK_EQ(heard, whole);
   CHECK(ended);
 }
 } // namespace
 
-TEST_CASE("netstack levels: a full send buffer of io::more alone never stands still") {
-  // The longest that the pieces may take on the clock of the simulation: what they take when
-  // nothing is held. A buffer with room for one segment waits for the peer's delayed
-  // acknowledgment (40 ms) in any case; the larger ones must not begin to.
-  struct limit {
-    std::uint32_t send_buffer;
-    duration copied, owned;
-  };
-  static constexpr limit limits[] = {{1024, milliseconds(8300), milliseconds(12'000)},
-                                     {2048, milliseconds(36), milliseconds(7)},
-                                     {4096, milliseconds(3), milliseconds(3)},
-                                     {8192, milliseconds(2), milliseconds(2)}};
-  for (const limit& each : limits)
-    for (const bool owned : {false, true}) {
-      level_network on(each.send_buffer);
-      both_ends at;
-      bool written = false;
-      const instant began = on.w.now();
-      REQUIRE(on.run(streams(on, at, owned, written), seconds(60)));
-      CHECK(written);
-      const duration took = on.w.now() - began - seconds(1); // connect()'s pause
-      CHECK((took <= (owned ? each.owned : each.copied)));
-    }
+namespace {
+// How long a stream of `piece` bytes at a time takes on the clock of the simulation.
+duration streamed(std::uint32_t send_buffer, bool owned, std::size_t piece, io::write_mode how) {
+  level_network on(send_buffer);
+  both_ends at;
+  bool written = false;
+  const instant began = on.w.now();
+  REQUIRE(on.run(streams(on, at, owned, piece, how, written), seconds(60)));
+  CHECK(written);
+  return on.w.now() - began - seconds(1); // connect()'s pause
+}
+} // namespace
+
+TEST_CASE("netstack levels: a stream of short writes takes no longer for being held") {
+  // Against the same stream with io::flush, which holds nothing. A send buffer of fewer than
+  // four segments is where joined bytes would wait for the peer's delayed acknowledgment (40
+  // ms) at each filling: up to 500 times as long. In a larger one, what is held costs at most
+  // a frame's time now and then, on a line whose round trip is a few frames' time.
+  for (const std::uint32_t send_buffer : {2048u, 2920u, 4096u, 5000u, 5840u, 8192u, 16384u})
+    for (const std::size_t piece : {100u, 300u, 700u, 1000u, 1400u})
+      for (const bool owned : {false, true}) {
+        const duration flushed = streamed(send_buffer, owned, piece, io::flush);
+        for (const io::write_level level : {io::write, io::more}) {
+          const duration took = streamed(send_buffer, owned, piece, level);
+          if (send_buffer < 4 * 1460)
+            CHECK_EQ(took.ns, flushed.ns);
+          else
+            CHECK((took.ns <= flushed.ns + flushed.ns / 2));
+        }
+      }
 }

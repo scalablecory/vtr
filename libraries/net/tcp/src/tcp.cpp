@@ -605,8 +605,12 @@ std::size_t connection::read(std::span<std::byte> out) noexcept {
   return n;
 }
 
-// What a write leaves of the promises: its own bytes added, or none.
+// What a write leaves of the promises: its own bytes added, or none. None either with a send
+// ring of fewer full segments than `holding_segments`: when joined bytes fill it, the ring is
+// often one full segment and a tail, for which the peer owes no acknowledgment yet, and the
+// writer waits for a delayed one. The writer's own short segments draw one sooner.
 void connection::note_write(std::size_t taken, bool more) noexcept {
+  more = more && tx_.ring_capacity() >= holding_segments * std::size_t{payload_max()};
   promised_ =
       more ? static_cast<std::uint16_t>(std::min<std::size_t>(promised_ + taken, 65535)) : 0;
   writer_waits_ = false;

@@ -68,7 +68,7 @@ std::optional<std::uint32_t> stack::free_conn(const tcp::config& tc) noexcept {
   c.in_use = true;
   c.attached = false;
   c.connecting = false;
-  c.output_blocked = false;
+  c.output = output_list::none;
   c.ttl = 0;
   c.v6 = false;
   c.listener = -1;
@@ -300,10 +300,18 @@ stack::conn_slot* stack::stuck_orphan(time::instant now) const noexcept {
 }
 
 void stack::mark_blocked(conn_slot& c) noexcept {
-  if (c.output_blocked)
+  if (c.output == output_list::blocked)
     return;
-  c.output_blocked = true;
+  leave_output_list(c); // the retry sends what waited for the turn's end too
+  c.output = output_list::blocked;
   lists_->blocked.push_back(c);
+}
+
+void stack::leave_output_list(conn_slot& c) noexcept {
+  if (c.output == output_list::none)
+    return;
+  (c.output == output_list::turn ? lists_->turn : lists_->blocked).erase(c);
+  c.output = output_list::none;
 }
 
 stack::conn_slot* stack::conn(handle_id id) noexcept {
@@ -464,20 +472,37 @@ void stack::block_output(conn_slot& c, time::instant now) noexcept {
 // A retry that is blocked again waits twice as long next time (up to
 // tx_retry_max_delay); one that flushes everything resets the delay. The blocked
 // connections are in a list, so a retry does not walk the table; those blocked again go
-// to its back, after the ones this retry takes.
+// to its back, after the ones this retry takes. What was written for the turn's end, or with
+// io::more, goes along.
 void stack::retry_blocked_output() noexcept {
   tx_retry_at_ = time::instant::max();
   tx_retry_backoff_ = std::min(tx_retry_backoff_ * 2, detail::tx_retry_max_delay);
   auto& blocked = lists_->blocked;
   for (std::size_t n = blocked.size(); n > 0 && !blocked.empty(); --n) {
     conn_slot& c = *blocked.front();
-    blocked.erase(c);
-    c.output_blocked = false;
+    leave_output_list(c);
+    c.c.release();
     flush_conn(c);
     after_change(c);
   }
   if (tx_retry_at_ == time::instant::max())
     tx_retry_backoff_ = detail::tx_retry_delay;
+}
+
+// Sends the short writes that wait in `turn`. It takes as many connections as the list had
+// when it began: a frame to our own address, or a writer that gets its room here, can bring
+// in more, which are the next turn's. Nothing is resumed here, so no handler runs in it.
+void stack::end_turn() noexcept {
+  auto& turn = lists_->turn;
+  for (std::size_t n = turn.size(); n > 0 && !turn.empty(); --n) {
+    conn_slot& c = *turn.front();
+    leave_output_list(c);
+    c.c.release();
+    if (!c.c.data_due())
+      continue; // a flush, an end or an acknowledgment's output took it along
+    flush_conn(c);
+    after_change(c);
+  }
 }
 
 void stack::after_change(conn_slot& c) noexcept {
@@ -555,10 +580,7 @@ void stack::hook_tcp_stats(const stack& st, stack_stats& s) noexcept {
 void stack::release_conn(conn_slot& c) noexcept {
   VTR_ASSERT(c.in_use); // released once: its chunk counts its taken slots
   unlist(c);
-  if (c.output_blocked) {
-    lists_->blocked.erase(c);
-    c.output_blocked = false;
-  }
+  leave_output_list(c);
   for (auto& l : c.lent)
     l.reset();
   c.rx_buffer.reset(); // back to the pools: a slot not in use reads neither

@@ -116,7 +116,8 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
 - `include/vtr/net/detail/port_index.hpp`: `port_index`, the ports of the UDP sockets and
   listeners in use, an open-addressed table in the stack's run.
 - `include/vtr/net/detail/slot_list.hpp`: `slot_list`, an intrusive list of slots, and
-  `slot_lists`, the connection lists a full table and the output retry take from.
+  `slot_lists`, the connection lists that a full table, the end of a turn and the output
+  retry take from.
 - `include/vtr/net/detail/slot_chunks_impl.hpp`: `slot_chunks`' taking, giving back and
   trim.
 - `include/vtr/net/detail/stack_internal.hpp`: constants shared by the stack's source
@@ -209,10 +210,28 @@ retransmissions included, until the peer acknowledged it. The write waits until
 waits unsent is less than a segment (decision 0117 amendment A1), so a reader that stops
 reading holds one unsent lease plus what its window took, and a stream of small flushes
 (an event stream's) holds none in flight. Closing or resetting the connection releases
-them. Write modes: `io::flush` sends what Nagle's algorithm holds at once
-(`tcp::connection::push`); `io::end` queues the FIN before the data goes out, so a
-response and its FIN leave in one segment when the peer's window has room (`netstack_test`
-counts the frames: one, against two for a write then `shutdown_write()`).
+them.
+
+### When a write leaves
+
+A full segment leaves before the write returns. What is shorter waits, as the writer says
+(decision 0293):
+
+- `io::write`: for the end of the stack's turn, so the short writes of one turn, whoever
+  made them, leave in one segment. A turn ends when `poll()` has resumed what was ready,
+  after every 64 of these resumptions, and at the start of the next `poll()` for what was
+  written outside one, which `next_deadline()` then makes due at once. A lone write leaves
+  at the same time on the stack's clock as if it hadn't waited.
+- `io::more`: for what follows. No timer lets go of it, and keep-alive counts the
+  connection as idle. The next write without `io::more` does, an empty one too, and an
+  end, `shutdown_write()` and `close()`.
+- `io::flush`: for nothing. It leaves before the write returns, with all that waited.
+- With `io::end`, and in `shutdown_write()`, the FIN leaves on the last segment when the
+  peer's window has room.
+
+A write that has to wait for room lets go of what is held first, and with a send buffer of
+fewer than four full segments nothing is held (`tcp`'s README, "Defaults and options").
+When the device or the frame pool refuses a frame, the retry sends all, held or not.
 
 ### What a connect or write waits on
 

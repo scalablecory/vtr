@@ -382,13 +382,14 @@ constexpr net::stack_limits one_conn = [] {
 }();
 using small_network = net::testing::limited_sim_network<net::testing::with_ipv6, one_conn>;
 
-task<void> serve_bytes(net::stack& st, std::uint16_t port, buffer_pool& pool, std::size_t total) {
+task<void> serve_bytes(net::stack& st, std::uint16_t port, buffer_pool& pool, std::size_t total,
+                       std::size_t piece = 1000) {
   auto l = st.tcp6_listen(port);
   auto s = co_await l.accept();
   VTR_ASSERT(s.has_value());
   for (std::size_t sent = 0; sent < total;) {
     auto b = pool.try_acquire();
-    const auto n = static_cast<std::uint32_t>(std::min<std::size_t>(1000, total - sent));
+    const auto n = static_cast<std::uint32_t>(std::min<std::size_t>(piece, total - sent));
     std::memset(b.append(n).data(), 'z', n);
     auto c = co_await io::write_all(*s, std::move(b));
     if (!c.status)
@@ -779,7 +780,8 @@ TEST_CASE("netstack-ipv6: TCP over IPv6 sends multi-segment frames a segmenting 
   tx.enable_offload(65536, large);
   fixed_buffer_pool<2048, 64> wp, rp;
   std::size_t got = 0;
-  REQUIRE(f.run(both(serve_bytes(tx.net, 7100, wp, 500'000),
+  // Pieces of more than a segment, so that a write can fill several.
+  REQUIRE(f.run(both(serve_bytes(tx.net, 7100, wp, 500'000, 2000),
                      read_all6(f.n.hosts[1]->net, {tx.net.ipv6_link_local(), 7100}, rp, &got))));
   CHECK_EQ(got, 500'000u);
   CHECK(tx.net.stats().tso_frames > 0u);

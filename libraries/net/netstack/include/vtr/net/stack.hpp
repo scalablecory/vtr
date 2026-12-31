@@ -343,10 +343,10 @@ private:
     std::int32_t heap_pos = -1;                    // index in timer_heap_, -1 if not there
     bool indexed = false;                          // in the 4-tuple index
     bool in_use = false;
-    bool attached = false;       // an application handle refers to it
-    bool connecting = false;     // a connect_awaiter still refers to it
-    bool output_blocked = false; // has output waiting for a frame or device room
-    std::uint8_t ttl = 0;        // tcp_stream::set_ttl; 0: stack_config::ttl
+    bool attached = false;                                  // an application handle refers to it
+    bool connecting = false;                                // a connect_awaiter still refers to it
+    detail::output_list output = detail::output_list::none; // which list `output_link` is in
+    std::uint8_t ttl = 0; // tcp_stream::set_ttl; 0: stack_config::ttl
     // An IPv6 connection: its addresses are its slot's extra bytes (addrs6), `local` and
     // `remote` hold only the ports; it is in the 4-tuple index under a hash of its IPv6
     // four-tuple (padding: no cost).
@@ -363,7 +363,7 @@ private:
     wait_node* connector = nullptr;
     // Its places in the stack's lists (classify, slot_list.hpp): `kind` and `silent` (none:
     // silent_lists) name its links' lists; `draining`: counted in slot_lists::draining.
-    detail::slot_link<conn_slot> kind_link, silent_link, blocked_link;
+    detail::slot_link<conn_slot> kind_link, silent_link, output_link;
     detail::slot_kind kind = detail::slot_kind::none;
     std::uint8_t silent = detail::silent_lists;
     bool draining = false;
@@ -430,6 +430,7 @@ private:
     void (*tcp_input)(stack&, const ip::parsed&) noexcept = nullptr;
     void (*tcp_timers)(stack&, time::instant) noexcept = nullptr;
     void (*tcp_retry_output)(stack&) noexcept = nullptr;
+    void (*tcp_end_turn)(stack&) noexcept = nullptr;
     void (*tcp_abort_all)(stack&) noexcept = nullptr;
     // True when the error concerned a connection (handled or counted as ignored).
     bool (*tcp_icmp_error)(stack&, const ip::icmp::error_info&, io::error, bool hard,
@@ -536,6 +537,9 @@ private:
   vtr::lease new_tcp_frame(bool segmentable, std::size_t headers, std::uint32_t& burst) noexcept;
   void block_output(conn_slot& c, time::instant now) noexcept;
   void retry_blocked_output() noexcept;
+  // Whether short writes wait for the end of the turn, and that end, which sends them.
+  [[nodiscard]] bool in_turn() const noexcept { return lists_ && !lists_->turn.empty(); }
+  void end_turn() noexcept;
   vtr::lease begin_ipv4(std::size_t payload) noexcept; // lease positioned at the IP payload
   void lose_address() noexcept;
   // `ecn`, for TCP (RFC 3168): the ECN field, in place of the configured TOS's.
@@ -698,13 +702,17 @@ private:
   // Writes `l` (copied, or lent if `owned`) with room for it; returns the bytes taken.
   std::size_t write_now(conn_slot& c, vtr::lease& l, bool owned, io::write_mode o,
                         bool gather = false) noexcept;
+  // The output of a write (`whole`: all of it was taken). A tail shorter than a segment stays:
+  // for the writer after io::more, else for end_turn().
+  void send_written(conn_slot& c, io::write_mode mode, bool whole) noexcept;
   void release_conn(conn_slot& c) noexcept;
   // `c` moved to the lists it belongs in now, after anything that may change them
-  // (after_change, an accept, a connect's end); unlist: out of all but `blocked`.
+  // (after_change, an accept, a connect's end); unlist: out of all but its output's list.
   void classify(conn_slot& c) noexcept;
   void unlist(conn_slot& c) noexcept;
   conn_slot* stuck_orphan(time::instant now) const noexcept; // a full table resets it, or null
   void mark_blocked(conn_slot& c) noexcept; // its output waits for retry_blocked_output
+  void leave_output_list(conn_slot& c) noexcept;
   void detach_conn(detail::handle_id id, bool abortive = false) noexcept;
   tcp::seq make_isn(io::ipv4_endpoint local, io::ipv4_endpoint remote) noexcept;
   std::uint32_t make_ts_offset(io::ipv4_endpoint local, io::ipv4_endpoint remote) noexcept;
@@ -756,6 +764,7 @@ private:
   static void hook_tcp_input(stack& s, const ip::parsed& pk) noexcept;
   static void hook_tcp_timers(stack& s, time::instant now) noexcept;
   static void hook_tcp_retry_output(stack& s) noexcept;
+  static void hook_tcp_end_turn(stack& s) noexcept;
   static void hook_tcp_abort_all(stack& s) noexcept;
   static bool hook_tcp_icmp_error(stack& s, const ip::icmp::error_info& e, io::error err, bool hard,
                                   bool frag_needed, std::uint16_t reported) noexcept;
