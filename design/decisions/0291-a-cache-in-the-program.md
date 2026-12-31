@@ -165,18 +165,22 @@ parts share (item 4) was not in the probe.
 
 **What one guard costs `/cached-queries` as it is** (the shop's `recent_rows`, one guard
 and LRU, 35 look-ups a request, all rows there; Clang 20 at -O2 on the same Ryzen, the
-guard as an image has it; 2026-12-31, two rounds of a second beside other programs, load 8
-to 11: shapes, not speeds). Microseconds for the look-ups of one request, mean / median:
+guard as an image has it; 2026-12-31, on a quiet computer, load 1 to 4, means of five
+rounds of a second). Microseconds for the look-ups of one request, mean / median:
 
 | Cores, requests a second | One set for all | A set for each core |
 |---|---|---|
-| 4, 191,000 | 1.0 / 0.35 | 0.44 / 0.25 |
-| 8, 291,000 | 1.7 / 0.41 | 0.44 / 0.25 |
-| 4, 191,000, other processors | 1.7 / 0.36 | 0.42 / 0.24 |
-| 8, 291,000, other processors | 2.3 / 0.89 | 0.37 / 0.26 |
+| 4, 191,000 | 0.40 / 0.37 | 0.25 / 0.24 |
+| 8, 291,000 | 0.47 / 0.39 | 0.29 / 0.25 |
+| 4, 191,000, other processors | 0.38 / 0.36 | 0.25 / 0.24 |
+| 8, 291,000, other processors | 0.43 / 0.39 | 0.26 / 0.25 |
 
 The rates are those of h2c at 75 % on Hyper-V (decision 0292). "Other processors" is every
-second core of the computer and not neighbours. To be taken again on a quiet machine.
+second core of the computer and not neighbours. So one guard costs such a request some 0.2
+us at these rates. Beside other programs (load 8 to 11) the mean on 8 cores was 1.7 and
+2.3 us with one set, and 0.4 with one for each core. The likely reason, not looked at, is
+a core that is held up inside the guard. At full speed, with nothing but look-ups, 8 cores
+together did fewer than 1 alone.
 
 **Hit rates,** 2,500,000 draws of 100,000 keys by Zipf's law, behind 500,000 to fill:
 
