@@ -4,11 +4,12 @@
 #include <vtr/exec/executor.hpp>
 #include <vtr/http/server.hpp>
 #include <vtr/http2/server.hpp>
-#include <vtr/sim/stream.hpp>
+#include <vtr/io/legacy.hpp>
+#include <vtr/io/testing/scripted_stream.hpp>
 
 namespace http = vtr::http;
 using vtr::task;
-using vtr::sim::legacy::stream;
+using stream = vtr::io::legacy_stream<vtr::io::testing::scripted_stream<>>;
 using request = http::request_head;
 
 template <class Handler>

@@ -10,7 +10,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   order that the body has. Over HTTP/2 only: for HTTP/1.1 it has a second `stream` that
   takes `http::plain_stream auto& out`, and without one its server does not compile and
   says so. A handler that takes any `auto& out` is served as before.
-  Usage guide: `http2`'s has it.
+  Usage guide unchanged: `http2`'s has rooms, since only its responses give them.
 - Added: a streamed response's writes take a level: `write(piece, io::write)` sends what
   is buffered with the piece, and `write(piece, io::flush)` is a write and `flush()`.
   Without one it is `io::more`, as before (decision 0293).

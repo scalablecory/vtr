@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A handler whose `stream` takes `http::room_stream auto& out` (`vtr/http/room.hpp`,
+  decision 0294) needs a second one with `http::plain_stream auto& out` here: HTTP/3's
+  responses give no rooms yet, and the server says so when it is compiled.
+  Usage guide unchanged: nothing that it shows is written so.
 - Added: a streamed response's writes take a level, as in HTTP/1.1 and HTTP/2. None
   changes anything: every piece goes to QUIC at once (decision 0293).
 - `server::serve(endpoint, ending, cut, watch)`: the watch of the other overload, also for

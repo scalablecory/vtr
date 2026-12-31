@@ -162,9 +162,9 @@ bool room_list::grow() noexcept {
     return false;
   auto* table = static_cast<piece*>(at);
   for (std::uint32_t i = 0; i < count_; ++i) {
-    piece& old = table_[(first_ + i) % places_];
-    ::new (table + i) piece{std::move(old)};
-    old.~piece();
+    piece* const old = table_ + (first_ + i) % places_;
+    ::new (table + i) piece{std::move(*old)};
+    old->~piece();
   }
   if (table_ != nullptr)
     memory_->give(memory_->ctx, table_, places_ * sizeof(piece), alignof(piece));
