@@ -152,6 +152,8 @@
   text at once; and show the program's standard error. Names in `rio_bench` cannot be
   chosen without a space, so a copy with other names was built. (Windows PC's batch 13b,
   2026-12-24.)
+- [ ] **H82.** `footprint.py diff --by-component`: the difference summed for each component,
+  beside `--symbols`. (Write levels 3 self-review, 2026-12-31.)
 
 Done:
 
