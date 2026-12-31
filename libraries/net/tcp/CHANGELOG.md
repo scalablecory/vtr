@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: a window probe was counted as unanswered when its timer ran out, also when no
+  segment could leave (no frame, or a device that refused it), so a live peer with a closed
+  window could be reset without having been asked. A probe counts once it goes, and one
+  handed back with `not_sent` doesn't.
+  Usage guide unchanged: no call is another.
 - Added: `connection::retransmit_deadline()` and `persist_deadline()`, the armed timers'
   deadlines (`time::instant::max()` when not armed), for a driver that shows what an
   operation waits on (decision 0244 amendment A4).

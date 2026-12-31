@@ -478,6 +478,7 @@ std::optional<outgoing> connection::output_window_probe(seq end, time::instant n
   if (snd_wnd_ == 0 && snd_una_ < end && snd_nxt_ - snd_una_ <= 1) {
     if (probe_now_) {
       probe_now_ = false;
+      ++probes_unanswered_;
       ++stats_.window_probes;
       auto o = make(flag::ack, snd_una_);
       o.payload_offset = static_cast<std::size_t>(snd_una_ - data_seq_);
@@ -508,6 +509,7 @@ std::optional<outgoing> connection::output_fin(seq end, time::instant now) noexc
     } else {
       if (!room) {
         probe_now_ = false;
+        ++probes_unanswered_;
         ++stats_.window_probes;
       } else if (fin_sent_) {
         ++stats_.retransmissions;
@@ -562,8 +564,11 @@ void connection::not_sent(const outgoing& o) noexcept {
     snd_nxt_ = o.seg.sequence;
     if (rtt_active_ && rtt_seq_ == o.seg.sequence)
       rtt_active_ = false; // it was never timed on the wire
-    if (snd_wnd_ == 0 && (o.payload_length == 1 || (o.payload_length == 0 && (f & flag::fin))))
-      probe_now_ = true; // a zero-window probe (a byte, or the FIN) goes again
+    if (snd_wnd_ == 0 && (o.payload_length == 1 || (o.payload_length == 0 && (f & flag::fin)))) {
+      probe_now_ = true; // a zero-window probe (a byte, or the FIN) goes again, and counts then
+      if (probes_unanswered_ > 0) // 0: a byte that was sent again, and no probe
+        --probes_unanswered_;
+    }
   } else if (o.seg.sequence == snd_una_) {
     retransmit_one_ = true; // a retransmission from SND.UNA that did not move SND.NXT
 #if VTR_TCP_SACK

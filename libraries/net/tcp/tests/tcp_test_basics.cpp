@@ -368,6 +368,39 @@ TEST_CASE("tcp: a lost probe is sent again at the next persist expiry") {
   CHECK_EQ(h.c[0].stats().timeouts, 0u);
 }
 
+TEST_CASE("tcp: a window probe that never leaves is not counted against the peer") {
+  // 20 expiries, more than max_retransmissions: with no frame to send from nobody asks for
+  // output, or the device refuses what it gives.
+  for (const bool refused : {false, true})
+    for (const bool fin : {false, true}) {
+      harness h(8192, 2000);
+      close_window(h);
+      if (fin) { // the FIN alone is left, and goes as the probe
+        while (h.c[0].unsent_or_unacked() > 0)
+          peer_ack(h, next_probe(h).seg.sequence + 1, 0);
+        h.c[0].shutdown_write();
+        REQUIRE(!h.c[0].next_output(h.now).has_value());
+      }
+      for (int i = 0; i < 20; ++i) {
+        h.now = h.c[0].next_deadline();
+        REQUIRE(h.now != instant::max());
+        h.c[0].on_timer(h.now);
+        if (refused) {
+          const auto probe = h.c[0].next_output(h.now);
+          REQUIRE(probe.has_value());
+          h.c[0].not_sent(*probe);
+        }
+      }
+      CHECK_EQ(h.c[0].probes_unanswered(), 0u);
+      REQUIRE(!h.c[0].error().has_value());
+      // The device takes frames again: the probe goes at once, and counts.
+      const auto probe = h.c[0].next_output(h.now);
+      REQUIRE(probe.has_value());
+      CHECK_EQ(probe->payload_length, fin ? 0u : 1u);
+      CHECK_EQ(h.c[0].probes_unanswered(), 1u);
+    }
+}
+
 TEST_CASE("tcp: a window closed under data in flight goes to the persist timer") {
   // The peer acknowledges part of what is in flight and shrinks its window to zero: the
   // rest waits for the window instead of timing the connection out.
