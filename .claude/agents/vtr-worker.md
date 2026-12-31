@@ -316,7 +316,9 @@ On the Windows PC (`uname -r` says `microsoft`):
 - A program or library that asks another core, process or server has a table of its waits
   before its code: who waits, for whom, how long at most, the second in line, the program's
   end while they wait, an answer that comes too late, and no memory for a frame on the way
-  out.
+  out. So has a new call that waits for room, memory or an acknowledgment, also in a
+  proposal: which event wakes it, and can that event always still come?
+- A proposal that is shortened keeps each open question, as a row under "What is not known".
 - A feature that a program asks for begins with that program's code, compiled, before the
   feature's own tests.
 - A repair of something shared (a file, a port, a clock) asks again who else has it at that
