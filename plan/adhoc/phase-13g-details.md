@@ -164,7 +164,8 @@ that failure (`farewell`) and says what it can, as today (N8).
   gave to its ring is overtaken by HALT unless the second ran out, and none is sent after
   it.
 - **E6:** a lane says with "detached" whether it completed all that it read. A also looks
-  whether the lane's ring is empty, since one that never attached has read nothing.
+  whether the lane's ring is empty, since one that never attached has read nothing. A ring
+  that the host broke counts as not empty.
 - **E7 before E8 is an order of answers.** Where E7 gives up, and in the destructor, the
   order that is left is that of the messages: the driver has the bus post the further
   CLOSEs at once (`post_further_closes`) before it gives up channel 0. That is a call of

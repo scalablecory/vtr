@@ -236,7 +236,15 @@ TEST_CASE("start: a host that can't have channels gives an adapter with one") {
       {"no word of spreading",
        [](model::netvsp& port) { port.rndis_status[asks_capabilities] = 0xc00000bb; }, 0},
       {"one queue", [](model::netvsp& port) { port.spread.queues = 1; }, 0},
+      {"no queue", [](model::netvsp& port) { port.spread.queues = 0; }, 0},
+      {"a table of one entry", [](model::netvsp& port) { port.spread.entries = 1; }, 0},
       {"refuses", [](model::netvsp& port) { port.channels_status = 2; }, 1},
+      {"refuses, and names a number",
+       [](model::netvsp& port) {
+         port.channels_status = 2;
+         port.says_it_gives = 3;
+       },
+       1},
       {"gives none", [](model::netvsp& port) { port.most_further = 0; }, 1},
       {"another answer",
        [](model::netvsp& port) {
@@ -251,7 +259,13 @@ TEST_CASE("start: a host that can't have channels gives an adapter with one") {
   for (const way& each : ways) {
     lanes_fixture<3> guest;
     each.make(guest.port);
-    CHECK_EQ(std::string(each.name) + ": " + guest.start_all(), std::string(each.name) + ": ok");
+    const std::string name = each.name;
+    const time::instant before = guest.ex.now();
+    CHECK_EQ(name + ": " + guest.start_all(), name + ": ok");
+    // Offers are waited for only where some were promised.
+    CHECK_EQ(guest.ex.now() - before >= time::seconds(1), name.starts_with("promises"));
+    // An old host is not asked how it spreads.
+    CHECK_EQ(std::ranges::count(guest.port.heard, 1004u), name.starts_with("before") ? 3 : 4);
     CHECK_EQ(guest.port.asked_for.size(), each.requests);
     for (std::uint16_t core = 0; core < 4; ++core)
       CHECK_EQ(guest.nic->lane_of(core), 0);
@@ -363,6 +377,67 @@ TEST_CASE("start: a question about channels without an answer is asked once for 
     CHECK_EQ(std::string(each.name) + ": " + guest.start(), std::string(each.name) + ": ok");
     works_with(guest, 3, true);
   }
+}
+
+// Each start would fail so, and there would never be a network.
+TEST_CASE("start: a host that opens a channel too late is not asked for one again") {
+  lanes_fixture<2> guest;
+  guest.join_all();
+  (void)guest.offered(vtr::hyperv::network_class);
+  guest.port.offered_after = {{1, time::milliseconds(100)}};
+  std::string started;
+  guest.begin_start(started);
+  guest.pass(time::milliseconds(50));
+  guest.host.late[vtr::hyperv::channel_message_type::open] = time::seconds(11);
+  guest.pass(time::milliseconds(60));
+  guest.host.late.clear(); // that one answer is on its way
+  guest.pass(time::seconds(10));
+  CHECK_EQ(started, said(error::host_timeout));
+  CHECK_EQ(guest.stop(), ok);
+  guest.pass(time::seconds(5));
+  CHECK_EQ(guest.host.gpadls(), 0u); // the bus has nothing of it any more
+  guest.port.asked_for.clear();
+  REQUIRE(guest.start() == ok);
+  CHECK(guest.port.asked_for.empty());
+  works_with(guest, 0, false);
+}
+
+TEST_CASE("start: an offer that the host kept from the last life is not taken") {
+  lanes_fixture<2> guest;
+  guest.port.keeps_further = true;
+  REQUIRE(guest.start_all() == ok);
+  works_with(guest, 2, true);
+  CHECK_EQ(guest.stop(), ok);
+  guest.settle();
+  REQUIRE(guest.start() == ok);
+  works_with(guest, 0, false);
+}
+
+TEST_CASE("start: a core that has not given back the frames of the last life is waited for") {
+  lanes_fixture<2> guest;
+  REQUIRE(guest.start_all() == ok);
+  guest.pass(time::milliseconds(1));
+  guest.port.hold_sends = true;
+  CHECK_EQ(guest.send(1), std::string("sent"));
+  std::string stopped;
+  guest.begin_stop(stopped);
+  for (int i = 0; i < 2000 && guest.lane(1).state() != lane_state::detached; ++i)
+    guest.pass(time::milliseconds(1));
+  guest.cores[0].still = true;
+  guest.pass(time::milliseconds(100));
+  REQUIRE(stopped == ok);
+  CHECK(guest.lane(1).state() == lane_state::returned);
+  guest.port.hold_sends = false;
+  std::string started;
+  guest.begin_start(started);
+  guest.pass(time::seconds(1));
+  CHECK_EQ(started, std::string());
+  CHECK(guest.nic->waits_for() == std::uint16_t{1});
+  guest.cores[0].still = false;
+  guest.pass(time::milliseconds(100));
+  CHECK_EQ(started, ok);
+  CHECK_EQ(guest.lane(1).stats().send_failed, 1u);
+  works_with(guest, 2, true);
 }
 
 TEST_CASE("start: a table with UDP's ports is refused, and one without is taken") {

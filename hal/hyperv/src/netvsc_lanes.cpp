@@ -284,10 +284,10 @@ task<netvsc_memory> netvsc_lanes::stop(io::cancel_token token) {
 bool netvsc_lanes::begin(goodbye what) noexcept {
   if (what == goodbye::drain)
     end_lanes(); // beside this channel's
-  // While the host lacks an answer for a part of the buffer, it is not told to let go of it.
+  // While the host lacks an answer for a part of the buffer, it is not told to let go of it. What
+  // comes on a broken ring counts as unread.
   if (what == goodbye::revoke && std::ranges::any_of(further_, [](netvsc_further& lane) noexcept {
-        return lane.opened_ && (lane.owes_ || lane.broken_.load(std::memory_order_acquire) ||
-                                lane.channel_.ended() || lane.channel_.unread());
+        return lane.opened_ && (lane.owes_ || lane.channel_.ended() || lane.channel_.unread());
       }))
     return false;
   return netvsc::begin(what);

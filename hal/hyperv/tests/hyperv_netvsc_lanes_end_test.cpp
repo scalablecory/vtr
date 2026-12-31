@@ -251,20 +251,73 @@ TEST_CASE("end: a further channel that is withdrawn ends the adapter, with a goo
 }
 
 TEST_CASE("end: a ring that breaks on a lane ends the adapter, and says why") {
-  lanes_fixture<3> guest;
-  run_it(guest);
-  model::host_channel* const broken = guest.port.channel(3);
-  guest.host.set_index(*broken, true, 0, 0xffff'fff1);
-  guest.host.interrupt(*broken);
-  const std::uint64_t rings = guest.first_rings;
+  for (const bool mended : {false, true}) {
+    lanes_fixture<3> guest;
+    run_it(guest);
+    model::host_channel* const broken = guest.port.channel(3);
+    const std::uint32_t good = guest.host.index(*broken, true, 0);
+    guest.host.set_index(*broken, true, 0, 0xffff'fff1);
+    guest.host.interrupt(*broken);
+    const std::uint64_t rings = guest.first_rings;
+    guest.pass(time::milliseconds(1));
+    CHECK_EQ(guest.first_rings, rings + 1); // the first core may be asleep
+    if (mended)                             // too late: what was lost in between, nobody knows
+      guest.host.set_index(*broken, true, 0, good);
+    CHECK_EQ(guest.send(3), said(error::ring_corrupt));
+    CHECK_EQ(guest.send(0), said(error::ring_corrupt));
+    CHECK(stop_takes(guest) < time::milliseconds(20));
+    CHECK_EQ(heard(guest, halts), 1u);
+    CHECK_EQ(heard(guest, revokes), 0u);
+    starts_again(guest, 3);
+  }
+}
+
+TEST_CASE("end: with a channel withdrawn that no core has looked at, nothing is revoked") {
+  lanes_fixture<2> guest;
+  guest.join_all();
+  guest.cores[0].still = true;
+  REQUIRE(guest.start() == ok);
+  guest.port.heard.clear();
+  guest.port.take_away(1);
   guest.pass(time::milliseconds(1));
-  CHECK_EQ(guest.first_rings, rings + 1); // the first core may be asleep
-  CHECK_EQ(guest.send(3), said(error::ring_corrupt));
-  CHECK_EQ(guest.send(0), said(error::ring_corrupt));
-  CHECK(stop_takes(guest) < time::milliseconds(20));
+  CHECK(!guest.nic->running());
+  CHECK(guest.lane(1).state() == lane_state::open);
+  CHECK_EQ(guest.stop(), ok);
   CHECK_EQ(heard(guest, halts), 1u);
   CHECK_EQ(heard(guest, revokes), 0u);
-  starts_again(guest, 3);
+  guest.cores[0].still = false;
+  starts_again(guest, 2);
+}
+
+TEST_CASE("end: a lane that can't give a packet back leaves after its time, and says so") {
+  lanes_fixture<2> guest;
+  run_it(guest);
+  // A host that reads nothing, and whose ring is full.
+  model::host_channel* const lane = guest.port.channel(1);
+  lane->paused = true;
+  const std::uint32_t write = guest.host.index(*lane, false, 0);
+  const auto size = static_cast<std::uint32_t>(guest.host.ring_bytes(*lane, false));
+  guest.host.set_index(*lane, false, 1, (write + 8) % size);
+  guest.arrive_on(1, numbered(1));
+  guest.pass(time::milliseconds(1));
+  const time::duration took = stop_takes(guest);
+  CHECK(took >= time::seconds(1));
+  CHECK(took < time::milliseconds(1100));
+  CHECK_EQ(heard(guest, halts), 1u);
+  CHECK_EQ(heard(guest, revokes), 0u); // the host still waits for that part of the buffer
+  starts_again(guest, 2);
+}
+
+TEST_CASE("end: the lanes and the first channel wait for their frames at the same time") {
+  lanes_fixture<2> guest;
+  run_it(guest);
+  guest.port.hold_sends = true;
+  for (const std::uint32_t core : {0u, 1u})
+    CHECK_EQ(guest.send(core), std::string("sent"));
+  // A second for the filter, one for the drain, and one for the HALT; none for the lane.
+  CHECK(stop_takes(guest) < time::milliseconds(3100));
+  guest.port.hold_sends = false;
+  starts_again(guest, 2);
 }
 
 TEST_CASE("end: the whole adapter withdrawn, with frames under way and a core that computes") {
@@ -586,6 +639,8 @@ TEST_CASE("end: destroyed while no core has looked at a lane, it leaves the rest
   REQUIRE(guest.start() == ok);
   guest.nic.reset();
   CHECK(guest.all_idle());
+  guest.pass(time::seconds(1)); // the host sees the further channels close first
+  CHECK_EQ(guest.memory.out, 0);
   CHECK_EQ(guest.disconnect(), ok);
   CHECK_EQ(guest.memory.out, 0);
 }
