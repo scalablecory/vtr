@@ -242,9 +242,9 @@ documented along the way." The flush levels are "Writes in the largest packets, 
 batches" below.
 
 The design for Hyper-V is decision 0292, proposed: a channel of the card for each core. A
-probe image asks the host first how many channels it gives, whether it hashes UDP's ports,
-and whether it uses a processor of its own for each; nothing else is built when the answers
-are bad.
+probe image asked the host first: it gives as many channels as there are cores, spreads
+UDP by its ports, and has a processor of its own for each channel. Core 0's time goes into
+the interrupts that wake the other cores, not into copies. The steps are in phase 13g.
 
 The shop's image on 4 cores, `browse` over HTTP/3 with 2,000 connections, 5 s, KVM and
 QEMU's Intel card (one run on a computer in use, 2026-12-30): core 0 was busy for 88.5 % of
