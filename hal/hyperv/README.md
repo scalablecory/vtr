@@ -98,7 +98,9 @@ Compliance matrices (`research/protocols/compliance/`): `ms-rndis.md`.
 - `include/vtr/hyperv/machine.hpp`, `src/machine.cpp`: the machine of an image;
   `include/vtr/hyperv/detail/heap_pages.hpp`, its pages.
 - `include/vtr/hyperv/kept_adapter.hpp`, `src/kept_adapter.cpp`: the network card that
-  outlives its adapters.
+  outlives its adapters; `include/vtr/hyperv/detail/kept_adapter_impl.hpp`, its bodies.
+- `include/vtr/hyperv/kept_lanes.hpp`, `src/kept_lanes.cpp`: the same with a channel for
+  each core of a program.
 - `include/vtr/hyperv/shutdown.hpp`, `src/shutdown.cpp`: the shutdown service, its
   messages and the wait for a wish.
 - `include/vtr/hyperv/detail/service_message.hpp`: what the messages of the integration
@@ -163,7 +165,8 @@ Compliance matrices (`research/protocols/compliance/`): `ms-rndis.md`.
   `tests/vmbus_fixture.hpp`, a guest on it.
 - `include/vtr/hyperv/testing/netvsp_model.hpp`: a virtual switch port on that host, with
   one channel or several; `tests/netvsc_fixture.hpp`, the adapter on it,
-  `tests/lanes_fixture.hpp`, the one with a channel for each core, and
+  `tests/lanes_fixture.hpp`, the one with a channel for each core,
+  `tests/threads_fixture.hpp`, that one with a thread for each core, and
   `tests/hand_guest.hpp`, a guest by hand on several channels.
 - `include/vtr/hyperv/testing/switch_spread.hpp`: how that port spreads frames over its
   channels.
@@ -434,7 +437,8 @@ frame. `read_blocks`, `write_blocks` and `flush` have no frame and allocate noth
   are dropped, not released, as the host may still read them.
 - **A core that computes holds up the end of an adapter with several channels.** It has
   its channel's rings until it polls again, so `netvsc_lanes::stop` waits for it, and
-  there is no network on any core meanwhile. `waits_for()` names it.
+  there is no network on any core meanwhile. `waits_for()` names it, and `hv::lanes_board`
+  prints a line about it after 5 s.
 - **Frames nobody receives hold the host's buffers.** A device that is polled but not read
   keeps up to its slots, then drops what comes.
 - **A write that failed may have been carried out,** in whole, in part or not at all, and

@@ -1,5 +1,8 @@
 // A further channel's core: how it takes the channel, lets go of it, and releases what is left.
 // The first core's side is in netvsc_lanes.cpp.
+#include <cstddef>
+#include <optional>
+#include <span>
 #include <utility>
 #include <vtr/core/panic.hpp>
 #include <vtr/hyperv/detail/netvsc_lane_impl.hpp>
@@ -9,6 +12,17 @@
 namespace vtr::hyperv {
 
 template class netvsc_lane<netvsc_further>;
+
+namespace {
+// UDP in IPv4 or IPv6 to a multicast address, not to all.
+bool is_group_datagram(std::span<const std::byte> frame) noexcept {
+  const auto at = [&](std::size_t place) { return std::to_integer<unsigned>(frame[place]); };
+  if (frame.size() < 34 || (at(0) & 1) == 0 || at(0) == 0xff)
+    return false;
+  const unsigned type = at(12) << 8 | at(13);
+  return (type == 0x0800 && at(23) == 17) || (type == 0x86dd && at(20) == 17);
+}
+} // namespace
 
 netvsc_further::~netvsc_further() {
   VTR_ASSERT(state() == lane_state::none); // else a frame of the core's is lost with it
@@ -60,6 +74,13 @@ bool netvsc_further::poll() noexcept {
     progress = true;
   }
   return netvsc_lane::poll() || progress;
+}
+
+std::optional<io::completion<std::size_t>> netvsc_further::try_receive(lease& buffer) noexcept {
+  auto got = netvsc_lane::try_receive(buffer);
+  if (got && got->status && is_group_datagram(std::as_const(got->buffer).bytes()))
+    ++to_groups_;
+  return got;
 }
 
 void netvsc_further::attach() noexcept {

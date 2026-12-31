@@ -164,6 +164,12 @@ public:
   // From a rescind until the device lets go of the memory. When it does it writes to the ring
   // the guest reads, every byte of its data: a last packet, for all the guest knows.
   vtr::time::duration closes_after{0};
+  // Whose SynIC gets the interrupts of a channel opened for that processor. One that is not here
+  // has the hypervisor's own.
+  std::map<std::uint32_t, hypervisor*> processors;
+  // Asked first for each hypercall. True: it is one of a processor on another thread than the
+  // host's, and the test makes it again on the host's own.
+  std::function<bool(std::uint64_t control, std::uint64_t input)> take_call;
 
   // --- what a test reads ---------------------------------------------------------------
   std::vector<std::string> violations;
@@ -233,7 +239,9 @@ public:
   std::optional<host_packet> receive(host_channel& channel);
   void interrupt(host_channel& channel) {
     ++channel.interrupts;
-    hv_->set_event(vtr::hyperv::vmbus_source, channel.relid);
+    const auto own = processors.find(channel.target_vp);
+    hypervisor& target = own == processors.end() ? *hv_ : *own->second;
+    target.set_event(vtr::hyperv::vmbus_source, channel.relid);
   }
   // Lets a paused device read what has come.
   void resume(host_channel& channel) {
@@ -241,14 +249,14 @@ public:
     serve(channel);
   }
   // A field of a ring's header: 0 write index, 1 read index, 2 interrupt mask, 3 space wanted,
-  // 16 features. `to_guest` is the ring the host writes.
+  // 16 features. `to_guest` is the ring the host writes. Atomic, as a guest on another thread
+  // reads and writes them at the same time, and in one order: either side writes its index and
+  // then looks whether the other one sleeps.
   std::uint32_t index(host_channel& channel, bool to_guest, std::size_t field) {
-    std::uint32_t value = 0;
-    std::memcpy(&value, header(channel, to_guest) + 4 * field, 4);
-    return value;
+    return __atomic_load_n(header(channel, to_guest) + field, __ATOMIC_SEQ_CST);
   }
   void set_index(host_channel& channel, bool to_guest, std::size_t field, std::uint32_t value) {
-    std::memcpy(header(channel, to_guest) + 4 * field, &value, 4);
+    __atomic_store_n(header(channel, to_guest) + field, value, __ATOMIC_SEQ_CST);
   }
   std::size_t ring_bytes(host_channel& channel, bool to_guest) {
     const std::size_t pages = gpadls_.at(channel.gpadl).pages.size();
@@ -256,8 +264,9 @@ public:
   }
 
 private:
-  std::byte* header(host_channel& channel, bool to_guest) {
-    return gpadls_.at(channel.gpadl).pages[to_guest ? channel.in_page : 0];
+  std::uint32_t* header(host_channel& channel, bool to_guest) {
+    return reinterpret_cast<std::uint32_t*>(
+        gpadls_.at(channel.gpadl).pages[to_guest ? channel.in_page : 0]);
   }
   std::byte* ring_byte(host_channel& channel, bool to_guest, std::uint32_t at) {
     const std::size_t page = (to_guest ? channel.in_page : 0) + 1 + at / 4096;

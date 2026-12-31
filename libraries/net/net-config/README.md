@@ -64,6 +64,8 @@ Compliance matrices (`research/protocols/compliance/`): `rfc3442.md`, `rfc5227.m
   or for several.
 - `include/vtr/net_config/detail/crew.hpp`: what the cores have together: the rings
   between them, the ports in use, the news of the network and the end.
+- `include/vtr/net_config/detail/crew_lanes.hpp`: the same on a card with a queue for each
+  core, and what such a card is.
 - `include/vtr/net_config/detail/core_card.hpp`: the card and an address as each core has
   them, and how a frame finds its core.
 - `include/vtr/net_config/detail/card_shares.hpp`: how core 0 and the others divide the
@@ -397,8 +399,9 @@ which servers it asks, with one address object and with two, new servers, none, 
 end before a lookup's. All on the native stack in the simulator, under fixed seeds. The
 guide's programs run against their expected output, `fridge_first` with dnsmasq and a web
 server on a TAP device. `freestanding_link_probe` compiles and
-links every member on the no-OS presets. Mutations: `tests/mutations.json`. With real
-peers, by hand: `tests/README.md`.
+links every member on the no-OS presets. Mutations: `tests/mutations.json`, and for cores
+with lanes of their own `hal/hyperv-board/tests/mutations.json`. With real peers, by hand:
+`tests/README.md`.
 
 ## Benchmarks
 `net_config_bench`: `now()` of an address object that has its address, IPv4 and IPv6. Each

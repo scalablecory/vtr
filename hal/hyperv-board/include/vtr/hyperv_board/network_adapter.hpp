@@ -21,8 +21,12 @@ namespace vtr::hyperv {
 // are back in their pool: it waits a second for the host to send them, and then the board leaves
 // the bus, so that the host forgets them. A host that keeps them even so ends the program with a
 // panic: the pool's memory is about to go to somebody else.
-class network_adapter {
+//
+// `Kept` is the adapter below: network_adapter's is a kept_adapter.
+template <class Kept>
+class adapter_handle {
 public:
+  using kept_type = Kept;
   static constexpr bool mac_may_change = true; // net::changing_card: the next adapter's is another
 
   // What its board does for it. One for each kind of board, which lives as long as the program.
@@ -34,21 +38,19 @@ public:
   };
 
   // For a board. `frames`: whose buffers the frames have, and nobody else's when this ends.
-  network_adapter(kept_adapter& adapter, buffer_pool& frames, void* board,
-                  const board_calls& calls) noexcept
+  adapter_handle(Kept& adapter, buffer_pool& frames, void* board, const board_calls& calls) noexcept
       : adapter_(&adapter), frames_(&frames), board_(board), calls_(&calls) {}
-  network_adapter(network_adapter&& other) noexcept
+  adapter_handle(adapter_handle&& other) noexcept
       : adapter_(other.adapter_), frames_(std::exchange(other.frames_, nullptr)),
         board_(other.board_), calls_(other.calls_) {}
-  network_adapter& operator=(network_adapter&&) = delete;
-  ~network_adapter() {
+  adapter_handle& operator=(adapter_handle&&) = delete;
+  ~adapter_handle() {
     if (frames_ != nullptr)
       calls_->let_go(board_, *frames_);
   }
 
   // --- io::packet_device and io::link_device: kept_adapter's ---------------------------------
-  [[nodiscard]] kept_adapter::receive_awaiter receive(lease buffer,
-                                                      io::cancel_token stop = {}) noexcept {
+  [[nodiscard]] Kept::receive_awaiter receive(lease buffer, io::cancel_token stop = {}) noexcept {
     return adapter_->receive(std::move(buffer), stop);
   }
   io::outcome<void> try_transmit(lease frame) { return adapter_->try_transmit(std::move(frame)); }
@@ -84,11 +86,20 @@ public:
     return {.aes = (it & aes) != 0, .clmul = (it & clmul) != 0};
   }
 
+protected:
+  [[nodiscard]] const Kept& below() const noexcept { return *adapter_; }
+
 private:
-  kept_adapter* adapter_;
+  Kept* adapter_;
   buffer_pool* frames_; // null once this was moved from
   void* board_;
   const board_calls* calls_;
+};
+
+// The adapter with one channel, which is the first processor's. hv::board makes it.
+class network_adapter : public adapter_handle<kept_adapter> {
+public:
+  using adapter_handle::adapter_handle;
 };
 static_assert(io::packet_device<network_adapter> && io::link_device<network_adapter>);
 

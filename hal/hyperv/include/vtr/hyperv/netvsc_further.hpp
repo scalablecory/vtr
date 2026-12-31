@@ -80,6 +80,11 @@ public:
   }
   [[nodiscard]] io::mac_address mac() const noexcept { return mac_; }
   [[nodiscard]] io::packet_capabilities capabilities() const noexcept { return {.mtu = mtu_}; }
+  // As netvsc_lane has it, and it counts the datagrams to a group.
+  [[nodiscard]] std::optional<io::completion<std::size_t>> try_receive(lease& buffer) noexcept;
+  // How many UDP datagrams to a multicast group try_receive() gave; as stats(), the core's. Whether
+  // a host brings them on further channels is its own choice.
+  [[nodiscard]] std::uint64_t to_groups() const noexcept { return to_groups_; }
 
   // --- for either ------------------------------------------------------------------------
   [[nodiscard]] lane_state state() const noexcept { return state_.load(std::memory_order_acquire); }
@@ -137,6 +142,7 @@ private:
   bool caught_up_ = false; // the last poll() has read all there was
   bool late_ = false;      // drain_timeout is over
   bool owes_ = false;      // it left with a packet of the host's not completed
+  std::uint64_t to_groups_ = 0;
 
   // The first core's.
   gift gift_;

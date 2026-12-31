@@ -137,6 +137,8 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
   another hardware address under a running stack; linked only by a call of them.
 - `src/stack_end_connections.cpp`: `end_connections`, for a machine that left its network;
   linked only by a call of it.
+- `src/stack_connect_from.cpp`: `next_connect_from`, the local port of a connection by a
+  card's rule; linked only by a call of it.
 - `src/stack_ask_routers.cpp`: `look_at_link` and `ask_routers_again`, for a machine that
   sees its cable; linked only by a call of one.
 - `src/stack_protocols.cpp`: input above IPv4: ICMP, path MTU discovery, UDP delivery,
@@ -756,8 +758,9 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
   features off), `netstack_udp_memory_test` (2: full UDP sockets leave memory to a
   connection and to the card), `netstack_tso_test`, `netstack_known_frame_test` (5, each
   frame held against what the stack then does with it), `netstack_receive_spread_test`
-  (10: Microsoft's published hashes, and any key and input against the plain way) and
-  `netstack_steering_test`:
+  (12: Microsoft's published hashes, any key and input against the plain way, and how
+  even a drawn key is), `netstack_connect_from_test` (4: a connection's port by the core
+  that opens it) and `netstack_steering_test`:
   simulated hosts on a shared segment (`simulation`'s `vtr/net/testing/sim_network.hpp`)
   and hosts driven from a raw peer, with loss, duplication, jitter and corruption; the
   stream and datagram contract suites; ARP, ICMP, IGMP, IPv6, reassembly, path MTU,

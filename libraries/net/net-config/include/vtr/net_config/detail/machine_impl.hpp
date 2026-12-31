@@ -574,6 +574,8 @@ task<io::outcome<machine_stream>> machine<Card>::connect(io::ipv6_endpoint to,
     to = {self_.neighbor(), to.port()};
   else
     tried_at_ = loop_->now();
+  if constexpr (requires { card_.brings_answers(stack_, to); })
+    card_.brings_answers(stack_, to);
   auto made = co_await stack_.tcp6_connect(to, stop);
   if (!made)
     co_return std::unexpected(made.error());

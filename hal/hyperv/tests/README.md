@@ -90,7 +90,7 @@ shows that the model does what the driver's tests rest on:
   violation.
 
 The driver with a channel for each core on that port (`lanes_fixture.hpp`). One thread
-plays all the cores, so nothing here shows what two of them do at the same moment. The
+plays all the cores, but in `hyperv_netvsc_lanes_threads_test`. The
 fixture reports memory that goes back while the host has it, while a core has the lane, or
 on another core than its pool's, and a change of a lane without its ring to the other
 core:
@@ -112,6 +112,12 @@ core:
   while a core has its lane; and a lane destroyed before its core gave its frames back.
 - `hyperv_netvsc_lanes_random_test`: random machines with one to eight channels, 24 kinds
   of fault, cores that stand still and ends at any moment, through four lives each.
+- `hyperv_netvsc_lanes_threads_test` (`threads_fixture.hpp`): a real thread for each of
+  four cores, on real time, with rings that order nothing and a panic for a core that
+  nobody rings: frames both ways; a join beside a start; a stop beside cores that take
+  their lanes; a lane that breaks beside the first core's look or its stop; a channel
+  withdrawn while its core lets go of it; frames released beside the next start. On
+  `linux-tsan` a race fails it, a planted one too (`lanes_mutations.json`).
 
 StorVSC, on a SCSI controller with disks (`storvsp_model.hpp`) of that host, which checks
 every packet, reads and writes the guest's memory when it carries a command out, and

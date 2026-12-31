@@ -105,7 +105,7 @@ Each row is one wait of A's. "Alone" is a start as today's, with one channel.
   From "open" on, a rescind is the end of the adapter (S7).
 - **The receive buffer** is shared in S1, before the number of channels is known, so its
   size goes by the cores of S0, 1 MiB for each and 15 MiB at most, in one piece. Without
-  memory for that: the size for one channel, and alone. Without memory for that: as today.
+  memory for that: the size for one channel. Without memory for that: as today.
 - **"The next is alone":** a host that never answers one of these questions serves today's
   driver well, and asked for ever it would never have a network. The adapter keeps the
   serial of channel 0's offer. That number outlives a CLOSE and is new when the host
@@ -237,6 +237,60 @@ that failure (`farewell`) and says what it can, as today (N8).
 | N3 one lane's memory comes late | "While the bus holds memory" | no |
 | N4 to N7, for step 6 | R2 and S0 | no |
 | N8 "failed" is a broken channel | "Silent" | no |
+
+### The run of the cores
+
+For step 6, written before its code. It says what `net::run_on_every_core` does when the
+card has a queue for each core (`detail::spreading_card`), and nothing of it is compiled
+for another card.
+
+**Who has what.** The *crew* (`lanes_crew`) lives for one run: the rule, the ways, the
+end. The *adapter* (`kept_lanes`) lives as long as the board, with the lanes' words. Its
+lanes are made at the first run and stay (F4): when all cores of a run have gone, core 0
+has the adapter forget who had joined (`cores_left`), and the next run's cores join anew.
+A lane whose rings the host kept is so still known in the next run, which starts with one
+channel.
+
+**The way out of a core** is one number for each core, which core 0 writes when an adapter
+has started, before it tells that the cable is in: the core on whose lane this one sends.
+
+| The number is | The core sends | It receives |
+|---|---|---|
+| its own | on its lane, without a copy | from its lane, and from its inbox what others pass on |
+| 0 | through the ring to core 0, as with one channel | from its inbox |
+| another core's | through a ring to that core, made when first needed; without memory for it the number is 0 | from its inbox |
+
+A stale number costs a frame, as a cable that is out does. A frame that comes to a lane
+goes by the rule of the table: to its flow's core, by `finds`; and what is no flow (ARP,
+echo, a group, a fragment) to core 0, which looks at it as at one of its own channel.
+
+| Who waits | For | At most | Who wakes it | The second in line, or the end meanwhile |
+|---|---|---|---|---|
+| A, before S0 | a network that says how many cores it has | - | core 0's next poll | the leave of the bus ends the wait |
+| A, S0 | each core's `join` or `stay_out` | none; a core that fails before its loop says `stay_out` | the core's ring | the end of the run ends it (N4) |
+| core k | the way out: nothing. It sends, and the frame is lost or refused | - | - | - |
+| core k, over | "all lanes are back", then its lane "none" | as A's end; it turns its loop, passes frames on and sends for the others (N5) | the crew's news, the lane's ring | - |
+| core 0 | each other core over, or failed | none; a line after 5 s names one, as today | the crew's news | its own network stays, for the cores that send by it |
+| core 0 | A's end | the end's table; a line after 5 s names the core that A waits for | A runs on core 0 | - |
+| core 0 | each lane "none" or "returned" | 1 s; then the machine leaves the bus, and what is still held after that panics | the core's ring | - |
+| core 0 | each core has left | none; each is about to | the crew's news | `board.rest()` after it turns no loop (N7) |
+
+**The order at the end, on core 0:** its program is over; every other core is over; its
+own network leaves; A's end; "all lanes are back"; every core has left; `rest()`; the card
+goes, and the adapter forgets the crew. When `net.start()` or the constructor throws, no
+other core has begun: the card's destructor asks for A's end itself, which finds nobody.
+
+**What a program with one core on such a board has:** a `net::machine` says that it has
+one core, and the adapter starts with one channel, by the same code.
+
+**Ports.** A connection that core k opens takes a port for which the rule names k, so its
+answers come to k's lane. The port is of the core's share too, so with n cores and one
+peer there are about 16,384 / n² of them: 256 with 8 cores. After those, others are taken,
+whose frames another core passes on.
+
+**The receive buffer** has 1 MiB for each core, and without memory for that the size for
+one channel, which the lanes then share. They work with a small
+buffer too, and lose more when a core computes.
 
 ### Tests that follow
 

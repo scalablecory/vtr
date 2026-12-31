@@ -249,6 +249,7 @@ TEST_CASE("kept_adapter: a receive that was canceled before takes no frame") {
   net on;
   on.host.add(on.first.device);
   on.at(1, [&] { on.first.arrive(sim::frame_bytes(99)); });
+  on.at(3, [&] { on.first.arrive(sim::frame_bytes(70)); }); // ends the wait of one who lost that
   const auto twice = [](net& at) -> vtr::task<std::size_t> {
     (void)co_await at.vm.loop().sleep_for(seconds(2));
     vtr::io::cancel_source stop;
