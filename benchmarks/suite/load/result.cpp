@@ -124,6 +124,9 @@ load_runs of(const options& what, std::size_t threads, std::span<const tally> ru
             .server_share = std::nullopt,
             .server_busiest_thread = std::nullopt,
             .server_cores = {},
+            .server_did = std::nullopt,
+            .first_port = std::nullopt,
+            .last_port = std::nullopt,
             .new_sessions = std::nullopt,
             .cached_sessions = std::nullopt,
             .server_memory = std::nullopt,
@@ -150,6 +153,14 @@ load_runs of(const options& what, std::size_t threads, std::span<const tally> ru
       one.server_busiest_thread = server.busiest[i];
     if (server.shares.size() == runs.size() && server.cores.size() == runs.size())
       one.server_cores = server.cores[i];
+    if (server.shares.size() == runs.size() && server.did.size() == runs.size())
+      one.server_did = {.seconds = server.did[i].first,
+                        .frames_between_cores = server.did[i].second.frames_between_cores,
+                        .cores = server.did[i].second.cores};
+    if (its.ports.last != 0) {
+      one.first_port = its.ports.first;
+      one.last_port = its.ports.last;
+    }
     if (server.cache.size() == runs.size()) {
       one.new_sessions = server.cache[i].fresh;
       one.cached_sessions = server.cache[i].stored;

@@ -58,7 +58,11 @@ class Machine(http.server.ThreadingHTTPServer):
         elapsed = time.monotonic_ns() - self.began
         return {'postgres': {'open': None}, 'memcached': {'open': 0},
                 'busy_ns': [[min(busy, elapsed), elapsed] for busy in self.busy]
-                           if self.says_cores else []}
+                           if self.says_cores else [],
+                **({'machine': {'frames_between_cores': 10 * self.asked, 'cores': [
+                    {'connections': self.open, 'passes': 2 * self.asked, 'sleeps': 0,
+                     'interrupts': 0, 'frames_received': 0, 'frames_sent': 0}] * 2}}
+                   if self.says_cores else {})}
 
 
 class Calls(http.server.BaseHTTPRequestHandler):
@@ -201,6 +205,14 @@ class MachineShare(unittest.TestCase):
         self.assertEqual(max(run['server_cores']), run['server_busiest_thread'])
         self.assertAlmostEqual(sum(run['server_cores']) / 2, run['server_share'], places=6)
         self.assertNotIn('server_memory', run)
+        # The two looks are one after the other, and the second is while the load's connections are
+        # open, with the one that asks.
+        self.assertAlmostEqual(run['server_did']['seconds'], 1, delta=0.2)
+        self.assertEqual(run['server_did']['frames_between_cores'], 10)
+        self.assertEqual([core['passes'] for core in run['server_did']['cores']], [2, 2])
+        many = result['loads'][0]['asked']['connections']
+        self.assertGreaterEqual(run['server_did']['cores'][0]['connections'], many)
+        self.assertGreaterEqual(run['last_port'] - run['first_port'], many - 1)
 
     def test_a_full_machine_is_asked_so_early_that_it_answers_within_the_run(self):
         done, result, asked = self.told['full']

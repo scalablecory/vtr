@@ -786,7 +786,7 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
   TCP features off), `netstack_udp_memory_test` (2: full UDP sockets leave memory to a
   connection and to the card), `netstack_tso_test`, `netstack_known_frame_test` (5, each
   frame held against what the stack then does with it), `netstack_receive_spread_test`
-  (12: Microsoft's published hashes, any key and input against the plain way, and how
+  (14: Microsoft's published hashes, any key and input against the plain way, and how
   even a drawn key is), `netstack_connect_from_test` (4: a connection's port by the core
   that opens it) and `netstack_steering_test`:
   simulated hosts on a shared segment (`simulation`'s `vtr/net/testing/sim_network.hpp`)

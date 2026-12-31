@@ -4,6 +4,7 @@ must do for whoever starts it (on_hyperv.py), and that it calls the database its
 answers is conformance.py's to say.
 
 usage: shop_image_test.py IMAGE [unittest's words]"""
+import contextlib
 import http.client
 import json
 import pathlib
@@ -155,6 +156,39 @@ class ShopImage(unittest.TestCase):
         self.assertTrue(all(0 < share < 0.3 for share in idle), said)
         self.assertTrue(all(0 < share <= 1 for share in called), said)
         self.assertGreater(max(called), 2 * max(idle), said)
+
+        def did():
+            its = json.loads(ask('/counters'))['machine']
+            self.assertEqual(len(its['cores']), cores)
+            return its['frames_between_cores'], its['cores']
+
+        def of_all(now, name):
+            return sum(core[name] for core in now[1])
+        before = did()
+        with contextlib.ExitStack() as more:
+            for _ in range(12):
+                more.enter_context(socket.create_connection(('127.0.0.1', web)))
+            time.sleep(0.5)  # QEMU takes a connection before the machine has it
+            # The shop ends a connection after 1,000 requests, and this client opens another: the
+            # ended one, which the machine still knows for a minute, is none that it has.
+            opened = set()
+            for _ in range(1100):
+                ask('/plaintext')
+                if client.sock:  # None after the last answer of one
+                    opened.add(client.sock.getsockname())
+            after = did()
+        self.assertGreater(len(opened), 1)
+        self.assertEqual(of_all(after, 'connections') - of_all(before, 'connections'), 12)
+        # Four cores that choose by a hash give all 13 to one of them once in 16 million times.
+        self.assertGreater(sum(core['connections'] > 0 for core in after[1]), 1, after)
+        for name in ('frames_received', 'frames_sent', 'passes'):
+            self.assertGreaterEqual(of_all(after, name) - of_all(before, name), 100, name)
+        self.assertGreater(after[0], before[0])
+        # Each core's own: the same number for all would be that of one of them.
+        self.assertEqual(len({core['passes'] for core in after[1]}), cores, after)
+        for name in ('passes', 'sleeps', 'interrupts'):  # each core wakes to look for questions
+            for was, now in zip(before[1], after[1], strict=True):
+                self.assertGreater(now[name], was[name], (name, before, after))
 
     def test_on_four_cores_one_call_ends_all(self):
         web, end, postgres, memcached = free_ports(4)

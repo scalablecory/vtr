@@ -59,6 +59,13 @@ class Test(unittest.TestCase):
         self.assertEqual(evenly.share_line(load(50, [0.1, 0.5], done=20_000, seconds=4)),
                          '50 %: 1.67 (core 1), 120.0 us')
 
+    def test_a_share_has_how_many_connections_the_busiest_core_had(self):
+        its = load(25, [0.2, 0.3, 0.2, 0.1])
+        its['runs'][0]['server_did'] = {
+            'cores': [{'connections': each} for each in (30, 41, 32, 25)]}
+        self.assertEqual(evenly.share_line(its),
+                         '25 %: 1.50 (core 1, with 41 connections), 80.0 us')
+
     def test_who_says_nothing_of_several_cores_has_no_line(self):
         for cores in (None, [], [0.5], [0.0, 0.0]):
             self.assertEqual(evenly.lines_of([load(25, cores)], 'h3'), [])

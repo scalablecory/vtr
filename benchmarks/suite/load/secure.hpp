@@ -19,6 +19,7 @@
 #include <vtr/tls/provider.hpp>
 #include <vtr/x509/pem.hpp>
 
+#include "tally.hpp"
 #include "target.hpp"
 
 namespace load {
@@ -112,14 +113,18 @@ public:
     auto way = co_await net_->connect(to, stop);
     if (!way)
       co_return std::nullopt;
+    ports_.note(*way);
     auto safe = co_await secured(*net_, std::move(*way), name_, *whom_, speaks_, stop);
     if (safe && !agreed(*safe, speaks_))
       co_return std::nullopt;
     co_return safe;
   }
+  // Of all connections until now.
+  [[nodiscard]] const port_range& ports() const noexcept { return ports_; }
 
 private:
   Net* net_;
+  port_range ports_;
   std::string_view name_;
   const belief* whom_;
   protocol speaks_;
