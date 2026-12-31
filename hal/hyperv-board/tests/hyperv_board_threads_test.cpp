@@ -224,20 +224,20 @@ struct pc {
   }
 };
 
-// Some guests at once.
-task<void> visits(pc& there, lanes::shop& to, std::string& out, int& busy) {
-  for (int i = 0; i < 12; ++i) {
+// Some guests at once, each with several visits that say into `out` who answered.
+task<void> visits(pc& there, lanes::shop& to, std::string& out, int times) {
+  for (int i = 0; i < times; ++i) {
     const char one =
         co_await lanes::visit(there.guest, lanes::address_of(to), static_cast<std::uint8_t>(i));
     out += one;
   }
-  --busy;
 }
 task<void> a_crowd(pc& there, lanes::shop& to, std::string& out) {
-  int busy = 5;
-  for (int i = 0; i < 5; ++i)
-    there.office.loop.spawn(visits(there, to, out, busy));
-  while (busy != 0)
+  constexpr int guests = 5, times = 12;
+  const std::size_t all = out.size() + guests * times;
+  for (int i = 0; i < guests; ++i)
+    there.office.loop.spawn(visits(there, to, out, times));
+  while (out.size() < all)
     (void)co_await there.office.loop.sleep_for(100_ms);
 }
 

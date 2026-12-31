@@ -344,7 +344,7 @@ public:
         if (where.to != steer_to::drop)
           (void)all_->pass(0, frame, passed_frame::from_lane, false, false);
       } else if (finds(mine, frame, where.core, 0, false, false)) {
-        mine.input(std::move(buffer), false);
+        mine.input(std::exchange(buffer, lease{}), false);
       }
     }
     return any;

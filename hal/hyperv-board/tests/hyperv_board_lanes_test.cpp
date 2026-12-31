@@ -376,9 +376,11 @@ TEST_CASE("board lanes: one program after another, each with other cores") {
   CHECK_EQ(at.board.card().adapters(), std::uint64_t{4});
   net::machine alone(at.board, {.hostname = "pc"}); // and one without other cores
   bool had = false;
-  net::run(alone, [&](auto& net) -> task<void> {
-    (void)co_await net.loop().sleep_for(10_s);
-    had = net.own_address().has_value();
+  net::run(alone, [&had](auto& net) {
+    return [](auto& on, bool& has) -> task<void> {
+      (void)co_await on.loop().sleep_for(10_s);
+      has = on.own_address().has_value();
+    }(net, had);
   });
   CHECK(had);
   CHECK_EQ(at.board.card().adapters(), std::uint64_t{5});
