@@ -137,6 +137,7 @@
 #include <vtr/http/handler.hpp>
 #include <vtr/http/parser.hpp>
 #include <vtr/http/peer.hpp>
+#include <vtr/http/room.hpp>
 #include <vtr/http3/connection.hpp>
 #include <vtr/http3/detail/address_shares.hpp>
 #include <vtr/io/address.hpp>

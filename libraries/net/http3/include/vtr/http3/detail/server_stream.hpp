@@ -175,6 +175,14 @@ public:
       return {trailers_, trailer_count_};
     return more_.fields(http::response_more::list::trailers);
   }
+  // Rooms (vtr/http/room.hpp) are HTTP/2's for now: a handler of several versions asks
+  // http::room_stream.
+  template <bool Given = false>
+  http::room send_room() {
+    static_assert(Given, "send_room(): HTTP/3 gives no rooms yet: write text here, under "
+                         "`if constexpr (http::room_stream<Out>)` ... else");
+    return {};
+  }
   vtr::task<bool> write(std::string_view s) {
     co_return co_await write(std::span(reinterpret_cast<const std::byte*>(s.data()), s.size()));
   }

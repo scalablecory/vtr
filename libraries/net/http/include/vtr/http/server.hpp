@@ -98,6 +98,7 @@
 #include <vtr/http/parser.hpp>
 #include <vtr/http/peer.hpp>
 #include <vtr/http/prepared.hpp>
+#include <vtr/http/room.hpp>
 #include <vtr/http/server_config.hpp>
 #include <vtr/io/accept_loop.hpp>
 #include <vtr/io/concepts.hpp>

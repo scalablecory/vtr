@@ -1,0 +1,12 @@
+GET /sketch
+  first second
+GET /lines
+  10000 lines, in order: yes
+GET /file
+  1000123 bytes, the file's: yes
+GET /file eight times at once, on one connection
+  the file's bytes: 8 of 8
+GET /other
+  ask for /sketch, /lines or /file
+GET /file over HTTP/1.1
+  505 These pages need HTTP/2, and this was HTTP/1.1.

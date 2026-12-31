@@ -46,6 +46,9 @@ vtr_benchmark(NAME http2_bench SOURCES benchmarks/http2_bench.cpp DEPS http2)
 vtr_example(NAME http2_first SOURCES examples/http2_first.cpp examples/station.hpp
   DEPS http2 http uring executor pools OUTPUT examples/http2_first.out
   DRIVER examples/http2_first.py)
+vtr_example(NAME http2_rooms SOURCES examples/http2_rooms.cpp examples/rooms.hpp
+  DEPS http2 http uring executor pools OUTPUT examples/http2_rooms.out
+  DRIVER examples/http2_rooms.py)
 vtr_example(NAME http2_test SOURCES examples/http2_test.cpp examples/station.hpp
   DEPS http2 http executor pools arena simulation OUTPUT examples/http2_test.out)
 # The interop tests' servers and the footprint gates' program (http2's own, and quic's

@@ -202,12 +202,14 @@ void server_connection<Stream, Timers, Handler, Storage>::fill_output() noexcept
     const std::uint32_t id = c_->next_stream();
     if (id == 0)
       break;
+    data_written w;
     stream_ctx* c = ctx(id);
     if (!c) {
       c_->set_pending(id, 0, false);
       continue;
     }
-    data_written w;
+    if constexpr (roomy)
+      next_piece(*c);
     if (c->more.holds()) [[unlikely]] { // more buffers, or trailers, past `resp`
       w = write_more(*c);
     } else {
@@ -228,6 +230,8 @@ void server_connection<Stream, Timers, Handler, Storage>::fill_output() noexcept
       c->fwd_sent += w.taken;
     else
       c->resp.trim_front(static_cast<std::uint32_t>(w.taken));
+    if constexpr (roomy)
+      next_piece(*c); // the sent one's buffer goes back now
     if (w.ended)
       response_done(*c);
   }
