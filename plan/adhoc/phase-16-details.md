@@ -292,6 +292,43 @@ one of 10; with one frame received for each 2 to 64 sent, 99 to 100 % (2026-12-3
 In QEMU the gain does not show: the shop's image on 4 cores sent 18,000 frames a second at
 most, by HTTP/3 with one answer in each, a tenth of what the limit lets through.
 
+## Writes in the largest packets, and in batches
+
+The owner, 2026-12-31, on Hyper-V's network being full at about 95,000 small packets a
+second: "Yes, one optimization step taken needs to be coalescing to maximally sized packets
+and making use of any batching when we write (while allowing fine-grained flush control when
+it is desired for latency/timing purposes)".
+
+Claude's reading, as three parts, each measured before and after with the suite:
+
+- **Largest packets.** What a connection has to send within one pass of the loop goes out as
+  one: several HTTP/2 or HTTP/3 answers in one TLS record, segment or datagram up to the
+  largest size, a head together with its body, and segmentation offload (TCP, and UDP for
+  QUIC) where the device or kernel has it.
+- **Batches.** What several connections send in one pass goes to the device or kernel with
+  one notification or call: virtio, NetVSC, io_uring, RIO, IOCP. This part is the one for the
+  row that filled Hyper-V's network: there each of 128 connections has one answer out at a
+  time, so two answers never share a packet, and only the batch can help. Whether it does is
+  not known: the switch may still cost the same for each packet.
+- **Flush control.** The caller can say "send this now", for one write or a connection, and
+  "more follows". The default sends at the end of the pass and never waits on a timer. The
+  layers below say what they hold back; nothing is held without a caller that can tell.
+
+What stands already: items 4 and 8 of 12k (segmentation in a production image; one
+notification a pass), `UDP_SEGMENT` in 12k, the head with its borrowed body, TLS gathering
+into records (12k item 7). Two older conclusions no longer decide this: 12k item 4 (b)
+("recommends dropping it"), and "Segmentation for NetVSC" (13g: 2 to 19 % of a core, leave it
+out); both were measured on large one-way answers and not on many small ones. The P50 and
+P99 at a low rate, with one connection, are part of each result: a gain at full load that
+delays a lone answer isn't one.
+
+- [ ] Count first, for each server path (KVM, Hyper-V, Linux, Windows; HTTP/1.1, HTTP/2,
+      HTTP/3): packets, notifications or system calls, and bytes, for each answer, at 1, 128
+      and 512 connections and with 1 and 16 requests at once on each.
+- [ ] A design for the flush control through the layers (stream, TLS, HTTP, driver), one for
+      all of them, with a reader before it is built.
+- [ ] The parts in the order that the counts give.
+
 ## The installs on the Linux computer (PostgreSQL, memcached, Rust, MsQuic)
 
 The installs on the Linux computer (PostgreSQL, memcached, Rust, MsQuic). Unlock its
