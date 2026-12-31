@@ -7,12 +7,14 @@
 // timer with auto-enable, direct or by message [Synthetic Timers]. A write the hypervisor
 // would answer with #GP is counted in `faults`, as is a change of a bit it reserves.
 // Does not model: interrupts beyond recording their vectors, periodic or lazy timers,
-// auto-EOI, more than one virtual processor.
+// auto-EOI, more than one virtual processor: a test with several has one of these for each
+// (vmbus_host::processors).
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <span>
 #include <vector>
@@ -27,7 +29,8 @@ using hyperv::reg; // a model is used by its registers' names
 // The hypervisor: its registers, and what the guest did to them.
 struct hypervisor {
   std::map<std::uint32_t, std::uint64_t> registers;
-  std::vector<unsigned> interrupts; // vectors asserted, in order
+  std::vector<unsigned> interrupts;   // vectors asserted, in order
+  std::function<void()> on_interrupt; // after each of the SynIC's: wakes a processor that sleeps
   std::vector<std::uint64_t> executable;
   std::vector<reg> writes; // every register written, in order
   int faults = 0;
@@ -131,9 +134,11 @@ struct hypervisor {
       std::memcpy(m.data() + 16, payload.data(), payload.size());
     deliver(number, std::move(m));
   }
+  // The guest may take events on another thread at this moment.
   void set_event(unsigned number, unsigned flag) {
-    auto* const flags = page(reg::event_page) + number * std::size_t{256};
-    flags[flag / 8] |= std::byte{static_cast<unsigned char>(1u << (flag % 8))};
+    auto* const words =
+        reinterpret_cast<std::uint64_t*>(page(reg::event_page) + number * std::size_t{256});
+    __atomic_fetch_or(words + flag / 64, std::uint64_t{1} << (flag % 64), __ATOMIC_ACQ_REL);
     assert_source(number);
   }
 
@@ -147,8 +152,11 @@ private:
     return (v & 1) ? reinterpret_cast<std::byte*>(v & ~std::uint64_t{0xfff}) : nullptr;
   }
   void assert_source(unsigned s) {
-    if (!(source(s) & (1u << 16)))
-      interrupts.push_back(static_cast<unsigned>(source(s) & 0xff));
+    if (source(s) & (1u << 16))
+      return;
+    interrupts.push_back(static_cast<unsigned>(source(s) & 0xff));
+    if (on_interrupt)
+      on_interrupt();
   }
   void deliver(unsigned s, std::vector<std::byte> m) {
     std::byte* const pages = page(reg::message_page);

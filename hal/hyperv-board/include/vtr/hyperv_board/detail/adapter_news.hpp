@@ -26,7 +26,8 @@ constexpr std::string_view adapter_line(std::string_view why) noexcept {
 class adapter_news {
 public:
   // The line that is due now, or an empty one.
-  std::string_view look(const kept_adapter& card) noexcept {
+  template <class Nic>
+  std::string_view look(const basic_kept_adapter<Nic>& card) noexcept {
     const char* why = nullptr;
     if (!card.link_up()) {
       if (card.stands() == kept_adapter::standing::under_way) // it may be there in a moment

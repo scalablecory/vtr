@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -32,14 +33,19 @@
 #include <vtr/exec/executor.hpp>
 #include <vtr/hyperv/guest.hpp>
 #include <vtr/hyperv/kept_adapter.hpp>
+#include <vtr/hyperv/kept_lanes.hpp>
+#include <vtr/hyperv/netvsc_spread.hpp>
 #include <vtr/hyperv/shutdown.hpp>
 #include <vtr/hyperv/testing/hypervisor_model.hpp>
 #include <vtr/hyperv/testing/machine.hpp>
 #include <vtr/hyperv/testing/netvsp_model.hpp>
 #include <vtr/hyperv/testing/shutdown_model.hpp>
 #include <vtr/hyperv/testing/vmbus_host.hpp>
+#include <vtr/hyperv_board/detail/lanes_on_bus.hpp>
 #include <vtr/hyperv_board/detail/time_on_bus.hpp>
+#include <vtr/hyperv_board/lanes_adapter.hpp>
 #include <vtr/hyperv_board/network_adapter.hpp>
+#include <vtr/hyperv_board/testing/lanes_core.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/net_config/testing/office.hpp>
@@ -59,14 +65,15 @@ struct board_options {
 };
 
 // One computer in the office `at`, which outlives it, beside office::machine, which stays without
-// an address then.
-class board {
+// an address then. `Card` and `Time` as for hv::basic_board.
+template <class Card, class Time>
+class basic_board {
 public:
-  using card_type = network_adapter;
+  using card_type = Card;
   using options = board_options;
 
   // Throws: as hv::board.
-  explicit board(vtr::net::testing::office& at, const options& how = {})
+  explicit basic_board(vtr::net::testing::office& at, const options& how = {})
       : office_(&at), clock_(at.network.w.now()), number_(how.number), chance_(how.number),
         port_(at.network.seg, vtr::io::mac_address{{0x02, 0, 0, 0, 1, how.number}}),
         give_up_(at.network.w.now() + vtr::time::seconds(24 * 3600)), time_(vm_, how.adapter) {
@@ -84,10 +91,10 @@ public:
     if (!vtr::start_detached(carry_in(), &carried_, "a board's switch"))
       vtr::panic("hv::testing::board: no memory for the switch");
   }
-  board(const board&) = delete;
-  board& operator=(const board&) = delete;
+  basic_board(const basic_board&) = delete;
+  basic_board& operator=(const basic_board&) = delete;
   // Leaves the bus. Panics when the machine broke a rule of the host's.
-  ~board() {
+  ~basic_board() {
     time_.leave(events_);
     no_more_.request_cancel();
     vtr::exec::event_loop(vm_.loop(), [this] { return !carrying_; }, events_);
@@ -121,7 +128,7 @@ public:
 
   // --- hv::board's ------------------------------------------------------------------------
   [[nodiscard]] guest& vm() noexcept { return vm_; }
-  [[nodiscard]] const kept_adapter& card() const noexcept { return time_.card; }
+  [[nodiscard]] const Card::kept_type& card() const noexcept { return time_.card; }
   // Requested by power.ask().
   [[nodiscard]] vtr::io::cancel_token off() { return time_.off(); }
   [[nodiscard]] bool wants_restart() noexcept { return vm_.granted_wish() == power_wish::restart; }
@@ -129,17 +136,17 @@ public:
   // --- net::board -------------------------------------------------------------------------
   [[nodiscard]] vtr::exec::executor& loop() noexcept { return time_.program_loop(); }
   [[nodiscard]] vtr::random::seeded_source& entropy() noexcept { return chance_; }
-  network_adapter make_card(vtr::buffer_pool& frames) {
+  Card make_card(vtr::buffer_pool& frames) {
     time_.begin_network(events_);
-    static constexpr network_adapter::board_calls calls{
+    static constexpr typename Card::board_calls calls{
         .let_go =
             [](void* self, vtr::buffer_pool& its) noexcept {
-              auto& on = *static_cast<board*>(self);
+              auto& on = *static_cast<basic_board*>(self);
               on.time_.let_go(on.events_, its);
             },
         .tell_news =
             [](void* self) noexcept {
-              auto& on = *static_cast<board*>(self);
+              auto& on = *static_cast<basic_board*>(self);
               if (const std::string_view line = on.time_.news(); !line.empty())
                 on.tell(line);
             }};
@@ -154,11 +161,11 @@ public:
 
 private:
   struct carried : vtr::detached_hook {
-    board* of = nullptr;
+    basic_board* of = nullptr;
   };
   // The machine's events, the host's and the office's, which have one time.
   struct all_events {
-    board* of;
+    basic_board* of;
     bool poll() noexcept {
       auto& network = of->office_->network;
       of->clock_.follow(network.w.now());
@@ -224,8 +231,39 @@ private:
   vtr::io::cancel_source no_more_; // ends carry_in()
   carried carried_;
   bool carrying_ = false;
+
+protected:
   all_events events_{this};
-  detail::time_on_bus time_;
+  Time time_;
+};
+
+// For hv::board.
+class board : public basic_board<network_adapter, detail::time_on_bus<kept_adapter>> {
+public:
+  using basic_board::basic_board;
+};
+
+// For hv::lanes_board, with net::testing::with_cores around it. adapter() has what the host gives.
+class lanes_board : public basic_board<lanes_adapter, detail::lanes_on_bus> {
+public:
+  using basic_board::basic_board;
+  using core_part = lanes_core_part;
+
+  [[nodiscard]] kept_lanes& lanes() noexcept { return time_.card; }
+  void tell_shares() noexcept { tell(time_.shares()); }
+  void start(lanes_adapter& /*card*/) {
+    shares_out(1, 1, {}, [](void*, std::size_t) noexcept {}, nullptr);
+  }
+  void shares_out(std::size_t cores, std::size_t most, const spread_key& key,
+                  void (*ring)(void* with, std::size_t core) noexcept, void* with) {
+    time_.shares_out({.cores = cores, .most = most, .key = key, .ring = ring, .board = with});
+  }
+  void stay_out(std::size_t core) noexcept { time_.card.stay_out(core); }
+  void take_lanes_back() noexcept { time_.card.take_lanes_back(); }
+  [[nodiscard]] bool lanes_back() noexcept { return time_.lanes_back(events_); }
+  [[nodiscard]] std::optional<std::size_t> lane_waited_for() const noexcept {
+    return time_.card.waits_for();
+  }
 };
 
 } // namespace vtr::hyperv::testing

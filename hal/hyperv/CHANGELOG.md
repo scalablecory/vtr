@@ -4,12 +4,21 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0
 
+- `kept_lanes`: a `kept_adapter` with a channel for each core of a program. `kept_adapter`
+  is now `basic_kept_adapter<netvsc>`, with the same members and the same behavior.
+Usage guide unchanged: hyperv-board's boards make it, not a program.
 - `netvsc_lanes`: a network adapter with a channel for each core (decision 0292), on
   Hyper-V hosts that spread what they receive. Each other core has a `netvsc_further`, an
   `io::packet_device` of its own. New hazard: "A core that computes holds up the end of an
   adapter with several channels". `netvsc` is unchanged; its start and stop are templates
   that both share. No image uses it yet.
 Usage guide unchanged: a machine's network does not use it yet.
+- The simulated host (`testing::vmbus_host`) takes a guest whose cores are threads: its
+  ring headers and event flags are atomic, `processors` says whose SynIC gets a channel's
+  interrupts, and it looks at the guest's index again after its own is written, without
+  which such a guest could miss an interrupt. `take_call` hands a hypercall of another
+  thread to the host's own.
+Usage guide unchanged: only tests see it.
 - `vmbus_channel::unread()`: whether the host left something in the ring.
 Usage guide unchanged: for the driver with several channels.
 - The bus has calls for a driver with several channels: `find_further`, `give_up`,

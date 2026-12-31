@@ -58,9 +58,28 @@ private:
   std::size_t there_, answering_;
   seats* seats_; // its own
 };
+
+// What each core has of its own of a board's devices: nothing, or the board's `core_part`.
+struct no_part {
+  no_part(auto& /*board*/, std::size_t /*core*/, exec::executor& /*loop*/) noexcept {}
+  static bool poll() noexcept { return false; }
+};
+template <class Board>
+struct part_type_of {
+  using type = no_part;
+};
+template <class Board>
+  requires requires { typename Board::core_part; }
+struct part_type_of<Board> {
+  using type = typename Board::core_part;
+};
+template <class Board>
+using part_of = typename part_type_of<Board>::type;
 } // namespace detail
 
 // See the top of this file. Its calls are those of net::many_core_board, and those of `Board`.
+// A board whose cores have more than a loop each names a type `core_part`: made on its core of this
+// board, the core's number and its loop, with a poll() that the loop makes.
 template <class Board>
 class with_cores : public Board {
 public:
@@ -73,20 +92,33 @@ public:
   class core_type {
   public:
     core_type(with_cores& on, std::size_t core)
-        : on_(&on), core_(core), loop_(time::clock_ref(on.loop())), chance_(1000 + core) {}
+        : on_(&on), core_(core), loop_(time::clock_ref(on.loop())), chance_(1000 + core),
+          part_(on, core, loop_) {}
     [[nodiscard]] exec::executor& loop() noexcept { return loop_; }
     [[nodiscard]] random::seeded_source& entropy() noexcept { return chance_; }
     bool poll() noexcept {
       on_->turns_.let_others_run(core_);
-      return false;
+      return part_.poll();
     }
     void wait(time::instant deadline) noexcept { (void)on_->turns_.sleep(core_, deadline); }
+    // The core's queue of the card, on a board that has one for each (detail::spreading_board).
+    [[nodiscard]] auto& lane() noexcept
+      requires requires(detail::part_of<Board>& part) { part.lane(); }
+    {
+      return part_.lane();
+    }
+    void join() noexcept
+      requires requires(detail::part_of<Board>& part) { part.join(); }
+    {
+      part_.join();
+    }
 
   private:
     with_cores* on_;
     std::size_t core_;
     exec::executor loop_;
     random::seeded_source chance_;
+    [[no_unique_address]] detail::part_of<Board> part_;
   };
 
   bool poll() noexcept {
@@ -107,6 +139,15 @@ public:
   }
   void rest() noexcept { turns_.rest(); }
   void ring(std::size_t core) noexcept { turns_.ring(core); }
+
+  // Called by the program of `core`, which is not 0: it computes for so long. Its loop does not
+  // turn, while the other cores and the time go on.
+  void compute(std::size_t core, time::duration how_long) noexcept {
+    const time::instant until = this->loop().now() + how_long;
+    while (this->loop().now() < until)
+      (void)turns_.sleep(core, until); // a ring is not heard before its loop turns
+    turns_.ring(core);
+  }
 
 private:
   detail::core_turns turns_;

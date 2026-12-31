@@ -38,7 +38,7 @@ A split is a pure move.
 - An out-of-line template definition in `detail/` carries no `inline`: clang treats an
   explicit `inline` as an inlining hint that a body defined in its class lacks, and
   images grow. A non-template function keeps its `inline`, or its body stays in its
-  class. A helper of a line or two called from a moved body stays in its class: GCC at
+  class; and one that becomes a template keeps the `inline` that it had. A helper of a line or two called from a moved body stays in its class: GCC at
   `-Og` (linux-gcc) inlines a body defined in its class but not an out-of-line template
   definition.
 - `tools/lint/split_header.py HEADER --dry-run` lists what moves, what stays and what it

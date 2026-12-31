@@ -4,9 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `stack::next_connect_from`: the next connection gets a local port for which a
+  `receive_spread` names the core that opens it.
+Usage guide unchanged: only a composition of several stacks calls it.
 - Added: `net::receive_spread` (`receive_spread.hpp`), the rule by which a card with
   several queues spreads frames (Toeplitz's hash and a table), for `net::steer`, which now
-  takes any such rule.
+  takes any such rule. Its `draw_key` draws a key that spreads consecutive ports evenly.
 Usage guide unchanged: only a composition of several stacks calls them.
 - Added: `stack::retry_output`, for who knows that a device which was full has room: TCP's
   blocked output goes at the next `poll()`, not after its pause.

@@ -22,6 +22,7 @@ int vtr::platform::app_main() noexcept try {
         board, {.hostname = "ferry"},
         [](auto& net, auto& it, auto& desk) { return sell_tickets(net, it, desk); }, boat,
         net::one_each<ticket_desk>());
+    board.tell_shares(); // how evenly the host divided the frames
     restart = board.wants_restart();
   } // the host is told goodbye
   if (restart)

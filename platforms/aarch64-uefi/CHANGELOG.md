@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- `multicore<Board>` is made of `Board::on_every_core` where a `Board` names that type.
 - `multicore_board.hpp`: `multicore<Board>`, a board for `net::run_on_every_core` out of
   one for `net::machine` (decision 0289). A `Board` with a type `other_core` says itself
   what the further cores have.

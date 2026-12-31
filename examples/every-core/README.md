@@ -18,7 +18,8 @@ This boots it in QEMU with four processors, asks it which core has answered, and
 seats.
 
 `ferry_hyperv_uefi` is the same shop for a virtual machine of generation 2 on Hyper-V,
-x86-64 only, until "Shut Down" in Hyper-V Manager.
+x86-64 only, until "Shut Down" in Hyper-V Manager. Its last line on the serial port says
+how many frames each processor's channel had.
 
 ## Files
 

@@ -8,7 +8,7 @@ set(netstack_sources src/stack.cpp src/stack_frames.cpp src/stack_input.cpp
   src/stack_udp6.cpp src/stack_tcp6.cpp src/stack_reasm6.cpp src/stack_echo.cpp
   src/stack_readdress.cpp src/stack_readdress6.cpp src/stack_end_connections.cpp
   src/stack_ask_routers.cpp src/known_frame.cpp
-  src/stack_tables.cpp src/bit_tree.cpp src/port_index.cpp)
+  src/stack_connect_from.cpp src/stack_tables.cpp src/bit_tree.cpp src/port_index.cpp)
 vtr_library(NAME netstack KIND portable DEPS core random coro time buffer pools allocators async-io ethernet ip udp tcp
   SOURCES ${netstack_sources})
 vtr_test(NAME netstack_test SOURCES tests/netstack_test.cpp tests/netstack_owned_test.cpp
@@ -50,6 +50,8 @@ vtr_test(NAME netstack_tso_test SOURCES tests/tso_test.cpp DEPS netstack executo
 vtr_test(NAME netstack_steering_test SOURCES tests/steering_test.cpp DEPS netstack executor simulation TIMEOUT 300)
 vtr_test(NAME netstack_receive_spread_test SOURCES tests/netstack_receive_spread_test.cpp
   DEPS netstack)
+vtr_test(NAME netstack_connect_from_test SOURCES tests/netstack_connect_from_test.cpp
+  DEPS netstack executor simulation)
 vtr_test(NAME netstack_udp_memory_test SOURCES tests/netstack_udp_memory_test.cpp
   DEPS netstack executor simulation)
 if(TARGET netstack_udp_memory_test) # its pages come from the test, under a limit

@@ -28,6 +28,7 @@ netvsc_lanes::~netvsc_lanes() {
     for (netvsc_send& each : lane.slots_.sends)
       if (each.busy)
         (void)each.frame.detach();
+    lane.sending_ = 0;
     clear(lane);
     lane.change(lane_state::none, lane.core_.ring);
   }
@@ -69,6 +70,9 @@ task<bool> netvsc_lanes::start(channel_offer offer, netvsc_memory memory, netvsc
     co_return false;
   alone_ = alone(offer.serial);
   spread_ = spread;
+  if (spread.cores == 0)
+    spread_->cores = static_cast<std::uint16_t>(further_.size() + 1);
+  VTR_ASSERT(spread_->cores <= further_.size() + 1);
   instance_ = offer.instance;
   receive_id_ = 0;
   served_ = 0;
@@ -185,7 +189,6 @@ task<bool> netvsc_lanes::open_lane(netvsc_further& lane, channel_offer offer,
                           (bytes + shared_page_bytes - 1) / shared_page_bytes * shared_page_bytes);
   };
   clear(lane);
-  lane.sending_ = 0; // of frames that an adapter before this one left to the host
   lease rings = pages(spread_->ring_bytes);
   lease work = pages(spread_->slots.work_bytes());
   lease records = pages(spread_->slots.record_bytes());
@@ -256,14 +259,17 @@ std::uint16_t netvsc_lanes::lane_of(std::uint16_t core) const noexcept {
   return 0;
 }
 
+std::uint16_t netvsc_lanes::channel_of(std::uint16_t core) const noexcept {
+  const std::uint16_t its = lane_of(core);
+  return its == 0 ? std::uint16_t{0} : further_[its - 1u].number_;
+}
+
 // An entry is the core's whose number is the entry's, modulo the cores, as net::receive_spread
 // has it: change both. It names the channel on which that core's frames come.
 void netvsc_lanes::set_table(bool udp) noexcept {
   std::array<std::uint16_t, spread_entries_max> table{};
-  for (std::uint32_t entry = 0; entry < entries_; ++entry) {
-    const std::uint16_t core = lane_of(static_cast<std::uint16_t>(entry % (further_.size() + 1)));
-    table[entry] = core == 0 ? std::uint16_t{0} : further_[core - 1u].number_;
-  }
+  for (std::uint32_t entry = 0; entry < entries_; ++entry)
+    table[entry] = channel_of(static_cast<std::uint16_t>(entry % spread_->cores));
   // Longer than any other request, so it has a place of its own, behind those.
   const std::span<std::byte> area(
       work_.storage() + (work_bytes(config_.slots) - spread_request_bytes), spread_request_bytes);
@@ -304,6 +310,14 @@ void netvsc_lanes::end_lanes() noexcept {
   }
 }
 
+bool netvsc_lanes::end_without_stop() noexcept {
+  end_lanes();
+  if (!lanes_gone())
+    return false;
+  give_up_lanes();
+  return true;
+}
+
 bool netvsc_lanes::lanes_gone() const noexcept {
   return std::ranges::none_of(further_, [](const netvsc_further& lane) noexcept {
     const lane_state now = lane.state();
@@ -340,6 +354,20 @@ bool netvsc_lanes::lanes_held() const noexcept {
 }
 bool netvsc_lanes::withheld() const noexcept {
   return bus_->holds(channel_.rings_share()) || bus_->holds(receive_id_);
+}
+
+bool netvsc_lanes::lanes_returned() const noexcept {
+  return std::ranges::all_of(further_, [](const netvsc_further& lane) noexcept {
+    const lane_state now = lane.state();
+    return now == lane_state::none || now == lane_state::returned;
+  });
+}
+
+void netvsc_lanes::cores_left() noexcept {
+  for (netvsc_further& lane : further_) {
+    VTR_ASSERT(lane.idle()); // else a core that has gone still has it
+    lane.presence_.store(netvsc_further::presence::unknown, std::memory_order_relaxed);
+  }
 }
 
 // --- at any time ------------------------------------------------------------------------
@@ -405,10 +433,10 @@ std::optional<std::uint16_t> netvsc_lanes::waits_for() const noexcept {
   for (std::size_t i = 0; i < further_.size(); ++i) {
     const netvsc_further& lane = further_[i];
     const lane_state now = lane.state();
-    const bool leaving = now == lane_state::attached || now == lane_state::ending;
-    if (stage_ == stage::stopping
-            ? leaving
-            : starting_ && stage_ == stage::idle && !settled_in(lane) && !held(lane))
+    if (now == lane_state::ending ||
+        (stage_ == stage::stopping
+             ? now == lane_state::attached
+             : starting_ && stage_ == stage::idle && !settled_in(lane) && !held(lane)))
       return static_cast<std::uint16_t>(i + 1);
   }
   return std::nullopt;

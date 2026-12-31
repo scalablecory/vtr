@@ -172,6 +172,60 @@ TEST_CASE("receive_spread: the table's entries go to all cores alike") {
   }
 }
 
+TEST_CASE("receive_spread: by a drawn key ports that follow each other meet every entry") {
+  draws any;
+  int uneven = 0;
+  for (std::uint64_t seed = 0; seed < 200; ++seed) {
+    receive_spread::key_type key;
+    REQUIRE(receive_spread::draw_key(random::seeded_source{seed}, key));
+    CHECK(receive_spread::even(key));
+    const receive_spread rule(key, 8);
+    for (const std::size_t length : {std::size_t{4}, std::size_t{16}}) {
+      std::array<std::byte, 16> theirs, ours;
+      any.fill(theirs);
+      any.fill(ours);
+      const auto first = static_cast<unsigned>(any() & 0xfc00);
+      const auto entries = [&](auto&& hash_of) {
+        std::array<bool, receive_spread::most_entries> met{};
+        for (unsigned i = 0; i < met.size(); ++i)
+          met[hash_of(i) % met.size()] = true;
+        return std::ranges::count(met, true);
+      };
+      // The ports of a client's connections, and those that one of eight cores opens its own from.
+      CHECK_EQ(entries([&](unsigned i) {
+                 return rule.hash(theirs.data(), ours.data(), length,
+                                  static_cast<std::uint16_t>(first + i), 443);
+               }),
+               128);
+      CHECK_EQ(entries([&](unsigned i) {
+                 return rule.hash(theirs.data(), ours.data(), length, 5432,
+                                  static_cast<std::uint16_t>(first + 5 + 8 * i));
+               }),
+               128);
+    }
+    receive_spread::key_type blind;
+    any.fill(blind);
+    uneven += !receive_spread::even(blind);
+  }
+  CHECK(uneven > 100); // what is drawn blindly seldom has it
+}
+
+TEST_CASE(
+    "receive_spread: no key comes from a source that fails, and one that repeats itself ends") {
+  struct fails {
+    int left;
+    bool fill(std::span<std::byte> out) {
+      std::ranges::fill(out, std::byte{0});
+      return left-- > 0;
+    }
+  };
+  receive_spread::key_type key;
+  CHECK(!receive_spread::draw_key(fails{0}, key));
+  CHECK(!receive_spread::draw_key(fails{5}, key));
+  CHECK(receive_spread::draw_key(fails{10'000}, key));
+  CHECK(!receive_spread::even(key));
+}
+
 TEST_CASE("receive_spread: a UDP port from 49152 on has one core for all peers, one below none") {
   const receive_spread rule(published_key, 4);
   for (const int number : {49152, 49153, 50003, 65535}) {
