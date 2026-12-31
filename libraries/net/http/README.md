@@ -252,6 +252,12 @@ Footprint gate: `http_footprint`, `m1_footprint_linux`, `m1_footprint_tap`, `m1_
 - `include/vtr/http/response_more.hpp`: `response_more`, what a response holds past its
   buffer and its inline fields (further buffers, the field and trailer lists past the
   inline ones, a long head's pieces), and the order its pieces go out in.
+- `include/vtr/http/room.hpp`: `room` and `slice`: a buffer that a response lends to who
+  writes it, whose parts are filled and written in any order, over HTTP/2 (decision 0294);
+  and for a server the list of what was written so. `src/room.cpp`: its bodies.
+- `include/vtr/http/testing/rooms.hpp`: the contract of rooms as pages and what a client
+  must see of each (`run_rooms_suite`), for each version and stream that gives them; its
+  bodies are in `include/vtr/http/testing/detail/rooms_impl.hpp`.
 - `src/response.cpp`: the response's out-of-line paths: a field past `inline_fields`, a
   write past the response buffer.
 - `src/response_more.cpp`: `response_more`'s bodies, every one cold.
@@ -462,6 +468,12 @@ compile-time choice: a server whose handler has none carries no code for it.
   own `write_timeout`, and nothing bounds the whole response: a client that takes a buffer
   just inside each timeout holds its connection and its handler for as long as the
   handler has rows to write.
+- **A finished answer waits for a pipelined request's handler.** An answer whose next
+  request is there in full is held until the next one is ready. Behind a handler that
+  waits for something, a database for example, it waits as long, and no deadline of the
+  server ends it; if that handler waits for what the client does after the first answer,
+  for good. `web_server_units_test` measures it: a second behind a handler that sleeps for
+  one.
 - **Trailers on an unflushed stream are dropped.** A streamed response finished before
   its first flush goes out with a Content-Length, so trailers added to it are not sent.
 - **Pipelined receives wait in order, without their own deadline.** A `receive()` waits

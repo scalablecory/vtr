@@ -391,7 +391,7 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::buffered_request(
         // One send call site for every piece (see `failure`).
         bool ok = true;
         while (ok && !answer.sent()) {
-          const io::write_mode o = answer.last() ? last_write(answer.keep) : io::write;
+          const io::write_mode o = answer.last() ? last_write(answer.keep) : io::more;
           ok = co_await send(answer.next(), o);
         }
         detail::end_reply(answer.more, answer.refund);
@@ -553,7 +553,7 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::pulled_request(vtr:
       // One send call site for every piece (see `failure`), as buffered_request's.
       bool ok = true;
       while (ok && !r.sent()) {
-        const io::write_mode o = r.last() ? last_write(r.keep) : io::write;
+        const io::write_mode o = r.last() ? last_write(r.keep) : io::more;
         ok = co_await send(r.next(), o);
       }
       detail::end_reply(r.more, r.refund);
@@ -711,8 +711,11 @@ auto connection<Stream, Timers, Handler, Frames>::finish_reply(
     r.first = std::move(out); // else held: it leaves with the next response
   }
   r.refund = std::move(rs.forwarded_);
-  if (rs.more().holds()) [[unlikely]]
+  if (rs.more().holds()) [[unlikely]] {
     r.more = std::move(rs.more()); // its buffers go out around `first` (reply::next)
+    if (r.first.size() == 0)
+      r.first.reset(); // no piece: a write of nothing would leave the last io::more standing
+  }
   return r;
 }
 

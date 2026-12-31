@@ -80,6 +80,7 @@ TEST_CASE("rio: a flush of no bytes ends at once with nothing queued, and leaves
   ended first, none, last;
   start_detached(write(client, std::span(bytes).first(10), &first, {}, io::more));
   start_detached(write(client, {}, &none, {}, io::flush)); // behind a send that is under way
+  CHECK_EQ(on.stats().commits, before + 1);                // before the port runs
   CHECK(wait_until(p, [&] { return none.done && got.size() == 10; }));
   CHECK(first.ok);
   CHECK(none.ok);
@@ -92,6 +93,32 @@ TEST_CASE("rio: a flush of no bytes ends at once with nothing queued, and leaves
   CHECK(got == bytes);
   CHECK(!end); // no end of the stream among them
   CHECK_EQ(on.stats().commits, before + 2);
+}
+
+TEST_CASE("rio: a flush goes to Windows before it returns, with its stream's writes before it, "
+          "and leaves other streams' to the pass") {
+  iocp::port p;
+  rio::engine on(p, roomy());
+  auto one = registered_pair(on, {.sends = rio::max_sends});
+  auto two = registered_pair(on);
+  const auto bytes = pattern(30);
+  std::vector<std::byte> got, other;
+  bool end = false;
+  start_detached(read_until(one.right, &got, bytes.size(), &end));
+  start_detached(read_until(two.right, &other, 10, &end));
+  const std::uint64_t before = on.stats().commits;
+  ended usual, first, second, third;
+  start_detached(write(two.left, std::span(bytes).first(10), &usual));
+  start_detached(write(one.left, std::span(bytes).first(10), &first));
+  CHECK_EQ(on.stats().commits, before);
+  start_detached(write(one.left, std::span(bytes).subspan(10, 10), &second, {}, io::flush));
+  CHECK_EQ(on.stats().commits, before + 1); // both of its writes
+  start_detached(write(one.left, std::span(bytes).last(10), &third, {}, io::flush));
+  CHECK_EQ(on.stats().commits, before + 2);
+  CHECK(!first.done); // no writer runs on inside another's call
+  CHECK(wait_until(p, [&] { return third.done && usual.done && got.size() + other.size() == 40; }));
+  CHECK(got == bytes);
+  CHECK_EQ(on.stats().commits, before + 3); // the other stream's, by the pass
 }
 
 TEST_CASE("rio: a pass over a stream without a queued send commits nothing") {
@@ -245,27 +272,29 @@ BOOL PASCAL refuse_commit(RIO_RQ queue, PRIO_BUF data, ULONG count, DWORD how, P
 } // namespace
 
 TEST_CASE("rio: sends that Windows will not start fail their writes, by a reset") {
-  iocp::port p;
-  rio::engine on(p, roomy());
-  auto [client, server] = registered_pair(on);
-  const auto bytes = pattern(1000);
-  ended sent, in, later;
-  start_detached(read(server, &in));
-  {
-    const RIO_EXTENSION_FUNCTION_TABLE real = rio::functions();
-    real_send = real.RIOSend;
-    rio::functions().RIOSend = &refuse_commit;
-    start_detached(write(client, bytes, &sent));
-    const bool ended_both = wait_until(p, [&] { return sent.done && in.done; });
-    rio::functions() = real;
-    REQUIRE(ended_both);
+  for (const io::write_level level : {io::write, io::flush}) { // told by the pass, in the call
+    iocp::port p;
+    rio::engine on(p, roomy());
+    auto [client, server] = registered_pair(on);
+    const auto bytes = pattern(1000);
+    ended sent, in, later;
+    start_detached(read(server, &in));
+    {
+      const RIO_EXTENSION_FUNCTION_TABLE real = rio::functions();
+      real_send = real.RIOSend;
+      rio::functions().RIOSend = &refuse_commit;
+      start_detached(write(client, bytes, &sent, {}, level));
+      const bool ended_both = wait_until(p, [&] { return sent.done && in.done; });
+      rio::functions() = real;
+      REQUIRE(ended_both);
+    }
+    CHECK(is_value(sent, io::error::no_buffer_space));
+    CHECK(in.threw == (io::testing::caught{io::testing::thrown::connection_failure,
+                                           vtr::errc::connection_reset}));
+    REQUIRE(drive(p, write(client, bytes, &later)));
+    CHECK(!later.ok);
+    CHECK_EQ(leased(on), 0u);
   }
-  CHECK(is_value(sent, io::error::no_buffer_space));
-  CHECK(in.threw == (io::testing::caught{io::testing::thrown::connection_failure,
-                                         vtr::errc::connection_reset}));
-  REQUIRE(drive(p, write(client, bytes, &later)));
-  CHECK(!later.ok);
-  CHECK_EQ(leased(on), 0u);
 }
 
 TEST_CASE("rio: an end of the stream before sends that Windows will not start is a reset too") {

@@ -114,7 +114,9 @@ the lead's messages are lost with it. This file stays.
   at its first build, not at the closing gate: they print sizes. A changed CMake default
   is also checked by one configure without a preset, beside the plan's sentence for which
   builds get it. A hot-path cost is measured after the first item that adds to it, before
-  the design is fixed.
+  the design is fixed. A new member of a stream (`tcp`, `tls-stream`, `async-io`) runs
+  `check.py gate NAME --only sizes` at its first build: it finds the programs of other
+  components that print a connection's size.
 - **The component's whole set on linux-gcc** (`check.py test --component-set NAME`, a
   minute or two) runs after the first commit that changes what a library does, and after
   the last: it has the benchmarks and examples that no chosen test names.
@@ -763,6 +765,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   oracle is `--cmd` with its unit tests, and the spec sits beside them. A defensive line
   no model can reach keeps its mutant, with `"expect": "survives"` and the reason in its
   `why`, and Verification says so.
+  For a response, a stream or a connection, write a table before the first test: each way
+  it can end against what is still there (bytes queued, a buffer lent, a writer waiting, the
+  peer's window closed). Each cell is a case, or says why it can't happen.
   Name a new untracked spec explicitly in `mutate.py --check-spec PATH` or
   `--spec PATH --check`; the no-argument spec scan sees tracked files only.
 - Failure-reporting changes also test a successful operation and reject false reports.

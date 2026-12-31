@@ -134,6 +134,8 @@ Footprint gate: `http2_footprint`, `http2_only_footprint`, `http1_only_footprint
 - `include/vtr/http2/detail/server_stream.hpp`: pulled bodies: `body_reader`,
   `response_stream`, and the loop's side (DATA stored for the reader, parked when it does
   not fit, the writer's pieces taken and sent).
+- `include/vtr/http2/detail/server_rooms.hpp`: the rooms of a handler that takes them
+  (`vtr/http/room.hpp`): `send_room`, the write of a slice, and the loop's side of both.
 - `include/vtr/http2/detail/fields.hpp`: the field checks applied to field sections
   received and sent (Host against `:authority` is http's `detail::same_authority`, which
   http3 shares).
@@ -346,7 +348,8 @@ Every limit is a template argument or a config value; the defaults:
   HTTP/1.1's `head_timeout` plus `body_timeout`).
 - **No window deadline unless one is configured.** `server_config::window_timeout` has no
   default: unset, a client that never reopens a stream's window, and sends a frame before
-  each `read_timeout`, holds that response's buffers. Set, the stream is reset (CANCEL)
+  each `read_timeout`, holds that response's buffers (with rooms four, and one for each
+  further task that writes). Set, the stream is reset (CANCEL)
   once its response has waited that long with no DATA sent (the web hosts set it to
   HTTP/1.1's `write_timeout`).
 - **No deadline for a head unless one is configured.** `server_config::head_timeout` has
@@ -394,10 +397,15 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   `http2_told_test`) and the places that a connection looks at (5 cases of
   `http2_places_test`), also against the plain way over random steps (3 cases of
   `http2_places_random_test`).
+- Rooms (decision 0294): http's shared suite over simulated streams, the native TCP stack
+  with loss (`http2_rooms_test`, 14 cases) and io_uring's sockets
+  (`http2_rooms_linux_test`); how the last bytes get out (`http2_rooms_ends_test`, 29
+  cases), and random writers, lines and stops (`http2_rooms_random_test`).
 - h2spec 2.6.0 (146 of 146) and curl with nghttp2 on io_uring sockets (`http2_interop`,
   `http2_stream_interop`).
 - Fuzz targets `http2_connection_fuzz` and `http2_hpack_fuzz`; the usage guide's examples
-  (`http2_first_runs`, `http2_test_runs`). Mutations: `tests/mutations.json`.
+  (`http2_first_runs`, `http2_test_runs`, `http2_rooms_runs`). Mutations:
+  `tests/mutations.json`.
 - Compliance: `research/protocols/compliance/rfc9113.md`, `rfc7541.md`.
 
 ## Benchmarks
@@ -416,3 +424,17 @@ parent); the split costs nothing measurable:
 | HPACK encode a response block (no dynamic table) | 509.4 | 508.8 | 0.999 |
 | Huffman encode and decode a 72-octet user agent | 736.8 | 737.1 | 1.000 |
 | connection receives a request and writes a 1 KiB response | 3,553 | 3,496 | 0.984 |
+
+`benchmarks/http2_stream_bench.cpp`: small answers of a streaming handler, as text and in a
+room, with this library's client and the simulated connection in each count. Instructions
+for one operation (linux-clang, `tools/perf/insn.py`, 2026-12-31), which the load does not
+change:
+
+| An operation | as text | in a room |
+|---|---|---|
+| one row of 32 bytes | 26,926 | 27,587 |
+| ten rows, each a write | 29,933 | 30,739 |
+| eight such streams at once | 169,145 | 175,900 |
+
+So a room costs a small answer 700 to 800 instructions: it is for a program that makes its
+bytes in place, not for one that has them already.

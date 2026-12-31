@@ -8,6 +8,8 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <vtr/coro/detached.hpp>
+#include <vtr/io/testing/scripted_stream.hpp>
 #include <vtr/net/connect.hpp>
 #include <vtr/testing/panics.hpp>
 
@@ -749,6 +751,20 @@ TEST_CASE("postgres: a transaction of which a statement was stopped is not kept"
     CHECK(co_await error_of(buy.commit()) == error::transaction_failed);
     CHECK_EQ(times(here, "commit"), 0u);
   });
+}
+
+TEST_CASE("postgres: what a connection sends leaves with its turn, not by a flush") {
+  io::testing::scripted_stream<> stream;
+  const std::array<std::byte, 5> question{};
+  bool sent = false;
+  start_detached([](auto& to, std::span<const std::byte> bytes, bool& out) -> task<void> {
+    out = co_await vtr::postgres::detail::send_all(to, bytes, {});
+  }(stream, question, sent));
+  REQUIRE(stream.pending_writes() == 1U);
+  CHECK(stream.pending_mode() == io::write);
+  stream.complete_write();
+  stream.poll();
+  CHECK(sent);
 }
 
 TEST_CASE("postgres: a call that waits while its database goes ends the program") {

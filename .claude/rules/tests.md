@@ -107,9 +107,9 @@ to 4). This file is how tests are written here.
 - A mutation verdict whose oracle was ended by hand (SIGTERM, SIGKILL) is void. An entry
   whose oracle is a limit on cost (steps, bytes, frames) is run again when that cost
   changes, though its own lines did not.
-- A mutant that survives may mean that the code is not needed: look for an input that needs
-  it before writing a test for it. `"expect": "survives"` goes into an entry after a run
-  that showed it, never by guess.
+- A mutant that survives is a missing input until you have looked at every caller of the
+  function; only then may the code be unneeded. `"expect": "survives"` goes into an entry
+  after a run that showed it, never by guess.
 - A shared model that needs an OS API lives in `tools/testing`.
 - In a fixture on virtual time every wait has a bound, so that adding a periodic timer
   cannot turn a failure into a hang.

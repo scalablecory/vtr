@@ -23,7 +23,7 @@ sockets, devices or scheduler of its own. [USAGE.md](USAGE.md) shows it in use.
 - Operation tables with generation IDs for completion-based backends.
 - Contract suites in `vtr/io/testing/`, which every implementation's tests run, and
   test doubles (`scripted_stream`, `failing.hpp`).
-- The `stream` prototype of decision 0054 (owned-lease reads, `reader`, `send_ring`) and
+- The `stream` prototype of decision 0054 (owned-lease reads, `reader`) and
   adapters between it and `byte_stream`; no library uses it yet.
 
 API: start at `vtr/io/concepts.hpp` (the stream, listener, datagram, packet-device,
@@ -95,8 +95,6 @@ Every header is in `include/vtr/io/`; the library is header-only.
   allowing a bounded window larger than the stream's buffers. Append copies received
   bytes into that window and retains its storage across consumption and take operations;
   a take that exceeds the source's copy capacity returns `no_buffer_space`.
-- `send_ring.hpp`: `io::send_ring`, one lease used as a ring of slices lent to
-  outstanding writes.
 - `stream_adapters.hpp` (bodies in `detail/stream_adapters_impl.hpp`):
   `byte_stream_as_stream` and `stream_as_byte_stream`, each concept over the other.
 - `timer.hpp`: the timer service protocol clients need, and `pause_until`.
@@ -123,6 +121,8 @@ Every header is in `include/vtr/io/`; the library is header-only.
   stack's listener and uring's plain and multishot ones.
 - `testing/stream_exchange_contract.hpp` (cases in `testing/detail/stream_exchange_cases.hpp`):
   the contract suite of `stream`, with its panic cases.
+- `testing/send_ring.hpp`: `io::send_ring`, one lease used as a ring of slices lent to
+  outstanding writes, for that suite.
 - `testing/scripted_stream.hpp`: a byte-stream test double driven one operation at a time.
 - `testing/failing.hpp`: I/O objects whose every operation fails at once, to test that a
   retry loop suspends on failure (`failing_block_device` and `failing_packet_device`

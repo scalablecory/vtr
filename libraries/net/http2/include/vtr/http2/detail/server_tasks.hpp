@@ -169,9 +169,15 @@ void server_connection<Stream, Timers, Handler, Storage>::answer_ended() noexcep
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 void server_connection<Stream, Timers, Handler, Storage>::stop_handlers() noexcept {
-  for (auto& c : ctx_)
+  for (auto& c : ctx_) {
+    if constexpr (roomy) { // a flush and a finish wait for the loop, which has ended
+      c.body.rooms.abandon();
+      if (c.body.posting)
+        took(c.body, true);
+    }
     if (c.run.task && !c.run.ended)
       c.run.stop->request_cancel();
+  }
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>

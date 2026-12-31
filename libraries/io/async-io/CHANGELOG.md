@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: `send_ring.hpp` is `testing/send_ring.hpp`, beside the stream's contract suite,
+  its one user. Who writes a response into the server's own buffer takes a room
+  (`vtr/http/room.hpp`, decision 0294).
+  Usage guide unchanged: it doesn't name the ring.
 - **Changed, every stream and every caller that names a write option:** `write_option` is
   `write_mode`, a level (`io::more`, `io::write`, `io::flush`) and whether the output ends
   after these bytes (`io::end`, beside a level with `|`). `write_option::none` is

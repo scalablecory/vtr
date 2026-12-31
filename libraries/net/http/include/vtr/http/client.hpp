@@ -302,7 +302,7 @@ public:
     }
     if (!head_sent_)
       put_head(l);
-    if (l.size() && !co_await send(std::move(l), io::flush))
+    if (l.size() && !co_await send(std::move(l), io::write))
       co_return fail();
     phase_ = phase::response;
     response_started_ = t_->now();

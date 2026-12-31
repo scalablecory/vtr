@@ -827,6 +827,39 @@ TEST_CASE("http3 server: a HEAD answered by a handler that writes a body, and a 
   CHECK_EQ(sc.app.requests[1].status, 304u);
 }
 
+namespace {
+
+// Declares 12 bytes and writes none, as a handler that skips the body of a HEAD.
+struct declares_only {
+  vtr::task<void> stream(const http::request_head&, auto&, auto& out) {
+    out.content_length = 12;
+    ended = co_await out.finish();
+  }
+  bool ended = false;
+};
+
+} // namespace
+
+TEST_CASE("http3 server: a streamed HEAD declares the length that its handler gave, and a GET "
+          "whose handler writes less is reset") {
+  declares_only h;
+  {
+    scenario<declares_only> sc(h);
+    h3::testing::exchange head = get("/page");
+    head.method = "HEAD";
+    sc.app.requests.push_back(head);
+    REQUIRE(sc.run());
+    CHECK(!sc.app.requests[0].reset);
+    CHECK_EQ(sc.app.requests[0].field("content-length"), std::string("12"));
+    CHECK(h.ended);
+  }
+  scenario<declares_only> sc(h);
+  sc.app.requests.push_back(get("/page"));
+  (void)sc.run();
+  CHECK(sc.app.requests[0].reset);
+  CHECK(!h.ended);
+}
+
 TEST_CASE("http3 server: pages over a lossy, reordering link, fixed seeds") {
   for (std::uint64_t seed : {2u, 5u, 9u}) {
     streaming_handler h{.pieces = 8, .size = 1000};

@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- What a connection sends goes with `io::write`: it leaves at the end of the loop's turn,
+  with what other connections wrote in it.
+  Usage guide unchanged: its caller sees no difference.
 - The test server writes with an `io::write_mode`.
   Usage guide unchanged: its caller sees no difference.
 - Experimental: `postgres::database` and `postgres::transaction`, with statements that the

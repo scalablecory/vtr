@@ -137,6 +137,7 @@
 #include <vtr/http/handler.hpp>
 #include <vtr/http/parser.hpp>
 #include <vtr/http/peer.hpp>
+#include <vtr/http/room.hpp>
 #include <vtr/http3/connection.hpp>
 #include <vtr/http3/detail/address_shares.hpp>
 #include <vtr/io/address.hpp>
@@ -375,6 +376,10 @@ private:
       requires(one& h, const http::request_head& hd, body_reader& b, response_stream& w) {
         { h.stream(hd, b, w) } -> std::same_as<vtr::task<void>>;
       };
+  static_assert(!http::room_handler<one, body_reader> || has_stream,
+                "this handler's stream() wants a response with rooms, which HTTP/3 doesn't give "
+                "yet: write one beside it that takes `http::plain_stream auto& out` "
+                "(vtr/http/room.hpp)");
   static constexpr bool mixed = has_stream && http::mixed_handler<one> &&
                                 requires(one& h, const http::request& rq, response& rs) {
                                   { h(rq, rs) } -> http::awaited_result;

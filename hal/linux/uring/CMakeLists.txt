@@ -9,6 +9,7 @@ vtr_library(NAME uring KIND hosted DEPS async-io allocators coro pools
 vtr_test(NAME uring_exchange_test SOURCES tests/uring_exchange_test.cpp
   tests/uring_exchange_progress.cpp DEPS uring pools)
 vtr_test(NAME uring_test SOURCES tests/uring_test.cpp DEPS uring pools)
+vtr_test(NAME uring_levels_test SOURCES tests/uring_levels_test.cpp DEPS uring pools)
 vtr_test(NAME uring_ipv6_test SOURCES tests/uring_ipv6_test.cpp DEPS uring pools)
 vtr_test(NAME uring_reuse_port_test SOURCES tests/uring_reuse_port_test.cpp DEPS uring pools)
 vtr_test(NAME uring_descriptor_test SOURCES tests/uring_descriptor_test.cpp DEPS uring pools)
