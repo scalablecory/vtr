@@ -44,6 +44,12 @@
   - [ ] The 5 is a reckoning from 4 in 100. By the new words the two whole tables for
     Linux of 2026-12-30 have 2 and 3 open shares; more tables would show whether it is
     right.
+- [ ] **H77.** `suite_check.py FOLDER --read`: the words and the page of a folder that
+  exists, without a run, to try a changed rule on the tables there are. (12r four-words
+  self-review, 2026-12-30.)
+- [ ] **H78.** A row of `suite_check.py`, run only when asked for by name, that holds one
+  rate for 20 short runs and prints the cost of a request in each: it tells a server whose
+  work moves from a search for the rate that does. (The same.)
 - [ ] **H2.** `insn.py --target NAME -p PRESET`: builds the target, a GCC `-O2` binary
   where the preset is Debug, finds its binary. (From the io-prototype step 4 second
   self-review, 2026-12-16; also tools batch 5, 2026-12-15: linux-gcc is Debug, so the

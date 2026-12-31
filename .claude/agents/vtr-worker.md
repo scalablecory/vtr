@@ -699,7 +699,11 @@ On the Windows PC (`uname -r` says `microsoft`):
   harness then wants a report, `paused` and what is left in two lines is one; when a report
   of yours has already been delivered, send them with `SendMessage`. A change to a hot
   function is timed, old against new, at its first build. A report's numbers are taken
-  after the last change of a constant.
+  after the last change of a constant. While the machine measures, edits and commits of
+  text go on; for a Python test of seconds that starts no server or build, ask the lead,
+  who can run it between two starts, instead of handing over a test that never ran.
+- A cost that jumps is first looked at under one held rate, repeated many times, with the
+  counters of all sides beside it, before any code is read for a cause.
 - Other workers: the brief names the components and files they are changing; don't
   touch them, and ask the lead when you need their state or the brief names none and you
   are unsure. Git refuses your commands outside your own worktree: another worktree is
@@ -794,7 +798,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   the plan, document, index, decision, Python and mutation-spec checks that the change
   needs, and compiles the mutants of new entries for up to 30 s (about 5 s without any; 2
   to 3 minutes when `tools/ci/` changed, since every tool test then runs). Never put a
-  pipe between a check and `&&`: the status is then the last command's. A Write, a
+  pipe between a check and `&&`, or before `echo $?`: the status is then the last
+  command's, and a tool that only printed its usage reads as passed. A Write, a
   `plan.py resolve` or a merge goes in a call of its own before the commit, and you read
   its result first: a refused step does not stop the commit after it. After a summary of
   your context every file counts as unread, scratch files too: Read before the first

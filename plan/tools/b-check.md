@@ -128,6 +128,9 @@
   self-review, 2026-12-30.)
 - [ ] **B83.** `check.py` prints the sockets in TIME_WAIT beside a test that failed on a
   port that was taken. (12r open-connections self-review, 2026-12-30.)
+- [ ] **B84.** `commit_checks.py --no-build` leaves out what compiles (the mutants, the tool
+  tests) and says so, for a commit made while the machine measures: nine checks were called
+  by hand in its place, two of them wrongly. (12r four-words self-review, 2026-12-30.)
 
 Done:
 
