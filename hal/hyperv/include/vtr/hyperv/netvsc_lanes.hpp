@@ -67,7 +67,9 @@ public:
   netvsc_lanes(exec::executor& executor, vmbus& bus, vmbus_interrupts& interrupts,
                std::span<netvsc_further> further) noexcept
       : netvsc(executor, bus, interrupts), further_(further) {}
-  // As ~netvsc. No core uses its lane then: after a stop(), or before any joined.
+  // As ~netvsc. No core uses its lane then: after a stop(), or before any joined; it panics
+  // otherwise. A core that sent frames polls its lane until idle() all the same, also after this;
+  // the memory of that lane's records then goes with the netvsc_further.
   ~netvsc_lanes();
 
   // What `memory.work` holds at least: the device's own messages, and the table.
@@ -91,12 +93,16 @@ public:
   // idle().
   bool poll() noexcept;
 
+  // The next four are for the first core only, which tells the others what they need of it.
   // How many further channels it runs with.
   [[nodiscard]] std::size_t further_channels() const noexcept { return served_; }
   // Whether the host spreads what it receives. If not, all of it comes on the first channel.
   [[nodiscard]] bool spreads() const noexcept { return spreads_; }
+  // How many entries the host's table has, a power of two: with as many, net::receive_spread names
+  // the core to which a frame comes. 0 if the host spreads nothing.
+  [[nodiscard]] std::uint32_t spread_entries() const noexcept { return spreads_ ? entries_ : 0; }
   // The core on whose channel the frames for `core` come and go: itself if it has one. Fixed from
-  // running() on.
+  // running() on until the next start().
   [[nodiscard]] std::uint16_t lane_of(std::uint16_t core) const noexcept;
   // The core that start() or stop() waits for at the moment, if it waits for one.
   [[nodiscard]] std::optional<std::uint16_t> waits_for() const noexcept;
@@ -158,6 +164,8 @@ private:
   void give_up_lanes() noexcept;
   static void clear(netvsc_further& lane) noexcept;
   [[nodiscard]] bool lanes_held() const noexcept;
+  // The same of the lanes of this start: one that was held before it had it start alone.
+  [[nodiscard]] bool lanes_closing() const noexcept { return !alone_ && lanes_held(); }
   [[nodiscard]] bool held(const netvsc_further& lane) const noexcept;
   [[nodiscard]] bool withheld() const noexcept;
 

@@ -26,7 +26,8 @@ namespace time = vtr::time;
 using numbers = std::vector<std::uint32_t>;
 
 const std::string ok = "ok";
-constexpr std::uint32_t asks_capabilities = 0x0001'0203, sets_parameters = 0x0001'0204;
+constexpr std::uint32_t asks_capabilities = 0x0001'0203, sets_parameters = 0x0001'0204,
+                        sets_filter = 0x0001'010e;
 
 // The packet contract's fixture, over one further lane.
 struct lane_contract : lanes_fixture<2> {
@@ -390,6 +391,32 @@ TEST_CASE("start: a short table is as long as the host takes") {
   works_with(guest, 3, true);
 }
 
+// With three cores a table of 32 entries and one of 128 deal the same hash to different cores.
+TEST_CASE("who knows the length of the table knows the core of each frame") {
+  for (const std::uint16_t offered : {std::uint16_t{48}, std::uint16_t{128}}) {
+    lanes_fixture<2> guest;
+    guest.port.spread.entries = offered;
+    REQUIRE(guest.start_all() == ok);
+    const std::uint32_t entries = guest.nic->spread_entries();
+    CHECK_EQ(entries, offered == 48 ? 32u : 128u);
+    std::uint32_t moved = 0;
+    for (std::uint32_t flow = 0; flow < 64; ++flow) {
+      const auto hash = guest.port.spread.hash(numbered(flow));
+      REQUIRE(hash.has_value());
+      const std::uint32_t core = (*hash & (entries - 1)) % 3; // net::receive_spread::core_at
+      moved += core != (*hash & 127) % 3 ? 1 : 0;
+      guest.port.arrive(numbered(flow));
+      guest.pass(time::microseconds(100));
+      CHECK_EQ(guest.take(core).size(), 1u);
+    }
+    CHECK((moved > 20) == (offered == 48));
+  }
+  lanes_fixture<2> guest;
+  guest.port.rndis_status[sets_parameters] = 0xc0010015;
+  REQUIRE(guest.start_all() == ok);
+  CHECK_EQ(guest.nic->spread_entries(), 0u);
+}
+
 // --- opening them -----------------------------------------------------------------------
 
 TEST_CASE("start: a channel that can't be opened is left out") {
@@ -433,6 +460,47 @@ TEST_CASE("start: a channel that can't be opened is left out") {
     CHECK_EQ(sum(flows(guest)), 64u);
     CHECK_EQ(guest.stop(), ok);
     guest.settle();
+  }
+}
+
+TEST_CASE("start: a filter that is refused, or not answered, ends the start and no more") {
+  for (const bool answers : {true, false}) {
+    lanes_fixture<2> guest;
+    if (answers)
+      guest.port.rndis_status[sets_filter] = 0xc0000001;
+    else
+      guest.port.mute_rndis = {sets_filter};
+    CHECK_EQ(guest.start_all(),
+             std::string(answers ? describe(netvsc_error::refused) : said(error::host_timeout)));
+    CHECK(!guest.nic->running());
+    guest.port.rndis_status.clear();
+    guest.port.mute_rndis.clear();
+    CHECK_EQ(guest.stop(), ok);
+    guest.settle();
+    REQUIRE(guest.start() == ok); // and it asks for channels again
+    works_with(guest, 2, true);
+  }
+}
+
+TEST_CASE("start: a channel withdrawn once the lanes are given ends the start") {
+  for (const std::uint32_t question : {sets_parameters, sets_filter}) {
+    lanes_fixture<2> guest;
+    guest.port.late_rndis = {{question, time::milliseconds(50)}};
+    guest.join_all();
+    (void)guest.offered(vtr::hyperv::network_class);
+    std::string started;
+    guest.begin_start(started);
+    guest.pass(time::milliseconds(20));
+    CHECK(guest.lane(1).state() == lane_state::attached);
+    CHECK_EQ(guest.lane(1).running(), question == sets_filter);
+    guest.port.take_away(1);
+    guest.pass(time::milliseconds(1));
+    CHECK_EQ(started, said(error::channel_ended));
+    CHECK_EQ(guest.stop(), ok);
+    guest.settle();
+    guest.port.late_rndis.clear();
+    REQUIRE(guest.start() == ok);
+    works_with(guest, 2, true);
   }
 }
 

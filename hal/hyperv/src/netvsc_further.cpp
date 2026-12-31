@@ -11,8 +11,7 @@ namespace vtr::hyperv {
 template class netvsc_lane<netvsc_further>;
 
 netvsc_further::~netvsc_further() {
-  const lane_state last = state();
-  VTR_ASSERT(last == lane_state::none || last == lane_state::returned);
+  VTR_ASSERT(state() == lane_state::none); // else a frame of the core's is lost with it
   VTR_ASSERT(waiter_ == nullptr);
 }
 

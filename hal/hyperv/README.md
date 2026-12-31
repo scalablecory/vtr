@@ -178,8 +178,9 @@ Compliance matrices (`research/protocols/compliance/`): `ms-rndis.md`.
   `include/vtr/hyperv/testing/detail/storvsp_model_impl.hpp`: the longer bodies of
   the simulated host, the port and the controller.
 - `tests/mutations.json`, `tests/vmbus_mutations.json`, `tests/netvsc_mutations.json`,
-  `tests/netvsp_mutations.json`, `tests/storvsc_mutations.json`,
-  `tests/time_sync_mutations.json`: the mutations the tests kill.
+  `tests/netvsp_mutations.json`, `tests/lanes_mutations.json`,
+  `tests/storvsc_mutations.json`, `tests/time_sync_mutations.json`: the mutations the
+  tests kill.
 
 ## Ownership, cancellation, allocation
 A `guest` is made before its devices and destroyed after them; a device that is left
@@ -250,6 +251,7 @@ and the first core the adapter: that is after `stop` when the host still has a f
 a host keeps of a further channel is the bus's, and `stop` returns all the same; until it
 lets go the adapter starts with one channel. A `stop` that was canceled before every core
 let go is called again. No lane or adapter is destroyed while a core uses it: that panics.
+Nor is a `netvsc_further` before it is `idle()`, though the adapter may go before that.
 
 **`storvsc`** owns a request's lease from the call until the host completes the request or
 has closed the channel. After a timeout, a rescind or a corrupt ring, the caller is told

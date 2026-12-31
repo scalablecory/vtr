@@ -20,11 +20,14 @@ netvsc_lanes::~netvsc_lanes() {
   for (netvsc_further& lane : further_) {
     if (lane.state() != lane_state::detached)
       continue;
+    if (lane.sending_ != 0 && !held(lane)) { // the last stop() came to its end just now
+      lane.change(lane_state::returned, lane.core_.ring);
+      continue;
+    }
     // As in ~netvsc: the host may still read them, and nobody will hear when it is done.
     for (netvsc_send& each : lane.slots_.sends)
       if (each.busy)
         (void)each.frame.detach();
-    lane.sending_ = 0;
     clear(lane);
     lane.change(lane_state::none, lane.core_.ring);
   }
@@ -182,6 +185,7 @@ task<bool> netvsc_lanes::open_lane(netvsc_further& lane, channel_offer offer,
                           (bytes + shared_page_bytes - 1) / shared_page_bytes * shared_page_bytes);
   };
   clear(lane);
+  lane.sending_ = 0; // of frames that an adapter before this one left to the host
   lease rings = pages(spread_->ring_bytes);
   lease work = pages(spread_->slots.work_bytes());
   lease records = pages(spread_->slots.record_bytes());

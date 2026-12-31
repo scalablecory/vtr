@@ -9,7 +9,8 @@
 //   unanswered(step)              the host said nothing to that question
 //   first_goodbye, after(goodbye) its order of taking leave
 //   end_lanes(), lanes_gone()     tells every lane to end; whether no core uses one any more
-//   give_up_lanes(), lanes_held() closes the further channels; whether the host has their memory
+//   give_up_lanes()               closes the further channels
+//   lanes_closing()               whether the host still has the memory of these
 //   withheld()                    whether the host has memory that a lost adapter waits for
 // None of them is asked for, or costs anything, where there is one channel.
 #pragma once
@@ -168,7 +169,7 @@ task<netvsc_memory> netvsc::stop(io::cancel_token token) {
       // The first channel's CLOSE is the end of the whole device for the host, so it is last.
       device.give_up_lanes();
       (void)co_await waits_.until(
-          *ex_, [&device]() noexcept { return !device.lanes_held(); },
+          *ex_, [&device]() noexcept { return !device.lanes_closing(); },
           ex_->now() + config_.reply_timeout + rescind_linger, token);
     }
   }

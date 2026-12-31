@@ -9,6 +9,7 @@
 #include <functional>
 #include <string>
 #include <vector>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
 namespace {
@@ -24,6 +25,7 @@ namespace time = vtr::time;
 const std::string ok = "ok";
 // As the port notes them: RNDIS messages are 1000 more.
 constexpr std::uint32_t revokes = 103, halts = 1003, sets = 1005;
+constexpr std::uint32_t sets_filter = 0x0001'010e; // the object
 
 template <class Guest>
 std::size_t heard(const Guest& guest, std::uint32_t type) {
@@ -307,7 +309,7 @@ TEST_CASE("end: the bus is left while the lanes run") {
   starts_again(guest, 3);
 }
 
-TEST_CASE("end: a host that halts the adapter, or goes silent, ends all the lanes") {
+TEST_CASE("end: a host that halts the adapter ends all the lanes") {
   lanes_fixture<2> guest;
   run_it(guest);
   guest.port.say_rndis({3, 12, 1});
@@ -315,6 +317,93 @@ TEST_CASE("end: a host that halts the adapter, or goes silent, ends all the lane
   CHECK(!guest.nic->running());
   CHECK_EQ(guest.stop(), ok);
   starts_again(guest, 2);
+}
+
+TEST_CASE("end: a host silent to a keepalive ends the adapter, and is told goodbye all the same") {
+  lanes_fixture<2> guest;
+  run_it(guest);
+  guest.port.mute_rndis = {8};
+  guest.pass(time::seconds(12));
+  CHECK(!guest.nic->running());
+  CHECK_EQ(guest.send(0), said(error::host_timeout));
+  CHECK(guest.lane(1).state() == lane_state::attached); // until stop()
+  CHECK(stop_takes(guest) < time::milliseconds(3100));
+  CHECK(guest.lane(1).idle() && guest.lane(2).idle());
+  CHECK_EQ(heard(guest, halts), 1u);
+  guest.port.mute_rndis.clear();
+  starts_again(guest, 2);
+}
+
+// --- a host that does not answer the goodbye --------------------------------------------
+
+TEST_CASE("end: a filter that is refused, or not answered, holds nothing up but its second") {
+  for (const bool answers : {true, false}) {
+    lanes_fixture<2> guest;
+    run_it(guest);
+    if (answers)
+      guest.port.rndis_status[sets_filter] = 0xc0000001;
+    else
+      guest.port.mute_rndis = {sets_filter};
+    CHECK_EQ(guest.send(1), std::string("sent"));
+    const time::duration took = stop_takes(guest);
+    CHECK(answers ? took < time::milliseconds(10) : took >= time::seconds(1));
+    CHECK(took < time::milliseconds(3100));
+    CHECK_EQ(guest.lane(1).stats().sent, 1u);
+    CHECK_EQ(heard(guest, sets), 1u);
+    guest.port.rndis_status.clear();
+    guest.port.mute_rndis.clear();
+    starts_again(guest, 2);
+  }
+}
+
+TEST_CASE("end: a HALT that is not completed is waited for, for a second") {
+  lanes_fixture<2> guest;
+  run_it(guest);
+  guest.cores[0].still = true;
+  std::string stopped;
+  guest.begin_stop(stopped);
+  guest.pass(time::milliseconds(100)); // the filter is set
+  guest.port.keep_control = true;
+  guest.cores[0].still = false;
+  guest.pass(time::milliseconds(900));
+  CHECK_EQ(heard(guest, halts), 1u);
+  CHECK(guest.port.channel(1)->open);
+  CHECK_EQ(stopped, std::string());
+  guest.pass(time::milliseconds(200));
+  CHECK_EQ(stopped, ok);
+  guest.port.keep_control = false;
+  starts_again(guest, 2);
+}
+
+// The lane waits for what it sent, when its channel goes or breaks: then it waits for nothing.
+TEST_CASE("end: a lane whose channel fails while it is ending leaves at once") {
+  for (const bool breaks : {false, true}) {
+    lanes_fixture<2> guest;
+    run_it(guest);
+    guest.port.hold_sends = true;
+    CHECK_EQ(guest.send(1), std::string("sent"));
+    std::string stopped;
+    guest.begin_stop(stopped);
+    guest.pass(time::milliseconds(300));
+    CHECK(guest.lane(1).state() == lane_state::ending);
+    if (breaks) {
+      model::host_channel* const broken = guest.port.channel(1);
+      guest.host.set_index(*broken, true, 0, 0xffff'fff1);
+      guest.host.interrupt(*broken);
+    } else {
+      guest.port.take_away(1);
+    }
+    guest.pass(time::milliseconds(1));
+    CHECK(guest.lane(1).state() != lane_state::ending);
+    CHECK_EQ(heard(guest, halts), 1u);
+    CHECK_EQ(heard(guest, revokes), 0u);
+    guest.pass(time::milliseconds(1100)); // rescind_linger
+    CHECK_EQ(stopped, ok);
+    guest.settle();
+    CHECK_EQ(guest.lane(1).stats().send_failed, 1u);
+    guest.port.hold_sends = false;
+    starts_again(guest, 2);
+  }
 }
 
 // --- a host that keeps memory -----------------------------------------------------------
@@ -341,8 +430,8 @@ TEST_CASE("end: a further channel's memory that the host keeps stays with the bu
   CHECK_EQ(guest.start(), ok);
   CHECK_EQ(guest.nic->further_channels(), 0u);
   CHECK(guest.lane(2).state() == lane_state::detached);
+  CHECK(stop_takes(guest) < time::milliseconds(100)); // that memory is not waited for again
   guest.port.further(2).mute.clear();
-  CHECK_EQ(guest.stop(), ok);
   guest.back = {};
   CHECK_EQ(guest.disconnect(), ok); // the host forgets the guest, and so all that it had
   guest.settle();
@@ -368,6 +457,126 @@ TEST_CASE("end: with the first channel's memory kept the adapter is lost, and it
   CHECK(guest.nic->idle());
   CHECK(!guest.back.work.empty());
   starts_again(guest, 2);
+}
+
+TEST_CASE("end: with the receive buffer alone kept the adapter is lost, and its lanes are not") {
+  lanes_fixture<2> guest;
+  run_it(guest);
+  // The teardowns of both lanes' rings and of the first channel's are answered, and no more.
+  const std::size_t before = guest.host.count(channel_message_type::gpadl_teardown);
+  bool on = true;
+  std::function<void()> look = [&] {
+    if (!on)
+      return;
+    if (guest.host.count(channel_message_type::gpadl_teardown) == before + 3)
+      guest.port.device.mute = {channel_message_type::gpadl_teardown};
+    guest.loop.after(time::microseconds(1), look);
+  };
+  look();
+  std::string stopped;
+  guest.begin_stop(stopped);
+  guest.pass(time::milliseconds(20));
+  on = false;
+  guest.pass(time::seconds(9));
+  CHECK_EQ(stopped, std::string());
+  CHECK_EQ(guest.host.count(channel_message_type::gpadl_teardown), before + 4);
+  guest.pass(time::seconds(2));
+  CHECK_EQ(stopped, said(error::host_timeout));
+  CHECK(guest.nic->lost());
+  CHECK(guest.all_idle());
+  guest.port.device.mute.clear();
+  CHECK_EQ(guest.disconnect(), ok);
+  CHECK_EQ(guest.stop(), ok);
+  CHECK(guest.nic->idle());
+  starts_again(guest, 2);
+}
+
+// --- the adapter destroyed --------------------------------------------------------------
+
+TEST_CASE("end: destroyed right after its stop, it gives a core the frames that it sent") {
+  lanes_fixture<2> guest;
+  run_it(guest);
+  guest.port.hold_sends = true;
+  CHECK_EQ(guest.send(1), std::string("sent"));
+  // With the bus left, nothing after the lanes' "detached" waits, so the first core has not looked
+  // at them again when stop() returns; and the next line of this program is the adapter's end.
+  CHECK_EQ(guest.disconnect(), ok);
+  struct ends {
+    static vtr::task<void> both(lanes_fixture<2>& guest, lane_state& before, lane_state& after) {
+      (void)co_await guest.nic->stop();
+      before = guest.lane(1).state();
+      guest.nic.reset();
+      after = guest.lane(1).state();
+    }
+  };
+  lane_state before = lane_state::none, after = lane_state::none;
+  vtr::start_detached(ends::both(guest, before, after));
+  guest.pass(time::seconds(2));
+  REQUIRE(!guest.nic.has_value());
+  CHECK(before == lane_state::detached);
+  CHECK(after == lane_state::returned);
+  CHECK(guest.all_idle());
+  CHECK_EQ(guest.lane(1).stats().send_failed, 1u);
+  guest.left_out = 1; // the lane's records
+  CHECK_EQ(guest.memory.out, 1);
+}
+
+TEST_CASE("end: destroyed while the host keeps a lane's memory, it leaves the frames to the host") {
+  lanes_fixture<2> guest;
+  run_it(guest);
+  guest.port.hold_sends = true;
+  CHECK_EQ(guest.send(1), std::string("sent"));
+  guest.port.further(1).mute = {channel_message_type::gpadl_teardown};
+  CHECK_EQ(guest.stop(), ok);
+  CHECK(guest.lane(1).state() == lane_state::detached);
+  guest.nic.reset();
+  CHECK(guest.all_idle());
+  guest.settle();
+  CHECK_EQ(guest.lane(1).stats().send_failed, 0u);
+  guest.back = {};
+  guest.port.further(1).mute.clear();
+  CHECK_EQ(guest.disconnect(), ok);
+  guest.left_out = 1; // the frame, which nobody may touch
+  CHECK_EQ(guest.memory.out, 1);
+}
+
+TEST_CASE("end: a lane destroyed before its core has given its frames back panics") {
+  const auto [panicked, sentence] = vtr::testing::panics_with([] {
+    lanes_fixture<2> guest;
+    (void)guest.start_all();
+    guest.pass(time::milliseconds(1));
+    guest.port.hold_sends = true;
+    (void)guest.send(1);
+    std::string stopped;
+    guest.begin_stop(stopped);
+    for (int i = 0; i < 2000 && guest.lane(1).state() != lane_state::detached; ++i)
+      guest.pass(time::milliseconds(1));
+    guest.cores[0].still = true;
+    guest.pass(time::seconds(2));
+    if (guest.lane(1).state() == lane_state::returned)
+      guest.nic.reset();
+  });
+  CHECK(panicked);
+  CHECK(sentence.contains("state() == lane_state::none"));
+}
+
+TEST_CASE("end: destroyed while a core has its lane, it panics") {
+  for (const bool ending : {false, true}) {
+    const auto [panicked, sentence] = vtr::testing::panics_with([ending] {
+      lanes_fixture<2> guest;
+      (void)guest.start_all();
+      guest.pass(time::milliseconds(1));
+      guest.cores[0].still = true;
+      std::string stopped;
+      if (ending) {
+        guest.begin_stop(stopped);
+        guest.pass(time::milliseconds(10));
+      }
+      guest.nic.reset();
+    });
+    CHECK(panicked);
+    CHECK(sentence.contains("lane_state::ending"));
+  }
 }
 
 TEST_CASE("end: destroyed while no core has looked at a lane, it leaves the rest to the bus") {

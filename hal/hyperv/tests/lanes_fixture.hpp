@@ -39,6 +39,10 @@ struct lanes_fixture : bus_fixture<24, 40> {
     lanes_fixture* world;
     bool poll() noexcept { return world->turn_cores(); }
   };
+  struct adapter_type { // which a test may destroy while the loop runs
+    lanes_fixture* world;
+    bool poll() noexcept { return world->nic && world->nic->poll(); }
+  };
   struct grant {
     const std::byte* at;
     std::size_t bytes;
@@ -51,6 +55,7 @@ struct lanes_fixture : bus_fixture<24, 40> {
   std::array<hv::netvsc_further, Further> further =
       made(std::make_index_sequence<Further>()); // not moved, so made in place
   std::optional<hv::netvsc_lanes> nic;
+  adapter_type adapter{this};
   others_type others{this};
   hv::netvsc_memory back;    // what the last stop() returned
   std::vector<grant> grants; // the lanes' own memory, in the order it was asked for
@@ -79,8 +84,9 @@ struct lanes_fixture : bus_fixture<24, 40> {
     back = {};
     if (bus->connected())
       CHECK_EQ(disconnect(), std::string("ok"));
-    CHECK_EQ(memory.out, 0);
+    CHECK_EQ(memory.out, left_out);
   }
+  int left_out = 0; // leases that a test expects to be gone, or to go with the lanes
 
   hv::netvsc_further& lane(std::uint32_t core) { return further[core - 1]; }
   void join(std::uint32_t core) {
@@ -93,7 +99,7 @@ struct lanes_fixture : bus_fixture<24, 40> {
   }
 
   void run_all(vtr::task<void> work) {
-    vtr::exec::run(ex, std::move(work), loop, *bus, interrupts, *nic, others);
+    vtr::exec::run(ex, std::move(work), loop, *bus, interrupts, adapter, others);
   }
   void pass(vtr::time::duration span) { run_all(sleeping(ex, span)); }
   // Until what the first core left to the others is done, or 20 s are over.

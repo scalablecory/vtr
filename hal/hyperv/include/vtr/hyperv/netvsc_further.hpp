@@ -50,8 +50,8 @@ struct lane_core {
   core_ring ring;
 };
 
-// Made and destroyed on the first core, before and after the adapter; its core has left by then.
-// Not moved.
+// Made and destroyed on the first core, before and after the adapter. Its core has left by then,
+// and polled it until idle(): the destructor panics otherwise. Not moved.
 class netvsc_further : public netvsc_lane<netvsc_further> {
 public:
   // `first` wakes the first core, whose executor is `executor`.
