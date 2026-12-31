@@ -436,12 +436,13 @@ delays a lone answer isn't one.
         were promised by `io::more` and never redeemed; `sim::stream` does. rio's stream
         has no contract suite for the levels: it isn't a `byte_stream`.
 - [ ] The parts in the order that the counts give (0293's "Steps").
-- [ ] Who writes a response gets a room to fill, awaited, in any order, and each layer
-      below takes the pieces (the owner, 2026-12-31, on System.IO.Pipelines and after):
-      decision 0294, proposed, nothing built. A fresh reader takes the record first. Its
-      steps, after 0293's step 3: a baseline of cycles for one answer; TCP's send ring on
-      demand; TLS takes pieces; HTTP/2 hands its chunks on; the record in TCP's ring; the
-      room; HTTP/3. The marks are written into the record after the baseline.
+- [ ] Who writes a response gets a room, awaited, and writes slices of it in any order;
+      each layer below takes the pieces (the owner, 2026-12-31, on System.IO.Pipelines and
+      after): decision 0294, proposed, nothing built. A fresh reader takes the record
+      first. Its steps, after 0293's step 3: a baseline of cycles for one answer; TCP's
+      send ring on demand; TLS takes pieces; HTTP/2 hands its bytes on as pieces; the
+      record in TCP's ring; the room and its slices; HTTP/3. The marks are written into
+      the record after the baseline.
 
 ## The installs on the Linux computer (PostgreSQL, memcached, Rust, MsQuic)
 

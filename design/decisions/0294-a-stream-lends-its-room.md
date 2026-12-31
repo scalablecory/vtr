@@ -1,9 +1,9 @@
-# 0294: Who writes gets a room to fill, and each layer below takes the pieces
+# 0294: Who writes gets a room, writes slices of it in any order, and each layer takes pieces
 
 - Status: proposed
 - Date: 2026-12-31
 - Phase: 16
-- Governs: `libraries/io/async-io/`, `libraries/io/simulation/`,
+- Governs: `libraries/core/buffer/`, `libraries/io/async-io/`, `libraries/io/simulation/`,
   `libraries/security/tls/`, `libraries/security/tls-stream/`, `libraries/net/tcp/`,
   `libraries/net/netstack/`, `libraries/net/network/`, `libraries/net/http/`,
   `libraries/net/http2/`, `libraries/net/http3/`, `libraries/net/quic/`,
@@ -35,6 +35,9 @@ The owner, 2026-12-31, in this order:
 6. "A middle buffer may be needed"
 7. "The lower layer could lend a buffer and let the caller write chunks of it out of
    order. That enables concurrent buffer filling."
+8. "The strat I imagined was: `buf=send_room(); write(buf.slice(...), more);
+   write(buf.slice(...), flush); buf.consume(...);` The slices can be filled independently.
+   The first write can be later in the buffer, it will go out first."
 
 ### Where the bytes of a body are copied today [R]
 
@@ -110,12 +113,11 @@ output. The least of 4,000 runs, the third of three series, in cycles:
 | GCM, 1,417 bytes | 3,706 | 3,706 | 3,638 |
 | GCM, 16,383 bytes | 37,570 | 37,196 | 37,026 |
 | GCM, 8 pieces of 209 | **4,386** | **5,814** | 4,250 |
-| ChaCha20-Poly1305, 16,383 bytes | 126,582 | 125,392 | 125,970 |
 | ChaCha20-Poly1305, 8 pieces of 209 | 13,838 | 14,654 | 13,736 |
 
-**A copy straight into the record's place costs up to 4 %, and sealing apart gives back 1
-% at best.** With small pieces it costs a third more, as each seam breaks the wide loop.
-So the pass that would need no copy is possible, and not worth a change of `crypto`.
+**A copy straight into the record's place costs up to 4 %; sealing apart gives back 1 % at
+best,** and costs a third more with small pieces, as each seam breaks the wide loop. So
+the pass without a copy is possible, and not worth a change of `crypto`.
 
 ### What others do
 
@@ -126,8 +128,7 @@ So the pass that would need no copy is possible, and not worth a change of `cryp
 | [Kestrel's HTTP/1.1](https://github.com/dotnet/aspnetcore/blob/main/src/Servers/Kestrel/Core/src/Internal/Http/Http1OutputProducer.cs) | one answer at a time, so once it has begun a handler does get the connection's own memory |
 | [nghttp2](https://nghttp2.org/documentation/types.html) | the library calls the program with a buffer and a length. For bytes that exist already there is a second way (`NO_COPY`) |
 | [MsQuic](https://github.com/microsoft/msquic/blob/main/docs/Streams.md) | copies by default; without that it keeps the program's buffers until the acknowledgment |
-
-Not checked: hyper's and Netty's HTTP/2 output, and when Windows gives a sent buffer back.
+| hyper, Netty | not checked |
 
 ## Alternatives
 
@@ -140,86 +141,113 @@ Not checked: hyper's and Netty's HTTP/2 output, and when Windows gives a sent bu
 | Plain bytes in TCP's memory while user code runs, the ring's end, a wait for room there | | a rule for each | the same, and a room that may be gone between wake-up and resumption | don't arise |
 
 - **A** is the owner's first two sentences, and a part of D (item 6).
-- **B** was this record's first choice. Its form made most mistakes impossible, but it
-  reads badly. **C** is the fifth sentence taken at the connection. It reads as it should,
-  and buys that with checks at run time.
-- **D is C's shape at the place where the sixth and seventh sentences put it.** It has as
-  many copies as B and C: who fills a room in the ring copies into it from the response's
-  buffer, and in D the layer below makes that copy, by itself, inside one call. The caller
-  needs no rule for it.
+- **B** makes most mistakes impossible, but reads badly. **C** is the fifth sentence taken
+  at the connection: it reads well, and buys that with checks at run time.
+- **D is C's shape where the sixth and seventh sentences put it,** with as many copies as
+  B and C: the layer below makes the last one by itself, inside one call. The buffer is
+  the response's own: in one for the connection the slowest stream would hold the memory
+  of all.
 
-**A place reserved in one buffer, weighed again** (Claude's reading of the seventh):
+**What sets the order in D.** First it was the taking of a room. By the owner's eighth
+sentence it is the write, and that is chosen:
 
-| | One buffer for the whole connection | **A buffer for each place, the response's own** |
+| | A room is a place in the body, `commit` fills it | **A slice gets its place when it is written** |
 |---|---|---|
-| Several HTTP/2 streams | works, if chunks are taken as they are committed; but the slowest holds the memory of all, and a chunk given back in part leaves a hole | the same order, and a stream holds only its own |
-| One body, its parts read at once | works | works. This case gains most: today its parts are read one after the other |
-| Many small places | less memory | those that follow each other share a buffer (item 2) |
+| A head made after what it heads | a room of its own for it, taken first | **two slices, written in the other order** |
+| A part of unknown size, with others behind it | not solved | **no question: it is written when it is ready** |
+| A room dropped, or a part of it unused | a hole in the body: the response fails | **no hole can be** |
+| Who takes more rooms than there are, and fills none | waits for itself | **can't wait for itself** (item 5) |
+| Parts of a file that arrive in any order | **the response sorts them** | the program does: 5 lines, below |
+| A write forgotten | **the response fails** | the body is shorter. Only a declared length finds it |
+| HTTP/2's frame header | **in front of the bytes, one piece** | a piece of its own, from the connection's memory |
+
+The first shape does the last three better, and none is a reason to have both.
 
 ## Decision
 
-- **1. Who writes gets a room.** `co_await out.send_room(least)` gives a place in the
-  response, in a buffer of its own; it is filled, and committed without an await. It is
-  the same in HTTP/1.1, HTTP/2 and HTTP/3.
+- **1. Who writes gets a room, and writes slices of it.** The same in HTTP/1.1, HTTP/2 and
+  HTTP/3, compiled as the owner wrote it but for `co_await`, `out.` and `io::`:
 
 ```cpp
-// A line whose longest size is known.
-auto room = co_await out.send_room(32);
-if (!room)
-  co_return;                                       // no memory
-const int n = std::snprintf(reinterpret_cast<char*>(room.bytes().data()), 32, "tick %d\n", 7);
-room.commit(static_cast<std::size_t>(n), io::flush);
+auto buf = co_await out.send_room();   // a buffer; send_room(32): a room for 32 at least
+if (!buf)
+  co_return;                           // no memory, or the response has ended
+fill(buf.slice(6, 6), "first ");
+fill(buf.slice(0, 6), "second");
+out.write(buf.slice(6, 6), io::more);
+out.write(buf.slice(0, 6), io::flush); // the peer reads "first second"
+buf.consume(12);
 
 // JSON, a template: text of any length, over as many buffers as it takes.
 json::basic_writer<response::sink> w(out.text());
 
-// A file, whose parts are read at once and arrive in any order.
-vtr::task<void> part(response::room room, disk& from, std::size_t at) {
-  auto got = co_await from.read(at, room.lease()); // the read owns the buffer meanwhile
-  room.commit(std::move(got.buffer));
+// A file: three slices of one buffer, read at once. Each part ends in done(i, its slice).
+const auto got = co_await from.read(at, into.lease()); // the read owns that slice meanwhile
+to.done(i, into.first(got.buffer.size()));
+void in_order::done(std::size_t i, response::piece p) {
+  there[i] = std::move(p);
+  for (; next < 3 && there[next]; ++next)
+    out.write(*there[next]);
 }
 ```
 
-- **2. Places.** A room for at least `least` bytes goes on behind what the last buffer
-  holds, when that is committed and has room; else it is a new buffer. Without a number it
-  is a whole buffer, and only such a room can be given to a read (`lease()`). A buffer
-  keeps free in front what a frame needs (9 bytes for HTTP/2, 18 for a chunk's size in
-  HTTP/1.1).
-- **3. Order.** Within a response the bytes go **in the order in which the rooms were
-  taken**, whatever the order of the commits: a body has an order. What is behind a room
-  that isn't committed waits, in that response alone. Between streams, chunks go as they
-  are committed, by RFC 9218's priority: frames of different streams have no order.
-- **4. `commit(n, mode)`** never waits. `more` is the default, as for a response's
-  `write`. `write` and `flush` count once all in front is committed too. HTTP/2 debits its
-  windows when it makes the frame, not at the commit.
-- **5. What can go wrong with a room:**
+- **2. `write(slice, mode)` never waits, and isn't awaited.** The slice takes its place in
+  the body **at the call**, as 0119 item 2 has it for `io::stream`. So one task fills the
+  second slice while the first is on its way, and calls without an await between them stay
+  together, whoever else writes to the response. It is false when the response has ended.
+  `more` is the default, as for a response's other writes. Slices that touch become one
+  piece. `co_await out.flush()` still waits until the layer below has all.
+- **3. `consume(n)` means "I won't touch the first n any more".** The next slice counts
+  from behind them. It doesn't mean that the memory is free: that is known only to who
+  sends, so it is counted (item 4). Nobody has to call it: without it, slices go on
+  counting from the room's front. What lies behind the furthest slice goes to the next
+  small `send_room`, while something is on its way.
+- **4. Who holds the bytes: a count in the buffer.** `vtr::share()` puts one into a
+  lease's own headroom, and `local_slice` counts (`buffer/shared.hpp`, used by nothing but
+  examples yet). The room, each slice, each entry of the response's list and each write
+  below hold one; the last gives the buffer back. For TLS that is when the record is
+  sealed, on a system's socket when the write is complete, and for a slice lent to our TCP
+  the acknowledgment. **New are** the room, which may still write where the slices of
+  `share()` may not; `lease()`, a lease of one slice; the list; and the wait. `vtr::lease`
+  doesn't change. It may also answer 0119 item 4, which left parts to receive into open.
+- **5. `send_room` waits only for what is on its way:** while 16 KiB or more of this
+  response are written and not sent. **Rooms in hand don't count.** So a writer can't wait
+  for itself, nor for another writer; who hoards rooms gets "no memory" from the pool, at
+  once (0124). Two writers of one response each go on as if alone, and share the wait.
 
-| | What happens |
+| What a program does | What happens |
 |---|---|
-| Held over an await | nothing: the memory is the response's own, and an operation that writes into it owns it (`lease()`), also when the stream ends meanwhile |
-| Given back in part, or `commit(0)` | the rest isn't sent, and leaves no hole |
-| Dropped without a commit, by an exception too | a hole in the body, so **that response fails**, as `abort()` does: the peer never takes a cut body for a whole one. Other streams go on |
-| Committed twice, or more than the room | panics, in release too |
-| `finish()` with a room still out | the response fails, as when it is dropped |
-| The stream was reset, or the client left | the commit does nothing, and the buffer goes back. Who waits for a room is woken, and told that the response has ended |
-| Memory is refused | the room is empty and says `no_buffer_space`, at once (0124) |
-| It would outlive the response | as with `out` itself: a room is kept no longer. A count, asserted when the response ends |
+| Holds a room or a slice over an await | nothing: the memory is counted, also when the stream ends meanwhile |
+| Consumes, or lets go of the room, before the bytes are sent | nothing: that is the ordinary way |
+| Writes a slice twice, or two that overlap | the bytes go twice |
+| Never writes a slice, or drops the room, by an exception too | those bytes aren't sent. An exception that leaves the handler fails the response, as today; **a write that was forgotten makes a shorter body**, which only a declared length finds (`finish()` resets the stream then) |
+| Fills a slice again after its write | **the peer may get either text, and nothing stops it in release.** It harms that body alone: TLS seals its own copy. A debug build sums a slice at its write and compares when it is sent. `consume` right after the write takes the bytes out of reach of `slice` |
+| Slices or consumes past the end | panics, in release too |
+| Writes after a reset, or after the client left | false; the list lets go of its slices at once, a write or a read under way when it ends. Who waits is woken, and told |
+| Keeps a room longer than the response | not allowed, as with `out` itself: a count, asserted when the response ends. A slice may be kept |
 
 - **6. The packets' numbers.** Each stream answers `next_packets()`: `first` bytes fill
   the packet that is begun, `each` more fill one further. TLS takes off 22 for its record,
-  HTTP/2 9 for a frame; where no more than that is left, `first` is counted to the end of
-  the next packet. `room.fill()` gives them to the writer. They are a hint: the segment
-  size falls, others fill the packet. 0, 0 is "not known", as over a system's socket.
+  HTTP/2 9 for a frame; where no more is left, `first` goes to the end of the next packet.
+  **`buf.fill()` gives them to the writer, less what this response has written and not
+  sent,** so it is right again after each slice. They are a hint: the segment size falls,
+  others fill the packet. 0, 0 is "not known", as over a system's socket.
 - **7. Each layer below takes pieces,** by `write_gather`, which our TCP, io_uring, IOCP
   and the simulated stream have already. TLS gets it: it takes the pieces' bytes into one
   record and is done with them, so it needs no coroutine and no time-out unless its queue
   is full.
-- **8. HTTP/2 hands on the committed chunks themselves,** each with its frame's header
-  written into the room in front of it (for a chunk that was sent in part, over bytes that
-  have gone). Its own output buffer then has heads and control frames only. **It holds the
-  chunks' buffers until the write is complete,** also when the stream is reset meanwhile.
-  A header block that was cut is finished before any DATA. A write has 8 pieces at most;
-  when there are more, `more`.
+- **8. HTTP/2 hands on the written slices themselves,** a stream's in the order of its
+  writes, the streams by RFC 9218's priority. A frame takes as many slices of its stream
+  as there are; its header is a piece of its own, in the connection's memory, with the
+  heads and control frames. The windows are debited when the frame is made. **It holds the
+  slices until the write is complete,** also when the stream is reset meanwhile. A header
+  block that was cut is finished before any DATA. TLS takes any number of pieces, since it
+  is done with them inside the call; a gather table has 8, and further ones go with
+  `more`. HTTP/1.1's chunk size and line end are pieces in the same way.
+  - **Somebody has to send what nobody awaits.** In HTTP/2 and HTTP/3 the connection does.
+    In HTTP/1.1 the handler's own `write` sends today, so a response that uses rooms gets
+    a send pass: a frame that the write begins (inline, for `flush`), one at a time, gone
+    with the last entry, and awaited by `finish()` and the connection's end.
 - **9. TLS makes the record in TCP's ring** when its own queue is empty and the record
   fits in one piece before the ring's end; else in its queue, as today. This is a matter
   between the two, inside one call: TCP says where, TLS copies, seals and commits.
@@ -235,8 +263,9 @@ vtr::task<void> part(response::room room, disk& from, std::size_t at) {
   without one, and must take the configured size: `copies_owned` (`tcp.hpp:683`), a
   writer's `await_ready` (`stack_streams.cpp:287`: it would wait with no wake), and
   `stays()` of 0293's step 3.
-- **11. Bytes that exist already keep the borrowed write:** under TLS as a piece, without
-  TLS lent to TCP when longer than a segment.
+- **11. Bytes that exist already keep the borrowed write,** which is awaited: under TLS as
+  a piece, without TLS lent to TCP when longer than a segment. So is a long slice, by its
+  `lease()`.
 
 ### Where a middle buffer is needed
 
@@ -245,42 +274,38 @@ is each layer's choice. Nobody has to ask for one kind or the other.
 
 | Case | Needed? | Whose | Lives | Costs |
 |---|---|---|---|---|
-| A response's places: each HTTP/2 stream, parts read at once, a room held over an await | **yes**: only there does waiting harm nobody | the response's, from its pool | from the room to the end of the write that sent it | the program's own write, and one copy into the record |
+| A response's rooms: each HTTP/2 stream, parts read at once, a slice held over an await | **yes**: only there does waiting harm nobody | the response's, from its pool | from the room to the end of the last write below that has a slice of it | the program's own write, and one copy into the record |
 | The end of TCP's ring | yes, for that record | TLS's queue | until TCP has taken it | one copy more, for one record in 16 KiB |
 | A longest record (16,406 bytes sealed) against a ring of 16 KiB | yes: it never fits | TLS's queue | the same | one copy more for big answers |
 | TLS over a system's socket | yes: the kernel wants sealed bytes | TLS's queue | until the kernel has them | none: the record is made there |
 | A KeyUpdate or an alert that waits | yes, with what follows it | TLS's queue | until it is empty | one copy more, rarely |
-| QUIC's stream ring | yes: plain bytes are needed for a lost packet | the stream's ring | until the acknowledgment | one copy. Keeping the chunks' buffers instead would save it [?] |
+| QUIC's stream ring | yes: plain bytes are needed for a lost packet | the stream's ring | until the acknowledgment | one copy. Keeping the slices instead would save it [?] |
 | Small writes with `more` on TLS | yes | TLS's plain buffer | until the record | one copy |
 
-**No quiet connection holds one:** places go back with their last byte, TLS's queue and
-plain buffer come from a warm pool while they hold something (step 2), TCP's ring too
-(step 1).
+**No quiet connection holds one:** a buffer goes back with its last slice, and the rest
+that was kept for a next small room when all is sent; TLS's queue and plain buffer come
+from a warm pool while they hold something (step 2), TCP's ring too (step 1).
 
 ### Who waits
 
 | Who | For what | Can it always come? |
 |---|---|---|
-| `send_room`, all places taken | that the first is sent: after its commit, by the peer's acknowledgment or window | not when who waits holds the first itself: it took more rooms than there are places, and filled none. Only the time-out of a stalled response ends that, so the guide says "fill before you take more" |
-| The second in line | its turn. **The place is given at the wake-up, and the memory taken then,** so nothing can be gone when it resumes; a refusal is its answer | as above |
-| HTTP/2's sender, nothing committed | a commit | yes, or the response's end |
+| `send_room`, 16 KiB written and not sent | that some of it is sent | **yes:** all of it is written, so it needs no act of any writer, only the peer's acknowledgment or window. The time-out of a stalled response bounds that |
+| The second in line | the same; each is woken in turn while less than 16 KiB wait, and takes its memory then | yes: what the first writes is on its way too |
+| HTTP/2's sender, nothing written | a write | yes, or the response's end |
 | `write_gather` on TLS, its queue full | the transport takes some | yes: the queue isn't empty, so a write is under way. The time-out of a write bounds it |
-| Who asks for memory | nothing: refused at once | |
 
-All of them end with the stop token, and with the connection.
+All of them end with the stop token, and with the connection. Nobody waits for memory.
 
 ### The layer that must keep the bytes owns them
 
 - **12. TCP** keeps the sealed bytes in its ring, sends a lost segment again from there,
-  and uses the memory anew after the acknowledgment. That is so today; new is that the
-  bytes get there without a detour. **Nobody above owes them anything**, where 0119's
-  borrowed write asks that they stay until then. **A slow peer is back-pressure by
-  itself:** the ring stays full, then TLS's queue, then the response's places, and
-  `send_room` waits.
-- **13. QUIC: the sentence holds, for other bytes.** A lost frame goes in a new packet
-  with a new number, sealed anew, so what is kept is the **plain** bytes. A pass copies
-  them into the datagram and seals there; that copy is no waste, for the plain bytes must
-  survive.
+  as today, and uses the memory anew after the acknowledgment. **Nobody above owes them
+  anything.** **A slow peer is back-pressure by itself:** the ring stays full, then TLS's
+  queue, then the response's list, and `send_room` waits.
+- **13. QUIC: the sentence holds, for other bytes.** A lost frame goes in a new packet,
+  sealed anew, so what is kept is the **plain** bytes. A pass copies them into the
+  datagram and seals there; that copy is no waste, for the plain bytes must survive.
 - **14. A system's socket: it doesn't hold.** The kernel keeps its own copy. With
   zero-copy sending it gives ours back by a later notice, and that pays [over about 10
   KB](https://docs.kernel.org/networking/msg_zerocopy.html). Over RIO, TLS's queue would
@@ -295,7 +320,7 @@ All of them end with the stop token, and with the connection.
 |---|---|---|---|---|---|
 | Today | 5 | 4 | 6 | 5 | 3, 4 |
 | 2: TLS takes pieces | 4 | 4 | 5 | 5 | 2, 3 |
-| 3: HTTP/2 hands its chunks on | 4 | 3 | 4 | 5 | 2, 2 |
+| 3: HTTP/2 hands its bytes on as pieces | 4 | 3 | 4 | 5 | 2, 2 |
 | 4: the record in TCP's ring | 3 | 3 | **3** | 5 | 2, 2 |
 | 6: HTTP/3 the same; the datagram made in the frame | 3 | 3 | 3 | 3 | 2, 2 |
 
@@ -308,9 +333,9 @@ Each is merged alone, after 0293's step 3, and measured against the one before i
 | 0. The baseline: one answer of 200 bytes, 8 streams with small writes, and 200 KiB, through a `net::machine` | a benchmark in `libraries/net/web-server/`; `insn.py --by-function`; frames, records and segments are in `web_server_units_test` | it gives the share of copies, coroutines and timers, and how far runs differ. **Then the marks of steps 2 to 4 are set** |
 | 1. TCP's send ring on demand | `tcp`, `netstack` | memory of 10,000 quiet connections; a small answer's cycles not worse; the three places and the refusal, each a test |
 | 2. TLS takes pieces, seals from them into its queue, and has its buffers only while they hold something | `tls`, `tls-stream`, `web-host` | its mark, on 1, 128 and 8,192 connections, on Linux too. Its block stays 64 KiB unless the receive buffers (33,029 bytes) shrink by 261 |
-| 3. HTTP/2 hands its chunks on | `http2` | its mark, for 8 streams; P50 of one connection at a low rate not worse; a stream reset during a write |
+| 3. HTTP/2 hands its bytes on as pieces | `http2` | its mark, for 8 streams; P50 of one connection at a low rate not worse; a stream reset during a write |
 | 4. The record in TCP's ring | `tcp`, `netstack` (`tcp6_stream` too), `network` (`counted_stream` passes it on), `tls-stream` | its mark. **A `static_assert` in each composition, and a count of records made in the ring**, without which a miss means nothing. `footprint.py diff` +0 for an image without TLS |
-| 5. The room, for whoever writes a response. It needs none of the others | `http`, `http2`, `http3` | users in the tree: JSON rows as a stream, and a file whose parts are read at once; a small answer's cycles not worse |
+| 5. The room and its slices. It needs none of the others | `buffer`, `http`, `http2`, `http3` | users in the tree: JSON rows as a stream, and a file whose parts are read at once; a small answer's cycles not worse; HTTP/1.1's send pass counted, in cycles and bytes |
 | 6. HTTP/3 and the UDP frame | `http3`, `quic`, `netstack`'s UDP | datagrams the same, cycles fewer |
 
 **The mark** is written into this record after step 0 and before the step's code: the
@@ -320,10 +345,9 @@ has to reach it. **A miss refuses that step alone:** 3 and 4 each stand without 
 and 5 without both.
 
 Tests: a record at every offset of the ring; a KeyUpdate due at a record, and one answered
-before it; a failed seal; commits in every order of four rooms; a room dropped, and one
-thrown past; a client that leaves with rooms out and a read under way; more waiters than
-places; refused memory at each place; item 6's numbers for each length of what is held;
-and that a quiet connection holds nothing.
+before it; a failed seal; each row of item 5's table; a client that leaves with a read, a
+write and a waiter under way; several waiters; refused memory at each place; item 6's
+numbers for each length of what is held; a quiet connection that holds nothing.
 
 ## What is not known
 
@@ -331,22 +355,26 @@ and that a quiet connection holds nothing.
 |---|---|
 | What share of a whole small answer are the copies, coroutines and timers? | step 0 |
 | How much of the gain do warm buffers bring alone? | steps 1 and 2 |
-| How many places may a response have? Each is 4 KiB while it is out | step 5, a file: 1, 4 and 8 |
-| A part of unknown size that is longer than its room, with rooms behind it | a user who needs it; until then such text goes in order, by the sink |
+| How much of a response may be on its way? 16 KiB is a guess | step 5, a file: 8, 16 and 64 KiB |
+| Where the list lies, and what it takes for many small slices | step 5; the model's grows without a bound, up to refused memory |
 | Would big answers do better in a ring of 32 KiB, or in shorter records? | step 4: 200 KiB, with a delay to the peer |
-| Can QUIC keep the chunks' buffers until the acknowledgment, in place of its ring? | step 6 |
-| When does Windows give back what RIO sent: when taken, or acknowledged? | a send to a peer that acknowledges late |
+| Can QUIC keep the slices until the acknowledgment, in place of its ring? | step 6 |
+| When does Windows give back what RIO sent? | a send to a peer that acknowledges late |
 
 ## Evidence
 
 The programs of 2026-12-31 aren't kept in the tree. The cycles were taken at a load
-average of 7 to 14, so small differences mean nothing. The shape of items 1 to 9 was
+average of 4 to 16, so small differences mean nothing. The shape of items 1 to 9 was
 compiled and run with GCC 14 and Clang 20, also under the address sanitizer, with
-stand-ins for TCP, TLS, HTTP/2's core and the disk, and the tree's own leases, tasks and
-JSON writer: 300 rounds of 8 streams over one connection, six of them files whose parts
-arrive in random order, with KeyUpdate answers in between. Each body arrived whole, each
-record in its order, and at the end no buffer was held. **Not run yet:** a stream that is
-reset with rooms out, a read under way and somebody waiting (item 5), and the machine code
-of an awaited room against a callback. The awaiter isn't a coroutine, so it makes no frame
-of its own; what it costs isn't known. The other projects were read that day at the links
-above.
+stand-ins for TCP, TLS, HTTP/2's core and the disk, and the tree's own `share()`, slices,
+leases, tasks and JSON writer: 120 rounds of 10 streams over one connection (the owner's
+sketch, a line, JSON, lengths made after their texts, and six files whose parts arrive in
+random order), with slow peers, KeyUpdates and resets. `send_room` waited 1,571 times.
+Each body arrived whole, or cut where it was reset, and at the end no buffer was held.
+Item 5's table ran too, and a reset with a read, a write and a waiter under way. **Not
+modelled:** HTTP/1.1's send pass, the debug sum, the count at the response's end.
+
+100 bytes through room, frame and record into TCP's ring, without a cipher, took at best
+102 cycles by a plain function, a callback and an awaited room alike, in the first shape.
+Written as 1, 2, 4 and 10 slices that don't touch: 136, 170, 238 and 510 (Clang 102, 136,
+238, 476), so about 40 for each slice. The other projects were read at the links above.
