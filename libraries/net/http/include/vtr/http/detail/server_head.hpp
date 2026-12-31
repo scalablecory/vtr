@@ -711,8 +711,11 @@ auto connection<Stream, Timers, Handler, Frames>::finish_reply(
     r.first = std::move(out); // else held: it leaves with the next response
   }
   r.refund = std::move(rs.forwarded_);
-  if (rs.more().holds()) [[unlikely]]
+  if (rs.more().holds()) [[unlikely]] {
     r.more = std::move(rs.more()); // its buffers go out around `first` (reply::next)
+    if (r.first.size() == 0)
+      r.first.reset(); // no piece: a write of nothing would leave the last io::more standing
+  }
   return r;
 }
 
