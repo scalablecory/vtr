@@ -544,7 +544,7 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   `hello_web_console_queue` (`tests/console_queue_test.cpp`, 5 cases): the UEFI console's
   queue holds the option's `console_records` from the page heap and gives them back, none
   for 0 or an option that is not valid, and the option's `valid()` takes 1 to the most a
-  `size_t` holds. `hello_web_delivery` (`tests/delivery_test.cpp`, 18 cases): the event
+  `size_t` holds. `hello_web_delivery` (`tests/delivery_test.cpp`, 23 cases): the event
   log's request ends over TLS, against a scripted TCP stream and TLS state: two pipelined
   responses sealed together end at their seal's TCP place, a response sealed apart at its
   own inside a write carrying both, one written by the pump before it was told, a write
@@ -555,19 +555,22 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   and a reused slot each by its own, none after a close (the connection's or its
   transport's) or for a response never sent; no memory for the record or for the
   connection's coroutine, each refused once; 1,000 connections' answers in one turn, four
-  looks for each; and the TLS reads' waits told once per run (the flights, a record's rest
+  looks for each; 200 answers of one connection, two looks for each; an answer that is not
+  written yet, for which nobody waits until it is, and which ends with its connection; and
+  the TLS reads' waits told once per run (the flights, a record's rest
   and its end); and a response its TCP stream holds unsent telling what its send waits on
   once, at its sending step (a closed window with its deadline, then acknowledgments with
   none), nothing on a reused slot whose stream cannot say, and no reader of the stream
   left once the watch follows a told transport. `hello_web_fetcher6_refused_0` to `_2`
   (`tests/fetcher6_refused.cpp`, compile-only): `web_host::fetcher_of_set` takes each
   pairing the hosts accept, and refuses `web::fetcher6` without `web::ipv6` and
-  `web::fetcher` with it. `hello_web_events_h2_twin` (`sim/events_h2_twin_test.cpp`, 8
+  `web::fetcher` with it. `hello_web_events_h2_twin` (`sim/events_h2_twin_test.cpp`, 11
   cases), the program built with `HELLO_EVENTS_H2`: port 80 announces
   `h2=":443"; ma=86400` by Alt-Svc, an error answer too, and the HTTPS port nothing, no
   ALTSVC frame over HTTP/2 either (decision 0108 item 17); the host's server bounds a
   request's receipt; a live-log stream over HTTP/2 logged when the connection's end stops
-  it, from the client's address; each request of two interleaved streams ends when the TLS
+  it, from the client's address, and as its client's reset arrives while the connection
+  stays; each request of two interleaved streams ends when the TLS
   record holding its response's last byte is sent (`/`'s, sealed with `/big`'s first
   frames, a round trip after the first segment); a response its client's stream window
   holds back tells "stream's window" once, with the reset's deadline, on its own request,

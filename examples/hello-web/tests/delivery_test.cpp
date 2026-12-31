@@ -430,6 +430,120 @@ TEST_CASE("hello-web delivery: each connection's answer costs four looks at it, 
   CHECK_EQ(looks, 4 * clients); // the hold, the answer, the turn's end, the acknowledgment
 }
 
+TEST_CASE("hello-web delivery: while only an answer that isn't written yet is left on a "
+          "connection, nobody waits for its changes; once written it is followed again") {
+  fixture line;
+  // HTTP/2: stream 1 is an event stream, stream 3 a page.
+  held_request* const events_of_1 = line.ends.hold(line.conn, 1);
+  held_request* const page_of_3 = line.ends.hold(line.conn, 3);
+  REQUIRE(events_of_1 != nullptr);
+  REQUIRE(page_of_3 != nullptr);
+  events_of_1->status = 201;
+  page_of_3->status = 203;
+  CHECK(!line.followed());
+  const auto writes = [&line](std::uint32_t stream) {
+    line.tls.write(100);
+    line.ends.written(line.conn, stream);
+    line.tls.seal(122);
+    line.tls.pump_written(122);
+  };
+  writes(3);
+  CHECK(line.followed());
+  line.send_to(1122);
+  line.acknowledge(1122);
+  CHECK(line.seen.acked == std::vector<std::uint16_t>{203});
+  CHECK(!line.followed());
+  // The event stream's bytes go on, and cost no look but the pump's own.
+  const unsigned looks = line.tls.tcp.looks;
+  for (std::uint32_t at = 1122; at < 2122; at += 100)
+    line.send_to(at);
+  CHECK_EQ(line.tls.tcp.looks, looks);
+  // Another page, then the event stream's own end: the coroutine that stood still goes on.
+  held_request* const page_of_5 = line.ends.hold(line.conn, 5);
+  REQUIRE(page_of_5 != nullptr);
+  page_of_5->status = 205;
+  line.tls.tcp.now = {.written = 1122, .sent = 1122, .acknowledged = 1122};
+  writes(5);
+  CHECK(line.followed());
+  line.send_to(1244);
+  line.acknowledge(1244);
+  CHECK(!line.followed());
+  writes(1);
+  CHECK(line.followed());
+  line.send_to(1366);
+  CHECK(line.seen.delivered == (std::vector<std::uint16_t>{203, 205, 201}));
+  line.acknowledge(1366);
+  CHECK(line.seen.acked == (std::vector<std::uint16_t>{203, 205, 201}));
+  CHECK(!line.followed());
+  CHECK_EQ(line.ends.held(), 0u);
+}
+
+TEST_CASE("hello-web delivery: an answer that isn't written yet ends with its connection, also "
+          "where nobody waits for the connection's changes any more") {
+  fixture f;
+  held_request* const events_of_1 = f.ends.hold(f.conn, 1);
+  held_request* const page_of_3 = f.ends.hold(f.conn, 3);
+  REQUIRE(events_of_1 != nullptr);
+  REQUIRE(page_of_3 != nullptr);
+  events_of_1->status = 201;
+  page_of_3->status = 203;
+  f.tls.write(100);
+  f.ends.written(f.conn, 3);
+  f.tls.seal(122);
+  f.tls.pump_written(122);
+  f.send_to(1122);
+  f.acknowledge(1122);
+  CHECK(!f.followed());
+  f.tls.tcp.over = true;
+  f.ends.closed(f.conn);
+  CHECK(f.seen.delivered == (std::vector<std::uint16_t>{203, 201}));
+  CHECK_EQ(f.ends.held(), 0u);
+}
+
+TEST_CASE("hello-web delivery: a TLS response that is told while TCP has taken a pump write that "
+          "has not returned ends at its own records' place") {
+  fixture f;
+  f.tls.write(100);
+  f.tls.seal(122);
+  f.tls.tcp.now.written = 1122; // TCP took them, and the pump's hook hasn't heard
+  f.answered(200);
+  f.ends.written(f.conn);
+  f.send_to(1121);
+  CHECK(f.seen.delivered.empty());
+  f.send_to(1122);
+  CHECK(f.seen.delivered == std::vector<std::uint16_t>{200});
+}
+
+TEST_CASE("hello-web delivery: a frame that ends one of many answers on a connection looks at no "
+          "answer behind the first that isn't sent") {
+  fixture f;
+  constexpr std::uint16_t answers = 200;
+  f.tls.tcp.now.held = true;
+  for (std::uint16_t i = 0; i < answers; ++i) {
+    f.tls.write(100);
+    f.answered(i);
+    f.ends.written(f.conn);
+    f.tls.seal(122);
+    f.tls.pump_written(122);
+  }
+  const std::size_t said = f.seen.sending.size();
+  const unsigned looks = f.tls.tcp.looks;
+  // They leave one by one, and are acknowledged one by one: in order, one look each.
+  for (std::uint32_t i = 0; i < answers; ++i) {
+    f.send_to(1000 + 122 * (i + 1));
+    REQUIRE(f.seen.delivered.size() == i + 1);
+    CHECK_EQ(f.seen.delivered.back(), i);
+  }
+  for (std::uint32_t i = 0; i < answers; ++i) {
+    f.acknowledge(1000 + 122 * (i + 1));
+    REQUIRE(f.seen.acked.size() == i + 1);
+    CHECK_EQ(f.seen.acked.back(), i);
+  }
+  CHECK_EQ(f.tls.tcp.looks - looks, 2u * answers);
+  CHECK_EQ(f.seen.sending.size(), said);
+  CHECK(!f.followed());
+}
+
 namespace {
 
 // A TCP stream that also says what its send waits on (net::tcp_stream::send_wait's shape).
@@ -515,6 +629,29 @@ TEST_CASE("hello-web delivery: a response its transport holds unsent tells what 
   plain.send_to(530);
   CHECK(seen.sending == (std::vector<std::uint16_t>{200, 201, 202}));
   CHECK_EQ(seen.waits.size(), 4u);
+  ends.closed(conn);
+}
+
+TEST_CASE("hello-web delivery: a told wait that ends as the rest of the response waits for the "
+          "turn's end alone is told to be over") {
+  fake_tcp_waits tcp{{.now = {.written = 160, .sent = 100}},
+                     {{.window = 0, .until = time::instant{5'000'000}}}};
+  events_with_waits seen;
+  web_host::deliveries<events_with_waits> ends{seen};
+  connection_watch conn;
+  conn.follow(tcp);
+  conn.responses_told();
+  held_request* const held = ends.hold(conn);
+  REQUIRE(held != nullptr);
+  held->status = 200;
+  ends.written(conn);
+  REQUIRE(seen.waits.size() == 1u);
+  CHECK(seen.waits[0].window_closed);
+  tcp.waits_now = fake_tcp_waits::wait{.window = 4096};
+  tcp.now.held = true;
+  tcp.stir(); // the peer opened its window
+  REQUIRE(seen.waits.size() == 2u);
+  CHECK(seen.waits[1].resumed);
   ends.closed(conn);
 }
 
