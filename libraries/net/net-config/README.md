@@ -399,8 +399,9 @@ which servers it asks, with one address object and with two, new servers, none, 
 end before a lookup's. All on the native stack in the simulator, under fixed seeds. The
 guide's programs run against their expected output, `fridge_first` with dnsmasq and a web
 server on a TAP device. `freestanding_link_probe` compiles and
-links every member on the no-OS presets. Mutations: `tests/mutations.json`. With real
-peers, by hand: `tests/README.md`.
+links every member on the no-OS presets. Mutations: `tests/mutations.json`, and for cores
+with lanes of their own `hal/hyperv-board/tests/mutations.json`. With real peers, by hand:
+`tests/README.md`.
 
 ## Benchmarks
 `net_config_bench`: `now()` of an address object that has its address, IPv4 and IPv6. Each
