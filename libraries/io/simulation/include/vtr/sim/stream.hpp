@@ -52,6 +52,9 @@ struct stream_config {
   // takes a part or waits until the other end reads. 0: no limit.
   std::uint32_t capacity = 0;
   cable* through = nullptr; // what both directions run through; null: nothing to pull out
+  // Bytes written with io::more stay at the writer's end until a write without it, an end or
+  // a full pipe lets them go, as io::more permits every stream. False: they go at once.
+  bool holds_more = false;
 };
 
 // The modes of the writes an end accepted whole so far, for tests to assert on. A write with
@@ -107,6 +110,10 @@ bool shutdown_stream(stream_end* e);
 void close_stream(io_backend* b, stream_end*& e) noexcept;
 // Closes as close_stream does, but the peer gets a reset instead of EOF.
 void abort_stream(io_backend* b, stream_end*& e) noexcept;
+// Closes a stream that is destroyed: panics when it broke the promise of an io::more.
+void drop_stream(io_backend* b, stream_end*& e) noexcept;
+// A write is made whose token asks it to stop: its caller need not keep the promise.
+void note_stop(stream_end* e) noexcept;
 stream_mode_counts stream_modes(const stream_end* e, bool peer) noexcept;
 } // namespace detail
 
@@ -118,6 +125,11 @@ stream_mode_counts stream_modes(const stream_end* e, bool peer) noexcept;
 // a closed peer throw connection_failure (connection_reset); an operation pending at
 // close() or started after it, and a write after the shutdown, throw state_conflict
 // (closed).
+// Bytes written with io::more promise a write without it, or an end (concepts.hpp). A stream
+// destroyed before that panics and says how many there were, and in a world where nothing can
+// happen any more they stand among what waits (world::who_waits). Nothing is owed after
+// close(), abort(), a write that was stopped, or the loss of the other end, nor by a stream
+// that goes because of an exception. A program that stops between two writes calls close().
 class stream {
 public:
   using read_ops = raising_ops<detail::stream_read_ops>;
@@ -132,33 +144,33 @@ public:
   stream(stream&& other) noexcept : b_(other.b_), e_(std::exchange(other.e_, nullptr)) {}
   stream& operator=(stream&& other) noexcept {
     if (this != &other) {
-      close();
+      detail::drop_stream(b_, e_);
       b_ = other.b_;
       e_ = std::exchange(other.e_, nullptr);
     }
     return *this;
   }
-  ~stream() { close(); }
+  ~stream() { detail::drop_stream(b_, e_); }
 
   io::slot_awaiter<read_ops> read(vtr::lease buffer, io::cancel_token token = {}) {
     return {*b_, std::move(buffer), e_, token};
   }
-  // The mode applies when the whole region is accepted: the stream does not buffer, so
-  // io::flush is io::write; io::end delivers EOF after the data.
+  // The mode applies when the whole region is accepted. io::flush and io::write do the same;
+  // io::more too, but with stream_config::holds_more. io::end delivers EOF after the data.
   io::slot_awaiter<write_ops> write(vtr::lease buffer, io::cancel_token token = {},
                                     io::write_mode mode = io::write) {
-    return {*b_, std::move(buffer), {e_, mode}, token};
+    return {*b_, std::move(buffer), to_write(mode, token), token};
   }
   // io::owned_write_stream: the whole region is sent (never partly) and the lease released.
   io::slot_awaiter<owned_write_ops> write_owned(vtr::lease buffer, io::cancel_token token = {},
                                                 io::write_mode mode = io::write) {
-    return {*b_, std::move(buffer), {e_, mode}, token};
+    return {*b_, std::move(buffer), to_write(mode, token), token};
   }
   // io::gather_write_stream: the table's unsent ranges, flattened and sent as one write
   // (partial writes as for write()).
   io::slot_awaiter<gather_write_ops> write_gather(vtr::lease buffer, io::cancel_token token = {},
                                                   io::write_mode mode = io::write) {
-    return {*b_, std::move(buffer), {e_, mode}, token};
+    return {*b_, std::move(buffer), to_write(mode, token), token};
   }
   // Sends EOF after the data written so far. Repeating it is a no-op.
   // Throws: state_conflict (closed) after close().
@@ -180,6 +192,13 @@ public:
   }
 
 private:
+  detail::stream_write_ops::params_type to_write(io::write_mode mode,
+                                                 const io::cancel_token& token) noexcept {
+    if (token.requested())
+      detail::note_stop(e_);
+    return {e_, mode};
+  }
+
   io_backend* b_ = nullptr;
   detail::stream_end* e_ = nullptr; // this end's state, owned by the backend; null once closed
 };

@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <exception>
+#include <utility>
+#include <vtr/core/panic.hpp>
 
 namespace vtr::sim {
 
@@ -95,8 +98,19 @@ struct stream_end final : endpoint {
   // the writes that wait for room.
   std::size_t in_pipe = 0;
   std::deque<waiting_write> writers;
+  // What io::more promised: the bytes written with it since the last write without it, the
+  // time of the first, and whether a write was asked to stop since, which ends the debt.
+  std::size_t promised = 0;
+  instant promised_since{};
+  bool stopped = false;
+  std::vector<std::byte> held; // with cfg.holds_more: those bytes, not yet sent (in in_pipe)
 
   void list_waits(std::string& out) const override {
+    if (promised != 0)
+      append_wait(out,
+                  "what " + std::to_string(promised) + " bytes written with io::more promise" +
+                      " on stream " + std::to_string(tag),
+                  promised_since);
     list_waiting(readers, *b, "read on stream " + std::to_string(tag), out);
     for (const waiting_write& w : writers)
       if (const auto* s = b->table().lookup(w.id))
@@ -105,6 +119,8 @@ struct stream_end final : endpoint {
 
   // Schedules the peer's EOF after everything already scheduled for it.
   void shut_write() {
+    release();
+    promised = 0;
     write_shut = true;
     end_writers(*this, io::error::closed);
     stream_end* p = peer;
@@ -124,10 +140,31 @@ struct stream_end final : endpoint {
       b->w().at(delivery_time(), std::move(arrival));
   }
 
-  // Sends `data`, in pieces as cfg.max_chunk says.
-  void put(std::span<const std::byte> data) {
+  // Takes the bytes of a write: sends them after what is held, or holds them too.
+  void put(std::span<const std::byte> data, io::write_mode mode) {
     if (cfg.capacity != 0)
       in_pipe += data.size();
+    const bool more_comes = mode.level() == io::more; // an end releases right after this
+    if (more_comes && !data.empty()) {
+      if (promised == 0)
+        promised_since = b->w().now();
+      promised += data.size();
+      stopped = false;
+    }
+    if (more_comes && cfg.holds_more) {
+      held.insert(held.end(), data.begin(), data.end());
+      return;
+    }
+    release();
+    send(data);
+  }
+  // Sends what is held.
+  void release() {
+    const std::vector<std::byte> now = std::exchange(held, {});
+    send(now);
+  }
+  // Sends `data`, in pieces as cfg.max_chunk says.
+  void send(std::span<const std::byte> data) {
     while (!data.empty()) {
       std::size_t chunk = data.size();
       if (cfg.max_chunk && chunk > cfg.max_chunk)
@@ -162,6 +199,8 @@ struct stream_end final : endpoint {
       shut_write(); // after the data: deliveries to the peer stay in order
       return;
     }
+    if (mode.level() != io::more)
+      promised = 0;
     switch (mode.level()) {
     case io::more:
       ++modes.more;
@@ -214,11 +253,13 @@ void serve_writers(stream_end& e) {
   while (!e.writers.empty() && e.in_pipe < e.cfg.capacity) {
     waiting_write& w = e.writers.front();
     const std::size_t n = std::min(e.cfg.capacity - e.in_pipe, w.data.size() - w.sent);
-    e.put(std::span<const std::byte>(w.data).subspan(w.sent, n));
+    e.put(std::span<const std::byte>(w.data).subspan(w.sent, n), w.mode);
     w.sent += n;
     const bool all = w.sent == w.data.size();
-    if (w.whole && !all)
+    if (w.whole && !all) {
+      e.release(); // the rest waits for the other end, which has to get these for that
       return;
+    }
     const io::write_mode mode = w.mode;
     e.b->w().trace("stream.write", e.tag, w.sent);
     e.b->complete_later(w.id, static_cast<std::int64_t>(w.sent));
@@ -226,6 +267,8 @@ void serve_writers(stream_end& e) {
     if (all)
       e.apply(mode);
   }
+  if (!e.writers.empty())
+    e.release();
 }
 
 // Ends every write that waits, with `why`.
@@ -352,12 +395,13 @@ io::result<bool> stream_write_ops::send(io_backend& b, table_type::slot& s, cons
       s.payload = {.object = self, .peer = {}, .since = b.w().now()};
       self->writers.push_back(
           {b.table().id_of(s), {data.begin(), data.end()}, room, p.mode, !allow_partial});
-      self->put(data.first(room));
+      self->put(data.first(room), p.mode);
+      self->release(); // room comes when the other end has read them
       return false;
     }
     n = std::min(n, room);
   }
-  self->put(data.first(n));
+  self->put(data.first(n), p.mode);
   s.result = static_cast<std::int64_t>(n);
   b.w().trace("stream.write", self->tag, n);
   if (n == data.size()) // a partial write ignores the mode
@@ -369,7 +413,27 @@ void stream_write_ops::cancel(io_backend& b, table_type::slot& s) {
   auto* e = static_cast<stream_end*>(s.payload.object);
   const io::op_id id = b.table().id_of(s);
   std::erase_if(e->writers, [&](const waiting_write& w) { return w.id.pack() == id.pack(); });
+  e->stopped = true;
   b.complete_later(id, encode(io::error::canceled));
+}
+
+void note_stop(stream_end* e) noexcept {
+  if (e != nullptr)
+    e->stopped = true;
+}
+
+void drop_stream(io_backend* b, stream_end*& e) noexcept {
+  if (e != nullptr && e->promised != 0 && !e->stopped && !(e->peer->closed && e->eof) &&
+      std::uncaught_exceptions() == 0) {
+    char text[256];
+    std::snprintf(text, sizeof text,
+                  "sim::stream: stream %llu was destroyed after %zu bytes written with io::more "
+                  "and no write without it: end with io::write, io::flush or io::end; who stops "
+                  "on purpose calls close()",
+                  static_cast<unsigned long long>(e->tag), e->promised);
+    vtr::panic(text);
+  }
+  close_stream(b, e);
 }
 
 bool shutdown_stream(stream_end* e) {
@@ -386,6 +450,7 @@ void abort_stream(io_backend* b, stream_end*& e) noexcept {
   // The reset follows what was already written. The EOF close() schedules comes after it
   // and is never seen: a reset end's reads fail once its data is read.
   stream_end* p = e->peer;
+  e->held.clear();
   e->deliver([p] {
     p->reset = true;
     serve_readers(*p);

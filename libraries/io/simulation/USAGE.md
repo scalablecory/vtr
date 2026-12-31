@@ -368,6 +368,12 @@ the story, TCP in words. The guides of
   beacon](../executor/USAGE.md#leave-something-running-and-stop-it-in-the-end) does. And a
   `sim::stream` takes all that you write, however little the other side reads, unless you
   give it a `capacity`.
+- **`stream 1 was destroyed after 8 bytes written with io::more`.** Your code said that
+  [more is coming](../async-io/USAGE.md#say-whether-more-is-coming), and nothing came. A
+  real connection may keep such bytes until something does. Write the last piece without
+  `io::more`. If the bytes wait while your program runs on, `world.who_waits()` names
+  them, and `stream_config::holds_more` keeps them from the other side, so your test sees
+  it too.
 - **A `vtr::state_conflict` that says `address in use`** comes when two sockets want the
   same address and port. `bench.socket` gives each its own machine.
 - **`invalid_argument` from a connection.** Its `read` was given an empty lease. Unlike a
