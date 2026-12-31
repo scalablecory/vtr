@@ -126,8 +126,8 @@ class ShopImage(unittest.TestCase):
         """Little of the time while nobody calls, and more for one core while somebody does."""
         client = self.client(web)
 
-        def ask(path):
-            client.request('GET', path)
+        def ask(path, fields=None):
+            client.request('GET', path, headers=fields or {})
             answer = client.getresponse()
             self.assertEqual(answer.status, 200)  # 503 when one core does not say what it counted
             return answer.read()
@@ -169,15 +169,13 @@ class ShopImage(unittest.TestCase):
             for _ in range(12):
                 more.enter_context(socket.create_connection(('127.0.0.1', web)))
             time.sleep(0.5)  # QEMU takes a connection before the machine has it
-            # The shop ends a connection after 1,000 requests, and this client opens another: the
-            # ended one, which the machine still knows for a minute, is none that it has.
-            opened = set()
-            for _ in range(1100):
+            for _ in range(100):
                 ask('/plaintext')
-                if client.sock:  # None after the last answer of one
-                    opened.add(client.sock.getsockname())
+            # The shop ends this client's connection, and the client opens another: the ended one,
+            # which the machine still knows for a minute, is none that it has.
+            ask('/plaintext', {'Connection': 'close'})
+            self.assertIsNone(client.sock)
             after = did()
-        self.assertGreater(len(opened), 1)
         self.assertEqual(of_all(after, 'connections') - of_all(before, 'connections'), 12)
         # Four cores that choose by a hash give all 13 to one of them once in 16 million times.
         self.assertGreater(sum(core['connections'] > 0 for core in after[1]), 1, after)

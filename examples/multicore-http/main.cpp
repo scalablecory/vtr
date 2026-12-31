@@ -68,10 +68,7 @@ struct group {
 // as answers: research/benchmarks/m2.md). Each holds one ring operation and one timer at
 // a time; the ring's operation table grows with them, and its completion queue is sized
 // for them and the rest (accept, doorbell, pump).
-// 256 clients and room for 64 more: a connection closing after max_requests_per_connection
-// lingers (counted active) until the client's FIN, and the client's replacement arrives
-// meanwhile. At a limit of exactly 256 that replacement got a 503.
-constexpr unsigned connections_per_core = 320;
+constexpr unsigned connections_per_core = 256;
 constexpr unsigned other_ops = 8; // accept, doorbell, pump
 using core_server = multicore_app::core_server<connections_per_core>;
 

@@ -67,8 +67,8 @@ struct fixture {
   std::uint64_t requests = 0;
   uring::ring_stats before{};
 
-  // One connection for every run: the server never closes it for its request count.
-  explicit fixture(path p) : kind(p) { cfg.max_requests_per_connection = 0xffffffffu; }
+  // One connection for every run.
+  explicit fixture(path p) : kind(p) {}
 };
 
 task<void> connect_client(fixture& f, io::ipv4_endpoint to) {

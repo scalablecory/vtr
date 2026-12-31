@@ -89,10 +89,10 @@ decision recorded. Those too small for a decision record are listed here, newest
   including a benchmark's load generator's. `machine::allowed` (from `sched_getaffinity`)
   bounds `one_per_core`. When `--cores` asks for more executors than there are allowed
   physical cores, `multicore-http` fills with allowed SMT siblings rather than run fewer.
-- **Phase 8, `multicore-http`: 320 connections per core.** 256 clients and room for
-  connections lingering after `max_requests_per_connection`, with pools, ring operations
-  and timers to match. The limit had been 64 with pools of 32, which answered the
-  connections between them with 503s.
+- **Phase 8, `multicore-http`: 256 connections per core,** with pools, ring operations and
+  timers to match. The limit had been 64 with pools of 32, which answered the connections
+  between them with 503s; then 320, while the server ended connections after 1,000
+  requests and these lingered beside the clients' next ones.
 - **Phase 8, decision 0039: a receive buffer the DMA domain refuses waits, unposted.**
   The alternatives were to drop the frame's replacement (the ring shrinks for good) or to
   retry in a loop (a spin on the single core). Parked buffers are retried once per

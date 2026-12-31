@@ -11,6 +11,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   takes `http::plain_stream auto& out`, and without one its server does not compile and
   says so. A handler that takes any `auto& out` is served as before.
   Usage guide unchanged: `http2`'s has rooms, since only its responses give them.
+- Changed behaviour: a server ends no connection for the number of its requests, unless it
+  is told to: `server_config::max_requests_per_connection` is `http::no_limit`, and was
+  1000. Who counted on that sets it.
+  Usage guide unchanged: it never named the limit.
 - Added: a streamed response's writes take a level: `write(piece, io::write)` sends what
   is buffered with the piece, and `write(piece, io::flush)` is a write and `flush()`.
   Without one it is `io::more`, as before (decision 0293).
