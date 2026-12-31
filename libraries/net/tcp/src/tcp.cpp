@@ -647,7 +647,7 @@ void connection::shutdown_write() noexcept {
 }
 
 void connection::orphan(time::instant now) noexcept {
-  if (rx_.size() > 0 || range_count_ > 0) {
+  if (unread()) {
     abort(); // unread in-order or out-of-order data is lost at application CLOSE
     return;
   }

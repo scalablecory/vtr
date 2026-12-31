@@ -464,11 +464,13 @@ public:
                       bool more = false) noexcept;
   // Nothing written so far waits for more: next_output gives it as far as the windows allow.
   void release() noexcept { promised_ = 0; }
-  // The fewest full segments of a send ring that holds anything. A writer that finds no room
-  // for a segment then has at least two of them on their way, for which the peer owes an
-  // acknowledgment at once (RFC 9293 3.8.6.3): it never waits for its own promise. A smaller
-  // ring is often full with one segment and a tail, and the writer would wait for a delayed
-  // acknowledgment each time.
+  // The fewest full segments of a send ring that holds anything, so that a writer never waits
+  // for its own promise. One that finds the ring full has four segments' bytes there: either
+  // more than three are on their way, and an acknowledgment will come, or at least one is
+  // unsent, which isn't held() and goes by the ordinary rules. What is on its way can be many
+  // short segments, or some shortened by SACK blocks: its acknowledgment may be a delayed one,
+  // as without a promise. A smaller ring is often full with one segment and a tail, and the
+  // writer would wait for a delayed acknowledgment each time.
   static constexpr std::size_t holding_segments = 4;
   // Whether all that is unsent stays here for its writer's promise: less than a full segment,
   // written with `more`. No output comes of it, no timer runs for it, and keep-alive takes
@@ -537,6 +539,8 @@ public:
   [[nodiscard]] state current() const noexcept { return state_; }
   [[nodiscard]] bool established_once() const noexcept { return established_once_; }
   [[nodiscard]] std::size_t readable_bytes() const noexcept { return rx_.size(); }
+  // Whether the peer sent what nobody has read, also behind a gap: orphan() then resets.
+  [[nodiscard]] bool unread() const noexcept { return rx_.size() > 0 || range_count_ > 0; }
   [[nodiscard]] bool eof() const noexcept { return fin_received_; }
   [[nodiscard]] std::size_t writable_bytes() const noexcept {
     return can_write() ? tx_.ring_free() : 0;

@@ -466,10 +466,13 @@ written below without it.
   opposite after 2 GiB.
 - **One question, `held()`,** says whether what is unsent stays: it is less than a full
   segment, it is at most `promised_`, and the ring has room for four full segments. (A
-  writer that finds no room for a segment in such a ring has two full ones on their way,
-  for which the peer owes an acknowledgment at once. In a smaller ring it could wait for a
-  delayed one, so nothing is held there.) It is asked for new data that would empty
-  the ring, before Nagle's rule, so that it arms no persist timer; never for a
+  writer that finds such a ring full has four segments' bytes there. Either more than
+  three are on their way, and an acknowledgment will come; or at least one is unsent,
+  which isn't `held()`, so the ordinary rules for windows, probes and timers apply. What
+  is on its way can be many short segments, or some shortened by SACK blocks, so the
+  acknowledgment may be a delayed one, up to 40 ms, as before. In a smaller ring that
+  would be the ordinary case, so nothing is held there.) It is asked for new data that
+  would empty the ring, before Nagle's rule, so that it arms no persist timer; never for a
   retransmission, a probe or behind a queued FIN. Full segments always go: an output of
   several is cut at the last full one.
 - `idle()` counts a held tail as nothing: nothing is in flight, and the rest is `held()`.
@@ -533,12 +536,12 @@ and the card allow.
 | `flush` | goes inline, before the call returns | the same | sealed, passed with `flush`. **Also with nothing held:** an empty `flush` below, else it lies about T; also when a pump runs and `plain` is empty: the pump makes it before it stops. Today neither happens |
 | `end` beside a level | goes inline with the FIN, also with `more`: nothing can join it any more | the same | sealed with close_notify; passed as `write` with `end`, for an end forces nothing. No transport here makes a difference |
 | `shutdown_write()` | as `end` | as `end` | as `end` |
-| `close()`, destruction | goes inline, the FIN behind it. With unread input: a reset, as today | the same | S is dropped, as today: `close()` is a truncation. D goes with the transport's `close()`. The contract promises neither: `io::end` and `shutdown_write()` let go of a promise, `close()` doesn't |
+| `close()`, destruction | goes inline, the FIN behind it. With unread input, also behind a gap: goes inline, a reset behind it. That drops what is unsent, and this can say why the connection ends (a 503, an alert) | the same; before this step it was on the wire by then | S is dropped, as today: `close()` is a truncation. D goes with the transport's `close()`. The contract promises neither: `io::end` and `shutdown_write()` let go of a promise, `close()` doesn't |
 | `abort()` | dropped, reset | dropped; out of the list when released | dropped; no alert |
 | Reset by the peer, time-out, address lost | dropped; the next operation says so. Nobody is woken for the promise alone | dropped; out of the list. A pass that meets it sends nothing | S stays until the next write or read finds the failure, then is dropped |
 | Peer's window closed or smaller than the tail | stays; full segments wait for the window as today, and are probed for. A held tail alone starts no window probe, and a persist timer that runs is stopped | at the turn's end the persist timer takes over, as today | a record waits in TCP; `plain` fills behind it |
 | Peer's largest window under one segment | a full segment or more is unsent: what fits goes by the rule for silly windows, also when all of it is promised. A short tail that fits whole: held | goes | - |
-| A writer waits, for whatever reason (a full ring, an owned write without room) | stays: two full segments are on their way, so an acknowledgment is due at once and makes room | the same | `plain` full always seals, so a write waits for the pump alone, never for a promise |
+| A writer waits, for whatever reason (a full ring, an owned write without room) | stays: the ring has four segments' bytes, of which more than three are on their way or one is unsent, and that one goes by the ordinary rules | the same | `plain` full always seals, so a write waits for the pump alone, never for a promise |
 | Ring smaller than four full segments | never held: goes at once | goes at once | - |
 | No frame, or the card's ring is full | nothing of it is due. When something else blocks the slot, it goes with the retry | goes to `blocked`, and leaves with the retry | - |
 | No memory for the pump's frame | - | - | both directions end (`lose_output`), as today: D is then TCP's `close()` to redeem |
@@ -546,7 +549,7 @@ and the card allow.
 | Retransmission, tail loss probe | a retransmission ends at SND.MAX, so it takes none: the peer's acknowledgment would else be past what we count as sent, and be dropped. A tail loss probe, and what goes again after a timeout, are sent as new data and may take held bytes | the same | - |
 | Segment size falls or grows | asked again at the next output: a tail may now be a full segment, and goes | the same | - |
 | Write canceled before it took a byte | the promise before it stands; its caller still owes | T stands and goes | the same |
-| Write canceled, or completed short, after some bytes | of a `more`: stays P | of a `write` or a `flush`: T, goes at the turn's end, for the caller needn't come back | with a pump running, the cancellation ends the output, as today. Without: as the level said; with nothing in `plain` and D, an empty `write` below |
+| Write canceled, or completed short, after some bytes | of a `more`: stays P. Of a `more` with an end: T, for the end was to let it go | of a `write` or a `flush`: T, goes at the turn's end, for the caller needn't come back | with a pump running, the cancellation ends the output, as today. Without: as the level said; with nothing in `plain` and D, an empty `write` below |
 | Owned write (a lent lease) over one segment | the tail keeps the caller's lease in the ring until it is acknowledged | for one turn | - |
 | Keep-alive | held bytes alone count as idle, so its probes go on. Today unsent bytes stop them | no difference | - |
 | KeyUpdate, alert, an answer to a peer's record | - | - | leaves alone, passed with `write`; S stays, and is sealed under the new key. D ends |
@@ -579,10 +582,10 @@ only on request).
 **Decided after the reading.**
 
 1. The rule of two unacknowledged segments was to stay, asked when a writer begins to
-   wait. Built, its lines made no difference that a test could find: with a ring of four
-   full segments a writer without room always has two on their way. So the ring's size is
-   asked instead, and nobody asks the writer. Its cost: a ring of 16 KiB holds nothing for
-   segments of 8,960 bytes.
+   wait. Built, its lines made no difference that a test could find: a ring of four full
+   segments that is full never waits for its promise ("How they are kept"). So the ring's
+   size is asked instead, and nobody asks the writer. Its cost: a ring of 16 KiB holds
+   nothing for segments of 8,960 bytes.
 2. `close()` neither seals nor promises. `more` is the caller's promise, so a `close()`
    without an end is a broken one: TCP still sends what it has, TLS drops it. Sealing
    there would help on our TCP alone, and make a reset of an orderly close on RIO.

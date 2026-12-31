@@ -41,6 +41,7 @@ struct sent_notes {
   // Segments that began with bytes sent before, which are in none of the above but `told`: a
   // tail loss probe, when the peer takes its time to acknowledge the last segment.
   std::size_t repeated = 0;
+  std::size_t loses = 0; // which of `segments` never arrives, counted from 1; 0: none
   void forget() { *this = {}; }
 
   // Of an IPv4 frame. One frame is one segment: this card cuts none.
@@ -79,8 +80,11 @@ public:
       : pluggable_card(card), notes_(&notes) {}
   // Each frame is told of by itself, as today's drivers do (decision 0293 item 15).
   auto try_transmit(lease given) {
+    const std::size_t segments = notes_->segments.size();
     notes_->take(given.bytes());
     ++notes_->told;
+    if (notes_->segments.size() > segments && notes_->segments.size() == notes_->loses)
+      given.bytes()[0] ^= std::byte{2}; // to nobody's address: lost on the cable
     return pluggable_card::try_transmit(std::move(given));
   }
 

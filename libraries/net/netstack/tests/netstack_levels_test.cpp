@@ -7,6 +7,7 @@
 #include <array>
 #include <vector>
 #include <vtr/exec/scope.hpp>
+#include <vtr/io/accept_loop.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
 
 namespace {
@@ -275,16 +276,24 @@ namespace {
 // A card in front of the first host's: refuses while `full`, and keeps the size of each frame
 // that it takes.
 struct watched_card {
-  explicit watched_card(net::stack& on) : next(on.swap_transmitter({&watched_card::take, this})) {}
+  explicit watched_card(net::stack& at)
+      : on(&at), next(at.swap_transmitter({&watched_card::take, this})) {}
+  watched_card(const watched_card&) = delete;
+  watched_card& operator=(const watched_card&) = delete;
+  ~watched_card() { (void)on->swap_transmitter(next); }
   static io::result<void> take(void* ctx, vtr::lease frame, std::uint32_t segment_size) noexcept {
     auto& self = *static_cast<watched_card*>(ctx);
     if (self.full)
       return std::unexpected(io::error::no_buffer_space);
     self.sizes.push_back(frame.size());
+    if (std::exchange(self.loses, false))
+      return {};
     return self.next.fn(self.next.ctx, std::move(frame), segment_size);
   }
+  net::stack* on;
   net::stack::transmitter next;
   bool full = false;
+  bool loses = false; // the next frame is taken and never arrives
   std::vector<std::size_t> sizes;
 };
 constexpr std::size_t tcp_data = 100; // what any frame with a write of these tests exceeds
@@ -400,6 +409,120 @@ TEST_CASE("netstack levels: a connection aborted in its turn leaves nothing due"
   bool due = true;
   REQUIRE(on.run(aborts_in_turn(on, at, due)));
   CHECK(!due);
+}
+
+namespace {
+// What the peer sent and nobody read when the stream was closed.
+enum class unread : std::uint8_t { a_request, behind_a_gap };
+
+// 100 bytes with `last`, then the end of the stream, in one turn and with input unread. `sizes`
+// is what our card got from then on.
+task<void> answers_unread(level_network& on, both_ends& at, unread what, bool aborts,
+                          io::write_level last, std::vector<std::size_t>& sizes) {
+  paged_buffer_pool<> buffers(2048);
+  co_await on.connect(at);
+  watched_card theirs(on.hosts[1]->net);
+  theirs.loses = what == unread::behind_a_gap;
+  co_await says(at.peer, buffers, 100, io::flush);
+  if (what == unread::behind_a_gap)
+    co_await says(at.peer, buffers, 100, io::flush);
+  theirs.full = true; // what was lost doesn't go again
+  (void)co_await on.ex.sleep_for(milliseconds(1));
+  watched_card card(on.ours());
+  co_await says(at.ours, buffers, 100, last);
+  if (aborts)
+    at.ours.abort();
+  else
+    at.ours.close();
+  sizes = card.sizes;
+}
+std::vector<std::size_t> sent_with_unread(unread what, bool aborts, io::write_level last) {
+  level_network on;
+  both_ends at;
+  std::vector<std::size_t> sizes;
+  REQUIRE(on.run(answers_unread(on, at, what, aborts, last, sizes)));
+  return sizes;
+}
+} // namespace
+
+TEST_CASE("netstack levels: what waits goes before the reset of a close with input unread") {
+  for (const unread what : {unread::a_request, unread::behind_a_gap})
+    for (const io::write_level last : {io::write, io::more}) {
+      const auto sizes = sent_with_unread(what, false, last);
+      REQUIRE(sizes.size() == 2);
+      CHECK(sizes[0] > tcp_data);
+      CHECK(sizes[1] < tcp_data); // the reset
+    }
+  CHECK_EQ(sent_with_unread(unread::a_request, true, io::write).size(), 1u); // an abort's only
+}
+
+namespace {
+// Answers everybody that it has no room.
+struct refuses_all {
+  buffer_pool* buffers;
+  io::accept_gate* door;
+  std::uint64_t* errors;
+  io::admission admit(net::tcp_stream&, io::cancel_token) {
+    return {.taken = false, .reply = letters(*buffers, 100)};
+  }
+  io::accept_gate& gate() noexcept { return *door; }
+  std::uint64_t& accept_errors() noexcept { return *errors; }
+  [[nodiscard]] std::uint64_t active() const noexcept { return 0; }
+  [[nodiscard]] duration backoff() const noexcept { return milliseconds(100); }
+  [[nodiscard]] duration reply_timeout() const noexcept { return seconds(1); }
+};
+task<void> stops_soon(level_network& on, io::cancel_source& stop) {
+  (void)co_await on.ex.sleep_for(milliseconds(1));
+  stop.request_cancel();
+}
+
+// The client's request is there before the server accepts.
+task<void> asks_the_busy(level_network& on, both_ends& at, std::vector<std::size_t>& sizes) {
+  paged_buffer_pool<> buffers(2048);
+  io::cancel_source stop;
+  auto door = on.ours().tcp_listen(80);
+  co_await connect_into(on.hosts[1]->net, {addr(1), 80}, &at.peer);
+  co_await says(at.peer, buffers, 100, io::flush);
+  (void)co_await on.ex.sleep_for(seconds(1));
+  watched_card card(on.ours());
+  io::accept_gate gate;
+  std::uint64_t errors = 0;
+  co_await when_all(
+      io::accept_loop(door, on.ex, refuses_all{&buffers, &gate, &errors}, stop.token()),
+      stops_soon(on, stop));
+  sizes = card.sizes;
+}
+} // namespace
+
+TEST_CASE("netstack levels: an accept loop's refusal reaches a client whose request is unread") {
+  level_network on;
+  both_ends at;
+  std::vector<std::size_t> sizes;
+  REQUIRE(on.run(asks_the_busy(on, at, sizes)));
+  REQUIRE(sizes.size() == 2);
+  CHECK(sizes[0] > tcp_data);
+  CHECK(sizes[1] < tcp_data);
+}
+
+namespace {
+task<void> ends_after_a_part(level_network& on, both_ends& at, std::size_t& taken,
+                             std::size_t& heard) {
+  paged_buffer_pool<> buffers(16384);
+  co_await on.connect(at);
+  const auto wrote = co_await at.ours.write(letters(buffers, 10'000), {}, io::more | io::end);
+  taken = wrote.status.value_or(0);
+  bool ended = false;
+  co_await hears(at.peer, buffers, taken, heard, ended);
+}
+} // namespace
+
+TEST_CASE("netstack levels: the part that an ending write with io::more took doesn't wait") {
+  level_network on;
+  both_ends at;
+  std::size_t taken = 0, heard = 0;
+  CHECK(on.run(ends_after_a_part(on, at, taken, heard)));
+  CHECK_EQ(taken, 8192u); // the send buffer: five full segments and a tail
+  CHECK_EQ(heard, taken);
 }
 
 namespace {

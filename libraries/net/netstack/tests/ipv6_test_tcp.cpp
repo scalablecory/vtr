@@ -168,6 +168,30 @@ TEST_CASE("netstack-ipv6: the short writes of one turn leave in one segment as i
   CHECK_EQ(frames[2], 2u);
 }
 
+namespace {
+// An answer and a close in one turn while the peer's request is unread. `sent` is how many frames
+// that took.
+task<void> answers_unread6(stream6_fixture& f, std::uint64_t& sent) {
+  auto [ours, peer] = co_await f.connect();
+  lease request = f.buffer(), answer = f.buffer();
+  request.append(100);
+  answer.append(100);
+  (void)co_await peer.write(std::move(request), {}, io::flush);
+  (void)co_await f.n.ex.sleep_for(seconds(1));
+  const std::uint64_t before = f.n.hosts[0]->net.stats().tx_frames;
+  (void)co_await ours.write(std::move(answer));
+  ours.close();
+  sent = f.n.hosts[0]->net.stats().tx_frames - before;
+}
+} // namespace
+
+TEST_CASE("netstack-ipv6: an answer goes before the reset of a close with input unread") {
+  stream6_fixture f(26);
+  std::uint64_t sent = 0;
+  REQUIRE(f.run(answers_unread6(f, sent)));
+  CHECK_EQ(sent, 2u); // the answer and the reset
+}
+
 TEST_CASE("netstack-ipv6: TCP over IPv6 passes the stream contract over a lossy, reordering "
           "link") {
   for (std::uint64_t seed : {31u, 32u}) {

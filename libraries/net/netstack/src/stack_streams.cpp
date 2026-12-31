@@ -334,7 +334,8 @@ void stack::send_written(conn_slot& c, io::write_mode mode, bool whole) noexcept
     connection.push();
   if (ends || connection.data_due()) // else no frame is taken, which there may be none of
     flush_conn(c);
-  if (mode.level() == io::more)
+  // An ending write of which only a part was taken promises nothing: the rest may never come.
+  if (mode.level() == io::more && !mode.ends())
     return;
   if (!connection.held()) {
     connection.release(); // what a window keeps back doesn't wait for more either

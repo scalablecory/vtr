@@ -734,35 +734,42 @@ void stack::heap_down(std::size_t i) noexcept {
 }
 
 void stack::detach_conn(handle_id id, bool abortive) noexcept {
-  conn_slot* c = conn(id);
-  if (!c)
+  conn_slot* slot = conn(id);
+  if (!slot)
     return;
+  tcp::connection& connection = slot->c;
   // Detaching the handle ends application operations, independently of the FIN's
   // protocol drain. Preserve a direct delivery before abort can clear the TCP state.
-  if (c->reader) {
-    auto& reader = static_cast<detail::read_wait_node&>(*c->reader);
-    reader.received = c->c.take_sunk();
+  if (slot->reader) {
+    auto& reader = static_cast<detail::read_wait_node&>(*slot->reader);
+    reader.received = connection.take_sunk();
     if (reader.received == 0) {
       reader.closed = true;
     }
-    wake(c->reader);
+    wake(slot->reader);
   }
-  if (c->writer) {
-    c->write_op->closed_ = true;
-    wake(c->writer);
+  if (slot->writer) {
+    slot->write_op->closed_ = true;
+    wake(slot->writer);
   }
-  c->attached = false;
+  slot->attached = false;
   // The application's ABORT (RFC 9293 3.10.5), or a close with unread data (3.10.4, RFC
-  // 2525 2.17): a reset.
-  if ((abortive || c->c.readable_bytes() > 0) && !c->c.finished())
-    c->c.abort();
-  else {
-    c->c.shutdown_write();
-    c->c.orphan(clock_.now()); // a peer that never sends its FIN cannot hold the slot
-    c->opened = clock_.now();  // from now on: when it was closed (the drain limit's start)
+  // 2525 2.17): a reset. A reset drops what is unsent, so what a close finds waiting for the
+  // turn's end or for more goes first: it can say why the connection ends (a 503, an alert).
+  const bool unread = connection.unread();
+  if (unread && !abortive && connection.held()) {
+    connection.release();
+    flush_conn(*slot);
   }
-  flush_conn(*c);
-  after_change(*c);
+  if ((abortive || unread) && !connection.finished())
+    connection.abort();
+  else {
+    connection.shutdown_write();
+    connection.orphan(clock_.now()); // a peer that never sends its FIN cannot hold the slot
+    slot->opened = clock_.now();     // from now on: when it was closed (the drain limit's start)
+  }
+  flush_conn(*slot);
+  after_change(*slot);
 }
 
 std::size_t stack::connections_in_use() const noexcept { return conns_.taken(); }
