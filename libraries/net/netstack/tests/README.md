@@ -32,12 +32,16 @@ initialization.
 
 ## netstack_levels_test
 
-`tests/netstack_levels_test.cpp` (6 cases): the short writes of one turn leave in one
+`tests/netstack_levels_test.cpp` (15 cases): the short writes of one turn leave in one
 segment as it ends; a flush leaves before it returns, with what the turn held; a lone
-write outside a poll makes the next poll due and leaves in it, the clock unmoved; bytes
+write outside a poll makes the next poll due and leaves in it, the clock unmoved, and
+before that poll's timers; 150 answers of one batch of wakeups leave 64 at a time; bytes
 given with `io::more` wait without a timer until a write, a flush, an end, a shutdown or a
-close; an abort drops them; and a send buffer full of `io::more` alone is as fast as one
-that holds nothing, from a buffer smaller than one segment to one of 8 KiB.
+close; an abort drops them; an owned write that waits lets the tail before it go; a flush
+taken in part leaves with its turn. A card that refuses in the middle of a turn gets all
+of it later, and a connection aborted then leaves both lists. A write that sends nothing
+yet needs no frame. Streams of short writes, with send buffers of 2 to 16 KiB, are as fast
+as with `io::flush` where nothing is held, and take at most half as long again elsewhere.
 
 ## netstack_orphan_test
 

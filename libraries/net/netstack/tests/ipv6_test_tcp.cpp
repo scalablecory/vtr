@@ -135,6 +135,39 @@ TEST_CASE("netstack-ipv6: TCP over IPv6 passes the stream contract") {
   CHECK(f.n.hosts[0]->net.stats().tcp_segments_out > 0u);
 }
 
+namespace {
+// Three short writes in one turn, then a flush: the frames after the third, after the turn and
+// after the flush.
+task<void> writes_three6(stream6_fixture& f, std::uint64_t (&frames)[3]) {
+  auto [a, b] = co_await f.connect();
+  (void)co_await f.n.ex.sleep_for(seconds(1));
+  const auto sent = [&] { return f.n.hosts[0]->net.stats().tx_frames; };
+  const std::uint64_t before = sent();
+  for (int i = 0; i < 3; ++i) {
+    lease some = f.buffer();
+    some.append(100);
+    (void)co_await a.write(std::move(some));
+  }
+  frames[0] = sent() - before;
+  (void)co_await f.n.ex.sleep_for(microseconds(1));
+  frames[1] = sent() - before;
+  lease some = f.buffer();
+  some.append(100);
+  (void)co_await a.write(std::move(some), {}, io::flush);
+  frames[2] = sent() - before;
+  a.abort();
+}
+} // namespace
+
+TEST_CASE("netstack-ipv6: the short writes of one turn leave in one segment as it ends") {
+  stream6_fixture f(25);
+  std::uint64_t frames[3]{};
+  REQUIRE(f.run(writes_three6(f, frames)));
+  CHECK_EQ(frames[0], 0u);
+  CHECK_EQ(frames[1], 1u);
+  CHECK_EQ(frames[2], 2u);
+}
+
 TEST_CASE("netstack-ipv6: TCP over IPv6 passes the stream contract over a lossy, reordering "
           "link") {
   for (std::uint64_t seed : {31u, 32u}) {

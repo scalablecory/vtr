@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <array>
+#include <vector>
+#include <vtr/exec/scope.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
 
 namespace {
@@ -14,10 +16,17 @@ struct both_ends {
   net::tcp_stream ours, peer;
 };
 
+net::stack_limits room_for(std::size_t connections) {
+  net::stack_limits limits;
+  limits.connections = connections;
+  return limits;
+}
+
 // Two hosts whose stacks send without Nagle's algorithm. A write is counted by the frames that
 // the first host's card was given.
 struct level_network : sim_network {
-  explicit level_network(std::uint32_t send_buffer = 8192) {
+  explicit level_network(std::uint32_t send_buffer = 8192, std::size_t connections = 8)
+      : sim_network(1, {}, room_for(connections)) {
     tcp_config.nodelay = true;
     tcp_tx_buffer = send_buffer;
     add_host(1);
@@ -260,4 +269,265 @@ TEST_CASE("netstack levels: a stream of short writes takes no longer for being h
             CHECK((took.ns <= flushed.ns + flushed.ns / 2));
         }
       }
+}
+
+namespace {
+// A card in front of the first host's: refuses while `full`, and keeps the size of each frame
+// that it takes.
+struct watched_card {
+  explicit watched_card(net::stack& on) : next(on.swap_transmitter({&watched_card::take, this})) {}
+  static io::result<void> take(void* ctx, vtr::lease frame, std::uint32_t segment_size) noexcept {
+    auto& self = *static_cast<watched_card*>(ctx);
+    if (self.full)
+      return std::unexpected(io::error::no_buffer_space);
+    self.sizes.push_back(frame.size());
+    return self.next.fn(self.next.ctx, std::move(frame), segment_size);
+  }
+  net::stack::transmitter next;
+  bool full = false;
+  std::vector<std::size_t> sizes;
+};
+constexpr std::size_t tcp_data = 100; // what any frame with a write of these tests exceeds
+
+// Two owned writes of three segments and a tail each. When the second begins nothing is on its
+// way any more, so no acknowledgment comes that could let the first one's tail go.
+task<void> lends_twice(level_network& on, both_ends& at, buffer_pool& buffers, bool& written) {
+  co_await on.connect(at);
+  for (int i = 0; i < 2; ++i) {
+    (void)co_await at.ours.write_owned(letters(buffers, 5000), {}, io::more);
+    (void)co_await on.ex.sleep_for(seconds(1));
+  }
+  written = true;
+}
+} // namespace
+
+TEST_CASE("netstack levels: an owned write that waits lets the promised tail before it go") {
+  paged_buffer_pool<> buffers(8192); // first: the stack holds two of its leases to the end
+  level_network on(32768);
+  both_ends at;
+  bool written = false;
+  CHECK(on.run(lends_twice(on, at, buffers, written), seconds(30)));
+  CHECK(written);
+}
+
+namespace {
+struct refused_turn {
+  std::uint64_t blocked = 0;
+  std::vector<std::size_t> sizes; // of the frames that the card took afterwards
+  bool idle = false;              // nothing is due once the connections are gone
+};
+// A slot goes from the turn's list to the blocked ones and is written to again there. The card
+// then takes frames again (`recovers`), or the connection is aborted while it is refused.
+task<void> meets_a_full_card(level_network& on, both_ends& at, bool recovers, refused_turn& saw) {
+  paged_buffer_pool<> buffers(2048);
+  co_await on.connect(at);
+  watched_card card(on.ours());
+  both_ends other;
+  other.listener = on.hosts[1]->net.tcp_listen(81);
+  co_await when_all(accept_into(other.listener, &other.peer),
+                    connect_into(on.ours(), {addr(2), 81}, &other.ours));
+  (void)co_await on.ex.sleep_for(seconds(1));
+  card.sizes.clear();
+  card.full = true;
+  const std::uint64_t before = on.ours().stats().tcp_output_blocked;
+  co_await says(other.ours, buffers, 100, io::write); // stays in the turn beside it
+  co_await says(at.ours, buffers, 100, io::write);
+  co_await says(at.ours, buffers, 100, io::flush);
+  saw.blocked = on.ours().stats().tcp_output_blocked - before;
+  co_await says(at.ours, buffers, 100, io::write);
+  co_await says(at.ours, buffers, 100, io::more);
+  if (!recovers)
+    at.ours.abort();
+  card.full = false;
+  (void)co_await on.ex.sleep_for(seconds(5));
+  saw.sizes = card.sizes;
+  std::size_t heard = 0;
+  bool ended = false;
+  co_await hears(other.peer, buffers, 100, heard, ended);
+  if (recovers)
+    co_await hears(at.peer, buffers, 400, heard, ended);
+  CHECK_EQ(heard, recovers ? 500u : 100u);
+  at.ours.abort();
+  other.ours.abort();
+  (void)co_await on.ex.sleep_for(seconds(200)); // past every timer of the connections
+  saw.idle = on.ours().next_deadline() > on.w.now();
+  on.ours().swap_transmitter(card.next);
+}
+} // namespace
+
+TEST_CASE("netstack levels: a card that refuses in the middle of a turn gets all of it later") {
+  level_network on;
+  both_ends at;
+  refused_turn saw;
+  REQUIRE(on.run(meets_a_full_card(on, at, true, saw)));
+  CHECK_EQ(saw.blocked, 1u);
+  // The other connection's 100 bytes, and the four writes in one segment, the promise too.
+  CHECK_EQ(std::ranges::count_if(saw.sizes, [](std::size_t size) { return size > 400; }), 1);
+  CHECK_EQ(std::ranges::count_if(saw.sizes,
+                                 [](std::size_t size) { return size > tcp_data && size < 400; }),
+           1);
+  CHECK(saw.idle);
+}
+
+TEST_CASE("netstack levels: a connection aborted while its turn is refused leaves both lists") {
+  level_network on;
+  both_ends at;
+  refused_turn saw;
+  REQUIRE(on.run(meets_a_full_card(on, at, false, saw)));
+  CHECK_EQ(saw.blocked, 1u);
+  CHECK_EQ(std::ranges::count_if(saw.sizes, [](std::size_t size) { return size > tcp_data; }), 1);
+  CHECK(saw.idle);
+}
+
+namespace {
+task<void> aborts_in_turn(level_network& on, both_ends& at, bool& due) {
+  paged_buffer_pool<> buffers(2048);
+  co_await on.connect(at);
+  co_await says(at.ours, buffers, 100, io::write);
+  at.ours.abort();
+  due = on.ours().next_deadline() <= on.w.now();
+}
+} // namespace
+
+TEST_CASE("netstack levels: a connection aborted in its turn leaves nothing due") {
+  level_network on;
+  both_ends at;
+  bool due = true;
+  REQUIRE(on.run(aborts_in_turn(on, at, due)));
+  CHECK(!due);
+}
+
+namespace {
+task<void> writes_when_a_timer_is_due(level_network& on, both_ends& at, both_ends& other,
+                                      std::vector<std::size_t>& sizes) {
+  paged_buffer_pool<> buffers(2048);
+  co_await on.connect(at);
+  other.listener = on.hosts[1]->net.tcp_listen(81);
+  co_await when_all(accept_into(other.listener, &other.peer),
+                    connect_into(on.ours(), {addr(2), 81}, &other.ours));
+  (void)co_await on.ex.sleep_for(seconds(1));
+  co_await says(other.peer, buffers, 100, io::flush);
+  (void)co_await on.ex.sleep_for(milliseconds(1)); // it came, and its acknowledgment is delayed
+  watched_card card(on.ours());
+  (void)co_await on.ex.sleep_for(on.ours().next_deadline() - on.w.now());
+  co_await says(at.ours, buffers, 100, io::write);
+  on.ours().poll();
+  sizes = card.sizes;
+  on.ours().swap_transmitter(card.next);
+}
+} // namespace
+
+TEST_CASE("netstack levels: what was written outside a poll goes before the timers of the next") {
+  level_network on;
+  both_ends at, other;
+  std::vector<std::size_t> sizes;
+  REQUIRE(on.run(writes_when_a_timer_is_due(on, at, other, sizes)));
+  REQUIRE(sizes.size() == 2);
+  CHECK(sizes[0] > tcp_data);
+  CHECK(sizes[1] < tcp_data); // the other connection's delayed acknowledgment
+}
+
+namespace {
+struct crowd {
+  static constexpr std::size_t size = 150; // over two turns of a batch
+  std::array<both_ends, size> all;
+  io::cancel_source stop;
+  std::size_t resumed = 0;
+  std::array<std::uint64_t, size> frames{}; // sent when each was resumed
+  std::uint64_t sent = 0;                   // when the poll that resumed them returned
+};
+task<void> answers_when_canceled(level_network& on, crowd& many, both_ends& at,
+                                 buffer_pool& buffers, std::uint64_t before) {
+  const auto got = co_await at.ours.read(buffers.try_acquire(), many.stop.token());
+  CHECK(got.status == std::unexpected(io::error::canceled));
+  many.frames[many.resumed++] = on.frames() - before;
+  co_await says(at.ours, buffers, 100, io::write);
+}
+task<void> wakes_a_crowd(level_network& on, crowd& many) {
+  paged_buffer_pool<> buffers(2048);
+  net::tcp_listener door = on.hosts[1]->net.tcp_listen(80);
+  for (both_ends& at : many.all)
+    co_await when_all(accept_into(door, &at.peer),
+                      connect_into(on.ours(), {addr(2), 80}, &at.ours));
+  (void)co_await on.ex.sleep_for(seconds(1));
+  exec::task_scope scope(on.ex);
+  const std::uint64_t before = on.frames();
+  for (both_ends& at : many.all)
+    scope.spawn(answers_when_canceled(on, many, at, buffers, before));
+  many.stop.request_cancel(); // all of them are woken for one poll
+  on.ours().poll();
+  many.sent = on.frames() - before;
+  co_await scope.join();
+}
+} // namespace
+
+TEST_CASE("netstack levels: a long batch of wakeups sends its first answers before its last") {
+  level_network on(8192, crowd::size);
+  crowd many;
+  REQUIRE(on.run(wakes_a_crowd(on, many)));
+  REQUIRE(many.resumed == crowd::size);
+  CHECK_EQ(many.frames[63], 0u);
+  CHECK_EQ(many.frames[64], 64u);
+  CHECK_EQ(many.frames[127], 64u);
+  CHECK_EQ(many.frames[128], 128u);
+  CHECK_EQ(many.sent, crowd::size);
+}
+
+namespace {
+task<void> promises_without_frames(level_network& on, both_ends& at, std::uint64_t& blocked) {
+  paged_buffer_pool<> buffers(2048);
+  co_await on.connect(at);
+  auto& host = *on.hosts[0];
+  host.pages.fail_after = 0;
+  std::vector<lease> held;
+  for (lease frame = host.tx.try_acquire(); frame; frame = host.tx.try_acquire())
+    held.push_back(std::move(frame));
+  co_await says(at.ours, buffers, 100, io::more);
+  co_await says(at.ours, buffers, 100, io::write);
+  blocked = on.ours().stats().tcp_output_blocked;
+  host.pages.recover();
+}
+} // namespace
+
+TEST_CASE("netstack levels: a write that sends nothing yet needs no frame") {
+  level_network on;
+  both_ends at;
+  std::uint64_t blocked = 1;
+  REQUIRE(on.run(promises_without_frames(on, at, blocked)));
+  CHECK_EQ(blocked, 0u);
+}
+
+namespace {
+task<void> flushes_too_much(level_network& on, both_ends& at, std::size_t& taken,
+                            std::size_t& heard) {
+  paged_buffer_pool<> buffers(16384);
+  co_await on.connect(at);
+  const auto wrote = co_await at.ours.write(letters(buffers, 10'000), {}, io::flush);
+  taken = wrote.status.value_or(0);
+  bool ended = false;
+  co_await hears(at.peer, buffers, taken, heard, ended);
+}
+} // namespace
+
+TEST_CASE("netstack levels: a flush taken in part leaves with its turn") {
+  level_network on;
+  both_ends at;
+  std::size_t taken = 0, heard = 0;
+  REQUIRE(on.run(flushes_too_much(on, at, taken, heard)));
+  CHECK_EQ(taken, 8192u); // the send buffer: five full segments and a tail
+  CHECK_EQ(heard, taken);
+}
+
+TEST_CASE("netstack levels: what a first run() wrote last leaves in the next one") {
+  level_network on;
+  both_ends at;
+  paged_buffer_pool<> buffers(2048);
+  REQUIRE(on.run(on.connect(at)));
+  const std::uint64_t before = on.frames();
+  REQUIRE(on.run(says(at.ours, buffers, 100, io::write)));
+  std::size_t heard = 0;
+  bool ended = false;
+  REQUIRE(on.run(hears(at.peer, buffers, 100, heard, ended)));
+  CHECK_EQ(heard, 100u);
+  CHECK_EQ(on.frames() - before, 1u);
 }
