@@ -169,9 +169,15 @@ class ShopImage(unittest.TestCase):
             for _ in range(12):
                 more.enter_context(socket.create_connection(('127.0.0.1', web)))
             time.sleep(0.5)  # QEMU takes a connection before the machine has it
-            for _ in range(100):
+            # The shop ends a connection after 1,000 requests, and this client opens another: the
+            # ended one, which the machine still knows for a minute, is none that it has.
+            opened = set()
+            for _ in range(1100):
                 ask('/plaintext')
+                if client.sock:  # None after the last answer of one
+                    opened.add(client.sock.getsockname())
             after = did()
+        self.assertGreater(len(opened), 1)
         self.assertEqual(of_all(after, 'connections') - of_all(before, 'connections'), 12)
         # Four cores that choose by a hash give all 13 to one of them once in 16 million times.
         self.assertGreater(sum(core['connections'] > 0 for core in after[1]), 1, after)

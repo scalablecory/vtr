@@ -150,8 +150,8 @@ struct connection_counters {
 };
 // Of a core of a machine, since its clock began, in nanoseconds: busy, elapsed (exec::core_use).
 using core_time = std::array<std::uint64_t, 2>;
-// What a core of a machine did since its start; `connections` are those of TCP that it has now,
-// with its own to the databases. Of its loop: how often it went round, and how often it slept.
+// What a core of a machine did since its start; `connections` are those of TCP that are open
+// now, with its own to the databases. Of its loop: how often it went round, and how often it slept.
 struct core_work {
   std::uint64_t connections = 0, passes = 0, sleeps = 0, interrupts = 0;
   std::uint64_t frames_received = 0, frames_sent = 0;

@@ -169,6 +169,10 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
       - [x] A result has how many connections each core had at the run's second look, what
             it did between the two looks, and the run's first and last port
             (2026-12-31). Not yet run on Hyper-V.
+      - [ ] By HTTP/1.1, HTTPS too, the shop ends each connection after 1,000 requests
+            (`max_requests_per_connection` in `http`, which `web::limits` can't change), and
+            the client opens another on a port that need not be in a row. What that does to
+            the evenness and to a request's time in a run is not measured.
     - [ ] A request takes 18 to 23 % more processor time on 8 processors than on 4, at 50
           %, by h2c and HTTPS. It is not the lock around the rows of `cached-queries`:
           `json` by HTTPS becomes dearer by as much. Nor is it the computer's clock: 4.39

@@ -265,8 +265,8 @@ asks it alone, twice, of a server without an operating system, for `busy_ns`:
 - `machine`: only such a server has it, and none needs to. What its cores did since its
   start, core 0 first: `{"frames_between_cores":0,"cores":[{"connections":17,"passes":9,
   "sleeps":4,"interrupts":5,"frames_received":30,"frames_sent":29}]}`. `connections` are
-  those of TCP that the core has at that moment, with its own to the databases; `passes`
-  how often its loop went round, and `sleeps` how often it slept. `frames_between_cores`
+  those of TCP that are open on the core at that moment, with its own to the databases;
+  `passes` how often its loop went round, and `sleeps` how often it slept. `frames_between_cores`
   came to one core and were for another. The other cores' numbers are up to some 10 ms
   older than those of the core that answers.
 
