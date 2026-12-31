@@ -285,6 +285,19 @@ private:
       return fail();
     return true;
   }
+  // finish() of a response that has not written what it declared. The declared length stands: it
+  // is right for one without content, which its head ends (a HEAD's is its GET's, RFC 9110 8.6),
+  // and any other was cut short.
+  bool end_unmet() noexcept {
+    if (!head())
+      return false;
+    if (!r_->owner->h3.response_ended(r_->stream)) {
+      abort();
+      return false;
+    }
+    finished_ = true;
+    return true;
+  }
   // finish(): the end, or the head with it when nothing went.
   bool end() noexcept {
     if (finished_)
@@ -298,13 +311,8 @@ private:
     }
     if (!head_sent_ && !valid_status())
       return refuse_status();
-    if (content_length != unknown_length && written_ != content_length) {
-      if (head_sent_) {
-        abort();
-        return false;
-      }
-      content_length = written_;
-    }
+    if (content_length != unknown_length && written_ != content_length)
+      return end_unmet();
     finished_ = true;
     const bool trailing = trailer_count_ != 0;
     if (!head_sent_) {

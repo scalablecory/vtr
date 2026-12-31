@@ -8,6 +8,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   decision 0294) needs a second one with `http::plain_stream auto& out` here: HTTP/3's
   responses give no rooms yet, and the server says so when it is compiled.
   Usage guide unchanged: nothing that it shows is written so.
+- Fixed: a streaming handler that declares a `content_length` and writes nothing had it sent
+  as 0. A HEAD has the length that was declared, and any other response is reset, as one that
+  was cut short after its head.
 - Added: a streamed response's writes take a level, as in HTTP/1.1 and HTTP/2. None
   changes anything: every piece goes to QUIC at once (decision 0293).
 - `server::serve(endpoint, ending, cut, watch)`: the watch of the other overload, also for
