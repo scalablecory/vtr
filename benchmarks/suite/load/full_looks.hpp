@@ -49,7 +49,9 @@ struct full_looks {
       largest = std::max(largest, *seen.share);
     if (!unsure.empty())
       return;
-    if (seen.share)
+    if (!seen.dropped.empty())
+      unsure = seen.dropped;
+    else if (seen.share)
       unsure = unsound(seen.seen, connections);
     else
       unsure = seen.no_share.empty() ? "how much it computed is not known" : seen.no_share;

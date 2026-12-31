@@ -928,7 +928,6 @@ TEST_CASE("load: a run that has a fault or reached its share is not missed by a 
   };
   const auto same = [](auto&) {};
   REQUIRE(missed(same));
-  // One wrong answer is enough: the numbers of a run stand on the page, those of a look do not.
   CHECK(!missed([](auto& run) { run.wrong_status = 1; }));
   CHECK(!missed([](auto& run) { run.unanswered = 1; }));
   CHECK(!missed([](auto& run) { run.silent = 1; }));

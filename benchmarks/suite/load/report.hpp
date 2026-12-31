@@ -237,7 +237,7 @@ struct looked_at {
 [[nodiscard]] bool keeps_up(const tally& seen, const options& what, bool machine) noexcept;
 
 // Why a look or a run cannot say what a machine is able to do; empty: it can. Not all answers came,
-// more were wrong than keeps_up() lets pass, or connections ended with an error.
+// one was wrong, or connections ended with an error.
 [[nodiscard]] std::string unsound(const tally& seen, std::size_t connections);
 
 // The middle one, or the mean of the two in the middle. There is at least one.
@@ -256,15 +256,17 @@ struct looked_at {
 
 // Of runs at one share that stayed under it or did not hold the rate, with requests that queued:
 // that the way to the machine was full, as not_by_way_text(). Empty when it was not, or nobody
-// knows, when the share was reached, and when an answer was wrong or a run is unsound().
+// knows, when the share was reached, and when a run is unsound().
 [[nodiscard]] std::string missed_by_the_way(const options& what, std::size_t threads,
                                             std::span<const tally> runs, const server_use& server);
 
 // A set of runs at one share of the server's processors, or why there is none.
 struct share_result {
-  std::uint32_t asked = 0;     // percent
-  std::string missing;         // "full at 27 % of 4 processors"; then the rest is empty
-  bool failed = false;         // the database does not have the work (server_use::not_kept)
+  std::uint32_t asked = 0; // percent
+  std::string missing;     // "full at 27 % of 4 processors"; then the rest is empty
+  // The database does not have the work (server_use::not_kept). Of a machine also: an answer was
+  // wrong, or its cache is in doubt.
+  bool failed = false;
   bool by_way = false;         // `missing` is missed_by_the_way()
   bool ended = false;          // a run ended before its time, so nothing more can be measured
   double share = 0;            // that was measured, the median of the runs

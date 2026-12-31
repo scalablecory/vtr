@@ -239,8 +239,13 @@ void complain(const std::string& text) { std::fprintf(stderr, "load: %s\n", text
 outcome one_look(const load::options& look, const bench& on, std::uint64_t seed,
                  std::uint32_t settles) {
   outcome out = one_run(look, on, seed, settles);
-  for (int more = 2; out.said_late && more != 0; --more)
+  std::string dropped;
+  for (int more = 2; out.said_late && more != 0; --more) {
+    if (dropped.empty())
+      dropped = load::unsound(out.seen, look.connections);
     out = one_run(look, on, seed, settles);
+  }
+  out.dropped = std::move(dropped);
   out.seconds = look.seconds;
   return out;
 }
@@ -417,8 +422,10 @@ std::optional<load::share_result> measure_runs(const load::options& what, const 
     out.missing = "how much it computed is not known";
   out.share = use.shares.empty() ? 0 : load::median(use.shares);
   out.busiest = use.shares.empty() ? 0 : load::median(use.busiest);
-  out.failed = !use.not_kept.empty();
-  if (!what.server_cpu.empty() && !out.failed && use.cache_doubt.empty() && out.missing.empty()) {
+  const bool any_wrong =
+      std::ranges::any_of(runs, [](const load::tally& its) { return its.went_wrong() != 0; });
+  out.failed = !use.not_kept.empty() || (on.machine && (any_wrong || !use.cache_doubt.empty()));
+  if (!what.server_cpu.empty() && !out.failed && out.missing.empty()) {
     out.missing = load::missed_by_the_way(made, on.threads, runs, use);
     out.by_way = !out.missing.empty();
   }

@@ -31,15 +31,17 @@ class Machine(http.server.ThreadingHTTPServer):
     request_queue_size = 512  # so many connections come at once
 
     def __init__(self, says_cores=True, late=0, once=None, waits=0, until=None, holds=0,
-                 late_from=1, silent=False, dear=False):
+                 late_from=1, silent=0, dear=False, wrong=0):
         """`late`: for so many seconds a question for its counters stands in line; with `once`,
         from 1 on, only that one. `waits`: so many seconds each request takes of a database that
         does two at a time, and three times as many with more than 20 connections; with `until`
         only before that question. `holds`: all requests go to the first core, and each has it for
         so many seconds. `late_from`: no question before that one is late. `silent`: every fourth
-        connection after the first eight gets no answer. `dear`: with more than 300 connections a
-        request costs six times as much."""
+        connection after the first eight, up to this one, gets no answer. `dear`: with more than
+        300 connections a request costs six times as much. `wrong`: each so many-th request is
+        answered with 500."""
         super().__init__(('127.0.0.1', 0), Calls)
+        self.wrong, self.requests = wrong, 0
         self.late_from, self.silent, self.dear = late_from, silent, dear
         self.waits, self.until, self.database = waits, until, threading.Semaphore(2)
         self.holds, self.open, self.counts = holds, 0, threading.Lock()
@@ -67,7 +69,7 @@ class Calls(http.server.BaseHTTPRequestHandler):
         self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self.server.connections += 1
         self.core = 0 if self.server.holds else self.server.connections % 2
-        self.silent = (self.server.silent and self.server.connections > 8 and
+        self.silent = (8 < self.server.connections <= self.server.silent and
                        self.server.connections % 4 == 0)
         with self.server.counts:
             self.server.open += 1
@@ -81,6 +83,7 @@ class Calls(http.server.BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        status = 200
         if self.path == '/counters':
             content = json.dumps(self.server.counters()).encode()
         elif self.silent:
@@ -101,7 +104,11 @@ class Calls(http.server.BaseHTTPRequestHandler):
                                                 else round(COST * 1e9) * (
                                                     6 if self.server.dear and
                                                     self.server.open > 300 else 1))
-        self.send_response(200)
+            with self.server.counts:
+                self.server.requests += 1
+                if self.server.wrong and self.server.requests % self.server.wrong == 0:
+                    status = 500
+        self.send_response(status)
         self.send_header('Content-Length', str(len(content)))
         self.end_headers()
         self.wfile.write(content)
@@ -117,13 +124,13 @@ def machine(**how):
             it.shutdown()
 
 
-def load(it, *args, asks=('--scenario=plaintext',)):
-    """What the tool says, and its result file."""
+def load(it, *args, asks=('--scenario=plaintext',), keeps=True):
+    """What the tool says, and its result file, if it `keeps` one."""
     with tempfile.TemporaryDirectory() as folder:
         file = os.path.join(folder, 'result.json')
         done = subprocess.run(
             [*UNSEEN, *command(it.server_address[1], *asks, '--connections=16',
-                               '--result=' + file, *args)],
+                               *(['--result=' + file] if keeps else []), *args)],
             capture_output=True, text=True, timeout=40, check=False)
         if not os.path.exists(file):
             return done, None
@@ -145,30 +152,38 @@ BESIDE = {
     'late end': ({'late': 0.6, 'once': 3}, []),
     'always late': ({'late': 0.6}, ['--server-cpu=50']),
     'waits': ({'waits': 0.005}, ['--server-cpu=50'],  # 400 a second are a tenth of both cores
-              ('--scenario=cached-queries', '--count=1')),
+              {'asks': ('--scenario=cached-queries', '--count=1')}),
     # Two looks with 16 connections, and one with 64, 256 and 512 each, are eleven questions.
     'waits at first': ({'waits': 0.005, 'until': 12}, ['--server-cpu=25']),
     'one core full': ({'holds': 0.005}, ['--server-cpu=75']),
     # The same, and silent from its longer look on.
     'falls silent': ({'holds': 0.005, 'late': 5, 'late_from': 6}, ['--server-cpu=75']),
-    'silent connections': ({'holds': 0.005, 'silent': True}, ['--server-cpu=75']),
+    'silent connections': ({'holds': 0.005, 'silent': 10 ** 6}, ['--server-cpu=75']),
     # A fifth of both cores with 512 connections, and a tenth in the longer look with 16.
     'dear': ({'waits': 0.005, 'dear': True}, ['--server-cpu=50']),
     'no cores': ({'says_cores': False}, []),
     'no cores, a share': ({'says_cores': False}, ['--server-cpu=50']),
+}
+# After those: this one process plays all machines, and with more at once a full core gets less than
+# its time.
+AFTER = {
+    # Some connections are silent in its first look only, which is made again.
+    'silent once': ({'holds': 0.005, 'silent': 16, 'late': 0.6, 'once': 3}, ['--server-cpu=75']),
+    'wrong answers': ({'wrong': 100}, ['--server-cpu=25'], {'keeps': False}),
 }
 
 
 class MachineShare(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        """All at the same time: they are waits for the most part."""
+        """Many at the same time: they are waits for the most part."""
         def one(case):
-            how, words, *asks = case
+            how, words, *more = case
             with machine(**how) as it:
-                return *load(it, *words, **({'asks': asks[0]} if asks else {})), it.asked
+                return *load(it, *words, **(more[0] if more else {})), it.asked
         with concurrent.futures.ThreadPoolExecutor(len(BESIDE)) as pool:
             cls.told = dict(zip(BESIDE, pool.map(one, BESIDE.values()), strict=True))
+            cls.told.update(zip(AFTER, pool.map(one, AFTER.values()), strict=True))
 
     def test_the_rate_for_a_share_is_found_by_what_the_machine_says(self):
         done, result, _ = self.told['a share']
@@ -248,11 +263,19 @@ class MachineShare(unittest.TestCase):
         for case, why in (('falls silent', r'the machine tells it itself, and its answers came too '
                            r'late for a run of 4 s\..*'),
                           ('silent connections', r'[2-4] of the 16 connections never had an '
-                           r'answer in a look at it')):
+                           r'answer in a look at it'),
+                          ('silent once', r'2 of the 16 connections never had an answer in a look '
+                           r'at it')):
             done, result, _ = self.told[case]
             self.assertEqual(done.returncode, 1, done.stdout)
             self.assertRegex(result['loads'][0]['missing'], '^' + why + '$')
             self.assertRegex(done.stderr, 'That says nothing sure: ' + why)
+
+    def test_wrong_answers_at_a_share_are_a_failure_without_a_result_file_too(self):
+        done, result, _ = self.told['wrong answers']
+        self.assertIsNone(result)
+        self.assertRegex(done.stdout, r"server's CPU +\d")  # the share was found, and measured
+        self.assertEqual(done.returncode, 1, done.stdout)
 
     def test_the_most_that_it_used_is_told_also_when_the_longer_look_had_less(self):
         done, result, _ = self.told['dear']

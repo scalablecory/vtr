@@ -14,7 +14,7 @@ import tempfile
 import time
 import unittest
 
-from running import PROGRAMS, found, load, main, number, server
+from running import PROGRAMS, found, greedy_on, load, main, number, on_processors, server
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '../..'))
 import built  # noqa: E402
@@ -33,6 +33,30 @@ class Result(unittest.TestCase):
         with open(self.name, encoding='utf-8') as f:
             return json.load(f)
 
+    def times_are_those_of(self, one, page):
+        """The lowest and highest percentiles of the page are those that compare.py reads from the
+        file, with "< " where its rule says so, and nowhere else. Returns how many have it."""
+        signs = 0
+        for name, per_mille in (('P50', 500), ('P90', 900), ('P99', 990)):
+            runs = sorted(((compare.within(run['latency'], per_mille)[0],
+                            compare.Side([{**one, 'runs': [run]}]).is_the_tools(per_mille))
+                           for run in one['runs']), key=lambda its: its[0])
+            # The lowest is an upper limit too when one above it may belong below it.
+            lowest, highest = (runs[0][0], any(limit for _, limit in runs)), runs[-1]
+            told_here = [('< ' if limit else '') + compare.time_text(value)
+                         for value, limit in (lowest, highest)]
+            row = found(r'^latency %s +.*$' % name, page)[0]
+            self.assertEqual(re.split(r'  +', row)[2:], told_here, page)
+            signs += lowest[1] + highest[1]
+        return signs
+
+    def test_a_time_that_is_mostly_the_tools_own_has_its_sign_in_both(self):
+        with server(0) as told, on_processors(1), greedy_on(min(os.sched_getaffinity(0))):
+            done = load(told[0], '--connections=4', '--runs=2', '--result', self.name)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        (one,) = self.read()['loads']
+        self.assertGreater(self.times_are_those_of(one, done.stdout), 0, done.stdout)
+
     def test_it_has_what_the_page_said(self):
         with server(1000) as told:
             done = load(told[0], '--connections=4', '--runs=2', '--result', self.name,
@@ -50,11 +74,7 @@ class Result(unittest.TestCase):
         # The same percentiles by compare.py's own reading, and the same rate.
         self.assertEqual(readable.read(self.name)['loads'], [one])
         self.assertEqual(len(one['runs']), 2)
-        for name, per_mille in (('P50', 500), ('P90', 900), ('P99', 990)):
-            values = [compare.within(each['latency'], per_mille)[0] for each in one['runs']]
-            told_here = [compare.time_text(value) for value in (min(values), max(values))]
-            row = found(r'^latency %s +.*$' % name, done.stdout)[0]
-            self.assertEqual(re.split(r'  +', row)[2:], told_here)
+        self.times_are_those_of(one, done.stdout)
         self.assertAlmostEqual(compare.Side([one]).rates()[0],
                                number_of_first(done.stdout, 'requests a second'), delta=1)
         for each in one['runs']:

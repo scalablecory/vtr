@@ -667,9 +667,9 @@ it says "at least so much longer", or nothing.
   only where Windows tells it.
 - **What a machine is said not to reach rests on every look at it.** When one of them has
   no figures, an answer that never came, a connection that did not open or that ended with
-  an error, or more wrong answers than two in a hundred, the share has that as its reason,
-  and the exit status is 1. A run that is said to have missed its share by the way may
-  have no wrong answer at all.
+  an error, or a wrong answer, the share has that as its reason, and the exit status is 1.
+  That holds for a try too that was made again since the machine told its work too late.
+  Being late is no such reason when a later try was in time.
 - **Nobody was full** is said of a machine with several processors alone, when it is asked
   `cached-queries`, for which it calls no database: none of these three was at its limit
   in the longer look, the program was not busy, there are no more connections to try, and
@@ -856,7 +856,8 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `load_machine_share_test`: the rate for a share of a made-up machine with two cores,
   whose process the program cannot see, answers that come too late, a server that says
   nothing of cores, and the longer look: at a machine that waits, that waits at first,
-  that has one full core, that falls silent, and of which some connections are silent.
+  that has one full core, that falls silent, and of which some connections are silent,
+  also in a look that is made again; and the exit status after wrong answers.
   `load_machine_times_test` (3 cases): which answers are believed.
 - `load_scenario_program_test`: `--scenario` against a small server in Python: one of
   unknown sources is refused; the sessions that are used once go on in the next run, also
@@ -920,8 +921,9 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   servers, the number for TechEmpower's tests, what its page has of each start, and when
   it notes another one's lower P99 and the price of it.
 - `load_result_test`: the file of `--result` has what the report said, by `compare.py`'s
-  own reading of the percentiles, tells two starts of a server apart, and has no query; it
-  writes over nothing and leaves nothing half done.
+  own reading of the percentiles and of which are mostly the tool's delay, tells two
+  starts of a server apart, and has no query; it writes over nothing and leaves nothing
+  half done.
 - `compare_test`: `compare.py` on made-up results: when it names a difference, that it
   does so for two equal servers in 1 of 126 pages with five starts of each (2,000 pages),
   each reason for no verdict, what stands beside one, and what is wrong with a damaged
