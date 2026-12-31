@@ -432,9 +432,9 @@ change:
 
 | An operation | as text | in a room |
 |---|---|---|
-| one row of 32 bytes | 26,935 | 27,531 |
-| ten rows, each a write | 29,941 | 30,664 |
-| eight such streams at once | 169,260 | 175,372 |
+| one row of 32 bytes | 26,926 | 27,587 |
+| ten rows, each a write | 29,933 | 30,739 |
+| eight such streams at once | 169,145 | 175,900 |
 
-So a room costs a small answer about 600 instructions: it is for a program that makes its
+So a room costs a small answer 700 to 800 instructions: it is for a program that makes its
 bytes in place, not for one that has them already.
