@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The test server writes with an `io::write_mode`.
+  Usage guide unchanged: its caller sees no difference.
 - Experimental: `postgres::database` and `postgres::transaction`, with statements that the
   compiler reads, rows as the program's own structs, and a pool in which many statements
   share a connection (decision 0285).

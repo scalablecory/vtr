@@ -213,7 +213,7 @@ task<std::string> read_n(fixture& f, sim::legacy::stream& ss, std::size_t n) {
 // A borrowed body larger than a request buffer: the buffered prefix (head and copied
 // bytes), the chunk-size line, the caller's bytes and CR LF leave in one gather write.
 task<void> borrowed_gather(fixture& f, bool chunked, std::string* wire,
-                           sim::legacy::stream::option_counts* writes) {
+                           sim::legacy::stream::mode_counts* writes) {
   auto [cs, ss] = sim::legacy::make_stream_pair(f.b);
   client_t c(cs, f.ex, f.client_pool, f.ccfg, f.cstats);
   static const std::string big(9000, 'z');
@@ -222,7 +222,7 @@ task<void> borrowed_gather(fixture& f, bool chunked, std::string* wire,
     REQUIRE(c.set_content_length(3 + big.size()));
   REQUIRE(co_await c.write("abc")); // buffered behind the head
   REQUIRE(co_await c.write_borrowed(std::as_bytes(std::span(big))));
-  *writes = cs.write_options(); // before finish
+  *writes = cs.write_modes(); // before finish
   REQUIRE(co_await c.finish());
   const std::string head = chunked
                                ? "PUT /g HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chunked\r\n\r\n"
@@ -239,11 +239,11 @@ TEST_CASE("http client: a borrowed body leaves with the buffered head and its fr
   for (bool chunked : {true, false}) {
     fixture f;
     std::string wire;
-    sim::legacy::stream::option_counts w;
+    sim::legacy::stream::mode_counts w;
     REQUIRE(f.run(borrowed_gather(f, chunked, &wire, &w)));
     // One write for head, "abc", the chunk line, 9000 borrowed bytes and CR LF (it was
     // four before gather writes: the buffered prefix, the line, the bytes, CR LF).
-    CHECK_EQ(w.none + w.flush, 1u);
+    CHECK_EQ(w.more + w.write + w.flush, 1u);
     CHECK_EQ(f.client_pool.available(), 8u); // the table and the prefix went back
   }
 }

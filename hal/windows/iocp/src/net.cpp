@@ -208,8 +208,7 @@ io::result<bool> send_ops::submit(port& p, op_slot& s, const send_params& params
   start_native(p, s);
   const auto bytes = s.buffer.bytes();
   ::WSABUF buffer{static_cast<ULONG>(bytes.size()), reinterpret_cast<char*>(bytes.data())};
-  return submit_send(p, s, params, &buffer, 1, buffer.len,
-                     params.option == io::write_option::flush_and_shutdown_write);
+  return submit_send(p, s, params, &buffer, 1, buffer.len, params.mode.ends());
 }
 
 owned_send_ops::result_type owned_send_ops::finish(port& p, op_slot& s) noexcept {
@@ -252,7 +251,7 @@ io::result<bool> gather_send_ops::submit(port& p, op_slot& s, const send_params&
     ::new (static_cast<void*>(buffers + count++))::WSABUF{0, nullptr};
   start_native(p, s);
   return submit_send(p, s, params, buffers, count, static_cast<std::uint32_t>(size),
-                     all && params.option == io::write_option::flush_and_shutdown_write);
+                     all && params.mode.ends());
 }
 
 // --- streams --------------------------------------------------------------------------------

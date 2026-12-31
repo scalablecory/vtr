@@ -25,8 +25,8 @@ auto stream_state<Conn, Inner, Frames, Hook>::read(vtr::lease buffer, io::cancel
 
 template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
 auto stream_state<Conn, Inner, Frames, Hook>::write(vtr::lease buffer, io::cancel_token token,
-                                                    io::write_option option) -> op_type {
-  return op_type(*this, run_write(std::move(buffer), token, option), token);
+                                                    io::write_mode mode) -> op_type {
+  return op_type(*this, run_write(std::move(buffer), token, mode), token);
 }
 
 template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
@@ -135,7 +135,7 @@ auto stream_state<Conn, Inner, Frames, Hook>::run_read(vtr::lease buffer, io::ca
 
 template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
 auto stream_state<Conn, Inner, Frames, Hook>::run_write(vtr::lease buffer, io::cancel_token token,
-                                                        io::write_option option)
+                                                        io::write_mode mode)
     -> vtr::task<io::completion<std::size_t>> {
   using done_type = io::completion<std::size_t>;
   if (closed_ || write_shut_)
@@ -166,12 +166,12 @@ auto stream_state<Conn, Inner, Frames, Hook>::run_write(vtr::lease buffer, io::c
   if (done < data.size()) // canceled while waiting for room
     co_return done ? done_type{done, std::move(buffer)}
                    : done_type{std::unexpected(io::error::canceled), std::move(buffer)};
-  if (option == io::write_option::flush)
+  if (mode == io::flush)
     flush_wanted_ = true;
-  else if (option == io::write_option::flush_and_shutdown_write)
+  else if (mode.ends())
     write_shut_ = shutdown_wanted_ = true;
   ensure_pump();
-  if (option != io::write_option::none) {
+  if (mode.level() == io::flush || mode.ends()) {
     while (pump_running_ && !out_error_ && !token.requested())
       co_await wait_for_pump(token, writer_wait_);
     if (out_error_)
@@ -434,11 +434,11 @@ auto stream_state<Conn, Inner, Frames, Hook>::pump() -> vtr::task<void> {
     if (q_len_ == 0)
       break;
     const bool last = plain_len_ == 0 && (!shutdown_wanted_ || close_queued_);
-    io::write_option o = io::write_option::none;
+    io::write_mode o = io::write;
     if (last && shutdown_wanted_ && !alert_pending_)
-      o = io::write_option::flush_and_shutdown_write;
+      o = io::flush | io::end;
     else if (last && (flush_wanted_ || alert_pending_))
-      o = io::write_option::flush;
+      o = io::flush;
     vtr::lease out = vtr::lease::borrow(q_.first(q_len_));
     out.set_region(0, static_cast<std::uint32_t>(q_len_));
     auto c = co_await transport_write(std::move(out), pump_cancel_.token(), o);
@@ -453,9 +453,9 @@ auto stream_state<Conn, Inner, Frames, Hook>::pump() -> vtr::task<void> {
     q_len_ -= n;
     if constexpr (hooked)
       hook_.written(n);
-    if (q_len_ == 0 && o == io::write_option::flush_and_shutdown_write)
+    if (q_len_ == 0 && o.ends())
       transport_shut_ = true;
-    if (q_len_ == 0 && o == io::write_option::flush)
+    if (q_len_ == 0 && o == io::flush)
       flush_wanted_ = false;
     if (q_len_ == 0 && alert_pending_) {
       alert_pending_ = false; // the alert is out; nothing more is sent (6.2)

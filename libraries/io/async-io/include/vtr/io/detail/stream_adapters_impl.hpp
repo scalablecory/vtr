@@ -7,18 +7,18 @@
 namespace vtr::io {
 
 namespace detail {
-// A lease-width cursor over one logical borrowed write, including its final option.
+// A lease-width cursor over one logical borrowed write, including its final mode.
 struct borrowed_write_cursor {
-  std::size_t remaining;                    // logical bytes not yet accepted
-  std::size_t sent = 0;                     // logical bytes accepted, across all chunks
-  std::uint32_t limit = UINT32_MAX;         // maximum lease-width submission
-  write_option option = write_option::none; // applies only to the final logical bytes
+  std::size_t remaining;            // logical bytes not yet accepted
+  std::size_t sent = 0;             // logical bytes accepted, across all chunks
+  std::uint32_t limit = UINT32_MAX; // maximum lease-width submission
+  write_mode mode = io::write;      // applies only to the final logical bytes
 
   [[nodiscard]] std::uint32_t size() const noexcept {
     return static_cast<std::uint32_t>(std::min(remaining, std::size_t(limit)));
   }
-  [[nodiscard]] write_option next_option() const noexcept {
-    return remaining <= limit ? option : write_option::none;
+  [[nodiscard]] write_mode next_mode() const noexcept {
+    return remaining <= limit ? mode : io::write;
   }
   // Called after terminal acceptance of at most the current submission.
   void advance(std::size_t count) noexcept {
@@ -93,9 +93,9 @@ private:
 template <byte_stream B, buffer_source P>
 class byte_stream_as_stream<B, P>::write_awaiter final : public lent_write {
 public:
-  write_awaiter(byte_stream_as_stream& s, std::span<const std::byte> bytes, write_option option,
+  write_awaiter(byte_stream_as_stream& s, std::span<const std::byte> bytes, write_mode mode,
                 cancel_token token)
-      : lent_write(bytes, option, token) {
+      : lent_write(bytes, mode, token) {
     s.issue(*this);
   }
   write_awaiter(const write_awaiter&) = delete;
@@ -145,14 +145,14 @@ vtr::task<void> byte_stream_as_stream<B, P>::pump(byte_stream_as_stream* self) {
     lent_write& op = self->writes_.front();
     const std::span<const std::byte> bytes = op.bytes();
     error code{};
-    detail::borrowed_write_cursor cursor{.remaining = bytes.size(), .option = op.option()};
+    detail::borrowed_write_cursor cursor{.remaining = bytes.size(), .mode = op.mode()};
     if (self->closed_)
       code = error::closed;
     else if (self->broken_)
       code = error::connection_aborted;
     else if (op.token().requested())
       code = error::canceled;
-    else if (!bytes.empty() || op.option() != write_option::none) {
+    else if (!bytes.empty() || op.mode() != io::write) {
       do {
         const auto region = bytes.subspan(cursor.sent, cursor.size());
         vtr::lease lent =
@@ -161,7 +161,7 @@ vtr::task<void> byte_stream_as_stream<B, P>::pump(byte_stream_as_stream* self) {
         error failed{};
         completion<std::size_t> done{std::unexpected(error::io_failure), {}};
         try {
-          done = co_await self->inner_.write(std::move(lent), op.token(), cursor.next_option());
+          done = co_await self->inner_.write(std::move(lent), op.token(), cursor.next_mode());
         } catch (const vtr::failure& e) {
           failed = e.code();
         }
@@ -342,14 +342,13 @@ private:
 template <stream S>
 class stream_as_byte_stream<S>::write_awaiter {
 public:
-  write_awaiter(stream_as_byte_stream& s, vtr::lease buffer, cancel_token token,
-                write_option option)
+  write_awaiter(stream_as_byte_stream& s, vtr::lease buffer, cancel_token token, write_mode mode)
       : owner_(s.state_), buffer_(std::move(buffer)) {
     if (owner_.value->closed) {
       early_ = error::closed;
     } else if (!owner_.value->failure && owner_.value->shutdown_error == error{}) {
       ::new (static_cast<void*>(&inner_))
-          inner_write(owner_.value->inner.write(buffer_.bytes(), option, token));
+          inner_write(owner_.value->inner.write(buffer_.bytes(), mode, token));
       engaged_ = true;
     } else {
       failure_ = std::exchange(owner_.value->failure, nullptr);
@@ -414,8 +413,7 @@ void stream_as_byte_stream<S>::shutdown_write() {
 
 template <stream S>
 vtr::task<void> stream_as_byte_stream<S>::shutdown(state* value) {
-  outcome<void> done =
-      co_await value->inner.write({}, write_option::flush_and_shutdown_write, cancel_token{});
+  outcome<void> done = co_await value->inner.write({}, io::flush | io::end, cancel_token{});
   if (!done)
     value->shutdown_error = done.error();
 }

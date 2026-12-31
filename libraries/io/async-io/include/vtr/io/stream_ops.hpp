@@ -76,12 +76,12 @@ protected:
   bool pending_ = true;              // until the stream ends the operation
 };
 
-// A write as its stream sees it: the lent bytes, the option, and how far the stream got.
+// A write as its stream sees it: the lent bytes, the mode, and how far the stream got.
 // Linked into the stream's list of pending writes (write_list) while pending.
 class lent_write : public list_hook, public stream_op {
 public:
   [[nodiscard]] std::span<const std::byte> bytes() const noexcept { return bytes_; }
-  [[nodiscard]] write_option option() const noexcept { return option_; }
+  [[nodiscard]] write_mode mode() const noexcept { return mode_; }
 
   // For the stream: the bytes it has taken so far (0 until it starts the write).
   std::size_t taken = 0;
@@ -89,13 +89,13 @@ public:
   std::uint64_t stream_word = 0;
 
 protected:
-  lent_write(std::span<const std::byte> bytes, write_option option, cancel_token token) noexcept
-      : stream_op(token), bytes_(bytes), option_(option) {}
+  lent_write(std::span<const std::byte> bytes, write_mode mode, cancel_token token) noexcept
+      : stream_op(token), bytes_(bytes), mode_(mode) {}
   ~lent_write() = default;
 
 private:
   std::span<const std::byte> bytes_;
-  write_option option_;
+  write_mode mode_;
 };
 
 // A stream's pending writes, in the order issued.
@@ -139,9 +139,9 @@ public:
   using stream_type = typename Ops::stream_type;
 
   // Issues the write. Throws: what Ops::issue throws (std::bad_alloc), with nothing issued.
-  write_awaiter(stream_type& owner, std::span<const std::byte> bytes, write_option option,
+  write_awaiter(stream_type& owner, std::span<const std::byte> bytes, write_mode mode,
                 cancel_token token)
-      : lent_write(bytes, option, token), stream_(&owner) {
+      : lent_write(bytes, mode, token), stream_(&owner) {
     cancel_.op = this;
     Ops::issue(owner, *this);
     if (pending() && !token.register_callback(cancel_, &on_cancel) && token.requested())

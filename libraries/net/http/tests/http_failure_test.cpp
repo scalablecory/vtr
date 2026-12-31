@@ -166,9 +166,8 @@ struct closing_stream {
   auto read(lease buffer, io::cancel_token stop = {}) {
     return inner.read(std::move(buffer), stop);
   }
-  auto write(lease buffer, io::cancel_token stop = {},
-             io::write_option option = io::write_option::none) {
-    return inner.write(std::move(buffer), stop, option);
+  auto write(lease buffer, io::cancel_token stop = {}, io::write_mode mode = io::write) {
+    return inner.write(std::move(buffer), stop, mode);
   }
   io::result<void> shutdown_write() { return inner.shutdown_write(); }
   void close() { inner.close(); }

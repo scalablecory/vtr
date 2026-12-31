@@ -32,8 +32,7 @@ private:
       std::copy_n(reinterpret_cast<const std::byte*>(answer.data()), answer.size(), room.data());
       auto thanks = vtr::lease::borrow(room);
       thanks.commit(answer.size());
-      (void)co_await guest->write(std::move(thanks), stop,
-                                  vtr::io::write_option::flush_and_shutdown_write);
+      (void)co_await guest->write(std::move(thanks), stop, vtr::io::flush | vtr::io::end);
     }
   }
 

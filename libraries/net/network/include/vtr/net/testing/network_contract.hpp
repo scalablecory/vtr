@@ -62,11 +62,11 @@ vtr::task<void> connects(Fixture& fixture, io::testing::report& results) {
   auto there = co_await listener.accept();
   VTR_CONTRACT(results, there.has_value());
   std::array<std::byte, 16> sent, room;
-  auto out = co_await here->write(holding(sent, "hello"), {}, io::write_option::flush);
+  auto out = co_await here->write(holding(sent, "hello"), {}, io::flush);
   VTR_CONTRACT(results, out.status && *out.status == 5);
   auto in = co_await there->read(vtr::lease::borrow(room));
   VTR_CONTRACT(results, in.status && text_of(in.buffer) == "hello");
-  auto back = co_await there->write(holding(sent, "yes"), {}, io::write_option::flush);
+  auto back = co_await there->write(holding(sent, "yes"), {}, io::flush);
   VTR_CONTRACT(results, back.status && *back.status == 3);
   auto got = co_await here->read(vtr::lease::borrow(room));
   VTR_CONTRACT(results, got.status && text_of(got.buffer) == "yes");
@@ -123,7 +123,7 @@ vtr::task<void> arrived_wins(Fixture& fixture, io::testing::report& results) {
   const auto nothing = co_await glance(*here);
   VTR_CONTRACT(results, !nothing && nothing.error() == io::error::canceled);
   std::array<std::byte, 4> sent;
-  (void)co_await there->write(holding(sent, "ab"), {}, io::write_option::flush);
+  (void)co_await there->write(holding(sent, "ab"), {}, io::flush);
   there->close();
   (void)co_await net.loop().sleep_for(time::milliseconds(20)); // both have arrived
   for (const std::size_t expected : {1, 1, 0, 0}) {
@@ -137,7 +137,7 @@ vtr::task<void> arrived_wins(Fixture& fixture, io::testing::report& results) {
 template <class Stream>
 vtr::task<void> write_and_stop(Stream& stream, io::cancel_source& stop) {
   std::array<std::byte, 1> sent;
-  (void)co_await stream.write(holding(sent, "z"), {}, io::write_option::flush);
+  (void)co_await stream.write(holding(sent, "z"), {}, io::flush);
   stop.request_cancel();
 }
 

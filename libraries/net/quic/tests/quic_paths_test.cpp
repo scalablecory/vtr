@@ -70,7 +70,7 @@ void there_and_back(harness& h, const path_address& other) {
   const path_address own = h.client_addr[0];
   for (const auto& a : {other, own}) {
     h.client_addr[0] = a;
-    REQUIRE(h.client.write(0, hex("05"), io::write_option::flush).has_value());
+    REQUIRE(h.client.write(0, hex("05"), io::flush).has_value());
     REQUIRE(h.run_until([&] { return moved_to(h, a); }, time::seconds(1)));
   }
 }
@@ -103,7 +103,7 @@ std::vector<std::byte> next_packet(E& e, role sender = role::client) {
     return inner(d, b);
   };
   auto& writer = sender == role::client ? e.h.client : e.h.server;
-  REQUIRE(writer.write(0, hex("05"), io::write_option::flush).has_value());
+  REQUIRE(writer.write(0, hex("05"), io::flush).has_value());
   REQUIRE(e.h.run_until([&] { return !copy.empty(); }, time::seconds(1)));
   e.h.tap = inner;
   return copy;
@@ -127,7 +127,7 @@ void reads_after_a_copy(bool old_is_dead) {
   h.client_addr[0] = now_at;
   if (old_is_dead)
     log.dark = old;
-  REQUIRE(h.client.write(0, hex("05"), io::write_option::flush).has_value());
+  REQUIRE(h.client.write(0, hex("05"), io::flush).has_value());
   REQUIRE(h.run_until([&] { return moved_to(h, now_at); }, time::seconds(1)));
   const auto proven = h.server.statistics().paths_validated;
   REQUIRE(h.run_until([&] { return h.server.statistics().paths_validated > proven; },
@@ -171,7 +171,7 @@ TEST_CASE("quic paths: a PATH_CHALLENGE to an unvalidated address stays within 3
   path_log log(e);
   const auto rebound = addr(9, 40000);
   e.h.client_addr[0] = rebound; // a NAT rebinding
-  REQUIRE(e.h.client.write(0, hex("05"), io::write_option::flush).has_value());
+  REQUIRE(e.h.client.write(0, hex("05"), io::flush).has_value());
   REQUIRE(e.h.run_until([&] { return moved_to(e.h, rebound); }, time::seconds(2)));
   REQUIRE(e.h.settle(time::milliseconds(5)));
   // The client's datagram from there is small: the server's challenge there cannot be
@@ -211,7 +211,7 @@ TEST_CASE("quic paths: a server following a client to a new host starts congesti
     const auto window = e.h.server.congestion().window();
     const auto moved = new_host ? addr(9, 40000) : addr(1, 40000); // the old host is 10.0.0.1
     e.h.client_addr[0] = moved;
-    REQUIRE(e.h.client.write(0, hex("05"), io::write_option::flush).has_value());
+    REQUIRE(e.h.client.write(0, hex("05"), io::flush).has_value());
     REQUIRE(e.h.run_until([&] { return moved_to(e.h, moved); }, time::seconds(2)));
     if (new_host) {
       CHECK_EQ(e.h.server.congestion().window(), initial_window);
@@ -346,7 +346,7 @@ TEST_CASE("quic paths: a server with no validated path left ends the connection 
   e.h.tap = [&](dir d, std::vector<std::byte>& b) {
     return inner(d, b) && (d == dir::to_server || !dark);
   };
-  REQUIRE(e.h.client.write(0, hex("05"), io::write_option::flush).has_value());
+  REQUIRE(e.h.client.write(0, hex("05"), io::flush).has_value());
   REQUIRE(e.h.run_until([&] { return moved_to(e.h, rebound); }, time::seconds(2)));
   REQUIRE(
       e.h.run_until([&] { return e.h.server.state() == conn_state::closed; }, time::seconds(10)));
@@ -404,7 +404,7 @@ TEST_CASE("quic paths: back on an address that was validated, an answer that nev
     CHECK_EQ(net.server.statistics().path_failures, 2u); // the address it passed through, and this
     CHECK(net.server.state() == conn_state::established);
     CHECK(moved_to(net, own));
-    REQUIRE(net.server.write(0, hex("06"), io::write_option::flush).has_value());
+    REQUIRE(net.server.write(0, hex("06"), io::flush).has_value());
     REQUIRE(net.settle(time::milliseconds(200)));
     // Once the client seems to leave, the address is given up and nothing more is sent there,
     // but not when somebody heard and answered since: then it is the way back (9.3.2).
@@ -431,7 +431,7 @@ TEST_CASE("quic paths: copies that keep coming from an address where nobody is a
     auto& net = pair.h;
     const auto old = net.client_addr[0], own = addr(other_host ? 9 : 1, 50777);
     net.client_addr[0] = own;
-    REQUIRE(net.client.write(0, hex("05"), io::write_option::flush).has_value());
+    REQUIRE(net.client.write(0, hex("05"), io::flush).has_value());
     REQUIRE(net.run_until([&] { return moved_to(net, own); }, time::seconds(1)));
     pause(net, time::milliseconds(1500));
     std::size_t there = 0, copies = 0;
@@ -517,7 +517,7 @@ TEST_CASE("quic paths: a client that moved proves its address though copies from
     bool fin = false;
     (void)net.server.read(0, in, fin);
     // As much as the 3x limit needs for a challenge each time.
-    (void)net.client.write(0, pattern(420), io::write_option::flush);
+    (void)net.client.write(0, pattern(420), io::flush);
     pause(net, time::milliseconds(5));
   }
   std::size_t drawn = 0;
@@ -542,9 +542,7 @@ TEST_CASE(
     REQUIRE(net.client.migrate(local));
     REQUIRE(net.run_until([&] { return net.client.local_path() == local; }, time::seconds(1)));
   };
-  const auto say = [&] {
-    REQUIRE(net.client.write(id, hex("05"), io::write_option::flush).has_value());
-  };
+  const auto say = [&] { REQUIRE(net.client.write(id, hex("05"), io::flush).has_value()); };
   // Of one host, so that both validations end at the same time and not the first one before.
   const auto proven = addr(3, 50001), second = addr(3, 50002);
   move(1, proven);
@@ -578,10 +576,10 @@ TEST_CASE("quic paths: a server that falls back to the last validated address ha
   const auto old = h.client_addr[0];
   log.dark = addr(9, 40000);
   h.client_addr[0] = *log.dark;
-  REQUIRE(h.client.write(0, hex("05"), io::write_option::flush).has_value());
+  REQUIRE(h.client.write(0, hex("05"), io::flush).has_value());
   REQUIRE(h.run_until([&] { return moved_to(h, *log.dark); }, time::seconds(1)));
   // More than the new address's limit lets out.
-  REQUIRE(h.server.write(0, pattern(20'000), io::write_option::flush).value_or(0) > 5000);
+  REQUIRE(h.server.write(0, pattern(20'000), io::flush).value_or(0) > 5000);
   REQUIRE(h.run_until([&] { return h.server.statistics().path_failures != 0; }, time::seconds(9)));
   CHECK(h.server.statistics().amplification_blocked > 0);
   CHECK(moved_to(h, old));
@@ -640,7 +638,7 @@ TEST_CASE("quic paths: of two proven addresses the server goes back to the one i
     const auto own = returned ? h.client_addr[0] : second; // the one it left last
     for (const auto& a : {second, own}) {
       h.client_addr[0] = a;
-      REQUIRE(h.client.write(0, hex("05"), io::write_option::flush).has_value());
+      REQUIRE(h.client.write(0, hex("05"), io::flush).has_value());
       pause(h, time::milliseconds(300));
     }
     const auto proven = h.server.statistics().paths_validated;
@@ -677,7 +675,7 @@ TEST_CASE("quic paths: challenges to an address where nobody is any more come ev
     path_log log(e);
     log.dark = h.client_addr[0];
     h.client_addr[0] = other_host ? addr(9, 40000) : addr(1, 40000);
-    REQUIRE(h.client.write(0, hex("05"), io::write_option::flush).has_value());
+    REQUIRE(h.client.write(0, hex("05"), io::flush).has_value());
     REQUIRE(
         h.run_until([&] { return h.server.statistics().path_failures == 1; }, time::seconds(5)));
     std::vector<instant> sent;
@@ -699,7 +697,7 @@ TEST_CASE("quic paths: an address where nobody is any more does not hold up what
     path_log log(e);
     log.dark = h.client_addr[0];
     h.client_addr[0] = addr(1, 40000);
-    REQUIRE(h.client.write(0, hex("05"), io::write_option::flush).has_value());
+    REQUIRE(h.client.write(0, hex("05"), io::flush).has_value());
     pause(h, time::milliseconds(pause_ms));
     REQUIRE(moved_to(h, h.client_addr[0]));
     for (const auto& x : log.all) // nor an ACK, which nobody would read there
@@ -722,7 +720,7 @@ TEST_CASE("quic paths: a packet that is lost on the new path is repeated while t
     path_log log(e);
     log.dark = h.client_addr[0];
     h.client_addr[0] = addr(1, 40000);
-    REQUIRE(h.client.write(0, hex("05"), io::write_option::flush).has_value());
+    REQUIRE(h.client.write(0, hex("05"), io::flush).has_value());
     pause(h, time::milliseconds(after));
     auto inner = h.tap;
     bool lost = false;
@@ -751,7 +749,7 @@ TEST_CASE("quic paths: a PING that is owed goes on the active path, not with a c
   auto& h = e.h;
   const auto old = h.client_addr[0], now_at = addr(1, 40000);
   h.client_addr[0] = now_at;
-  REQUIRE(h.client.write(0, hex("05"), io::write_option::flush).has_value());
+  REQUIRE(h.client.write(0, hex("05"), io::flush).has_value());
   REQUIRE(h.run_until([&] { return moved_to(h, now_at); }, time::seconds(1)));
   pause(h, time::milliseconds(200));
   path_log log(e);
@@ -781,7 +779,7 @@ TEST_CASE("quic paths: challenges to a new address come ever later while nothing
     log.dark = addr(1, 40000);
     h.client_addr[0] = *log.dark;
     // Much comes from there, so no limit of the server's holds a challenge back.
-    REQUIRE(h.client.write(0, pattern(8000), io::write_option::flush).value_or(0) == 8000);
+    REQUIRE(h.client.write(0, pattern(8000), io::flush).value_or(0) == 8000);
     REQUIRE(h.run_until([&] { return moved_to(h, *log.dark); }, time::seconds(1)));
     REQUIRE(h.settle(time::milliseconds(15))); // the rest of it
     auto inner = h.tap;
@@ -791,7 +789,7 @@ TEST_CASE("quic paths: challenges to a new address come ever later while nothing
     };
     const instant began = h.now;
     while (h.now - began < time::seconds(2)) {
-      (void)h.client.write(0, hex("05"), io::write_option::flush);
+      (void)h.client.write(0, hex("05"), io::flush);
       pause(h, time::milliseconds(20));
     }
     std::vector<instant> sent;
@@ -826,7 +824,7 @@ TEST_CASE("quic paths: every PATH_CHALLENGE has data of its own, and an answer t
     // Long enough for more challenges than the server remembers, or for the first one's answer:
     // it is there 0.9 s after the move, and that of the second comes at 1.3 s.
     while (net.now - began < time::milliseconds(answered ? 1000 : 2900)) {
-      (void)net.client.write(0, hex("05"), io::write_option::flush);
+      (void)net.client.write(0, hex("05"), io::flush);
       pause(net, time::milliseconds(20));
     }
     std::vector<std::array<std::byte, 8>> data;
@@ -855,7 +853,7 @@ TEST_CASE("quic paths: back on a validated address of another host congestion co
     auto& h = e.h;
     const auto old = h.client_addr[0];
     h.client_addr[0] = other_host ? addr(9, 40000) : addr(1, 40000);
-    REQUIRE(h.client.write(0, hex("05"), io::write_option::flush).has_value());
+    REQUIRE(h.client.write(0, hex("05"), io::flush).has_value());
     REQUIRE(h.run_until([&] { return moved_to(h, h.client_addr[0]); }, time::seconds(1)));
     transfer down{h.server, h.client, 0, pattern(30'000, 5)};
     REQUIRE(
@@ -865,7 +863,7 @@ TEST_CASE("quic paths: back on a validated address of another host congestion co
     REQUIRE(window > 12'000);
     const auto validated = h.server.statistics().paths_validated;
     h.client_addr[0] = old;
-    REQUIRE(h.client.write(0, hex("05"), io::write_option::flush).has_value());
+    REQUIRE(h.client.write(0, hex("05"), io::flush).has_value());
     REQUIRE(h.run_until([&] { return moved_to(h, old); }, time::seconds(1)));
     CHECK_EQ(h.server.congestion().window(), other_host ? 12'000u : window);
     CHECK_EQ(h.server.rtt().has_sample(), !other_host);
@@ -893,7 +891,7 @@ TEST_CASE(
     net.tap = [&](dir d, std::vector<std::byte>& b) { return inner(d, b) && false; };
     const std::uint64_t initial_window = 10 * 1200;
     log.down.packets.clear();
-    REQUIRE(server.write(0, pattern(8000), io::write_option::flush).value_or(0) == 8000);
+    REQUIRE(server.write(0, pattern(8000), io::flush).value_or(0) == 8000);
     (void)net.flush();
     REQUIRE(server.congestion().in_flight() > initial_window / 2); // so an ACK opens the window
     const auto first = log.down.packets.front().pn, last = log.down.packets.back().pn;
@@ -953,7 +951,7 @@ TEST_CASE("quic paths: a copy of a packet, sent from another host, costs a clien
     net.tap = [&](dir d, std::vector<std::byte>& b) { return inner(d, b) && false; };
     log.all.clear();
     const auto next = *server.open_stream(stream_kind::bidi);
-    REQUIRE(server.write(next, pattern(8000), io::write_option::flush).value_or(0) == 8000);
+    REQUIRE(server.write(next, pattern(8000), io::flush).value_or(0) == 8000);
     (void)net.flush();
     const auto in_flight = server.congestion().in_flight();
     REQUIRE(in_flight > 8000);
@@ -1052,7 +1050,7 @@ TEST_CASE("quic paths: a client with an empty connection ID is followed when it 
     if (a.on_purpose)
       REQUIRE(net.client.migrate(local));
     else
-      REQUIRE(net.client.write(0, hex("05"), io::write_option::flush).has_value());
+      REQUIRE(net.client.write(0, hex("05"), io::flush).has_value());
     kept += !a.on_purpose;
     REQUIRE(net.run_until([&] { return moved_to(net, a.place); }, time::seconds(1)));
     REQUIRE(net.run_until([&] { return net.server.statistics().paths_validated > proven; },
@@ -1181,7 +1179,7 @@ TEST_CASE("quic paths: when the client retires every ID and gives one, it is the
       pair.server_cid.assign(b.begin() + 1, b.begin() + 9);
     return true;
   };
-  REQUIRE(net.client.write(0, hex("05"), io::write_option::flush).has_value());
+  REQUIRE(net.client.write(0, hex("05"), io::flush).has_value());
   REQUIRE(net.settle(time::milliseconds(100)));
   const auto fresh = hex("0a0a0a0a0a0a0a0a"), later = hex("0b0b0b0b0b0b0b0b");
   const auto give = [&](std::uint64_t sequence, std::span<const std::byte> cid) {
@@ -1199,7 +1197,7 @@ TEST_CASE("quic paths: when the client retires every ID and gives one, it is the
     return false;
   };
   give(20, fresh);
-  REQUIRE(net.server.write(0, pattern(3000), io::write_option::flush).value_or(0) == 3000);
+  REQUIRE(net.server.write(0, pattern(3000), io::flush).value_or(0) == 3000);
   (void)net.flush();
   CHECK(sent >= 3u);
   CHECK_EQ(old, 0u);

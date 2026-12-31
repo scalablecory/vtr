@@ -278,7 +278,7 @@ private:
   static task<bool> say(typename Network::stream_type& to, std::span<char> text) {
     auto out = vtr::lease::borrow(std::as_writable_bytes(text));
     out.commit(static_cast<std::uint32_t>(text.size()));
-    const auto done = co_await io::write_all(to, std::move(out), {}, io::write_option::flush);
+    const auto done = co_await io::write_all(to, std::move(out), {}, io::flush);
     co_return done.status.has_value();
   }
 

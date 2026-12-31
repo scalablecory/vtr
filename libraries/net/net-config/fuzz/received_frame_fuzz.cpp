@@ -86,7 +86,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
 
   (void)detail::is_for_all(frame);
   (void)detail::claims(frame, io::ipv4_address::from_octets(10, 0, 0, 50));
-  const steer_result where = steer({.key = {1, 2}, .cores = 4}, frame);
+  const steer_result where = steer(flow_steering{.key = {1, 2}, .cores = 4}, frame);
   require(where.core < 4);
   const auto part = detail::part_of_datagram(frame);
   if (!part)

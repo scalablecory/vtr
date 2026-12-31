@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: a write says `io::more`, `io::write`, `io::flush` and `io::end` as every stream
+  does (async-io's CHANGELOG has the old names); what the streams here do is the same. Two
+  known hazards have new names with it: "A write with `io::end` that failed once submitted
+  leaves the stream refusing writes" and "A peer that resets while a write with `io::end`
+  is in flight can make it throw `state_conflict` (`not_connected`)".
 - New: `udp_options::reuse_port` and `udp6_options::reuse_port` (`SO_REUSEPORT`): a UDP
   socket for each core at one port, among which the kernel divides the senders.
   Usage guide unchanged: its UDP program is on one core.

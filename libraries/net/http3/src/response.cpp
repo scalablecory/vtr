@@ -19,8 +19,7 @@ constexpr bool final_status(std::uint16_t status) noexcept {
 bool server_connection::queue(quic::stream_id id, detail::byte_queue& q,
                               std::span<const std::byte> bytes, bool fin) noexcept {
   if (q.empty()) {
-    const auto w = quic_->write(
-        id, bytes, fin ? io::write_option::flush_and_shutdown_write : io::write_option::flush);
+    const auto w = quic_->write(id, bytes, fin ? io::flush | io::end : io::flush);
     if (!w) {
       if (w.error() == quic::stream_error::no_memory)
         fail(error_code::internal_error); // these streams are the connection's own
@@ -40,8 +39,7 @@ bool server_connection::flush(quic::stream_id id, detail::byte_queue& q, bool fi
                               std::uint64_t& out_taken) noexcept {
   if (q.empty())
     return true;
-  const auto w = quic_->write(
-      id, q.bytes(), fin ? io::write_option::flush_and_shutdown_write : io::write_option::flush);
+  const auto w = quic_->write(id, q.bytes(), fin ? io::flush | io::end : io::flush);
   if (!w)
     return w.error() != quic::stream_error::no_memory;
   q.consume(*w);
@@ -320,7 +318,7 @@ bool server_connection::respond_data(quic::stream_id stream, std::span<const std
   if (!s->out.empty())
     return send_out(*s);
   if (end)
-    (void)quic_->write(s->id, {}, io::write_option::flush_and_shutdown_write);
+    (void)quic_->write(s->id, {}, io::flush | io::end);
   return true;
 }
 

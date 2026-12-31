@@ -11,7 +11,7 @@
 // Request bodies are written like a streamed server response: write(span) copies into the
 // request buffer, write(lease) sends an owned buffer without a copy (the head goes in its
 // headroom when it fits, so head and content leave in one send), write_borrowed(span)
-// sends from the caller's memory, flush() sends what is buffered with write_option::flush.
+// sends from the caller's memory, flush() sends what is buffered with io::flush.
 // The body has a Content-Length when declared (set_content_length) or when finish() comes
 // before anything was sent; otherwise it is chunked. A prepared request (decision 0028)
 // gives the request line and a prepared field set validated once; add_field adds per
@@ -187,7 +187,7 @@ private:
       const std::size_t n = std::min(room, data.size());
       std::memcpy(pending_.append(static_cast<std::uint32_t>(n)).data(), data.data(), n);
       data = data.subspan(n);
-      if (pending_.tailroom() == chunk_tail && !co_await send_pending(io::write_option::none))
+      if (pending_.tailroom() == chunk_tail && !co_await send_pending(io::write))
         co_return false;
     }
     co_return phase_ == phase::request;
@@ -206,19 +206,19 @@ private:
         if (chunked)
           frame_chunk(l);
         put_head(l);
-        if (!co_await send(std::move(l), io::write_option::none))
+        if (!co_await send(std::move(l), io::write))
           co_return fail();
         co_return true;
       }
     }
-    if (!co_await send_pending(io::write_option::none))
+    if (!co_await send_pending(io::write))
       co_return false;
     if (l.headroom() < chunk_head || l.tailroom() < chunk_tail)
       co_return co_await copy_in(std::span<const std::byte>(l.bytes()));
     written_ += l.size();
     if (kind_ == body_kind::chunked)
       frame_chunk(l);
-    if (!co_await send(std::move(l), io::write_option::none))
+    if (!co_await send(std::move(l), io::write))
       co_return fail();
     co_return true;
   }
@@ -267,8 +267,8 @@ private:
 
 public:
   // Sends the head (complete with the fields so far) and what is buffered, with
-  // write_option::flush.
-  vtr::task<bool> flush() { return send_pending(io::write_option::flush); }
+  // io::flush.
+  vtr::task<bool> flush() { return send_pending(io::flush); }
   // Ends the request: the rest of the body (the last chunk when chunked) goes out, with
   // the head when nothing was sent before. A declared length not met fails before the
   // last send (the server would wait for the rest).
@@ -292,7 +292,7 @@ public:
         // No room for the last chunk behind the data: the data goes first.
         if (!head_sent_)
           put_head(l);
-        if (!co_await send(std::move(l), io::write_option::none))
+        if (!co_await send(std::move(l), io::write))
           co_return fail();
         l = pool_->try_acquire(0);
         if (l.empty() || l.tailroom() < 5)
@@ -302,7 +302,7 @@ public:
     }
     if (!head_sent_)
       put_head(l);
-    if (l.size() && !co_await send(std::move(l), io::write_option::flush))
+    if (l.size() && !co_await send(std::move(l), io::flush))
       co_return fail();
     phase_ = phase::response;
     response_started_ = t_->now();
@@ -428,7 +428,7 @@ private:
     });
     head_sent_ = true;
   }
-  vtr::task<bool> send_pending(io::write_option o) {
+  vtr::task<bool> send_pending(io::write_mode o) {
     if (phase_ != phase::request)
       co_return false;
     if (!head_sent_) {
@@ -459,7 +459,7 @@ private:
     std::memcpy(l.append(2).data(), "\r\n", 2);
   }
 
-  vtr::task<bool> send(vtr::lease l, io::write_option o) {
+  vtr::task<bool> send(vtr::lease l, io::write_mode o) {
     io::cancel_source src;
     typename Timers::deadline dl(*t_, src, t_->now() + cfg_->write_timeout);
     auto&& f = coroutine_frame_allocator();

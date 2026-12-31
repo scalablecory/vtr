@@ -122,9 +122,8 @@ public:
   void say(std::uint64_t stream, said& on, std::string_view what, bool last) {
     if (on.ended || on.reset)
       return;
-    using how = vtr::io::write_option;
     const auto took = link.server.write(stream, std::as_bytes(std::span(what)),
-                                        last ? how::flush_and_shutdown_write : how::flush);
+                                        last ? vtr::io::flush | vtr::io::end : vtr::io::flush);
     if (!took)
       return;
     on.bytes += what.substr(0, *took);

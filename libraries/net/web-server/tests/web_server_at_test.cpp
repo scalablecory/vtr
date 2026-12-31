@@ -38,7 +38,7 @@ task<std::string> answer_at(made_up_network& net, io::ipv6_endpoint to) {
     std::string text = get("/porch", "lamp.example");
     auto out = lease::borrow(std::as_writable_bytes(std::span(text)));
     out.set_region(0, static_cast<std::uint32_t>(text.size()));
-    (void)co_await stream->write(std::move(out), {}, io::write_option::flush);
+    (void)co_await stream->write(std::move(out), {}, io::flush);
     std::string got(500, '\0');
     const auto in = co_await stream->read(lease::borrow(std::as_writable_bytes(std::span(got))));
     co_return in.status ? got.substr(9, 3) : "none";

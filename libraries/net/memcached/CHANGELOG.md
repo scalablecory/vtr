@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The test server writes with an `io::write_mode`.
+  Usage guide unchanged: its caller sees no difference.
 - Experimental: `memcached::cache` with `get`, `fill`, `find`, `remove` and
   `remove_surely` over one connection for each core; a server that is away is a miss
   (decision 0285, item 8), and what was removed is not filled in again with what was read

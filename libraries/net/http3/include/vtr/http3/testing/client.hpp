@@ -228,9 +228,7 @@ private:
         ++it;
         continue;
       }
-      const auto w = c.write(it->id, now,
-                             it->fin && !rest ? io::write_option::flush_and_shutdown_write
-                                              : io::write_option::flush);
+      const auto w = c.write(it->id, now, it->fin && !rest ? io::flush | io::end : io::flush);
       if (!w) {
         ++it;
         continue;

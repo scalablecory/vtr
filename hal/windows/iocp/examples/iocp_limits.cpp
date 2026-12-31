@@ -25,8 +25,7 @@ vtr::task<bool> say(iocp::tcp_stream& to, vtr::lease buffer, std::string_view te
   buffer.clear();
   std::memcpy(buffer.append(static_cast<std::uint32_t>(text.size())).data(), text.data(),
               text.size());
-  auto sent =
-      co_await to.write(std::move(buffer), stop, io::write_option::flush_and_shutdown_write);
+  auto sent = co_await to.write(std::move(buffer), stop, io::flush | io::end);
   co_return sent.status.has_value();
 }
 

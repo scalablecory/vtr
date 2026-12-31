@@ -190,8 +190,7 @@ struct written {
 };
 task<void> write_all(tcp_stream& s, lease table, written* out) {
   while (io::gather::remaining(table) != 0) {
-    auto c =
-        co_await s.write_gather(std::move(table), {}, io::write_option::flush_and_shutdown_write);
+    auto c = co_await s.write_gather(std::move(table), {}, io::flush | io::end);
     if (!c.status)
       break;
     out->sizes.push_back(*c.status);

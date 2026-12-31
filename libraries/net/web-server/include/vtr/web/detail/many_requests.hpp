@@ -160,11 +160,10 @@ public:
       return this->Below::read(std::move(it), either);
     });
   }
-  auto write(vtr::lease bytes, io::cancel_token stop = {},
-             io::write_option option = io::write_option::none) {
+  auto write(vtr::lease bytes, io::cancel_token stop = {}, io::write_mode mode = io::write) {
     return ended_by_cut(stop, std::move(bytes),
-                        [this, option](vtr::lease it, io::cancel_token either) {
-                          return this->Below::write(std::move(it), either, option);
+                        [this, mode](vtr::lease it, io::cancel_token either) {
+                          return this->Below::write(std::move(it), either, mode);
                         });
   }
 

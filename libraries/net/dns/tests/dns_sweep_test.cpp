@@ -63,7 +63,7 @@ task<void> answer_tcp(net::legacy::tcp_stream& stream, buffer_pool& buffers,
   const std::size_t size = dns::testing::build_reply(full, h->id, q, out.spare().subspan(2));
   store_be16(out.spare().data(), static_cast<std::uint16_t>(size));
   out.commit(static_cast<std::uint32_t>(size + 2));
-  (void)co_await io::write_all(stream, std::move(out), stop, io::write_option::flush);
+  (void)co_await io::write_all(stream, std::move(out), stop, io::flush);
   in.clear();
   (void)co_await stream.read(std::move(in), stop); // until the client closes
 }

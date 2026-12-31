@@ -458,12 +458,11 @@ private:
   template <class Put>
   void format_head(Put&& put, const response_fields& rs, body_kind kind, std::uint64_t length,
                    bool keep, std::string_view date) const noexcept;
-  vtr::task<bool> send(vtr::lease l, io::write_option o = io::write_option::none);
-  vtr::task<bool> send_borrowed(std::span<const std::byte> data,
-                                io::write_option o = io::write_option::none);
-  vtr::task<bool> send_gather(vtr::lease g, io::write_option o = io::write_option::none);
-  static constexpr io::write_option last_write(bool keep) noexcept {
-    return keep ? io::write_option::none : io::write_option::flush_and_shutdown_write;
+  vtr::task<bool> send(vtr::lease l, io::write_mode o = io::write);
+  vtr::task<bool> send_borrowed(std::span<const std::byte> data, io::write_mode o = io::write);
+  vtr::task<bool> send_gather(vtr::lease g, io::write_mode o = io::write);
+  static constexpr io::write_mode last_write(bool keep) noexcept {
+    return keep ? io::write : io::flush | io::end;
   }
   vtr::task<bool> send_raw(std::string_view s);
   vtr::task<void> send_error(std::uint16_t status, const char* why, vtr::lease* fallback = nullptr);

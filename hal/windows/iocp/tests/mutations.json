@@ -639,8 +639,8 @@
  },
  {
   "file": "hal/windows/iocp/src/net.cpp",
-  "from": "                     all && params.option == io::write_option::flush_and_shutdown_write);",
-  "to": "                     (all || true) && params.option == io::write_option::flush_and_shutdown_write);",
+  "from": "                     all && params.mode.ends());",
+  "to": "                     (all || true) && params.mode.ends());",
   "test": "iocp_limits_test",
   "filter": "iocp: a gather over 1 GiB goes in parts, and the stream's end follows the last",
   "preset": "windows-clang",

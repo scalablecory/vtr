@@ -631,7 +631,7 @@ std::vector<std::byte> client_datagram(harness& h) {
   auto id = h.client.open_stream(stream_kind::bidi);
   REQUIRE(id.has_value());
   const std::byte one[1] = {std::byte{1}};
-  REQUIRE(h.client.write(*id, one, io::write_option::flush).has_value());
+  REQUIRE(h.client.write(*id, one, io::flush).has_value());
   std::array<std::byte, 1500> out{};
   const auto d = h.client.send(out, h.now);
   REQUIRE(d.size > 0);

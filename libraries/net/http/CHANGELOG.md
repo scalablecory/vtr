@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: a streamed response's writes take a level: `write(piece, io::write)` sends what
+  is buffered with the piece, and `write(piece, io::flush)` is a write and `flush()`.
+  Without one it is `io::more`, as before (decision 0293).
 - `response::begin_body()` and `body_turn()`: two that write a whole body in steps into
   one response (`web::page`) can tell whose it is.
   Usage guide unchanged: a handler has no use for it.

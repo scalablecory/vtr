@@ -1,6 +1,6 @@
 # 0027: Write options (flush, shutdown) in the stream contract
 
-- Status: accepted (by the owner, 2026-12-08)
+- Status: superseded by 0293
 - Date: 2026-12-08
 - Phase: 7
 - Governs: `hal/linux/uring/`, `hal/windows/iocp/`, `libraries/io/async-io/`,

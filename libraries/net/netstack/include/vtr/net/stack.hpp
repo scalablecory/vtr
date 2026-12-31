@@ -80,26 +80,25 @@ public:
   class read_awaiter;
   class write_awaiter;
   read_awaiter read(vtr::lease l, io::cancel_token t = {}) noexcept;
-  // The option (decision 0027) applies when the write takes its whole region: flush sends
-  // what Nagle's algorithm would hold; flush_and_shutdown_write queues the FIN before the
+  // The mode applies when the write takes its whole region: io::flush sends
+  // what Nagle's algorithm would hold; io::end queues the FIN before the
   // data goes out, so it rides on the last segment when the window has room. Writes after
   // a shutdown (either form) throw state_conflict (closed).
-  write_awaiter write(vtr::lease l, io::cancel_token t = {},
-                      io::write_option o = io::write_option::none) noexcept;
+  write_awaiter write(vtr::lease l, io::cancel_token t = {}, io::write_mode o = io::write) noexcept;
   // write() with `watch` told what the write waits on when it waits (tcp_waits.hpp).
   template <tcp_watch W>
   watched_awaiter<write_awaiter, W> write(vtr::lease bytes, io::cancel_token token,
-                                          io::write_option option, W& watch) noexcept;
+                                          io::write_mode mode, W& watch) noexcept;
   // Sends the lease without copying it into the send ring; it is released once the peer
   // acknowledged its bytes (io::owned_write_stream). At most tcp::send_buffer::max_ranges
   // leases (and copied-write ranges) are outstanding per connection; beyond that it waits.
   write_awaiter write_owned(vtr::lease l, io::cancel_token t = {},
-                            io::write_option o = io::write_option::none) noexcept;
+                            io::write_mode o = io::write) noexcept;
   // io::gather_write_stream: the table's unsent ranges are copied into the send ring in
-  // order, as far as it has room (a partial write, as write() makes); the option as for
+  // order, as far as it has room (a partial write, as write() makes); the mode as for
   // write(), once all of them are taken.
   write_awaiter write_gather(vtr::lease l, io::cancel_token t = {},
-                             io::write_option o = io::write_option::none) noexcept;
+                             io::write_mode o = io::write) noexcept;
   void shutdown_write(); // Throws: state_conflict (closed) on a closed stream.
   // close(): orderly if all received data was read, otherwise abortive (RST); it finishes
   // in the background. Pending application operations end closed before protocol drain;
@@ -171,7 +170,7 @@ private:
 class tcp_stream::write_awaiter {
 public:
   write_awaiter(stack* s, detail::handle_id id, vtr::lease l, io::cancel_token t, bool owned,
-                io::write_option o, bool gather = false) noexcept
+                io::write_mode o, bool gather = false) noexcept
       : s_(s), id_(id), l_(std::move(l)), t_(t), owned_(owned), gather_(gather), opt_(o) {}
   write_awaiter(const write_awaiter&) = delete;
   ~write_awaiter();
@@ -190,7 +189,7 @@ private:
   wait_node w_{};
   bool owned_;
   bool gather_; // l_ holds an io::gather table
-  io::write_option opt_;
+  io::write_mode opt_;
   // The stack wrote `written_` bytes for this waiter when room appeared (a handoff: a
   // write arriving between the wakeup and the resumption cannot take the room).
   bool done_ = false;
@@ -263,20 +262,20 @@ public:
     return s_.read(std::move(l), t);
   }
   write_awaiter write(vtr::lease l, io::cancel_token t = {},
-                      io::write_option o = io::write_option::none) noexcept {
+                      io::write_mode o = io::write) noexcept {
     return s_.write(std::move(l), t, o);
   }
   template <tcp_watch W> // as tcp_stream's
   watched_awaiter<write_awaiter, W> write(vtr::lease bytes, io::cancel_token token,
-                                          io::write_option option, W& watch) noexcept {
-    return s_.write(std::move(bytes), token, option, watch);
+                                          io::write_mode mode, W& watch) noexcept {
+    return s_.write(std::move(bytes), token, mode, watch);
   }
   write_awaiter write_owned(vtr::lease l, io::cancel_token t = {},
-                            io::write_option o = io::write_option::none) noexcept {
+                            io::write_mode o = io::write) noexcept {
     return s_.write_owned(std::move(l), t, o);
   }
   write_awaiter write_gather(vtr::lease l, io::cancel_token t = {},
-                             io::write_option o = io::write_option::none) noexcept {
+                             io::write_mode o = io::write) noexcept {
     return s_.write_gather(std::move(l), t, o);
   }
   void shutdown_write() { s_.shutdown_write(); }
@@ -1024,7 +1023,7 @@ private:
   void flush_conn(conn_slot& c) noexcept;
   void after_change(conn_slot& c) noexcept;
   // Writes `l` (copied, or lent if `owned`) with room for it; returns the bytes taken.
-  std::size_t write_now(conn_slot& c, vtr::lease& l, bool owned, io::write_option o,
+  std::size_t write_now(conn_slot& c, vtr::lease& l, bool owned, io::write_mode o,
                         bool gather = false) noexcept;
   void release_conn(conn_slot& c) noexcept;
   // `c` moved to the lists it belongs in now, after anything that may change them

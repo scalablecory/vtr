@@ -1,5 +1,5 @@
 // tls::stream over simulated streams: the byte_stream contract suite (vtr/io/testing/)
-// between a TLS client and server, then what the adapter adds: write options through TLS
+// between a TLS client and server, then what the adapter adds: write modes through TLS
 // (flush, close_notify with the last record and the transport's shutdown), coalescing
 // while the transport is busy, truncation, handshake failures, KeyUpdate, the states
 // before the handshake and after close, and what each failure throws (decision 0096).
@@ -13,6 +13,7 @@
 #include <vtr/io/legacy.hpp>
 #include <vtr/io/stream_util.hpp>
 #include <vtr/io/testing/stream_contract.hpp>
+#include <vtr/io/testing/write_level_contract.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/sim/devices.hpp>
 #include <vtr/sim/world.hpp>
@@ -140,7 +141,7 @@ TEST_CASE("tls stream contract: the peer's close gives EOF or a reset") {
   CHECK(contract_case("peer_close_gives_eof"));
 }
 TEST_CASE("tls stream contract: flush, and a write that shuts down after its data") {
-  CHECK(contract_case("write_options"));
+  CHECK(contract_case("write_modes"));
 }
 TEST_CASE("tls stream contract: a shutdown write with no data gives EOF") {
   CHECK(contract_case("shutdown_alone"));
@@ -166,6 +167,26 @@ TEST_CASE("tls stream contract: over a transport that splits and partly accepts 
   const sim::stream_config rough{.max_chunk = 700, .partial_write = 0.3};
   for (const char* name : io::testing::stream_case_names)
     CHECK(contract_case(name, rough));
+}
+
+namespace {
+// The device is the transport under the client, whose end is the first one.
+struct level_fixture : contract_fixture {
+  std::uint64_t told(contract_stream&, contract_stream&) {
+    const auto modes = pairs.back().cs.transport().write_modes();
+    return modes.more + modes.write + modes.flush + modes.ended;
+  }
+};
+} // namespace
+
+TEST_CASE("tls stream: the write levels' contract, but io::more goes at once") {
+  static constexpr io::testing::later_case later[] = {{"more_is_held", "0293 step 3"}};
+  level_fixture levels;
+  const auto result = io::testing::run_write_level_contract(levels, later);
+  if (!result.ok())
+    std::fprintf(stderr, "  contract case '%s' failed: %s (line %d)\n",
+                 result.suite_case ? result.suite_case : "?", result.expr, result.line);
+  CHECK(result.ok());
 }
 
 // --- What the adapter adds -----------------------------------------------------------------
@@ -290,7 +311,7 @@ task<void> read_all(State& s, std::string* got, ending* end, std::size_t chunk =
 }
 
 template <class State>
-task<void> write_one(State& s, std::string_view text, io::write_option o, ending* r) {
+task<void> write_one(State& s, std::string_view text, io::write_mode o, ending* r) {
   std::vector<bytes> keep;
   try {
     auto c = co_await s.write(text_lease(text, keep), {}, o);
@@ -300,15 +321,15 @@ task<void> write_one(State& s, std::string_view text, io::write_option o, ending
   }
 }
 
-std::uint32_t total(const sim::stream::option_counts& w) {
-  return w.none + w.flush + w.flush_and_shutdown_write;
+std::uint32_t total(const sim::stream::mode_counts& w) {
+  return w.more + w.write + w.flush + w.ended;
 }
 
 task<void> flush_then_shutdown(duo& d, std::string* got, ending* eof, ending* w1, ending* w2,
-                               sim::stream::option_counts* mid) {
-  co_await write_one(d.client->state, "first ", io::write_option::flush, w1);
-  *mid = d.client->state.transport().write_options();
-  co_await write_one(d.client->state, "last", io::write_option::flush_and_shutdown_write, w2);
+                               sim::stream::mode_counts* mid) {
+  co_await write_one(d.client->state, "first ", io::flush, w1);
+  *mid = d.client->state.transport().write_modes();
+  co_await write_one(d.client->state, "last", io::flush | io::end, w2);
   co_await read_all(d.server->state, got, eof);
 }
 
@@ -319,16 +340,16 @@ TEST_CASE("tls stream: flush reaches the transport; the shutdown write sends its
   duo d;
   REQUIRE(connect(d));
   auto& ct = d.client->state.transport();
-  const auto before = ct.write_options();
+  const auto before = ct.write_modes();
   std::string got;
   ending eof, w1, w2;
-  sim::stream::option_counts mid{};
+  sim::stream::mode_counts mid{};
   REQUIRE(d.run(flush_then_shutdown(d, &got, &eof, &w1, &w2, &mid)));
   CHECK(w1.status.has_value() && *w1.status == 6u);
   CHECK(w2.status.has_value() && *w2.status == 4u);
   CHECK_EQ(mid.flush, before.flush + 1); // the flushed write's transport write said so
-  const auto after = ct.write_options();
-  CHECK_EQ(after.flush_and_shutdown_write, 1u);
+  const auto after = ct.write_modes();
+  CHECK_EQ(after.ended, 1u);
   CHECK_EQ(total(after), total(mid) + 1); // the record and close_notify in one write
   CHECK_EQ(got, "first last");
   CHECK(eof.status.has_value() && *eof.status == 0u); // close_notify: EOF, not a truncation
@@ -367,7 +388,7 @@ struct gated_stream {
   gate* g = nullptr;
   auto read(lease l, io::cancel_token t = {}) { return s.read(std::move(l), t); }
   static task<io::completion<std::size_t>> gated_write(gated_stream* self, lease l,
-                                                       io::cancel_token t, io::write_option o) {
+                                                       io::cancel_token t, io::write_mode o) {
     if (++self->g->writes > self->g->hold_after)
       self->g->hold = true;
     if (gate* g = self->g; g->defer != nullptr) {
@@ -397,8 +418,8 @@ struct gated_stream {
       self->g->accepted += *done.status;
     co_return done;
   }
-  tls::detail::task_op<io::completion<std::size_t>>
-  write(lease l, io::cancel_token t = {}, io::write_option o = io::write_option::none) {
+  tls::detail::task_op<io::completion<std::size_t>> write(lease l, io::cancel_token t = {},
+                                                          io::write_mode o = io::write) {
     return tls::detail::task_op<io::completion<std::size_t>>(gated_write(this, std::move(l), t, o));
   }
   void shutdown_write() { s.shutdown_write(); }
@@ -451,14 +472,14 @@ bool connect(Duo& d) {
 }
 
 // "a" goes to the transport at once and waits at the gate; "b", "c" and "d" are written
-// meanwhile (the last with flush_and_shutdown_write, which waits for the transport).
+// meanwhile (the last with io::end, which waits for the transport).
 template <class Duo>
 task<void> burst_writer(Duo& d, ending* last) {
   ending r;
-  co_await write_one(d.client->state, "a", io::write_option::none, &r);
-  co_await write_one(d.client->state, "b", io::write_option::none, &r);
-  co_await write_one(d.client->state, "c", io::write_option::none, &r);
-  co_await write_one(d.client->state, "d", io::write_option::flush_and_shutdown_write, last);
+  co_await write_one(d.client->state, "a", io::write, &r);
+  co_await write_one(d.client->state, "b", io::write, &r);
+  co_await write_one(d.client->state, "c", io::write, &r);
+  co_await write_one(d.client->state, "d", io::flush | io::end, last);
 }
 
 task<void> burst_reader(gated_duo& d, std::uint32_t* held_writes, std::string* got, ending* eof) {
@@ -472,7 +493,7 @@ task<void> burst(gated_duo& d, ending* last, std::uint32_t* held, std::string* g
 }
 
 task<void> flush_writer(gated_duo& d, ending* r, bool* done) {
-  co_await write_one(d.client->state, "flushed", io::write_option::flush, r);
+  co_await write_one(d.client->state, "flushed", io::flush, r);
   *done = true;
 }
 
@@ -565,7 +586,7 @@ task<void> hooked_burst(hooked_duo& d, ending* last, std::string* told_held, std
 task<void> rough_writer(hooked_duo& d, ending* r) {
   const std::string text(500, 'x');
   for (int i = 0; i < 8; ++i)
-    co_await write_one(d.client->state, text, io::write_option::flush, r);
+    co_await write_one(d.client->state, text, io::flush, r);
   d.client->state.shutdown_write();
 }
 
@@ -653,9 +674,8 @@ static_assert(!tls::read_wait_hook<recording_hook>);
 
 task<void> served_hello(waits_duo& d, std::string* got, ending* eof) {
   ending r;
-  co_await when_all(
-      write_one(d.server->state, "hello", io::write_option::flush_and_shutdown_write, &r),
-      read_all(d.client->state, got, eof));
+  co_await when_all(write_one(d.server->state, "hello", io::flush | io::end, &r),
+                    read_all(d.client->state, got, eof));
 }
 
 // The words of `told`, in order.
@@ -712,7 +732,7 @@ namespace {
 
 task<void> truncate_then_read(duo& d, std::string* got, ending* end) {
   ending r;
-  co_await write_one(d.client->state, "partial", io::write_option::flush, &r);
+  co_await write_one(d.client->state, "partial", io::flush, &r);
   d.client->state.transport().shutdown_write(); // a FIN without close_notify
   co_await read_all(d.server->state, got, end);
 }
@@ -806,7 +826,7 @@ namespace {
 
 task<void> write_big(duo& d, std::size_t n, ending* r) {
   const std::string text(n, 'z');
-  co_await write_one(d.client->state, text, io::write_option::flush_and_shutdown_write, r);
+  co_await write_one(d.client->state, text, io::flush | io::end, r);
 }
 
 task<void> big_shutdown_write(duo& d, std::size_t n, ending* w, std::string* got, ending* eof) {
@@ -825,14 +845,14 @@ TEST_CASE("tls stream: a shutdown write larger than `out` sends all of it before
   CHECK(w.status.has_value() && *w.status == n);
   CHECK_EQ(got.size(), n);
   CHECK(eof.status.has_value() && *eof.status == 0u);
-  CHECK_EQ(d.client->state.transport().write_options().flush_and_shutdown_write, 1u);
+  CHECK_EQ(d.client->state.transport().write_modes().ended, 1u);
 }
 
 namespace {
 
 task<void> small_reads(duo& d, std::string* got, std::vector<std::size_t>* sizes) {
   ending r;
-  co_await write_one(d.client->state, "0123456789", io::write_option::flush_and_shutdown_write, &r);
+  co_await write_one(d.client->state, "0123456789", io::flush | io::end, &r);
   bytes buf(4);
   for (;;) {
     auto c = co_await d.server->state.read(lease::borrow(buf), {});
@@ -868,7 +888,7 @@ task<void> misuse(duo& d, std::vector<thrown>* out) {
     out->push_back(seen(f));
   }
   try {
-    (void)co_await s.write(text_lease("x", keep), {}, io::write_option::none);
+    (void)co_await s.write(text_lease("x", keep), {}, io::write);
   } catch (const vtr::failure& f) {
     out->push_back(seen(f));
   }
@@ -946,7 +966,7 @@ task<void> after_alert(duo& d, ending* server_read, std::vector<thrown>* server_
     server_after->push_back(seen(f));
   }
   try {
-    (void)co_await s.write(text_lease("x", keep), {}, io::write_option::none);
+    (void)co_await s.write(text_lease("x", keep), {}, io::write);
   } catch (const vtr::failure& f) {
     server_after->push_back(seen(f));
   }
@@ -956,7 +976,7 @@ task<void> after_alert(duo& d, ending* server_read, std::vector<thrown>* server_
     server_after->push_back(seen(f));
   }
   co_await read_all(d.client->state, &ignored, client_read);
-  co_await write_one(d.client->state, "late", io::write_option::flush, client_write);
+  co_await write_one(d.client->state, "late", io::flush, client_write);
 }
 
 } // namespace
@@ -985,16 +1005,16 @@ task<void> key_update_exchange(duo& d, std::string* got, ending* end,
                                std::uint32_t* sent_while_reading) {
   ending r;
   VTR_ASSERT(d.server->state.update_key(true));
-  co_await write_one(d.server->state, "after the update", io::write_option::flush, &r);
+  co_await write_one(d.server->state, "after the update", io::flush, &r);
   std::string on_client;
   bytes buf(64);
-  const auto before = total(d.client->state.transport().write_options());
+  const auto before = total(d.client->state.transport().write_modes());
   auto c = co_await d.client->state.read(lease::borrow(buf), {});
-  *sent_while_reading = total(d.client->state.transport().write_options()) - before;
+  *sent_while_reading = total(d.client->state.transport().write_modes()) - before;
   if (c.status)
     on_client.assign(reinterpret_cast<const char*>(c.buffer.bytes().data()), c.buffer.size());
   // The client answered the request while reading; its data goes under its new key.
-  co_await write_one(d.client->state, on_client, io::write_option::flush_and_shutdown_write, &r);
+  co_await write_one(d.client->state, on_client, io::flush | io::end, &r);
   co_await read_all(d.server->state, got, end);
 }
 
@@ -1023,10 +1043,10 @@ TEST_CASE("tls stream: a transport's thrown failure is thrown again with its kin
   REQUIRE(connect(d));
   d.g.fail = true;
   ending flushed, later;
-  REQUIRE(d.w.run(write_one(d.client->state, "lost", io::write_option::flush, &flushed)));
+  REQUIRE(d.w.run(write_one(d.client->state, "lost", io::flush, &flushed)));
   REQUIRE(flushed.failure.has_value()); // the pump's transport write threw; the flush saw it
   CHECK(*flushed.failure == plain("io_failure", io::error::io_failure));
-  REQUIRE(d.w.run(write_one(d.client->state, "later", io::write_option::none, &later)));
+  REQUIRE(d.w.run(write_one(d.client->state, "later", io::write, &later)));
   REQUIRE(later.failure.has_value()); // the output stays ended
   CHECK(*later.failure == plain("io_failure", io::error::io_failure));
 }
@@ -1083,12 +1103,11 @@ struct cancel_probe {
 // alone would not fill `out`).
 task<void> fill_out(gated_duo& d, cancel_probe* p, bool* no_room) {
   std::vector<bytes> keep;
-  (void)co_await d.client->state.write(text_lease(std::string(40000, 'f'), keep), {},
-                                       io::write_option::none);
+  (void)co_await d.client->state.write(text_lease(std::string(40000, 'f'), keep), {}, io::write);
   *no_room = !d.client->state.update_key(false);
   VTR_ASSERT(d.server->state.update_key(true));
   ending r;
-  co_await write_one(d.server->state, "data", io::write_option::flush, &r);
+  co_await write_one(d.server->state, "data", io::flush, &r);
   p->sent = true;
 }
 
@@ -1150,10 +1169,9 @@ task<void> fail_and_cancel(gated_duo& d, cancel_probe* p, handshake_end* rs, boo
 // transport write; a write that did not ask for it then finds the output ended.
 task<void> cancel_then_write(gated_duo& d, cancel_probe* p, ending* later) {
   std::vector<bytes> keep;
-  auto c = co_await d.client->state.write(text_lease("held", keep), p->src.token(),
-                                          io::write_option::flush);
+  auto c = co_await d.client->state.write(text_lease("held", keep), p->src.token(), io::flush);
   p->status.status = c.status;
-  co_await write_one(d.client->state, "after", io::write_option::none, later);
+  co_await write_one(d.client->state, "after", io::write, later);
 }
 
 task<void> cancel_soon(gated_duo& d, cancel_probe* p) {

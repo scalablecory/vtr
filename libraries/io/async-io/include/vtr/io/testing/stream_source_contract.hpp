@@ -32,13 +32,13 @@ vtr::task<void> connects(F& f, report& r) {
   VTR_CONTRACT(r, a.has_value());
   auto out = f.buffer();
   out.append(3)[0] = std::byte{7};
-  auto w = co_await c->write(std::move(out), cancel_token{}, write_option::flush);
+  auto w = co_await c->write(std::move(out), cancel_token{}, io::flush);
   VTR_CONTRACT(r, w.status && *w.status == 3);
   auto in = co_await a->read(f.buffer());
   VTR_CONTRACT(r, in.status && *in.status > 0 && in.buffer.bytes()[0] == std::byte{7});
   auto back = f.buffer();
   back.append(1)[0] = std::byte{9};
-  auto wb = co_await a->write(std::move(back), cancel_token{}, write_option::flush);
+  auto wb = co_await a->write(std::move(back), cancel_token{}, io::flush);
   VTR_CONTRACT(r, wb.status && *wb.status == 1);
   auto got = co_await c->read(f.buffer());
   VTR_CONTRACT(r, got.status && *got.status == 1 && got.buffer.bytes()[0] == std::byte{9});

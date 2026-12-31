@@ -158,7 +158,7 @@ struct pair_of {
 
   bool exchange(connection& from, connection& to, stream_id id) {
     const std::byte one[] = {std::byte{1}};
-    if (!from.write(id, one, io::write_option::flush))
+    if (!from.write(id, one, io::flush))
       return false;
     return link.run_until([&] {
       std::array<std::byte, 8> into{};
@@ -231,8 +231,7 @@ std::int64_t write_of(connection& c, std::span<const std::byte> octets, bool end
     const auto id = c.open_stream(uni ? stream_kind::uni : stream_kind::bidi);
     return id ? static_cast<std::int64_t>(*id) : -1 - static_cast<std::int64_t>(id.error());
   }
-  const auto n = c.write(
-      which, rest, ends ? io::write_option::flush_and_shutdown_write : io::write_option::flush);
+  const auto n = c.write(which, rest, ends ? io::flush | io::end : io::flush);
   return n ? static_cast<std::int64_t>(*n) : -1 - static_cast<std::int64_t>(n.error());
 }
 

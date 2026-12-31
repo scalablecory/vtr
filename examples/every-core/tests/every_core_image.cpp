@@ -63,7 +63,7 @@ task<void> tell_core(auto guest, auto core) {
     room[0] = std::byte(static_cast<char>('0' + core.index()));
     lease answer = lease::borrow(room);
     answer.commit(1);
-    (void)co_await guest.write(std::move(answer), {}, io::write_option::flush);
+    (void)co_await guest.write(std::move(answer), {}, io::flush);
     guest.shutdown_write();
   } catch (const failure&) { // the guest is gone
   }

@@ -71,8 +71,7 @@ vtr::task<void> answer(net::tcp_stream guest, vtr::buffer_pool& buffers, exec::e
   if (reply.tailroom() < hello.size())
     co_return; // out of memory (an empty lease has no room either)
   reply.append(hello);
-  (void)co_await io::write_all(guest, std::move(reply), late.token(),
-                               io::write_option::flush_and_shutdown_write);
+  (void)co_await io::write_all(guest, std::move(reply), late.token(), io::flush | io::end);
 } // the stream closes here; the board finishes the connection in the background
 
 vtr::task<void> visitor(net::tcp_stream guest, vtr::buffer_pool& buffers, exec::executor& loop) {
@@ -209,6 +208,11 @@ asks for the board's hardware address (ARP). What to notice:
   The texts (`io::to_string`, `what()`) are static strings.
 - The board writes HTTP by hand to show the sockets. A real web server takes vtr's `http`
   or `web` on top of them: they parse the request, limit it, and answer what is wrong.
+- Of what a write says of its bytes ([more, write or
+  flush](../../io/async-io/USAGE.md#say-whether-more-is-coming)) the stack hears
+  `io::flush` and `io::end`: `io::more` goes as `io::write` does. A write leaves at once
+  with `tcp::config::nodelay`, else a short one may wait until the peer has acknowledged
+  the one before; a flush never waits for that.
 
 What it allocates: nothing for a socket operation (each `co_await` on a socket is an
 awaiter in the caller's frame), and the coroutine frames from the default frame pool: 928
@@ -486,7 +490,7 @@ vtr::task<void> cut_while(office& o, std::string_view what, bool writing) {
       if (data.empty())
         co_return; // out of memory
       data.append("this never arrives");
-      (void)co_await io::write_all(link, std::move(data), late.token(), io::write_option::flush);
+      (void)co_await io::write_all(link, std::move(data), late.token(), io::flush);
     }
     vtr::lease room = o.buffers.try_acquire();
     if (room.empty())

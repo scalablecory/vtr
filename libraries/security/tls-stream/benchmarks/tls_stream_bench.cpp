@@ -43,7 +43,7 @@ task<void> transfer(From& from, To& to, std::size_t size, std::uint64_t n, bool*
     out[0] = static_cast<std::byte>(i);
     auto region = lease::borrow(out);
     region.set_region(0, static_cast<std::uint32_t>(out.size()));
-    auto w = co_await from.state.write(std::move(region), {}, io::write_option::flush);
+    auto w = co_await from.state.write(std::move(region), {}, io::flush);
     if (!w.status)
       co_return;
     std::size_t got = 0;

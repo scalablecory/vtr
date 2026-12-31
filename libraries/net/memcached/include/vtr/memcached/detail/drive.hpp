@@ -34,8 +34,7 @@ task<bool> send_all(Stream& to, std::span<std::byte> bytes, io::cancel_token sto
   lease.commit(static_cast<std::uint32_t>(bytes.size()));
   bool sent = false;
   try {
-    const auto written =
-        co_await io::write_all(to, std::move(lease), stop, io::write_option::flush);
+    const auto written = co_await io::write_all(to, std::move(lease), stop, io::flush);
     sent = written.status.has_value();
   } catch (const failure&) { // the connection is gone, which is all there is to know
   }

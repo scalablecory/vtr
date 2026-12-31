@@ -40,7 +40,7 @@ task<void> open_log(net::stack& client, buffer_pool& pool,
     std::memcpy(request.append(static_cast<std::uint32_t>(text.size())).data(), text.data(),
                 text.size());
   }
-  if ((co_await io::write_all(*s, std::move(request), {}, io::write_option::flush)).status)
+  if ((co_await io::write_all(*s, std::move(request), {}, io::flush)).status)
     out->emplace(std::move(*s));
 }
 
@@ -427,7 +427,7 @@ task<void> pipelined(net::stack& client, buffer_pool& pool, std::string* text) {
       "GET /b HTTP/1.1\r\nHost: vtr.local\r\nConnection: close\r\n\r\n";
   vtr::lease out = pool.try_acquire();
   std::memcpy(out.append(static_cast<std::uint32_t>(both.size())).data(), both.data(), both.size());
-  if ((co_await io::write_all(*s, std::move(out), {}, io::write_option::flush)).status)
+  if ((co_await io::write_all(*s, std::move(out), {}, io::flush)).status)
     co_await read_all(*s, pool, text);
 }
 
@@ -444,9 +444,8 @@ task<void> stalled_secure_log(net::stack& client, client_tls& tls_side, buffer_p
         tls::stream_buffers{.in = tls_side.in, .out = tls_side.out, .plain = tls_side.plain});
     if (co_await hello_tls::handshake(state)) {
       io::legacy_stream<decltype(state.handle())> hs(state.handle());
-      *shaken =
-          (co_await hs.write(request_of(pool, "/log"), io::cancel_token{}, io::write_option::flush))
-              .status.has_value();
+      *shaken = (co_await hs.write(request_of(pool, "/log"), io::cancel_token{}, io::flush))
+                    .status.has_value();
       (void)co_await done.wait(stop);
     }
     state.close();

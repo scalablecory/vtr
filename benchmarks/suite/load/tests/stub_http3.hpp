@@ -239,8 +239,7 @@ public:
     }
     for (auto& [stream, left] : its.says) {
       const auto took = one.write(stream, std::as_bytes(std::span(left.first)),
-                                  left.second ? vtr::io::write_option::flush_and_shutdown_write
-                                              : vtr::io::write_option::flush);
+                                  left.second ? vtr::io::flush | vtr::io::end : vtr::io::flush);
       left.first.erase(0, took ? *took : left.first.size());
     }
     std::erase_if(its.says, [](const auto& each) { return each.second.first.empty(); });

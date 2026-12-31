@@ -189,8 +189,7 @@ struct run {
         continue;
       const auto w =
           net.client.write(*ids[slot], pending[slot],
-                           pending_fin[slot] ? vtr::io::write_option::flush_and_shutdown_write
-                                             : vtr::io::write_option::flush);
+                           pending_fin[slot] ? vtr::io::flush | vtr::io::end : vtr::io::flush);
       if (!w)
         continue;
       pending[slot].erase(pending[slot].begin(),

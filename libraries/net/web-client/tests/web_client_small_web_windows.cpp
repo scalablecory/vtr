@@ -128,7 +128,7 @@ struct plain_peer {
   task<void> say(std::string text) {
     auto out = vtr::lease::borrow(std::as_writable_bytes(std::span(text)));
     out.set_region(0, static_cast<std::uint32_t>(text.size()));
-    (void)co_await io::write_all(stream, std::move(out), {}, io::write_option::flush);
+    (void)co_await io::write_all(stream, std::move(out), {}, io::flush);
   }
 };
 

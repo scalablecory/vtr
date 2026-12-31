@@ -42,7 +42,7 @@ public:
   task<void> say(std::string text) {
     auto out = lease::borrow(std::as_writable_bytes(std::span(text)));
     out.set_region(0, static_cast<std::uint32_t>(text.size()));
-    (void)co_await io::write_all(*stream_, std::move(out), {}, io::write_option::flush);
+    (void)co_await io::write_all(*stream_, std::move(out), {}, io::flush);
   }
   // What comes until the server says goodbye (then `goodbye`) or is silent for `patience`.
   task<std::string> hear(time::duration patience = 1_s) {

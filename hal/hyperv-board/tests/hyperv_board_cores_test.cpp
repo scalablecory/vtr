@@ -48,7 +48,7 @@ lease one_byte(std::span<std::byte, 1> room) {
 task<void> tell_core(auto guest, char digit) {
   std::array<std::byte, 1> room{std::byte(digit)};
   try {
-    (void)co_await guest.write(one_byte(room), {}, io::write_option::flush);
+    (void)co_await guest.write(one_byte(room), {}, io::flush);
     guest.shutdown_write();
   } catch (const failure&) { // the guest is gone
   }

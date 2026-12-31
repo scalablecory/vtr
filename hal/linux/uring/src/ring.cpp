@@ -541,14 +541,14 @@ io::result<bool> read_ops::submit(ring& r, table_type::slot& s, const int& fd) n
 }
 
 namespace {
-// One send, or (flush_and_shutdown_write) a whole-region send with a shutdown linked after
+// One send, or (io::end) a whole-region send with a shutdown linked after
 // it. Both SQEs carry the slot's key; the reaper records the send's CQE and completes the
 // slot with the shutdown's.
 io::result<bool> submit_send(ring& r, ring::table_type::slot& s, const send_params& p,
                              bool whole) noexcept {
   if (p.shut) // decision 0096 R10: a write after the shutdown is a state conflict
     return std::unexpected(io::error::closed);
-  const bool shutdown = p.o == io::write_option::flush_and_shutdown_write;
+  const bool shutdown = p.o.ends();
   s.payload.linked = false;
   s.payload.link_cqes = 0;
   // Zero copy: whole-region owned sends only (the lease lives until the notification), not
@@ -639,7 +639,7 @@ io::result<bool> gather_send_ops::submit(ring& r, table_type::slot& s,
                                          const send_params& p) noexcept {
   if (p.shut) // as submit_send
     return std::unexpected(io::error::closed);
-  const bool shutdown = p.o == io::write_option::flush_and_shutdown_write;
+  const bool shutdown = p.o.ends();
   s.payload.linked = false;
   s.payload.link_cqes = 0;
   s.payload.zero_copy = false;

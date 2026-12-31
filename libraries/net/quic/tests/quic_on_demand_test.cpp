@@ -58,7 +58,7 @@ TEST_CASE("quic on demand: an idle connection holds no ring, no handshake memory
 TEST_CASE("quic on demand: a ring is held while bytes wait for their ACK or for the reader") {
   lean_pair e;
   e.quiet();
-  REQUIRE(e.h.client.write(0, pattern(3000, 1), io::write_option::flush).has_value());
+  REQUIRE(e.h.client.write(0, pattern(3000, 1), io::flush).has_value());
   CHECK_EQ(e.client_rings(), 1u);
   CHECK_EQ(e.server_rings(), 0u);
   e.quiet();
@@ -89,7 +89,7 @@ TEST_CASE("quic on demand: an ACK that ends a stream does not let the STREAM fra
           "the limit that the client was told") {
   lean_pair e;
   e.quiet();
-  REQUIRE(e.h.client.write(0, pattern(10, 1), io::write_option::flush_and_shutdown_write));
+  REQUIRE(e.h.client.write(0, pattern(10, 1), io::flush | io::end));
   e.quiet();
   CHECK_EQ(read_all(e.h.server, 0), 10u);
   sniffer down = sniff(e, dir::to_client);
@@ -97,7 +97,7 @@ TEST_CASE("quic on demand: an ACK that ends a stream does not let the STREAM fra
     (void)down(d, bytes);
     return false; // the client hears nothing, and says nothing
   };
-  REQUIRE(e.h.server.write(0, pattern(10, 2), io::write_option::flush_and_shutdown_write));
+  REQUIRE(e.h.server.write(0, pattern(10, 2), io::flush | io::end));
   e.h.flush();
   REQUIRE(!down.packets.empty());
   CHECK(!e.h.server.send_acknowledged(0));
@@ -177,13 +177,13 @@ TEST_CASE("quic on demand: a connection that waits for a ring is not closed for 
   lean_pair e;
   e.quiet();
   // It holds one itself, with bytes that its reader leaves. No other connection waits.
-  REQUIRE(e.h.client.write(0, pattern(100, 1), io::write_option::flush).has_value());
+  REQUIRE(e.h.client.write(0, pattern(100, 1), io::flush).has_value());
   e.quiet();
   REQUIRE(e.server_rings() == 1);
   auto held = e.server().take_all(e.server().rings);
   const auto id = e.h.client.open_stream(stream_kind::bidi);
   REQUIRE(id.has_value());
-  REQUIRE(e.h.client.write(*id, pattern(100, 2), io::write_option::flush).has_value());
+  REQUIRE(e.h.client.write(*id, pattern(100, 2), io::flush).has_value());
   REQUIRE(e.h.settle(time::seconds(12))); // over ring_timeout; the client tries once more after it
   CHECK(e.h.server.state() == conn_state::established);
   CHECK(e.h.server.statistics().no_memory > 3u);
@@ -197,7 +197,7 @@ TEST_CASE("quic on demand: a connection that waits for a ring is not closed for 
 TEST_CASE("quic on demand: a writer that waited for room keeps no empty ring once it was told") {
   lean_pair e;
   e.quiet();
-  const auto taken = e.h.server.write(0, pattern(ring + 1, 1), io::write_option::flush);
+  const auto taken = e.h.server.write(0, pattern(ring + 1, 1), io::flush);
   REQUIRE(taken.has_value());
   REQUIRE(*taken == ring);
   e.quiet();
@@ -215,19 +215,19 @@ TEST_CASE("quic on demand: a write without a ring takes nothing and says no_memo
   lean_pair e;
   e.quiet();
   auto held = e.server().take_all(e.server().rings);
-  const auto refused = e.h.server.write(0, hex("0102"), io::write_option::flush_and_shutdown_write);
+  const auto refused = e.h.server.write(0, hex("0102"), io::flush | io::end);
   REQUIRE(!refused);
   CHECK(refused.error() == stream_error::no_memory);
   CHECK_EQ(e.h.server.statistics().no_memory, 1u);
   held.clear();
-  const auto taken = e.h.server.write(0, hex("0102"), io::write_option::flush_and_shutdown_write);
+  const auto taken = e.h.server.write(0, hex("0102"), io::flush | io::end);
   REQUIRE(taken.has_value());
   CHECK_EQ(*taken, 2u);
   e.quiet();
   CHECK_EQ(read_all(e.h.client, 0), 2u);
   // An end without bytes needs none.
   held = e.client().take_all(e.client().rings);
-  CHECK(e.h.client.write(0, {}, io::write_option::flush_and_shutdown_write).has_value());
+  CHECK(e.h.client.write(0, {}, io::flush | io::end).has_value());
 }
 
 TEST_CASE("quic on demand: one-way streams that we open take a ring of the pool for more than a "
@@ -235,9 +235,9 @@ TEST_CASE("quic on demand: one-way streams that we open take a ring of the pool 
   lean_pair e;
   e.quiet();
   const std::array<stream_id, 4> ids = one_way_streams(e.h.server);
-  REQUIRE(e.h.server.write(ids[0], pattern(256, 1), io::write_option::flush) == 256u);
+  REQUIRE(e.h.server.write(ids[0], pattern(256, 1), io::flush) == 256u);
   CHECK_EQ(e.server_rings(), 0u);
-  REQUIRE(e.h.server.write(ids[1], pattern(257, 1), io::write_option::flush) == 257u);
+  REQUIRE(e.h.server.write(ids[1], pattern(257, 1), io::flush) == 257u);
   CHECK_EQ(e.server_rings(), 1u);
   e.quiet();
   CHECK_EQ(read_all(e.h.client, ids[0]), 256u);
@@ -256,14 +256,14 @@ TEST_CASE("quic on demand: one-way streams that we open send in pieces when the 
   std::size_t sent = 0;
   std::vector<std::byte> got;
   for (int round = 0; round < 8 && sent < all.size(); ++round) {
-    const auto taken = server.write(ids[0], std::span(all).subspan(sent), io::write_option::flush);
+    const auto taken = server.write(ids[0], std::span(all).subspan(sent), io::flush);
     REQUIRE(taken.has_value());
     CHECK_EQ(*taken, std::min<std::size_t>(256, all.size() - sent));
     sent += *taken;
     if (round == 0) {
-      CHECK(server.write(ids[1], hex("01"), io::write_option::flush) == 1u);
-      CHECK(server.write(ids[2], hex("02"), io::write_option::flush) == 1u);
-      const auto fourth = server.write(ids[3], hex("03"), io::write_option::flush);
+      CHECK(server.write(ids[1], hex("01"), io::flush) == 1u);
+      CHECK(server.write(ids[2], hex("02"), io::flush) == 1u);
+      const auto fourth = server.write(ids[3], hex("03"), io::flush);
       REQUIRE(!fourth);
       CHECK(fourth.error() == stream_error::no_memory);
     }
@@ -277,8 +277,8 @@ TEST_CASE("quic on demand: one-way streams that we open send in pieces when the 
   }
   CHECK(got == all);
   // All of them came back, and a stream in both directions gets none.
-  CHECK(server.write(ids[3], hex("03"), io::write_option::flush) == 1u);
-  const auto both = server.write(0, hex("04"), io::write_option::flush);
+  CHECK(server.write(ids[3], hex("03"), io::flush) == 1u);
+  const auto both = server.write(0, hex("04"), io::flush);
   REQUIRE(!both);
   CHECK(both.error() == stream_error::no_memory);
 }
@@ -420,8 +420,7 @@ TEST_CASE("quic on demand: a long answer goes on in a larger ring, which goes ba
   std::size_t written = 0;
   REQUIRE(h.run_until([&] {
     if (written < all.size()) // the stream stays open behind it
-      written +=
-          h.server.write(*id, std::span(all).subspan(written), io::write_option::flush).value_or(0);
+      written += h.server.write(*id, std::span(all).subspan(written), io::flush).value_or(0);
     std::array<std::byte, 4096> into{};
     bool fin = false;
     while (const auto n = h.client.read(*id, into, fin).value_or(0))
@@ -434,7 +433,7 @@ TEST_CASE("quic on demand: a long answer goes on in a larger ring, which goes ba
   REQUIRE(h.settle(time::milliseconds(300)));
   CHECK_EQ(rings.stats().live_bytes, 0u);
   CHECK_EQ(h.server.writable(*id), ring); // the usual one is the next
-  REQUIRE(h.server.write(*id, pattern(10, 6), io::write_option::flush).has_value());
+  REQUIRE(h.server.write(*id, pattern(10, 6), io::flush).has_value());
   CHECK_EQ(rings.stats().live_bytes, 0u);
   CHECK_EQ(h.ss.front().rings.stats().live_bytes, ring);
 }
@@ -442,11 +441,11 @@ TEST_CASE("quic on demand: a long answer goes on in a larger ring, which goes ba
 TEST_CASE("quic on demand: a stream that is reset gives its rings back at once") {
   lean_pair e;
   e.quiet();
-  REQUIRE(e.h.client.write(0, pattern(100, 1), io::write_option::flush).has_value());
-  REQUIRE(e.h.server.write(0, pattern(100, 2), io::write_option::flush).has_value());
+  REQUIRE(e.h.client.write(0, pattern(100, 1), io::flush).has_value());
+  REQUIRE(e.h.server.write(0, pattern(100, 2), io::flush).has_value());
   e.quiet();
   REQUIRE(e.server_rings() == 1); // what the client wrote
-  REQUIRE(e.h.server.write(0, pattern(100, 3), io::write_option::flush).has_value());
+  REQUIRE(e.h.server.write(0, pattern(100, 3), io::flush).has_value());
   REQUIRE(e.server_rings() == 2);
   REQUIRE(e.h.server.reset_stream(0, 5).has_value());
   CHECK_EQ(e.server_rings(), 1u);
@@ -460,10 +459,10 @@ TEST_CASE("quic on demand: a closed connection holds nothing") {
   for (const int way : {0, 1, 2}) {
     lean_pair e;
     e.quiet();
-    REQUIRE(e.h.client.write(0, pattern(100, 1), io::write_option::flush).has_value());
+    REQUIRE(e.h.client.write(0, pattern(100, 1), io::flush).has_value());
     e.quiet();
     e.h.tap = [&](dir d, std::vector<std::byte>&) { return d == dir::to_server && way == 0; };
-    REQUIRE(e.h.server.write(0, pattern(100, 2), io::write_option::flush).has_value());
+    REQUIRE(e.h.server.write(0, pattern(100, 2), io::flush).has_value());
     REQUIRE(e.server_rings() == 2);
     if (way == 0)
       e.h.client.close(0, {});

@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The neighbor writes with an `io::write_mode`.
+  Usage guide unchanged: a test sees no difference.
 - `pluggable_card` says how many places it has and how many are taken, which a machine
   with several cores asks of its card.
 Usage guide unchanged: the network asks, and a test does not.

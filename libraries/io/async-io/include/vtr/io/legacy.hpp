@@ -154,20 +154,18 @@ public:
   auto read(vtr::lease buffer, cancel_token token = {}) {
     return make_legacy_op([&] { return S::read(std::move(buffer), token); });
   }
-  auto write(vtr::lease buffer, cancel_token token = {}, write_option option = write_option::none) {
-    return make_legacy_op([&] { return S::write(std::move(buffer), token, option); });
+  auto write(vtr::lease buffer, cancel_token token = {}, write_mode mode = io::write) {
+    return make_legacy_op([&] { return S::write(std::move(buffer), token, mode); });
   }
-  auto write_owned(vtr::lease buffer, cancel_token token = {},
-                   write_option option = write_option::none)
+  auto write_owned(vtr::lease buffer, cancel_token token = {}, write_mode mode = io::write)
     requires owned_write_stream<S>
   {
-    return make_legacy_op([&] { return S::write_owned(std::move(buffer), token, option); });
+    return make_legacy_op([&] { return S::write_owned(std::move(buffer), token, mode); });
   }
-  auto write_gather(vtr::lease buffer, cancel_token token = {},
-                    write_option option = write_option::none)
+  auto write_gather(vtr::lease buffer, cancel_token token = {}, write_mode mode = io::write)
     requires gather_write_stream<S>
   {
-    return make_legacy_op([&] { return S::write_gather(std::move(buffer), token, option); });
+    return make_legacy_op([&] { return S::write_gather(std::move(buffer), token, mode); });
   }
   result<void> shutdown_write() {
     error code{};

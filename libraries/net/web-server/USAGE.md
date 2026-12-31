@@ -981,6 +981,8 @@ guide](../../../hal/linux/net-linux/USAGE.md#use-every-core) has the whole list.
 
 A PC with nothing else on it, not even a system, sells the seats on all its cores too:
 [`examples/every-core`](../../../examples/every-core/README.md) is this ferry as an image.
+There one core has the network card, and what the others send, a flush too, leaves at that
+core's next turn.
 
 ## When it goes wrong
 

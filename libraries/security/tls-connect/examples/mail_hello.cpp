@@ -26,7 +26,7 @@ task<void> say_hello(auto& net, std::string_view server) {
       if (line->starts_with("* OK")) {
         auto out = lease::borrow(std::as_writable_bytes(std::span(bye)));
         out.set_region(0, static_cast<std::uint32_t>(bye.size()));
-        co_await io::write_all(mail, std::move(out), {}, io::write_option::flush);
+        co_await io::write_all(mail, std::move(out), {}, io::flush);
       }
     }
     if (lines.too_long())

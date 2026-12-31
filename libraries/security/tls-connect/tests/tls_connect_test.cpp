@@ -32,7 +32,7 @@ enum class manner {
 };
 
 task<void> say_raw(stream_type& to, std::string text) {
-  (void)co_await io::write_all(to, bytes_of(text), {}, io::write_option::flush);
+  (void)co_await io::write_all(to, bytes_of(text), {}, io::flush);
 }
 
 // What a server saw of its client.
@@ -219,13 +219,12 @@ struct jammed_stream : stream_type {
     }
     answer await_resume() { return one.await_resume(); }
   };
-  operation write(vtr::lease buffer, io::cancel_token stop = {},
-                  io::write_option option = io::write_option::none) {
-    return {send(std::move(buffer), stop, option)};
+  operation write(vtr::lease buffer, io::cancel_token stop = {}, io::write_mode mode = io::write) {
+    return {send(std::move(buffer), stop, mode)};
   }
-  task<answer> send(vtr::lease buffer, io::cancel_token stop, io::write_option option) {
+  task<answer> send(vtr::lease buffer, io::cancel_token stop, io::write_mode mode) {
     if (!jam_->there)
-      co_return co_await stream_type::write(std::move(buffer), stop, option);
+      co_return co_await stream_type::write(std::move(buffer), stop, mode);
     for (int ms = 0; ms < 2000 && !jam_->hung_up; ms += 10)
       (void)co_await jam_->loop.sleep_for(time::milliseconds(10));
     raise<connection_failure>(errc::connection_reset);

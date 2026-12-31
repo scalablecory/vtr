@@ -4,6 +4,16 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: `write_options()`, `peer_write_options()` and `option_counts` are
+  `write_modes()`, `peer_write_modes()` and `mode_counts`, which counts `more`, `write`,
+  `flush` and `ended` (decision 0293).
+  Usage guide unchanged: its tests count no writes.
+- **Changed: a `stream` that is destroyed while bytes written with `io::more` wait for a
+  write without it panics** and says how many (decision 0293). Until then they stand in
+  `world::who_waits()` and in the panic of a world where nothing can happen. New hazard:
+  "A `stream` destroyed with bytes written as `io::more` and nothing after them panics".
+- New: `stream_config::holds_more`: such bytes stay at the writer's end until a write
+  without `io::more`, an end or a full pipe lets them go.
 - New: `packet_port::tx_places` and `tx_in_flight`, as the network cards have them that
   the cores of a machine share.
   Usage guide unchanged: a network under test calls them, no test does.

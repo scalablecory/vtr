@@ -56,7 +56,7 @@ task<void> take_reports(net::stack& at, std::uint16_t port, std::vector<std::str
     std::copy_n(reinterpret_cast<const std::byte*>(answer.data()), answer.size(), room.data());
     lease out = lease::borrow(room);
     out.commit(answer.size());
-    (void)co_await guest->write(std::move(out), stop, io::write_option::flush);
+    (void)co_await guest->write(std::move(out), stop, io::flush);
   }
 }
 

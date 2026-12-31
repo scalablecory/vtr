@@ -321,7 +321,7 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
 ## Verification
 - RFC 9001 Appendix A's vectors byte for byte (`quic_protection_test`); every codec rule
   (`quic_codec_test`); RFC 9002's arithmetic (`quic_recovery_test`).
-- `quic_connection_test` (42 cases): handshakes, transfers, twelve lossy and corrupting
+- `quic_connection_test` (43 cases): handshakes, transfers, twelve lossy and corrupting
   link seeds, flow control, key updates, migration, Retry, closing.
   `quic_misbehaviour_test` (42): each nameable peer misbehaviour closes with RFC 9000's
   error. `quic_endpoint_test` (25): routing, slots, stateless reset, Retry tokens,

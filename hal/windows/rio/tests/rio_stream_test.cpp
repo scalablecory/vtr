@@ -391,7 +391,7 @@ TEST_CASE("rio: a stream closed after its peer's end still sends what is under w
   rio::engine on(p, roomy(1 << 20));
   auto [client, server] = registered_pair(on);
   ended asked, end;
-  REQUIRE(drive(p, write(client, {}, &asked, {}, io::write_option::flush_and_shutdown_write)));
+  REQUIRE(drive(p, write(client, {}, &asked, {}, io::flush | io::end)));
   REQUIRE(drive(p, read(server, &end)));
   CHECK(end.ok && end.got.empty());
   const auto bytes = pattern(500'000);
@@ -492,7 +492,7 @@ TEST_CASE("rio: a write larger than every buffer together goes out in pieces") {
   ended sent, end;
   std::vector<std::byte> got;
   start_detached(read_slowly(client, &got, 0, &end));
-  start_detached(write(server, bytes, &sent, {}, io::write_option::flush_and_shutdown_write));
+  start_detached(write(server, bytes, &sent, {}, io::flush | io::end));
   REQUIRE(turn_until(p, [&] { return sent.done && end.done; }, 1000));
   CHECK(sent.ok);
   CHECK(end.ok);

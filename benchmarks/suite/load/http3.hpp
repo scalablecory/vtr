@@ -166,7 +166,7 @@ public:
         of_->right_->of->write(its, of_->words_);
         of_->request_ = common::request(*of_->page_, &of_->words_);
       }
-      put(*stream, of_->request_, vtr::io::write_option::flush_and_shutdown_write);
+      put(*stream, of_->request_, vtr::io::flush | vtr::io::end);
       mark& kept = mark_of(count) = {.stream = *stream};
       kept.answer.expects(its);
     }
@@ -267,12 +267,12 @@ private:
     const std::size_t size = 1 + vtr::http3::settings_frame_size(ours);
     VTR_ASSERT(size <= hello.size());
     vtr::http3::write_settings(hello.data() + 1, ours);
-    put(*stream, std::span(hello).first(size), vtr::io::write_option::flush);
+    put(*stream, std::span(hello).first(size), vtr::io::flush);
     greeted_ = true;
     return true;
   }
   // On a new stream, whose place has room for a whole request.
-  void put(std::uint64_t stream, std::span<const std::byte> bytes, vtr::io::write_option how) {
+  void put(std::uint64_t stream, std::span<const std::byte> bytes, vtr::io::write_mode how) {
     const auto wrote = way_->connection->write(stream, bytes, how);
     VTR_ASSERT(wrote && *wrote == bytes.size());
   }

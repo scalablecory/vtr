@@ -224,7 +224,7 @@ public:
 
   class write_op {
   public:
-    write_op(port* p, vtr::lease l, io::cancel_token t, io::write_option o) noexcept
+    write_op(port* p, vtr::lease l, io::cancel_token t, io::write_mode o) noexcept
         : p_(p), l_(std::move(l)), t_(t), o_(o) {}
     write_op(const write_op&) = delete;
     write_op& operator=(const write_op&) = delete;
@@ -264,7 +264,7 @@ public:
     port* p_;
     vtr::lease l_;
     io::cancel_token t_;
-    io::write_option o_;
+    io::write_mode o_;
     cancel_hook reg_{p_, &canceled_};
     std::coroutine_handle<> h_;
     io::result<std::size_t> r_{0};
@@ -290,8 +290,7 @@ public:
     read_op read(vtr::lease l, io::cancel_token t = {}) noexcept {
       return read_op(p_, std::move(l), t);
     }
-    write_op write(vtr::lease l, io::cancel_token t = {},
-                   io::write_option o = io::write_option::none) noexcept {
+    write_op write(vtr::lease l, io::cancel_token t = {}, io::write_mode o = io::write) noexcept {
       return write_op(p_, std::move(l), t, o);
     }
     // Throws: state_conflict (closed) on a closed stream.
@@ -403,7 +402,7 @@ private:
       tx_.push(static_cast<std::uint8_t>(bytes[i]));
     if (n)
       transmit();
-    if (n == bytes.size() && op.o_ == io::write_option::flush_and_shutdown_write)
+    if (n == bytes.size() && op.o_.ends())
       begin_shutdown();
     op.r_ = n;
     return true;

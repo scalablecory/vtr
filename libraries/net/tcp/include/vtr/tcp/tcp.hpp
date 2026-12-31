@@ -696,7 +696,7 @@ public:
   // not read past (RFC 9293 MUST-31/32: the application learns of it and how much remains).
   [[nodiscard]] std::optional<std::size_t> urgent_offset() const noexcept;
   void shutdown_write() noexcept;
-  // A flush (decision 0027): data Nagle's algorithm would hold goes at once, as with
+  // A flush (decision 0293): data Nagle's algorithm would hold goes at once, as with
   // nodelay, until everything written so far has been sent. Sender SWS avoidance still
   // applies (a small window does not get a tiny segment).
   void push() noexcept {

@@ -34,7 +34,7 @@ struct ended {
 vtr::task<void> await_write(queue_stream& s, std::string_view chars, cancel_token token,
                             ended& out) {
   try {
-    outcome<void> done = co_await s.write(bytes_of(chars), write_option::none, token);
+    outcome<void> done = co_await s.write(bytes_of(chars), vtr::io::write, token);
     if (!done)
       out.value = done.error();
   } catch (const vtr::connection_failure& e) {

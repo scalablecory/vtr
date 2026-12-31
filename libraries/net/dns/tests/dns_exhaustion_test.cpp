@@ -114,8 +114,7 @@ struct short_streams {
   using done = io::testing::ready<io::completion<std::size_t>>;
   struct stream_type {
     short_streams* owner = nullptr;
-    done write(vtr::lease buffer, io::cancel_token = {},
-               io::write_option = io::write_option::none) {
+    done write(vtr::lease buffer, io::cancel_token = {}, io::write_mode = io::write) {
       if (owner->at == step::write)
         return {{std::unexpected(io::error::no_buffer_space), std::move(buffer)}};
       const std::size_t size = buffer.size();

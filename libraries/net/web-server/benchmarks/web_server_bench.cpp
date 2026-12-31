@@ -43,7 +43,7 @@ task<void> asks_on_one(net::system_network& net, std::uint16_t port, std::uint64
   for (std::uint64_t i = 0; i < times; ++i) {
     auto out = lease::borrow(std::as_writable_bytes(std::span(text)));
     out.set_region(0, static_cast<std::uint32_t>(text.size()));
-    const auto sent = co_await io::write_all(*stream, std::move(out), {}, io::write_option::flush);
+    const auto sent = co_await io::write_all(*stream, std::move(out), {}, io::flush);
     const auto got = co_await stream->read(lease::borrow(heard));
     const std::string_view said(reinterpret_cast<const char*>(heard), got.status.value_or(0));
     if (!sent.status || !said.starts_with("HTTP/1.1 200 ") || !said.ends_with("off\n"))

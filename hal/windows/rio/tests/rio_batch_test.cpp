@@ -152,7 +152,7 @@ task<void> cancel_then_end(rio::tcp_stream& s, std::span<const std::byte> bytes,
                            io::cancel_token stop, bool by_write, ended* sent, ended* shut) {
   co_await write(s, bytes, sent, stop);
   if (by_write)
-    co_await write(s, {}, shut, {}, io::write_option::flush_and_shutdown_write);
+    co_await write(s, {}, shut, {}, io::flush | io::end);
   else
     s.close();
 }

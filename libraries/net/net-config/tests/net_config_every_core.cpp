@@ -45,7 +45,7 @@ lease written(std::span<std::byte> room, std::size_t size) {
 task<void> tell_core(auto guest, char digit) {
   std::array<std::byte, 1> room{std::byte(digit)};
   try {
-    (void)co_await guest.write(written(room, 1), {}, io::write_option::flush);
+    (void)co_await guest.write(written(room, 1), {}, io::flush);
     guest.shutdown_write();
   } catch (const failure&) { // the guest is gone
   }
@@ -448,7 +448,7 @@ TEST_CASE("every core: a listener's most counts the connections of all cores") {
     while (auto guest = co_await door.accept(net.core().stop()))
       net.loop().spawn([](auto line, exec::executor& loop) -> task<void> {
         std::array<std::byte, 4> room{std::byte(line.one_too_many() ? 'n' : 'y')};
-        (void)co_await line.write(written(room, 1), {}, io::write_option::flush);
+        (void)co_await line.write(written(room, 1), {}, io::flush);
         if (line.one_too_many())
           co_return;
         (void)co_await line.read(lease::borrow(room)); // until the guest goes

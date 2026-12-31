@@ -130,10 +130,9 @@ public:
 
   // The operations panic on a stream that was moved from: there is nothing to issue on.
   read_awaiter read(io::cancel_token token = {}) { return {state(), token}; }
-  write_awaiter write(std::span<const std::byte> bytes,
-                      io::write_option option = io::write_option::none,
+  write_awaiter write(std::span<const std::byte> bytes, io::write_mode mode = io::write,
                       io::cancel_token token = {}) {
-    return {state(), bytes, option, token};
+    return {state(), bytes, mode, token};
   }
   // The engine's.
   vtr::buffer_pool& buffers() noexcept { return detail::stream_buffers(state()); }

@@ -84,7 +84,7 @@ public:
         co_return std::nullopt;
       auto out = lease::borrow(std::as_writable_bytes(std::span(words)));
       out.commit(static_cast<std::uint32_t>(words.size()));
-      const auto sent = co_await to->write(std::move(out), late.token(), io::write_option::flush);
+      const auto sent = co_await to->write(std::move(out), late.token(), io::flush);
       if (!sent.status)
         co_return std::nullopt;
       std::string heard;

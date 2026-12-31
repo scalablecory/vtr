@@ -43,7 +43,7 @@ task<void> get(net::stack& client, buffer_pool& pool, std::string path, reply* o
   vtr::lease req = pool.try_acquire();
   std::memcpy(req.append(static_cast<std::uint32_t>(request.size())).data(), request.data(),
               request.size());
-  if (!(co_await io::write_all(*s, std::move(req), {}, io::write_option::flush)).status)
+  if (!(co_await io::write_all(*s, std::move(req), {}, io::flush)).status)
     co_return;
   std::string text;
   co_await hello_twin::read_all(*s, pool, &text);

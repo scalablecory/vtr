@@ -13,8 +13,7 @@ using namespace vtr;
 namespace {
 // Small writes whose result can be inspected without an awaiting coroutine.
 struct pending_write : io::lent_write {
-  explicit pending_write(std::span<const std::byte> bytes)
-      : lent_write(bytes, io::write_option::none, {}) {}
+  explicit pending_write(std::span<const std::byte> bytes) : lent_write(bytes, io::write, {}) {}
   io::error result() noexcept { return resumed(); }
 };
 

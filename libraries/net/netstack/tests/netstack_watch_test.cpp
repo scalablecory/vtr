@@ -178,7 +178,7 @@ task<void> write_into_closed_window(stream_fixture& f, recording_watch& watch, c
   }
   io::cancel_source stop;
   exec::executor::deadline dl(f.n.ex, stop, f.n.ex.now() + seconds(2));
-  out.last = co_await a.write(filled(f, 100), stop.token(), io::write_option::none, watch);
+  out.last = co_await a.write(filled(f, 100), stop.token(), io::write, watch);
   a.abort();
   b.close();
 }
@@ -186,7 +186,7 @@ task<void> write_into_closed_window(stream_fixture& f, recording_watch& watch, c
 // A watched write that the send ring takes at once.
 task<void> write_with_room(stream_fixture& f, recording_watch& watch) {
   auto [a, b] = co_await f.connect();
-  (void)co_await a.write(filled(f, 100), {}, io::write_option::none, watch);
+  (void)co_await a.write(filled(f, 100), {}, io::write, watch);
   a.close();
   b.close();
 }

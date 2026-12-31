@@ -51,7 +51,7 @@ task<void> upstream_connection(net::legacy::tcp6_stream s, buffer_pool& pool,
   text.append(upstream_date).append("\r\nContent-Length: 0\r\n\r\n");
   vtr::lease out = pool.try_acquire();
   std::memcpy(out.append(static_cast<std::uint32_t>(text.size())).data(), text.data(), text.size());
-  (void)co_await io::write_all(s, std::move(out), stop, io::write_option::flush);
+  (void)co_await io::write_all(s, std::move(out), stop, io::flush);
   (void)co_await s.read(std::move(in), stop);
 }
 
@@ -78,7 +78,7 @@ task<void> get(net::stack& client, buffer_pool& pool, io::ipv6_endpoint to, std:
   vtr::lease req = pool.try_acquire();
   std::memcpy(req.append(static_cast<std::uint32_t>(request.size())).data(), request.data(),
               request.size());
-  if (!(co_await io::write_all(*s, std::move(req), {}, io::write_option::flush)).status)
+  if (!(co_await io::write_all(*s, std::move(req), {}, io::flush)).status)
     co_return;
   std::string text;
   co_await hello_twin::read_all(*s, pool, &text);

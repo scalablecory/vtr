@@ -294,11 +294,11 @@ bool tcp_stream::write_awaiter::await_suspend(std::coroutine_handle<> h) noexcep
   return s_->register_waiter(w_, c->writer, h, t_);
 }
 
-std::size_t stack::write_now(conn_slot& c, vtr::lease& l, bool owned, io::write_option o,
+std::size_t stack::write_now(conn_slot& c, vtr::lease& l, bool owned, io::write_mode o,
                              bool gather) noexcept {
   auto& k = c.c;
   std::size_t n = 0;
-  bool whole = true; // the option applies only once the whole region is taken
+  bool whole = true; // the mode applies only once the whole region is taken
   if (gather) {
     const io::gather::table t = io::gather::read(l);
     for (std::uint32_t i = t.first; i < t.count && whole; ++i) {
@@ -320,9 +320,9 @@ std::size_t stack::write_now(conn_slot& c, vtr::lease& l, bool owned, io::write_
     n = k.write(l.bytes());
     whole = n == l.size();
   }
-  if (whole && o == io::write_option::flush)
+  if (whole && o == io::flush)
     k.push();
-  else if (whole && o == io::write_option::flush_and_shutdown_write)
+  else if (whole && o.ends())
     k.shutdown_write(); // before the output: the FIN can ride on the last segment
   flush_conn(c);
   return n;
@@ -345,7 +345,7 @@ io::completion<std::size_t> tcp_stream::write_awaiter::await_resume() {
       return {std::unexpected(io::error::closed), std::move(l_)};
     if (l_.size() == 0 || (owned_ ? k.owned_room(l_.size()) : k.writable_bytes() > 0)) {
       const std::size_t n = s_->write_now(*c, l_, owned_, opt_, gather_);
-      if (opt_ == io::write_option::flush_and_shutdown_write)
+      if (opt_.ends())
         s_->after_change(*c); // as shutdown_write() does
       if (owned_)
         l_.reset(); // sent whole (or empty): an owned write returns no lease

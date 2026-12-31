@@ -58,8 +58,7 @@ task<void> echo(net::stack& at, io::cancel_token stop) {
         auto got = co_await guest->read(lease::borrow(room), stop);
         if (!got.status || *got.status == 0)
           break;
-        const auto sent =
-            co_await guest->write(std::move(got.buffer), stop, io::write_option::flush);
+        const auto sent = co_await guest->write(std::move(got.buffer), stop, io::flush);
         if (!sent.status)
           break;
       }
@@ -86,7 +85,7 @@ task<bool> asks(Stream& on, char what) {
   std::array<std::byte, 1> room{std::byte(what)};
   auto out = lease::borrow(room);
   out.commit(1);
-  const auto sent = co_await on.write(std::move(out), {}, io::write_option::flush);
+  const auto sent = co_await on.write(std::move(out), {}, io::flush);
   if (!sent.status)
     co_return false;
   room[0] = {};
