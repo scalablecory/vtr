@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `net::receive_spread` (`receive_spread.hpp`), the rule by which a card with
+  several queues spreads frames (Toeplitz's hash and a table), for `net::steer`, which now
+  takes any such rule.
+Usage guide unchanged: only a composition of several stacks calls them.
 - Added: `stack::retry_output`, for who knows that a device which was full has room: TCP's
   blocked output goes at the next `poll()`, not after its pause.
 Usage guide unchanged: only a composition that shares its card among stacks calls it.

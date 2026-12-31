@@ -16,15 +16,23 @@ foreach(boot IN ITEMS
     "hyperv_no_apic_features_qemu|${hv_all},${no_apic_features}|vector|MMIO"
     "hyperv_no_apic_features_message_qemu|${hv},${no_apic_features}|message|MMIO"
     "hyperv_no_x2apic_qemu|${hv_all},-x2apic|vector|MMIO"
+    # With hv-vapic the hypervisor offers and recommends its MSRs for the APIC, as Hyper-V does.
+    "hyperv_apic_msrs_qemu|${hv_all},${no_apic_features},hv-vapic|vector|MMIO"
     "hyperv_no_tsc_deadline_qemu|${hv_all},-tsc-deadline|vector|x2APIC")
   string(REPLACE "|" ";" boot "${boot}")
   list(GET boot 0 name)
   list(GET boot 1 cpu)
   list(GET boot 2 timer)
   list(GET boot 3 apic)
+  set(apic_says "vtr: x86-64")
+  if(cpu MATCHES "hv-vapic")
+    set(apic_says "interrupts are sent and ended through Hyper-V's MSRs")
+  elseif(apic STREQUAL "MMIO")
+    set(apic_says "interrupts are sent and ended through the APIC's memory-mapped registers")
+  endif()
   vtr_qemu_test(NAME ${name} IMAGE hyperv_demo TIMEOUT 60
     ARGS --cpu ${cpu} --device hyperv-testdev
-    EXPECT "timer by ${timer}, local APIC by ${apic}" "KVM leaves found, TSC frequency reported"
+    EXPECT "${apic_says}" "timer by ${timer}, local APIC by ${apic}" "KVM leaves found, TSC frequency reported"
            ${hv_ok})
 endforeach()
 # The image as a Generation 2 VM's disk (decision 0204): a VHDX, on a SCSI controller.
@@ -141,7 +149,8 @@ vtr_qemu_test(NAME hyperv_cached_ram_qemu IMAGE hyperv_cached_ram_demo TIMEOUT 6
 if(VTR_MAX_CORES GREATER 1)
   vtr_uefi_image(NAME hyperv_smp_demo SOURCES demo/hyperv_smp_demo.cpp DEPS x86_64-uefi hyperv)
   foreach(boot IN ITEMS "hyperv_smp_qemu|${hv_all}" "hyperv_smp_message_qemu|${hv}"
-      "hyperv_smp_no_apic_features_qemu|${hv_all},${no_apic_features}")
+      "hyperv_smp_no_apic_features_qemu|${hv_all},${no_apic_features}"
+      "hyperv_smp_apic_msrs_qemu|${hv_all},${no_apic_features},hv-vapic")
     string(REPLACE "|" ";" boot "${boot}")
     list(GET boot 0 name)
     list(GET boot 1 cpu)

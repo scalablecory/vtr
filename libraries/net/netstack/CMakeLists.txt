@@ -48,6 +48,8 @@ foreach(t IN ITEMS ipv4 ipv6)
 endforeach()
 vtr_test(NAME netstack_tso_test SOURCES tests/tso_test.cpp DEPS netstack executor simulation TIMEOUT 300)
 vtr_test(NAME netstack_steering_test SOURCES tests/steering_test.cpp DEPS netstack executor simulation TIMEOUT 300)
+vtr_test(NAME netstack_receive_spread_test SOURCES tests/netstack_receive_spread_test.cpp
+  DEPS netstack)
 vtr_test(NAME netstack_udp_memory_test SOURCES tests/netstack_udp_memory_test.cpp
   DEPS netstack executor simulation)
 if(TARGET netstack_udp_memory_test) # its pages come from the test, under a limit

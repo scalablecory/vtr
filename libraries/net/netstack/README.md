@@ -33,7 +33,8 @@ API: `vtr/net/stack.hpp` (`stack`, `protocol_stack`, `tcp_stream`, `tcp_listener
 `stack_limits`, `stack_protocols`, `protocols_of`, `tcp_pools`, `ipv6_config`),
 `vtr/net/tcp_buffer_pools.hpp` (`tcp_buffer_pools`), `vtr/net/device.hpp`
 (`attach_device`, `receive_loop`, `sorting_receive_loop`, `steered_receive_loop`),
-`vtr/net/steering.hpp` (`flow_steering`, `steer`), `vtr/net/known_frame.hpp` (`knows_frame`),
+`vtr/net/steering.hpp` (`flow_steering`, `steer`), `vtr/net/receive_spread.hpp`
+(`receive_spread`), `vtr/net/known_frame.hpp` (`knows_frame`),
 `vtr/net/segmentation.hpp` (`segment_tcp_frame`, `complete_checksum`),
 `vtr/net/host_adapters.hpp` (`dhcp_host_adapter`, `dhcp6_host_adapter`,
 `link_local_host_adapter`), `vtr/net/stack_stats.hpp` (`stack_stats`),
@@ -85,6 +86,9 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
   option's ARP broadcast, decision 0112).
 - `include/vtr/net/steering.hpp`: `flow_steering` and `steer`, which say which core's
   stack a frame belongs to when per-core stacks share an address.
+- `include/vtr/net/receive_spread.hpp`: `receive_spread`, the rule in place of
+  `flow_steering` for a card that spreads frames over its queues itself: Toeplitz's hash
+  and a table (receive side scaling), the same in the card and in `steer`.
 - `include/vtr/net/known_frame.hpp`: `knows_frame`, whether a stack has a connection, a
   listener or a socket for a frame, or would refuse it.
 - `include/vtr/net/segmentation.hpp`: software TCP segmentation and checksum completion,
@@ -329,6 +333,11 @@ unreachable is a SHOULD for a port with no listener, and the host has one). The 
 walks as many IPv6 extension headers as the stack does. Nothing in a stack is shared or
 atomic; `netstack_steering_test` runs four stacks on one address with every frame put on a
 random queue.
+
+A card that spreads frames over its queues by a key and a table has its own rule:
+`net::steer` takes a `receive_spread` (`receive_spread.hpp`) in the place of
+`flow_steering`, and then names the core whose queue the card chose, but for UDP ports
+from 49152 on and fragments.
 
 ### Allocation
 
@@ -746,7 +755,9 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
   `netstack_ipv4_test`, `netstack_ipv6_test` (with their `_minimal_cubic` builds, the TCP
   features off), `netstack_udp_memory_test` (2: full UDP sockets leave memory to a
   connection and to the card), `netstack_tso_test`, `netstack_known_frame_test` (5, each
-  frame held against what the stack then does with it) and `netstack_steering_test`:
+  frame held against what the stack then does with it), `netstack_receive_spread_test`
+  (10: Microsoft's published hashes, and any key and input against the plain way) and
+  `netstack_steering_test`:
   simulated hosts on a shared segment (`simulation`'s `vtr/net/testing/sim_network.hpp`)
   and hosts driven from a raw peer, with loss, duplication, jitter and corruption; the
   stream and datagram contract suites; ARP, ICMP, IGMP, IPv6, reassembly, path MTU,
@@ -785,6 +796,10 @@ optimized (linux-clang), under the measurement lock on a quiet machine (1-minute
 The ACK input path covers the keyed index lookup, checksum and state machine, with TCP
 timestamps, SACK and RACK; poll is the same for 1 or 32 idle connections (timer heap,
 decision 0022 per-poll work).
+
+To steer a TCP frame by a card's hash (`receive_spread`) takes 11.4 ns, and 17.8 ns by
+`flow_steering`: the middle of three runs, 2026-12-31, AMD Ryzen 9 5950X, clang 20
+(linux-clang), 1-minute load 1.25, `netstack_bench --cpu 6`.
 
 A table of 1,000,000 connection slots (decision 0113 item 15), 2026-12-16, same machine
 and build but not quiet (1-minute load 10.1 at the start and 10.2 at the end, other

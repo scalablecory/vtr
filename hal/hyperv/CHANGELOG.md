@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0
 
+- `netvsc_lane.hpp`: the frames of a network adapter's channel are a class of their own,
+  `netvsc_lane`, on which `netvsc` is built. `netvsc` does what it did.
+Usage guide unchanged: a program uses `netvsc` as before.
 - `kept_adapter::tx_places()` and `tx_in_flight()`: for how many frames its ring always
   has room, and how many are on their way, for a machine whose cores share the adapter.
 Usage guide unchanged: the network asks, and a program does not.
