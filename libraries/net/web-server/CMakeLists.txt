@@ -43,6 +43,8 @@ vtr_test(NAME web_server_machine_cores_test SOURCES tests/web_server_machine_cor
   DEPS web-server net-config net-config-testing simulation sync)
 vtr_test(NAME web_server_machine_h3_test SOURCES tests/web_server_machine_h3_test.cpp
   DEPS web-server net-config net-config-testing simulation sync tls-connect network-testing random)
+vtr_test(NAME web_server_units_test SOURCES tests/web_server_units_test.cpp
+  DEPS web-server net-config net-config-testing simulation tls-connect network-testing random)
 # Calls that must not compile, and say why (tests/web_server_refused.cpp): case 0 compiles. The
 # flags are web_server_https_test's, in a response file.
 if(TARGET web_server_https_test AND VTR_COMPILE_TESTS)
@@ -161,6 +163,9 @@ vtr_example(NAME greenhouse SOURCES examples/greenhouse.cpp
 vtr_example(NAME next_bus SOURCES examples/next_bus.cpp
   DEPS web-server web-json net-linux uring
   OUTPUT examples/next_bus.out DRIVER examples/next_bus.py)
+if(TEST next_bus_runs) # its driver skips without a curl that has HTTP/3
+  set_tests_properties(next_bus_runs PROPERTIES SKIP_RETURN_CODE 77)
+endif()
 vtr_example(NAME ferry SOURCES examples/ferry.cpp
   DEPS web-server web-json net-linux uring sync
   OUTPUT examples/ferry.out DRIVER examples/ferry.py)

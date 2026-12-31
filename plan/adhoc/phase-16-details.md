@@ -421,8 +421,13 @@ delays a lone answer isn't one.
 - [ ] Count first, for each server path (KVM, Hyper-V, Linux, Windows; HTTP/1.1, HTTP/2,
       HTTP/3): packets, notifications or system calls, and bytes, for each answer, at 1, 128
       and 512 connections and with 1 and 16 requests at once on each.
+  - [x] In simulation, exactly, as tests: one connection to a `net::machine`, by all three
+        versions, and small writes to TCP and TLS. `web_server_units_test` has the numbers
+        of today and the goals in one table (0293's step 1).
+  - [ ] A row of the benchmark suite with one connection at a low rate, whose P50 judges
+        0293's steps 3 and 6: `suite_rows.py` has none.
 - [x] A decision record for the flush control through all layers (stream, TLS, HTTP,
-      driver), in place of 0027: decision 0293, proposed; nothing of it is built. A reader
+      driver), in place of 0027: decision 0293, proposed; its step 1 is built. A reader
       held it against the owner's words, and `write` was corrected after that.
   - [ ] The callers that pass nothing today, which mean `none`, one by one: 0293's step 2.
 - [ ] The parts in the order that the counts give (0293's "Steps").
