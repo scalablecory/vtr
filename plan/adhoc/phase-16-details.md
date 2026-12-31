@@ -435,7 +435,119 @@ delays a lone answer isn't one.
   - [ ] `exchange_stream`, the simulated end of `io::stream`, doesn't report bytes that
         were promised by `io::more` and never redeemed; `sim::stream` does. rio's stream
         has no contract suite for the levels: it isn't a `byte_stream`.
-- [ ] The parts in the order that the counts give (0293's "Steps").
+  - [ ] iocp's contract fixture gets a `told` hook with 0293's step 5, so that
+        `flush_is_now` and `more_is_held` are asked there too.
+  - [ ] A compile-fail test: `| io::end` is refused on a response write.
+- [ ] The parts in the order that the counts give (0293's "Steps"). Step 3's table of held
+      bytes is below ("Step 3: which bytes are held, and who lets them go").
+
+### Step 3: which bytes are held, and who lets them go
+
+A proposal for a reader, before any code. Where a line says "today", it was read in the code
+at 1ffce4779. Nothing here has run.
+
+**The states.** Three places hold bytes that could leave:
+
+| | Where | Which bytes | Who owes the release |
+|---|---|---|---|
+| P | TCP's send ring | the tail shorter than a full segment that was given with `more` since the last write without it | the caller of the TCP stream |
+| T | TCP's send ring | the short tail of a `write`, until the turn ends | the stack: the end of `poll()` |
+| S | TLS's `plain` | what was given with `more` since the last write without it, while less than `plain` holds | the caller of the TLS stream |
+
+Beside them stands one debt, D: TLS gave a record to TCP with `more`, and has not yet
+written below without it.
+
+**How they are kept.**
+
+- `tcp::connection` has one count, `promised_` (4 bytes): how many bytes at the end of the
+  ring may wait. `write(bytes, more)` adds to it, saturating, or sets it to 0; `release()`
+  sets it to 0. A short segment goes only when more than `promised_` bytes are unsent. Full
+  segments always go: an output of several segments is cut at the last full one, and the
+  tail stays. A count and not a sequence number, since a mark left behind would mean the
+  opposite after 2 GiB.
+- T is P plus a place in a list. For a `write` the stack gives the bytes to the connection
+  as promised, and puts the slot in the list. The list's pass calls `release()` and sends.
+  So the connection knows one state, and not two. A `more` after a `write` in the same turn
+  is let go with it: allowed, and the count of segments is the same.
+- The list uses the links of `blocked`. A slot is in neither, in `turn` or in `blocked`: one
+  that is blocked needs no turn, since its retry sends all, and a retry releases first.
+- The pass runs at the end of `poll()` and after every 64 resumptions inside it. One batch
+  of wakeups has no bound today: 33 to 39 ms for 10,000 connections ("`stack::poll()` in
+  turns of a millisecond"), and the first answer would wait that long. It takes as many
+  slots as the list had when it began, for a frame to our own address can bring in a new one.
+- While the list has a slot, `next_deadline()` is "now". That is asked of the list itself:
+  a lowered `next_deadline_` would be lost when `recompute_deadline()` runs.
+- TLS has the same count over `plain`, and a bit for D. The pump starts when `plain` has
+  more than the promised bytes, or is full, or a flush or an end is wanted, or `out` has
+  something. It passes `more` below while it will itself write again at once, or when it
+  sealed only because `plain` was full; else what the caller said.
+
+**What happens to them.** A row is an event; "goes" means to the card, as far as the windows
+and the card allow.
+
+| Event | P (TCP, `more`) | T (TCP, a turn's `write`) | S (TLS, `more`), and D |
+|---|---|---|---|
+| more `more` | stays; each full segment goes at once | stays in the turn; goes with the new bytes | stays; `plain` full: a record, passed with `more` (D begins) |
+| `write` | becomes T with it | joined, one segment at the turn's end | sealed with it at once, passed with `write`; D ends |
+| `write` of 0 bytes | becomes T | stays T | sealed. With nothing in `plain` and D: an empty `write` below |
+| `flush` | goes inline, before the call returns | the same, and leaves the list | sealed, passed with `flush`. **Also with nothing held:** an empty `flush` below, else it lies about T. Today the pump doesn't start then |
+| `end` beside a level | goes inline with the FIN, also with `more`: nothing can join it any more | the same | sealed with close_notify; passed with `end`. Which level goes with it is question 4 |
+| `shutdown_write()` | as `end` | as `end` | as `end` |
+| `close()`, destruction | goes inline, the FIN behind it. With unread input: a reset, as today | the same | **New work:** today `close()` drops what is in `plain`. If no pump runs, S is sealed and offered below before the transport's `close()`. If one runs (transport busy), it is lost, as today |
+| `abort()` | dropped, reset | dropped; out of the list when released | dropped; no alert |
+| Reset by the peer, time-out, address lost | dropped; the next operation says so. Nobody is woken for the promise alone | dropped; out of the list. A pass that meets it sends nothing | S stays until the next write or read finds the failure, then is dropped |
+| Peer's window closed or smaller than the tail | stays; full segments wait for the window as today. A held tail alone starts no window probe | at the turn's end the persist timer takes over, as today | a record waits in TCP; `plain` fills behind it |
+| Peer's largest window under one segment | what fits goes by the rule for silly windows, for more is unsent than fits. If all fits: held | goes | - |
+| Send ring full, the writer waits | goes when fewer than two full segments are unacknowledged; else an acknowledgment is due at once and makes room first. Asked again at each acknowledgment | the same rule | `plain` full always seals, so a write waits for the pump alone, never for a promise |
+| Ring smaller than two segments | the rule above: goes at once | goes | - |
+| No frame, or the card's ring is full | stays; nothing of it is due | goes to `blocked`, and leaves with the retry | - |
+| No memory for the pump's frame | - | - | both directions end (`lose_output`), as today: D is then TCP's `close()` to redeem |
+| Record can't be made (`conn_->write` refuses) | - | - | output ends with `connection_aborted`, as today; S is dropped |
+| Retransmission, tail loss probe | what is sent again may take held bytes with it, and a probe does: more of use than the old segment | the same | - |
+| Segment size falls or grows | asked again at the next output: a tail may now be a full segment, and goes | the same | - |
+| Write canceled before it took a byte | the promise before it stands; its caller still owes | T stands and goes | the same |
+| Write canceled, or completed short, after some bytes | what was taken counts as the level it had: `more` stays P | T: goes at the turn's end, for the caller needn't come back | TLS: with a pump running, the cancellation ends the output, as today. Without: as the level said |
+| Owned write (a lent lease) over one segment | the tail keeps the caller's lease in the ring until it is acknowledged | for one turn | - |
+| Keep-alive | held bytes alone count as idle, so its probes go on. Today unsent bytes stop them | no difference | - |
+| KeyUpdate, alert, an answer to a peer's record | - | - | leaves alone, passed with `write`; S stays, and is sealed under the new key. D ends |
+| An acknowledgment is owed | goes alone; the tail doesn't ride with it | goes alone at once, so that duplicates keep their number; else the turn's end takes it along | - |
+| Never redeemed | held until `close()`; no timer. `send_marks()` has `sent < written`. A dead peer is found by keep-alive alone, where it is on | can't happen | held; `held_plaintext()` tells it. The peer waits for good |
+| The stack is destroyed, or its loop stops, before the turn's end | lost, as all that is unsent | **lost; today it was with the card.** In `exec::run` the stack is still polled after a task that ends in the ready queue or in the stack's own `poll()`; not after one that ends in a source polled behind the stack, for `done()` is asked first. `close()` sends inline, so it takes a stream left open | - |
+
+**What is later than today.** Three things, all within one pass:
+
+1. A program that writes and then computes for 5 ms without an await: its bytes leave after
+   that, and today before it. That is what `flush` is for; the guides of `netstack` and
+   `net-config` get the sentence.
+2. In a pass that resumes many, an answer waits for the rest of its 64.
+3. `send_marks().sent` moves at the turn's end. hello-web's page of deliveries reads it.
+
+A lone write in a turn with nothing else ready leaves in the same `poll()`, before the loop
+sleeps, and at the same time on the virtual clock.
+
+**What it costs a program that names no level.** In `poll()` and `next_deadline()` a test of
+the list: images with UDP alone pay these bytes too, against 0293's item 19 ("+0 without
+TCP"). An empty hook keeps it to a few; the first build says how many. A connection: 4 bytes
+and a flag, no new links. A TLS stream: 8 bytes and a bit.
+
+**Nagle** goes off by default in `tcp` (0293's item 9). `rfc9293.md` changes with it:
+SHLD-7 (no longer the default), MAY-15 (a send can now say it), MUST-60 (bytes are held
+only on request).
+
+**Questions for the reader.**
+
+1. Is there an event, or a pair of them, that has no row? Above all: two coroutines on one
+   connection, and what a handler does to the slot while the pass walks the list.
+2. Can anything stand still? The candidates are a full ring behind a held tail, D without a
+   later write below, and the list with a loop that doesn't ask `next_deadline()`.
+3. The rule of two unacknowledged segments: a peer that acknowledges more rarely than every
+   second segment delays a waiting writer by its timer, 40 to 200 ms. Better let the tail
+   go whenever a writer waits, at the price of a short segment for each full ring, as today?
+4. TLS's end: today it passes `flush | end`. 0293's item 8 says that an end forces nothing,
+   so `write | end`. TCP sends an end inline anyway. Is there a transport for which it matters?
+5. TLS's `close()` seals S and offers it below. A pump may then still run where a caller
+   thought the stream at rest, and the state may not go before `quiesce()`. Is it better to
+   say that `close()` drops what was promised, and to change 0293's item 8?
 
 ## The installs on the Linux computer (PostgreSQL, memcached, Rust, MsQuic)
 
