@@ -124,7 +124,10 @@ the measurements said of it):
   of `steer`'s SipHash. The key is drawn so that the ports of a client's connections,
   which follow each other, meet every entry alike (`receive_spread::draw_key`). A key
   drawn blindly need not: of 4,000, 13.7 % gave the fullest of 8 cores more than 1.25
-  times the mean of 64 connections, and 6.9 % the fullest of 4.
+  times the mean of 64 connections, and 6.9 % the fullest of 4. In each key drawn here six
+  bits for each address family are fixed. By them the port's lowest three bits choose
+  among 8 cores by themselves, whether a client takes every port or every second one, and
+  whichever it begins with.
 - **4.** Correctness never rests on the host. A core that gets a frame of another passes
   it on as core 0 does today (`finds`), and counts it. For TCP that count is to stay
   near 0. A frame for a connection that the core knows needs no hash.
@@ -412,8 +415,14 @@ processors 18.1 to 20.0 us with 35 rows, 11.9 to 13.8 with 1, and 9.8 to 11.5 wi
 which shares nothing. By h2c it was 16.4 to 18.5, 10.9 to 11.3 and 9.6 to 10.1. With 35
 rows it was 17.9 to 22.0 and 18.0 to 24.1 by HTTPS at 50 and 75 %, and 16.3 to 19.2 and
 17.0 to 20.5 by h2c. With 1 row and with `json` the load tool was full before 8 processors
-were at 50 %. The cause is open. Suspected: a lower clock with more cores busy; memory and
-the third cache, which each half of this processor has for itself.
+were at 50 %. The cause is open.
+
+*Nor is the computer's clock.* In two rounds by HTTPS with 35 rows it ran at 4.39 GHz
+beside a machine of 4 processors and at 4.37 beside one of 8. A request took 79, 78 and 79
+thousand cycles on 4 (second round: 80, 79 and 82) and 83, 91 and 93 on 8 (86, 91 and 99),
+at 25, 50 and 75 %: 1.06, 1.15 and 1.20 times as many. Left are memory and the third
+cache, which each half of this processor has for itself; two of the machine's processors
+on one core of the computer; the signals to the host; and what our cores share.
 
 *TCP can be uneven too.* By h2c with 35 rows the fullest of 8 cores had 1.47 of the mean
 at 50 % and 1.34 at 75 %, over the goal; in the run before 1.08 and 1.13. The work was
@@ -421,9 +430,13 @@ divided by halves: cores 0 to 3 had 63 of 100 parts at 50 %, and cores 4 to 7 ha
 %. That is what a Toeplitz hash can do with ports in a row. It is linear, so each bit of
 the core's number is a parity of some bits of the port. When only high bits of the port
 are in that parity, 128 ports in a row can lie mostly on one side, by the key of that
-start and the first port. Item 3's key does not keep that away: it is even for 128 ports
-from a multiple of 128 on, and a client begins anywhere. Suspected, since nobody noted the
-ports or the connections of each core.
+start and the first port. The key of that day did not keep it away: it was even for 128
+ports from a multiple of 128 on, and a client begins anywhere. Computed over 20,000 keys
+and first ports, 128 connections on 8 cores: the fullest had more than 1.25 of the mean in
+5.6 % of them, at least 1.47 in 4.0 %, and 2.00 at worst. With the six bits of item 3,
+over 40,000: 1.06 at worst, 1.19 when one port in 20 is taken by others, and 1.03 on 4
+cores. That this was the cause of the 1.47 is suspected: it is seldom, and nobody noted
+the ports or the connections of each core in that run.
 
 **Bytes of images** (`footprint.py diff` against ba95f63fc215, 2026-12-31, `.text`):
 `hello_web_hyperv` and `hello_web` on `kvm-x86_64`, `hello_web` on `kvm-x86_64-1core`:

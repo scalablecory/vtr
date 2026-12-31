@@ -162,13 +162,18 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
           and 1.26, and chance alone gives 1.37 on average there.
     - [ ] TCP is over the goal in one run of two: by h2c with 128 connections on 8
           processors 1.47 at 50 % and 1.34 at 75 %, before that 1.08 and 1.13. The key of
-          the start and ports in a row are suspected (0292, "Evidence"). To tell: how many
-          connections each core has at a run's second look, beside its busy time in what
-          the machine answers the load tool, and the first and last port of the run.
+          the start and ports in a row are suspected (0292, "Evidence"). To tell: a run
+          with the repaired key.
+      - [x] A drawn key spreads ports in a row evenly from any port on (2026-12-31): of
+            128 connections the fullest of 8 cores has 1.06 of the mean at worst.
+      - [ ] How many connections each core has at a run's second look, beside its busy
+            time in what the machine answers the load tool, and the run's first and last
+            port.
     - [ ] A request takes 18 to 23 % more processor time on 8 processors than on 4, at 50
           %, by h2c and HTTPS. It is not the lock around the rows of `cached-queries`:
-          `json` by HTTPS becomes dearer by as much (0292, "Evidence"). The computer's
-          clock is suspected, or its memory and third cache.
+          `json` by HTTPS becomes dearer by as much. Nor is it the computer's clock: 4.39
+          and 4.37 GHz (0292, "Evidence"). To tell: what the machine does for a request on
+          4 and on 8, counted by itself.
     - [x] The suite's page has how evenly a machine's cores computed, with the range by
           chance for HTTP/3, and a trial may ask for other connections, rows or `json`
           (2026-12-31).
