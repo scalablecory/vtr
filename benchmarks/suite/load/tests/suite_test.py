@@ -279,8 +279,8 @@ class SuiteTest(InAFolder):
         with open(made.path('page.txt'), encoding='utf-8') as f:
             page = f.read()
         self.assertIn(
-            'by HTTP/1.1: ' + most + '\n\nNobody was full: the machine did not use its other '
-            'cores, and nobody knows yet where the requests waited; that is an open question about '
+            'by HTTP/1.1: ' + most + '\n\nNobody was full: no core of the machine was '
+            'full, and nobody knows yet where the requests waited; that is an open question about '
             'vtr or Hyper-V, and no limit that was found.\n  vtr, 75 % of its processors by '
             'HTTP/1.1: nobody was full: at most 42.9 %\n', page)
 

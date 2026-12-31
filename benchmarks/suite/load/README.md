@@ -622,8 +622,9 @@ it says "at least so much longer", or nothing.
   rate show it, and nothing is searched then.
 - **The way to a machine** goes over Hyper-V's switch, and Windows works on that with one
   processor. The program on Windows reads for each run what part of the time each
-  processor spent for devices. When one was full with that and the machine was not, a
-  share that is not reached, or that a run missed while its requests queued, says so:
+  processor spent for devices. When one was full with that, and neither the machine nor
+  one of this program's threads was, a share that is not reached, or that a run stayed
+  under while its requests queued, says so:
   "not reached: the way to the machine was full (Windows' processor 5 spent 98 % on the
   network) at 94,055 requests a second, the machine at 78.2 % of 1 processor". That is a
   limit of this computer and says nothing of the server. A full core of the machine comes
@@ -660,12 +661,19 @@ it says "at least so much longer", or nothing.
 - **A machine is looked at for longer** before the program says that one of its several
   cores is full, or that it waited: for four times the length, with as many connections as
   gave the most requests. That look then stands for all shorter ones, and the search
-  begins again with it. The reason names what else was near its limit, as in "core 0 at
+  begins again with it. "At most" is still the largest share of all looks. The reason
+  names what else was near its limit, as in "core 0 at
   89.6 %, the load tool at 68.1 %, Windows' processor 5 at 86.0 % for devices"; the last
   only where Windows tells it.
+- **What a machine is said not to reach rests on every look at it.** When one of them has
+  no figures, an answer that never came, a connection that did not open or that ended with
+  an error, or more wrong answers than two in a hundred, the share has that as its reason,
+  and the exit status is 1. A run that is said to have missed its share by the way may
+  have no wrong answer at all.
 - **Nobody was full** is said of a machine with several processors alone, when it is asked
   `cached-queries`, for which it calls no database: none of these three was at its limit
-  in the longer look, the program was not busy, and there are no more connections to try.
+  in the longer look, the program was not busy, there are no more connections to try, and
+  no look had the share.
   "not reached: nobody was full: at most 42.9 % of 4 processors, ..., with up to 512
   connections, 108,349 requests a second" is a result with exit status 0, and an open
   question: it is not known where the requests waited. When one of the three numbers is
@@ -728,6 +736,7 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `arrivals.hpp`: the line of due requests from which all threads take.
 - `histogram.hpp`: the times, and the percentiles.
 - `tally.hpp`: what a run saw, and how its requests ended.
+- `full_looks.hpp`: what all looks at a server have shown, and what stopped it by them.
 - `share.hpp`: the search for the rate at which the server uses a share of its processors.
 - `steady_rate.hpp`: that rate by many looks, and how long a run has to be, for a server
   whose share moves by itself.
@@ -791,8 +800,9 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   protocols, against a shop that knows its customers' tokens: every answer right, orders
   alone on HTTP/1.1 and never sent twice, no cold session used again, a body that the
   server's window holds back, wrong answers counted for their call, and the first look.
-- `load_words_test` (57 cases): what is typed, the first look, and every line of the
-  report.
+- `load_words_test` (58 cases): what is typed, the first look, and every line of the
+  report. `load_full_looks_test` (5 cases): what follows from made-up looks at a machine
+  that does not get to a share, and which of them cannot be believed.
 - `load_trend_test` (10 cases): 300 made-up runs of each kind, healthy and ill, and how
   many are named: times that vary and pause, slow leaks, saw teeth, steps, pools that
   fill.
@@ -845,8 +855,9 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   on its processors, and threads that choose other processors.
 - `load_machine_share_test`: the rate for a share of a made-up machine with two cores,
   whose process the program cannot see, answers that come too late, a server that says
-  nothing of cores, and the longer look: at a machine that waits, that waits at first, and
-  that has one full core. `load_machine_times_test` (3 cases): which answers are believed.
+  nothing of cores, and the longer look: at a machine that waits, that waits at first,
+  that has one full core, that falls silent, and of which some connections are silent.
+  `load_machine_times_test` (3 cases): which answers are believed.
 - `load_scenario_program_test`: `--scenario` against a small server in Python: one of
   unknown sources is refused; the sessions that are used once go on in the next run, also
   after one that was broken off, differ between two at once, or run out; and one that

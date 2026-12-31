@@ -116,6 +116,8 @@ vtr_test(NAME load_scenario_test SOURCES tests/load_scenario_test.cpp ${load_sce
 set(load_words options.cpp report.cpp course.cpp trend.cpp secure.cpp ${load_scenarios})
 vtr_test(NAME load_words_test SOURCES tests/load_words_test.cpp ${load_words}
   DEPS ${load_deps} uri network-testing)
+vtr_test(NAME load_full_looks_test SOURCES tests/load_full_looks_test.cpp ${load_words}
+  DEPS ${load_deps} uri json network-testing)
 vtr_test(NAME load_mix_test SOURCES tests/load_mix_test.cpp ${load_words}
   DEPS ${load_deps} uri network-testing pools)
 vtr_test(NAME load_worker_test SOURCES tests/load_worker_test.cpp

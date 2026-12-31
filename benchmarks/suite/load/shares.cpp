@@ -1,4 +1,5 @@
 #include "shares.hpp"
+#include "full_looks.hpp"
 #include "report.hpp"
 #include "result.hpp"
 #include "runs.hpp"
@@ -20,30 +21,6 @@ namespace {
 // How long the server is looked at for each rate that is tried, when a run is not shorter.
 constexpr std::uint32_t look_seconds = 2;
 
-double a_second(const outcome& seen) {
-  return static_cast<double>(seen.seen.done_in_time) / seen.seconds;
-}
-
-// The server without a set rate, looked at for look_seconds, once or twice, and a machine longer
-// before anybody says what stops it (look_longer()).
-struct full_looks {
-  load::options look;
-  outcome best;
-  bool twice = false;
-  std::size_t tried = look.connections; // look has the number of the best one, if more were tried
-  // The connections with which it did the most requests a second, and how many these were.
-  std::size_t quickest = look.connections;
-  double most = 0;
-  bool judged = false; // the longer look was made, and nothing has been learned since
-  [[nodiscard]] double rate() const { return a_second(best); }
-  void note(std::size_t connections, const outcome& seen) {
-    if (a_second(seen) <= most)
-      return;
-    most = a_second(seen);
-    judged = judged && connections == quickest;
-    quickest = connections;
-  }
-};
 void say_full(const full_looks& full, const bench& on) {
   say("  as many requests as are answered, " +
       load::with_commas(static_cast<std::uint64_t>(full.rate())) + " a second: " +
@@ -67,27 +44,20 @@ struct finding {
   std::optional<double> moves = std::nullopt; // steady_rate::spread, when enough looks said it
 };
 
-// The part of the time for which this program's threads were busy.
-double tool_busy(const bench& on, const outcome& seen) {
-  return static_cast<double>(seen.seen.used.computed.ns) /
-         (1e9 * seen.seconds * static_cast<double>(on.threads));
-}
-
-// What kept the server from the share. `most` is the look with the largest share.
-load::limit what_stopped(std::uint32_t wanted, const bench& on, const outcome& last,
-                         const outcome& most) {
-  const auto look_of = [](const outcome& one) {
-    return load::server_look{*one.share, one.work.busiest, one.work.in_line};
-  };
-  return load::what_stops(wanted / 100.0, look_of(last), look_of(most), tool_busy(on, last),
-                          last.way);
+// Each look for a share is made here, so none is left out when `full` has to be believed.
+outcome look_at(const load::options& look, const bench& on, std::uint64_t seed,
+                std::uint32_t settles, full_looks& full) {
+  outcome seen = one_look(look, on, seed, settles);
+  full.saw(look.connections, seen);
+  return seen;
 }
 
 // A look without a set rate that is never measured from its start on, even without a warm-up: while
 // all its connections open and wait for their first answers, the server uses less than they can
 // make it use.
-outcome settled_look(const load::options& look, const bench& on, std::uint32_t warm_up) {
-  return one_look(look, on, 1000, std::max(1U, load::settles(on.before, warm_up)));
+outcome settled_look(const load::options& look, const bench& on, std::uint32_t warm_up,
+                     full_looks& full) {
+  return look_at(look, on, 1000, std::max(1U, load::settles(on.before, warm_up)), full);
 }
 
 // For a server that waited, and did not get to the share: looks at it with more and more
@@ -101,7 +71,7 @@ bool with_more_connections(std::uint32_t wanted, const load::options& what, cons
     full.tried = *more;
     load::options look = full.look;
     look.connections = *more;
-    outcome seen = settled_look(look, on, what.warm_up);
+    outcome seen = settled_look(look, on, what.warm_up, full);
     if (!seen.share || seen.seen.done_in_time == 0)
       break;
     say("  The server waited. With " + load::with_commas(*more) + " connections it uses " +
@@ -114,7 +84,7 @@ bool with_more_connections(std::uint32_t wanted, const load::options& what, cons
     full.look = look;
     full.best = std::move(seen);
     full.twice = false;
-    if (what_stopped(wanted, on, full.best, full.best) != load::limit::elsewhere)
+    if (full.what_stopped(wanted / 100.0, full.best, full.best) != load::limit::elsewhere)
       break;
   }
   return better;
@@ -122,9 +92,7 @@ bool with_more_connections(std::uint32_t wanted, const load::options& what, cons
 
 // For a machine, before it is said that a core of it is full or that it waited: a look of four
 // times the length, with as many connections as gave the most requests. It takes the place of the
-// best look, also when its share is smaller. One on Hyper-V did 112,845 requests a second in one
-// short look, with a core at 88.8 %, and 130,488 in the next, with that core at 88.0 %. False:
-// there is no such look, so those before it have to judge.
+// best look, also when its share is smaller. False: it has no figures, which `full` has seen.
 bool look_longer(const load::options& what, const bench& on, full_looks& full) {
   full.judged = true;
   load::options look = full.look;
@@ -132,7 +100,7 @@ bool look_longer(const load::options& what, const bench& on, full_looks& full) {
   look.seconds *= 4;
   say("  Before anybody says what stops it, it is looked at for " + std::to_string(look.seconds) +
       " s, with " + load::with_commas(look.connections) + " connections.\n");
-  outcome seen = settled_look(look, on, what.warm_up);
+  outcome seen = settled_look(look, on, what.warm_up, full);
   if (!seen.share || seen.seen.done_in_time == 0)
     return false;
   full.look.connections = look.connections;
@@ -142,14 +110,16 @@ bool look_longer(const load::options& what, const bench& on, full_looks& full) {
   return true;
 }
 
-// Why the server did not get to the share, as far as the last look tells. `most` is the look with
+// Why the server did not get to the share, as far as the last look tells. `seen` is the look with
 // the largest share, and `full` knows what was tried.
-finding too_little(std::uint32_t wanted, const bench& on, const outcome& last, const outcome& most,
+finding too_little(std::uint32_t wanted, const bench& on, const outcome& last, const outcome& seen,
                    const full_looks& full) {
+  const outcome& most = full.the_most(seen);
+  const double share = full.at_most(most);
   const std::size_t tried = full.tried; // the most connections that any had
-  const double busy = tool_busy(on, last);
+  const double busy = full.tool_busy(last);
   const auto others_of = [&](const outcome& one) {
-    return on.machine ? load::others_text(tool_busy(on, one), one.way) : "";
+    return on.machine ? load::others_text(full.tool_busy(one), one.way) : "";
   };
   const auto core_of = [&](const outcome& one) {
     return on.machine && on.processors > 1 // else the core's share is the server's
@@ -157,21 +127,24 @@ finding too_little(std::uint32_t wanted, const bench& on, const outcome& last, c
                : std::nullopt;
   };
   const std::optional<load::core_look> core = core_of(most);
-  const std::string reached = load::percent(*most.share) + " of " +
-                              load::processors_text(on.processors) + load::core_text(core) +
-                              others_of(most);
+  const std::string reached = load::percent(share) + " of " + load::processors_text(on.processors) +
+                              load::core_text(core) + others_of(most);
   const std::string begin = "the server does not stay at " + std::to_string(wanted) +
                             " %. The most was " + reached + ". ";
   const std::string up_to = "ith up to " + load::with_commas(tried) + " connections";
   finding out;
-  const load::limit why = what_stopped(wanted, on, last, most);
+  const load::limit why = full.what_stopped(wanted / 100.0, last, most);
   switch (why) {
+  case load::limit::unsure:
+    complain(begin + "That says nothing sure: " + full.unsure);
+    out.missing = full.unsure;
+    break;
   case load::limit::thread:
   case load::limit::processors:
     out.servers = true;
-    out.missing = load::not_reached_text(*most.share, on.processors, a_second(most), why, core,
-                                         others_of(most));
-    say(load::full_text(wanted, *most.share, on.processors, why));
+    out.missing =
+        load::not_reached_text(share, on.processors, a_second(most), why, core, others_of(most));
+    say(load::full_text(wanted, share, on.processors, why));
     break;
   case load::limit::line:
     complain(begin + load::in_line_text(last.work.in_line) +
@@ -187,16 +160,20 @@ finding too_little(std::uint32_t wanted, const bench& on, const outcome& last, c
     break;
   case load::limit::tool:
     complain(begin + "The tool's own threads were busy for " + load::whole_percent(busy) +
-             " of the time: give it more --threads, or processors that the server does not use");
+             " of the time" +
+             (on.machine && on.threads > 1
+                  ? ", and one of them for " + load::whole_percent(full.tool_thread(last))
+                  : "") +
+             ": give it more --threads, or processors that the server does not use");
     out.missing = "the tool was busy";
     break;
   case load::limit::elsewhere:
     if (load::nobody_was_full(why, {.machine = on.machine,
                                     .processors = on.processors,
                                     .scenario = full.look.mix.name,
-                                    .longer = most.seconds > full.look.seconds,
-                                    .most_connections = !load::more_connections(tried),
-                                    .way_known = most.way.has_value()})) {
+                                    .way_known = last.way && most.way,
+                                    .wanted = wanted / 100.0,
+                                    .at_most = share})) {
       out.servers = true;
       out.missing = load::nobody_full_text(reached, tried, a_second(most));
       say("  " + std::to_string(wanted) + " % is " + out.missing + ".\n");
@@ -208,7 +185,7 @@ finding too_little(std::uint32_t wanted, const bench& on, const outcome& last, c
     out.missing = "at most " + reached + ", w" + up_to + ": it waited for something else";
     break;
   case load::limit::held_up:
-    complain(load::held_up_text(wanted, *most.share, on.processors));
+    complain(load::held_up_text(wanted, share, on.processors));
     out.missing = "it was held up, and is not full";
     break;
   }
@@ -253,7 +230,7 @@ finding rate_for(std::uint32_t wanted, const load::options& what, const bench& o
   using state = load::share_search::state;
   if (search.now() == state::full_again) {
     if (!std::exchange(full.twice, true)) {
-      outcome again = one_look(full.look, on, 1000, load::settles(on.before, what.warm_up));
+      outcome again = look_at(full.look, on, 1000, load::settles(on.before, what.warm_up), full);
       if (again.share && again.seen.done_in_time != 0 && *again.share > *full.best.share)
         full.best = std::move(again);
       full.note(full.look.connections, full.best);
@@ -268,7 +245,7 @@ finding rate_for(std::uint32_t wanted, const load::options& what, const bench& o
   for (std::uint64_t seed = 1001; search.now() == state::looking; ++seed) {
     look.rate = search.rate();
     look.seconds = full.look.seconds * (search.longer() ? 4 : 1);
-    last = one_look(look, on, seed, std::min(1U, what.warm_up));
+    last = look_at(look, on, seed, std::min(1U, what.warm_up), full);
     if (!last.share) {
       complain(last.no_share);
       return {std::nullopt, "", last.no_share, false};
@@ -284,9 +261,7 @@ finding rate_for(std::uint32_t wanted, const load::options& what, const bench& o
   finding out;
   switch (search.now()) {
   case state::too_little: {
-    if (full.judged) // by the longer look, and not by a short one that came after it
-      last = most = full.best;
-    const load::limit why = what_stopped(wanted, on, last, most);
+    const load::limit why = full.what_stopped(wanted / 100.0, last, most);
     // Each time with more connections, or once for a number of them, so it ends.
     if (why == load::limit::elsewhere && with_more_connections(wanted, what, on, full))
       return rate_for(wanted, what, on, full);
@@ -320,12 +295,12 @@ finding rate_for(std::uint32_t wanted, const load::options& what, const bench& o
 } // namespace
 
 int measure_shares(const load::options& what, const bench& on) {
-  full_looks full{.look = what, .best = {}};
+  full_looks full{.look = what, .best = {}, .machine = on.machine, .threads = on.threads};
   full.look.seconds = std::min(look_seconds, what.seconds);
   say("Looking for the rates. The server is " + on.name() + ", and a share is of the " +
       load::processors_text(on.processors) +
       (what.server_processors != 0 ? " of --server-processors.\n" : " that it may run on.\n"));
-  full.best = one_look(full.look, on, 1000, load::settles(on.before, what.warm_up));
+  full.best = look_at(full.look, on, 1000, load::settles(on.before, what.warm_up), full);
   if (full.best.seen.done_in_time == 0 || !full.best.share) {
     complain(full.best.seen.done_in_time != 0
                  ? full.best.no_share
@@ -360,8 +335,10 @@ int measure_shares(const load::options& what, const bench& on) {
         result.seconds = at.seconds;
         result.connections = at.connections != what.connections ? at.connections : 0;
         failed = failed || result.failed || (!result.missing.empty() && !result.by_way);
-        if (on.loads != nullptr)
+        if (on.loads != nullptr) {
           on.loads->back().share_moves = found.moves;
+          failed = failed || (on.machine && on.loads->back().failed);
+        }
         if (result.by_way) {
           say("  " + std::to_string(wanted) + " % is " + result.missing + ".\n");
           if (on.loads != nullptr) { // they are no numbers of this share

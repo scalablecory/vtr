@@ -226,6 +226,7 @@ private:
     (void)co_await loop_->sleep_until(end_);
     const thread_use after = until_now();
     seen_.used = {after.computed - before.computed, after.in_line - before.in_line};
+    seen_.busiest_thread = seen_.used.computed;
     answered_ = end_;
     while (!all_ended() && loop_->now() < answered_ + what_.patience &&
            loop_->now() < end_ + waits_at_most)

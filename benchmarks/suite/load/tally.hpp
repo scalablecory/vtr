@@ -151,7 +151,9 @@ struct tally {
   std::uint64_t not_open = 0;          // of the run's connections, when its load began
   std::uint64_t silent = 0;            // connections that had requests, and never an answer
   thread_use used;                     // by the tool's threads in the measured time
-  std::uint16_t other_status = 0;      // the last wrong one; 0: there was none
+  // What the one of them computed that computed the most, of several runs in one of them.
+  vtr::time::duration busiest_thread{};
+  std::uint16_t other_status = 0; // the last wrong one; 0: there was none
   // The answers of `changed`, until settle() has decided what they are.
   histogram changed_latency;
   std::uint64_t changed_in_time = 0;
@@ -245,6 +247,7 @@ struct tally {
     silent += other.silent;
     used.computed += other.used.computed;
     used.in_line += other.used.in_line;
+    busiest_thread = std::max(busiest_thread, other.busiest_thread);
     if (other.other_status != 0)
       other_status = other.other_status;
     changed_latency.add(other.changed_latency);
