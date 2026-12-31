@@ -4,8 +4,8 @@
 //   co_await peer.write(std::move(head), stop, io::more);
 //   co_await peer.write(std::move(last), stop, io::flush | io::end);
 //
-// Two levels together (`io::more | io::flush`) do not compile. Whoever writes a stream takes
-// a write_mode.
+// What each asks of a stream is in concepts.hpp, above `byte_stream`. Two levels together
+// (`io::more | io::flush`) do not compile. Whoever writes a stream takes a write_mode.
 #pragma once
 
 #include <cstdint>

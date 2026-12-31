@@ -475,6 +475,11 @@ breaks a registered connection off when it is closed before the other end has cl
 so the engine keeps it for up to `close_wait`. The [README](README.md#closing) has the
 whole of it.
 
+A write goes to Windows when the loop next polls the engine, whatever it says of its bytes
+([more, write or
+flush](../../../libraries/io/async-io/USAGE.md#say-whether-more-is-coming)): an
+`io::flush` has not left yet when a computation follows it at once.
+
 ## When it goes wrong
 
 - **Packets are missing.** Look at `stats().dry` first. Then at the `status` of your sends,

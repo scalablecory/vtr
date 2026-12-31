@@ -1073,7 +1073,7 @@ TEST_CASE("http: streaming keeps one connection buffer; owned buffers are sent a
   CHECK_EQ(f.resp_pool.available(), 8u);
 }
 
-// --- sends per response (decision 0027 options; the buffering item of phase 7) -------------
+// --- sends per response, by the write levels (decision 0293) ---------------------------------
 
 namespace {
 // As exchange(), also reporting the writes the server made on its end, by mode.

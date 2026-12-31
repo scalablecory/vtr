@@ -9,6 +9,7 @@
 #include <vtr/io/testing/socket_source_contract.hpp>
 #include <vtr/io/testing/stream_contract.hpp>
 #include <vtr/io/testing/stream_source_contract.hpp>
+#include <vtr/io/testing/write_level_contract.hpp>
 
 #include <Windows.h>
 
@@ -167,6 +168,22 @@ TEST_CASE("iocp: stream source contract: a port nobody listens on refuses") {
 TEST_CASE("iocp: stream source contract: a canceled token gives no stream") {
   CHECK(stream_source_over<ipv4_endpoint>("cancels"));
   CHECK(stream_source_over<ipv6_endpoint>("cancels"));
+}
+
+namespace {
+template <class E>
+bool levels_over() {
+  stream_fixture<E> fixture;
+  const io::testing::report result = io::testing::run_write_level_contract(fixture);
+  print(result);
+  return result.ok() && fixture.events.table().in_use() == 0;
+}
+} // namespace
+
+// Without `told`: what Windows was given isn't asked.
+TEST_CASE("iocp: the write levels keep the order, end the output and complete alone") {
+  CHECK(levels_over<ipv4_endpoint>());
+  CHECK(levels_over<ipv6_endpoint>());
 }
 
 TEST_CASE("iocp: the monotonic clock passes the clock contract") {

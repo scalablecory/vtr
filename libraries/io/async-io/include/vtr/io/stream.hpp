@@ -24,9 +24,10 @@
 //   then. Any number may be outstanding, from one coroutine or several; they are sent, and
 //   they complete, in the order issued. Each pending write is its own awaiter, linked into
 //   a list on the stream: the stream stores nothing per write.
-// - The mode keeps decision 0027's meaning, per write: io::write may be held, io::flush
-//   sends what is pending, io::end beside it also ends the output after these bytes (an
-//   empty write with it is a shutdown alone).
+// - The mode is each write's own and means what concepts.hpp says above `byte_stream`: with
+//   io::more the stream may hold the bytes (a copy: the write completes all the same), with
+//   io::write it passes them on, with io::flush they go to the wire now, and io::end beside
+//   a level ends the output after them (an empty write with it is a shutdown alone).
 // - Cancellation is a request. A write not yet started completes `canceled` with nothing
 //   sent; one in progress completes when the stream has let go of its bytes, sent whole
 //   (a success) or failed with the output not resumable (the writes after it fail too).

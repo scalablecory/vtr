@@ -190,6 +190,10 @@ SETTINGS and a GOAWAY (`PROTOCOL_ERROR`) and closes, which curl reads as no HTTP
 there is no upgrade from HTTP/1.1 (RFC 9113 removed it), so a program that wants both
 versions on one port chooses by TLS's ALPN, as `platforms/web-host` does.
 
+A handler that has something to show before it is done calls `out.flush()`. What it wrote
+goes at the connection's next turn, when this handler and those ready before it wait for
+something: a computation right after the flush comes first.
+
 What it costs: each connection holds a buffer of `connections` for its input for its life
 and one for its output while it has something to write, and each stream with a body up to
 five more while its handler runs, with no limit for a connection of streaming handlers. A

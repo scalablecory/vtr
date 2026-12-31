@@ -13,6 +13,7 @@
 #include <vtr/io/legacy.hpp>
 #include <vtr/io/stream_util.hpp>
 #include <vtr/io/testing/stream_contract.hpp>
+#include <vtr/io/testing/write_level_contract.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/sim/devices.hpp>
 #include <vtr/sim/world.hpp>
@@ -166,6 +167,26 @@ TEST_CASE("tls stream contract: over a transport that splits and partly accepts 
   const sim::stream_config rough{.max_chunk = 700, .partial_write = 0.3};
   for (const char* name : io::testing::stream_case_names)
     CHECK(contract_case(name, rough));
+}
+
+namespace {
+// The device is the transport under the client, whose end is the first one.
+struct level_fixture : contract_fixture {
+  std::uint64_t told(contract_stream&, contract_stream&) {
+    const auto modes = pairs.back().cs.transport().write_modes();
+    return modes.more + modes.write + modes.flush + modes.ended;
+  }
+};
+} // namespace
+
+TEST_CASE("tls stream: the write levels' contract, but io::more goes at once") {
+  static constexpr io::testing::later_case later[] = {{"more_is_held", "0293 step 3"}};
+  level_fixture levels;
+  const auto result = io::testing::run_write_level_contract(levels, later);
+  if (!result.ok())
+    std::fprintf(stderr, "  contract case '%s' failed: %s (line %d)\n",
+                 result.suite_case ? result.suite_case : "?", result.expr, result.line);
+  CHECK(result.ok());
 }
 
 // --- What the adapter adds -----------------------------------------------------------------

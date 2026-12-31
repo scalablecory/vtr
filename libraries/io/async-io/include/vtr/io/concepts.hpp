@@ -66,20 +66,33 @@ concept awaiter_of = requires(A& a) {
   { a.await_resume() } -> std::same_as<R>;
 };
 
-// How a write ends (decision 0027). It takes effect once the write has accepted its whole
-// region; a write that accepts only part ignores it, and write_all passes it again with
-// the rest, so it applies to the last bytes.
-//  io::write: the stream may hold the bytes (a buffering layer, or TCP's Nagle when it is
-//    on).
-//  io::flush: everything written so far goes downstream now, and the downstream is flushed
-//    in turn. Completion still means "accepted", not "acknowledged". A stream that does not
-//    buffer treats it as io::write.
-//  io::flush | io::end: flush, then no more writes; the peer reads EOF after this data (TCP:
-//    the FIN rides with the last segment when it fits). After it succeeds, later writes
-//    throw state_conflict (closed) (an unconverted stream: fail with
-//    error::invalid_argument); when it fails, the shutdown did not happen (some of the
-//    bytes may have been sent: close the stream).
-// The type is write_mode (write_mode.hpp).
+// What a write says to the layer it is given to (decision 0293; the types: write_mode.hpp).
+// Each level speaks of these bytes and all before them in the order:
+//  io::more: "hold it if you like, I'm not done." The layer may send any of it at any time,
+//    and completes the write without waiting for what is promised, since the caller goes on
+//    only then. The caller owes a later io::write, io::flush or end.
+//  io::write: "don't hold it, pass it to the next layer." That is all: it sets no boundary
+//    below, where the next layer may join these bytes with others.
+//  io::flush: "to the wire now", through all layers, waiting for no other caller, batch or
+//    turn. When the write is taken, the device or the kernel has the bytes and is told. What
+//    it can't pass: a window of the peer, the congestion window, a full ring, and what this
+//    connection passed down earlier. Bytes that stop there go as soon as it opens. The caller
+//    isn't told of it.
+//  io::end, beside a level: no more writes; the peer reads EOF after this data (TCP: the FIN
+//    rides with the last segment when it fits). It forces nothing. Nobody can redeem a
+//    promise after it, so io::more | io::end is io::write | io::end. After it succeeds, later
+//    writes throw state_conflict (closed) (an unconverted stream: fail with
+//    error::invalid_argument); when it fails, the end did not happen (some of the bytes may
+//    have been sent: close the stream).
+// The level takes effect once the write has accepted its whole region: a write that accepts
+// part ignores it, and write_all passes it again with the rest.
+// Completion means at every level that the memory is the caller's again, never that the bytes
+// were sent. Bytes of one stream never pass each other, whatever their levels. An error after
+// the bytes were taken comes with the next operation. shutdown_write(), close() and
+// destruction redeem a promise as io::write does; abort() and a reset drop what was not sent,
+// and a failed stream owes nothing.
+// A layer with several callers (HTTP/2 with its streams) holds what it was given with io::more
+// only while another caller has bytes that may go now: never for what a caller may do later.
 
 // Reliable, ordered, connected byte stream (TCP).
 //  read(lease): appends received bytes to the lease's spare region (commit()s them);

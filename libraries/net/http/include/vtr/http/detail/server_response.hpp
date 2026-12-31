@@ -233,7 +233,7 @@ public:
     }
     // The response's last sends: after `l`, the buffers a failure's answer had past its own
     // (answer_with; none for HEAD). When the connection closes after them, the close goes with
-    // the last (decision 0027).
+    // the last (decision 0293).
     if (head_only_ && more_.holds()) [[unlikely]]
       more_.clear(response_more::part::body);
     for (;;) {

@@ -60,7 +60,7 @@ record needs only its file; the record holds the full status.
 | [0024](0024-library-sub-areas.md) | Library sub-areas | accepted |
 | [0025](0025-compile-time-hal.md) | Compile-time hardware abstraction layer | accepted |
 | [0026](0026-generic-endpoints.md) | Address-family-generic endpoints in the I/O concepts | accepted |
-| [0027](0027-write-options.md) | Write options (flush, shutdown) in the stream contract | accepted |
+| [0027](0027-write-options.md) | Write options (flush, shutdown) in the stream contract | superseded by 0293 |
 | [0028](0028-prepared-headers.md) | Prepared header representation | accepted |
 | [0029](0029-multicore-execution.md) | Multicore execution, shared state, locality and heap topology | accepted |
 | [0030](0030-benchmark-commitments.md) | Benchmark commitments for M2 | accepted |

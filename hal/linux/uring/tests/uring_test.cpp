@@ -7,6 +7,7 @@
 #include <vtr/io/testing/socket_source_contract.hpp>
 #include <vtr/io/testing/stream_contract.hpp>
 #include <vtr/io/testing/stream_source_contract.hpp>
+#include <vtr/io/testing/write_level_contract.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/uring/doorbell.hpp>
@@ -22,6 +23,7 @@
 #include <fcntl.h>
 #include <netinet/tcp.h>
 #include <string>
+#include <sys/ioctl.h>
 #include <sys/time.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -1076,6 +1078,27 @@ TEST_CASE("uring: the whole stream contract passes with zero-copy owned sends") 
     CHECK(f.r.stats().zero_copy_sends > 0u);
   else
     std::printf("  IORING_OP_SEND_ZC unsupported here: ordinary sends (the fallback)\n");
+}
+
+namespace {
+// What the kernel was given shows at the peer's socket, over loopback in the same moment.
+struct level_fixture : stream_fixture {
+  std::uint64_t told(uring::tcp_stream&, uring::tcp_stream& peer) {
+    int waiting = 0;
+    VTR_ASSERT(::ioctl(peer.fd(), FIONREAD, &waiting) == 0);
+    return static_cast<std::uint64_t>(waiting);
+  }
+};
+} // namespace
+
+TEST_CASE("uring: the write levels' contract, but a flush waits for the ring's next poll and "
+          "io::more goes with it") {
+  static constexpr io::testing::later_case later[] = {{"flush_is_now", "0293 step 4"},
+                                                      {"more_is_held", "0293 step 5"}};
+  level_fixture levels;
+  const auto result = io::testing::run_write_level_contract(levels, later);
+  print(result);
+  CHECK(result.ok());
 }
 
 namespace {

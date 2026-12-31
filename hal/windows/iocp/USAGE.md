@@ -202,7 +202,10 @@ time is not for a stream of bytes: nothing says whose come first. When the strea
 destroyed, the operations on it end, and no coroutine may touch it after that, so let the
 one that owns it be the last.
 
-Windows may hold a small write back until the one before has arrived. For short questions
+What a write says of its bytes ([more, write or
+flush](../../../libraries/io/async-io/USAGE.md#say-whether-more-is-coming)) makes no
+difference here: Windows has them all before the call returns. It may hold a small write
+back, a flush too, until the one before has arrived. For short questions
 and answers on a connection that stays open, turn that off with
 `listen(port, at, 128, {.nodelay = true})`, and `connect(port, at, {}, {.nodelay = true})`
 at the other end.

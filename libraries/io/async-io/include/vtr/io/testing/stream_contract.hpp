@@ -338,7 +338,7 @@ vtr::task<void> write_after_shutdown(F& fixture, S& shut, report& rep) {
   }
 }
 
-// Decision 0027: a flushed write arrives; io::flush | io::end delivers its data, then
+// Decision 0293: a flushed write arrives; io::flush | io::end delivers its data, then
 // EOF, and later writes are refused (write_after_shutdown). The other direction stays open.
 template <class F>
 vtr::task<void> write_modes(F& f, report& r) {

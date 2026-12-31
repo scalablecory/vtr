@@ -230,6 +230,10 @@ What to notice:
 - **The random numbers are a generator you give.** `hmac_drbg` seeded from `getrandom`:
   the keys of every connection come from it. Two clients may share one generator, on one
   core.
+- **Each write is a record of its own,** also one that says `io::more` ([more, write or
+  flush](../../io/async-io/USAGE.md#say-whether-more-is-coming)): it is encrypted at once,
+  unless one before it is still being sent, and each costs 22 bytes more on the wire. So
+  gather small pieces in one buffer first.
 
 What it costs: the buffers are the caller's, 70,415 bytes for each connection (a record
 in, two out, 4 KiB of plaintext, 16 KiB for the handshake's messages), the most a

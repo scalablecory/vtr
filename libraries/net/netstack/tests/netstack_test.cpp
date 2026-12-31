@@ -1,5 +1,7 @@
 #include "netstack_test.hpp"
 
+#include <vtr/io/testing/write_level_contract.hpp>
+
 namespace {
 struct datagram_fixture {
   using socket_type = net::udp_socket;
@@ -556,6 +558,23 @@ TEST_CASE("netstack: a write that shuts down sends its data and FIN in one segme
   }
   CHECK_EQ(with_option, 1u); // data and FIN together
   CHECK_EQ(separate, 2u);    // the data went at once; the FIN followed on its own
+}
+
+namespace {
+// The device is the simulated card: what host 1 sent, whose end is the first one.
+struct level_fixture : stream_fixture {
+  std::uint64_t told(net::tcp_stream&, net::tcp_stream&) {
+    return n.hosts[0]->net.stats().tx_frames;
+  }
+};
+} // namespace
+
+TEST_CASE("netstack: the write levels' contract, but io::more goes at once") {
+  static constexpr io::testing::later_case later[] = {{"more_is_held", "0293 step 3"}};
+  level_fixture levels;
+  const auto result = io::testing::run_write_level_contract(levels, later);
+  print(result);
+  CHECK(result.ok());
 }
 
 TEST_CASE("netstack: TCP counters add up over released and live connections") {

@@ -36,6 +36,8 @@ vtr_example(NAME async_io_first SOURCES examples/async_io_first.cpp examples/gre
   DEPS async-io uring executor pools OUTPUT examples/async_io_first.out)
 vtr_example(NAME async_io_rude SOURCES examples/async_io_rude.cpp examples/greet.hpp
   DEPS async-io uring executor pools OUTPUT examples/async_io_rude.out)
+vtr_example(NAME async_io_alarm SOURCES examples/async_io_alarm.cpp
+  DEPS async-io uring executor pools OUTPUT examples/async_io_alarm.out)
 vtr_example(NAME async_io_greet_test SOURCES examples/async_io_greet_test.cpp examples/greet.hpp
   DEPS async-io pools OUTPUT examples/async_io_greet_test.out FOOTPRINT async-io)
 vtr_benchmark(NAME async_io_bench SOURCES benchmarks/async_io_bench.cpp DEPS async-io)
