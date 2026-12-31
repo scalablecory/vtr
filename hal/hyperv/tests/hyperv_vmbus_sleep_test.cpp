@@ -364,6 +364,10 @@ TEST_CASE("a detached channel's reader is no longer quiet") {
   const std::uint64_t before = f.peer().interrupts;
   f.host_sends();
   CHECK_EQ(f.peer().interrupts - before, 1u);
+  // And after each empty ring, though the core asks: a quiet one would stay masked from here.
+  CHECK_EQ(f.receive(), 1);
+  f.host_sends();
+  CHECK_EQ(f.peer().interrupts - before, 2u);
 }
 
 // The guest sleeps as a core does, until it is signaled. The host writes when the last packet was
