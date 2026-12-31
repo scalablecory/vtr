@@ -98,7 +98,8 @@ inline bool vmbus_host::send_raw(host_channel& channel, std::span<const std::byt
   put(std::as_bytes(std::span(trailer)));
   channel.host_write = at;
   set_index(channel, true, 0, at);
-  if (index(channel, true, 2) == 0 && read == start)
+  // Looked at again: the guest may have read all there was meanwhile, and sleep.
+  if (index(channel, true, 2) == 0 && index(channel, true, 1) == start)
     interrupt(channel);
   return true;
 }
@@ -136,11 +137,14 @@ inline std::optional<host_packet> vmbus_host::receive(host_channel& channel) {
   std::memcpy(&out.transaction, raw.data() + 8, 8);
   out.descriptor = get(16, data_at - 16);
   out.payload = get(data_at, length - data_at);
-  // Free space before and after, as this host counts it: all but what is used.
-  const std::uint32_t before = size - available, after = before + length + 8;
   channel.guest_read = (start + length + 8) % size;
   set_index(channel, false, 1, channel.guest_read);
   const std::uint32_t wanted = index(channel, false, 3);
+  // Free space after and before, as this host counts it: all but what is used. The guest may
+  // have written more before it asked.
+  const std::uint32_t now = index(channel, false, 0) % size;
+  const std::uint32_t after = size - (now + size - channel.guest_read) % size;
+  const std::uint32_t before = after - std::min(after, length + 8);
   if (wanted != 0 && before < wanted && after >= wanted)
     interrupt(channel);
   return out;

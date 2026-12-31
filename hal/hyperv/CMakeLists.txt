@@ -46,6 +46,9 @@ elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
            DEPS hyperv pools)
   vtr_test(NAME hyperv_netvsc_lanes_end_test SOURCES tests/hyperv_netvsc_lanes_end_test.cpp
            DEPS hyperv)
+  # The same with a thread for each core. ThreadSanitizer (linux-tsan) is its judge of races.
+  vtr_test(NAME hyperv_netvsc_lanes_threads_test
+           SOURCES tests/hyperv_netvsc_lanes_threads_test.cpp DEPS hyperv)
   vtr_test(NAME hyperv_netvsc_lanes_random_test SOURCES tests/hyperv_netvsc_lanes_random_test.cpp
            DEPS hyperv)
   # The storage driver on the simulated storage controller (testing/storvsp_model.hpp).

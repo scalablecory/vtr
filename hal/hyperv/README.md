@@ -163,7 +163,8 @@ Compliance matrices (`research/protocols/compliance/`): `ms-rndis.md`.
   `tests/vmbus_fixture.hpp`, a guest on it.
 - `include/vtr/hyperv/testing/netvsp_model.hpp`: a virtual switch port on that host, with
   one channel or several; `tests/netvsc_fixture.hpp`, the adapter on it,
-  `tests/lanes_fixture.hpp`, the one with a channel for each core, and
+  `tests/lanes_fixture.hpp`, the one with a channel for each core,
+  `tests/threads_fixture.hpp`, that one with a thread for each core, and
   `tests/hand_guest.hpp`, a guest by hand on several channels.
 - `include/vtr/hyperv/testing/switch_spread.hpp`: how that port spreads frames over its
   channels.
