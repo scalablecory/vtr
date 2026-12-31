@@ -436,13 +436,22 @@ delays a lone answer isn't one.
         were promised by `io::more` and never redeemed; `sim::stream` does. rio's stream
         has no contract suite for the levels: it isn't a `byte_stream`.
 - [ ] The parts in the order that the counts give (0293's "Steps").
-- [ ] Who writes a response gets a room, awaited, and writes slices of it in any order;
-      each layer below takes the pieces (the owner, 2026-12-31, on System.IO.Pipelines and
-      after): decision 0294, proposed, nothing built. A fresh reader takes the record
-      first. Its steps, after 0293's step 3: a baseline of cycles for one answer; TCP's
-      send ring on demand; TLS takes pieces; HTTP/2 hands its bytes on as pieces; the
-      record in TCP's ring; the room and its slices; HTTP/3. The marks are written into
-      the record after the baseline.
+- [ ] Who writes a response gets a room, awaited, and writes slices of it in any order
+      (the owner, 2026-12-31, on System.IO.Pipelines and after): decision 0294, proposed,
+      nothing built. It waits for no other item here.
+  - [ ] Step 1, small, so that a person can use it: HTTP/2 alone, rooms and the list, with
+        today's `write_data` copying the slices. Users in the tree: the owner's sketch,
+        lines from one room, a file whose parts are read at once. `io::send_ring` goes to
+        the stream contract's own files. A fresh reader takes the code first.
+  - [ ] Step 2, HTTP/1.1: a pass that alone writes to the stream while it lives. A small
+        answer keeps its Content-Length and its one send.
+  - [ ] Step 3, HTTP/3. From here one handler works the same over all three.
+  - [ ] Step 4, the packet's numbers (`next_packets()`, `fill()`), counting what all
+        streams of a connection have waiting, with a stream of small rows as their user.
+- [ ] Fewer copies below a response: [phase-16-copies.md](phase-16-copies.md), after
+      0293's step 3. A baseline of cycles for one answer sets the marks; then TCP's send
+      ring on demand, TLS takes pieces, HTTP/2 hands long slices on (after 0294's step 1),
+      the record in TCP's ring (after its hit rate is known), HTTP/3.
 
 ## The installs on the Linux computer (PostgreSQL, memcached, Rust, MsQuic)
 
