@@ -11,6 +11,9 @@ what works. Its numbers mean nothing: it is for a busy computer, before anybody 
                                      # of them, so two servers are tried at a time
   suite_check.py FOLDER --hyperv --databases vtr-databases
                                      # vtr's shop as another machine there
+  taskset -c 0-31 suite_check.py FOLDER --hyperv --databases vtr-databases --rows shares-eight
+                  --tool-threads 6   # at shares of 8 processors, which takes 14 cores; without
+                                     # --rows this row is not tried
 
 --hyperv adds a column to the table for Windows. Such a machine says itself how much it computes.
 How much memory it uses cannot be seen from outside, so its cells do not ask for that.
@@ -69,7 +72,7 @@ CONNECTIONS = 32
 # An answer of a machine on Hyper-V passes the switch, and with 32 under way the machine waited for
 # them: it was 36 to 67 % full.
 TO_FILL_A_MACHINE = 128
-MOST_THREADS = 3  # of the load tool, one on each of its processors
+MOST_THREADS = 3  # of the load tool, one on each of its processors, without --tool-threads
 COUNTED = (  # the differences are measured in servers/vtr/README.md
     'A machine counts itself how busy its processors are. Hyper-V counted 2 to 8 points more at',
     'set rates, and Linux under KVM 14 more at a low one and 11 less at full load. Its shares are',
@@ -93,6 +96,7 @@ MORE_LOOKS, LONGER_LOOKS = 8, 5  # at most for that (enough_looks and longer_loo
 # What stands beside the cell of a row and way: all tries of the shares that were looked for again,
 # how far they moved (share_cell.moved()), and with how many connections, when it took more.
 AGAIN, MOVED, TOOK = '%s %s, looked for again', '%s %s, moved', '%s %s, connections'
+OF_EACH_CORE = '%s %s, frames of each core'  # what the machine said that answered this cell
 SIDE_BY_SIDE = (
     'The servers ran beside each other, at a low priority of Windows, which can keep one from a',
     'share. With one name in --servers it is alone, and its shares are tried at normal priority.')
@@ -105,7 +109,8 @@ TOOL_WAITED = share_cell.TOOL_WAITED
 WORDS = textwrap.wrap(
     'ok: right answers alone, the database has the work, and P50, P90, P99, processors and memory '
     'are there. 1 of 3: of the three shares the server reached one, and is full with it, or the '
-    'way to its machine is, or nobody was: that is a result, and no fault. open: its share moves '
+    'way to its machine is, or the load tool with its --tool-threads, or nobody was: that is a '
+    'result, and no fault. open: its share moves '
     'too much by itself for these runs to tell anything. A number alone: a fault. ?: not tried '
     'yet. -: no cell. The measured numbers themselves mean nothing.', 96)
 
@@ -206,11 +211,14 @@ def rows_of(asked):
             'two-rate': Row(asked['browse'], '--rate', '200', title='the same, 200 a second',
                             on=2),
             # Three servers beside each other have two processors each: it is a machine's row.
-            'shares-four': Row(asked['me'], '--server-cpu', SHARES, ways=(), on=4,
-                               title='%s at ' + SHARES + ' %, 4 processors')}
+            **{name: Row(asked['me'], '--server-cpu', SHARES, ways=(), on=on,
+                         title='%%s at %s %%, %d processors' % (SHARES, on))
+               for name, on in (('shares-four', 4), ('shares-eight', 8))}}
 
 
 ROWS = rows_of(suite_rows.ROWS)
+# What is tried without --rows. Not the other one, which takes half of a computer with 16 cores.
+USUAL = [row for row in ROWS if row != 'shares-eight']
 # What a machine is asked instead: `cached-queries`, which it answers alone, so that nothing but its
 # own work fills its time. 35 rows are what one segment holds. At full load over HTTP/1.1 on Hyper-V
 # they filled 93 % of a processor, but 1 row 55 % and 100 rows (three segments) 67 %, with the
@@ -220,7 +228,8 @@ ON_A_MACHINE = {name: Row(suite_rows.ROWS['cached-queries'], '--server-cpu', SHA
                           '--count', str(ROWS_OF_A_SEGMENT), on=on,
                           title='%%s of %d rows at %s %%%s' % (ROWS_OF_A_SEGMENT, SHARES, more),
                           connections=TO_FILL_A_MACHINE, fills=True)
-                for name, on, more in (('shares', 1, ''), ('shares-four', 4, ', 4 processors'))}
+                for name, on, more in (('shares', 1, ''), ('shares-four', 4, ', 4 processors'),
+                                       ('shares-eight', 8, ', 8 processors'))}
 
 
 def row_of(server, row):
@@ -238,7 +247,8 @@ def take_windows():
 NOT_CROSSED = textwrap.wrap(
     'Not tried together, since that would take hours: a share of the processors with other calls '
     'than `me`; many connections, many requests at once, or 2 processors with '
-    'other calls than `browse`. Shares of 4 processors are asked of a machine alone.', 96)
+    'other calls than `browse`. Shares of 4 processors are asked of a machine alone, and those of '
+    '8 only by `--rows shares-eight`.', 96, break_on_hyphens=False)
 
 
 def fault_of(file, shares, stores=True, seen=True):
@@ -330,11 +340,31 @@ def lanes(there, alone=False, elsewhere=False):
 
 class Lane:
     """What a server's processors are for a start on `on` of them (as suite.Division). The load tool
-    has those behind the server's; where none are left, the server's second one is its too."""
+    has `most` of those behind the server's; where none are left, the server's second one is its
+    too."""
 
-    def __init__(self, own, stores, on):
+    def __init__(self, own, stores, on, most=MOST_THREADS):
         self.server, self.databases = own[:on], stores
-        self.tool = (own[on:] or own[1:])[:MOST_THREADS]
+        self.tool = (own[on:] or own[1:])[:most]
+
+
+def look_at_threads(many, machine, rows, own):
+    """Raises suite.Cannot when --tool-threads cannot be so many, before anything starts. `own` are
+    the processors of a machine and the load tool, one of each core."""
+    if many is None:
+        return
+    if not machine:
+        raise suite.Cannot('--tool-threads is for a machine alone (--hyperv or --machine): a '
+                           'program is asked by one thread')
+    if many < 1:
+        raise suite.Cannot('--tool-threads takes 1 or more')
+    on, row = max(((ON_A_MACHINE[row].on, row) for row in rows if row in ON_A_MACHINE),
+                  default=(0, ''))
+    if len(own) < on + many:
+        raise suite.Cannot(
+            '%s has %d of the processors, and with %d threads of the load tool, each on a core of '
+            'its own, that is %d: this shell has %d for them (taskset says which it may use)' % (
+                row, on, many, on + many, len(own)))
 
 
 def bench_of(name):
@@ -358,11 +388,12 @@ class Part:
     """One server's cells, in a process of its own: it binds itself to processors, and the
     databases' folder is in its environment. `placed` has the program's path when it is another one
     than programs.py says. When no other server runs on Windows meanwhile, it is `alone`: its shares
-    are then tried at normal priority, in a start of their own."""
+    are then tried at normal priority, in a start of their own. `threads` are the load tool's when
+    somebody chose them."""
 
-    def __init__(self, folder, name, placed, own, stores, alone=False):
+    def __init__(self, folder, name, placed, own, stores, alone=False, threads=None):
         self.folder, self.name, self.own, self.stores = folder, name, own, stores
-        self.alone = alone
+        self.alone, self.threads = alone, threads
         self.made = suite.Suite(folder, Lane(own, stores, 1), [name], [], 1, placed, [])
         self.file = cells_file(folder, name, self.made.on_windows)
         self.cells = suite.read_json(self.file) or {}
@@ -377,7 +408,7 @@ class Part:
             'windows-' if self.made.on_windows else '', self.name, row, way))
         its = row_of(self.name, row)
         look = {'stores': its.asked.stores, 'seen': self.name not in suite.MACHINES}
-        for beside in (AGAIN, MOVED, TOOK):
+        for beside in (AGAIN, MOVED, TOOK, OF_EACH_CORE):
             self.cells.pop(beside % (row, way), None)
         suite.remove(*(base + '-again' + end for end in ('.json', '.txt')))  # an earlier check's
         try:
@@ -461,28 +492,44 @@ class Part:
                 raise Hung('the load tool did not end within %d s' % patience) from None
         if not os.path.exists(base + '.json'):
             raise NoResult(why_none(base + '.txt'))
-        return readable.read(base + '.json')
+        file = readable.read(base + '.json')
+        if self.threads and its.fills:
+            with open(base + '.txt', encoding='utf-8', errors='replace') as said:
+                share_cell.name_the_tool(file['loads'], threads, said.read())
+        return file
 
     def start(self, on, normal, cells):
         """One start of the server, at `normal` priority of Windows or a low one, and these cells;
         those are left that it ended before."""
         suite.on_windows.beside.at_normal_priority = normal
-        self.made.division = Lane(self.own, self.stores, on)
+        self.made.division = Lane(self.own, self.stores, on, self.threads or MOST_THREADS)
         self.made.take(row_of(self.name, cells[0][0]).asked)
-        with self.made.running(self.name) as shop:
-            while cells:
-                row, way = cells.pop(0)
-                try:
-                    why = self.cell(shop, row, way)
-                except Exception as fault:  # the check's own: the other cells have their turn
-                    traceback.print_exc()  # into the part's file
-                    why = 'the check itself failed: ' + repr(fault)
-                if shop.server.poll() is not None:
-                    self.note(row, way, 'the server ended: ' + (why or 'after its last answer'))
-                    return
-                if share_cell.word_of(why) and self.made.strayed(shop):
-                    why = 'a thread of the server left its processors'
-                self.note(row, way, why)
+        asked, server = list(cells), None
+        try:
+            with self.made.running(self.name) as shop:
+                server = shop.server
+                self.answer(shop, cells)
+        finally:  # a machine says it at its end
+            if said := getattr(server, 'of_each_core', None):
+                for each in asked[:len(asked) - len(cells)]:
+                    self.cells[OF_EACH_CORE % each] = said
+                suite.keep_json(self.file, self.cells)
+
+    def answer(self, shop, cells):
+        """These cells by this start, until one ends it."""
+        while cells:
+            row, way = cells.pop(0)
+            try:
+                why = self.cell(shop, row, way)
+            except Exception as fault:  # the check's own: the other cells have their turn
+                traceback.print_exc()  # into the part's file
+                why = 'the check itself failed: ' + repr(fault)
+            if shop.server.poll() is not None:
+                self.note(row, way, 'the server ended: ' + (why or 'after its last answer'))
+                return
+            if share_cell.word_of(why) and self.made.strayed(shop):
+                why = 'a thread of the server left its processors'
+            self.note(row, way, why)
 
     def run(self, rows, ways):
         asked = {}  # what one start can answer: the same program on as many processors
@@ -522,6 +569,26 @@ class Part:
                     break
         if ended_badly:
             raise ended_badly  # the cells say nothing of it, and it may have left something running
+
+
+def cores_lines(cells, servers, rows, ways):
+    """What each start of a machine said of its cores' part of the network, below the calls that it
+    answered; nothing when none said any."""
+    starts = {}
+    for name in servers:
+        for row in rows:
+            for way in ways:
+                if said := cells[name].get(OF_EACH_CORE % (row, way)):
+                    starts.setdefault((name, *said), {}).setdefault(row, []).append(way)
+    out = ['', 'What each machine said of its network: which channel each core has, and how many '
+               'frames came', 'and went on it from its start to its end, by all these calls and '
+               'their warm-ups together.'] if starts else []
+    for (name, *said), its in starts.items():
+        for indent, line in ('', '%s, %s:' % (suite_page.TITLES[name], '; '.join(
+                '%s by %s' % (row, ', '.join(by)) for row, by in its.items()))), *(
+                    ('  ', line) for line in said):
+            out += textwrap.wrap(line, 96, initial_indent=indent, subsequent_indent=indent + '  ')
+    return out
 
 
 def table_of(cells, servers, rows, ways):
@@ -592,6 +659,7 @@ def table_of(cells, servers, rows, ways):
         moves, open_ones = share_cell.movement_lines(
             shares, suite_page.TITLES, [name for name in servers if name not in suite.MACHINES])
         out += ['', *moves]
+    out += cores_lines(cells, servers, rows, ways)
     if suite.MACHINES[0] in servers:
         out += ['', suite.on_hyperv.PLACED]
     if any(name in suite.MACHINES for name in servers):
@@ -651,17 +719,16 @@ def tables_of(folder, windows, machine=None, names=(), rows=(), ways=()):
         if there != windows and not any(cells.values()):
             continue
         out += ['', 'ON WINDOWS', ''] if there else ['ON LINUX', '']
-        shown = [row for row in ROWS if not rows or row in rows or any(
+        shown = [row for row in ROWS if row in (rows or USUAL) or any(
             '%s %s' % (row, way) in cells[name] for name in servers for way in WAYS)]
         out += table_of(cells, servers, shown, list(WAYS))[0]
-        if len(shown) < len(ROWS):
-            out += ['', 'There are %d more rows, which nobody asked for: --list names all.' % (
-                len(ROWS) - len(shown))]
+        if more := len(set(USUAL) - set(shown)):
+            out += ['', 'There are %d more rows, which nobody asked for: --list names all.' % more]
         if there == windows:
             asked = names or ([machine] if machine else programs)
-            good = table_of(cells, asked, rows or list(ROWS), ways or list(WAYS))[1]
+            good = table_of(cells, asked, rows or USUAL, ways or list(WAYS))[1]
             never = sum('%s %s' % (row, way) not in cells[name] for name in asked
-                        for row in rows or ROWS for way in ways or WAYS
+                        for row in rows or USUAL for way in ways or WAYS
                         if way in row_of(name, row).ways)
             if never:
                 out += ['', '%d cells that were asked for were NEVER TRIED (?), so this check is '
@@ -676,6 +743,7 @@ def words_of(said, name, i):
             *(['--windows'] if said.windows else []), *(['--hyperv'] if said.hyperv else []),
             *(['--machine', said.machine] if said.machine else []),
             *(['--alone'] if said.alone else []),
+            *(['--tool-threads', str(said.tool_threads)] if said.tool_threads else []),
             *(word for each in said.program for word in ('--program', each))]
 
 
@@ -728,7 +796,7 @@ def main():
     parser.add_argument('folder', metavar='FOLDER')
     parser.add_argument('--servers', default=','.join(suite.SERVERS))
     parser.add_argument('--ways', default=','.join(WAYS))
-    parser.add_argument('--rows', default=','.join(ROWS))
+    parser.add_argument('--rows', default=','.join(USUAL))
     parser.add_argument('--windows', action='store_true',
                         help='the servers and the load tool are programs of Windows')
     machines = parser.add_mutually_exclusive_group()
@@ -740,6 +808,10 @@ def main():
                           help='the same with a machine that this command starts in WSL, as '
                                'servers/vtr/image.py does')
     place.add_option(parser)
+    parser.add_argument('--tool-threads', type=int, metavar='N',
+                        help='of the load tool at the shares of a machine, each on a core of its '
+                             'own (up to %d); when they are full, the page names the tool as the '
+                             'limit, and that is no fault' % MOST_THREADS)
     parser.add_argument('--list', action='store_true')
     parser.add_argument('--program', action='append', default=[], metavar='SERVER=PATH')
     parser.add_argument('--part', help=argparse.SUPPRESS)
@@ -761,10 +833,13 @@ def main():
     servers = suite.names_of(said.servers, suite.SERVERS, 'servers')
     ways, rows = (suite.names_of(said.ways, WAYS, 'ways'), suite.names_of(said.rows, ROWS, 'rows'))
     own, stores = lanes(suite.one_of_each_core(os.sched_getaffinity(0)), alone=machine,
-                        elsewhere=place.of())  # which a part knows from what started it
+                        # A part knows it from what started it.
+                        elsewhere=place.of() or said.databases)
+    look_at_threads(said.tool_threads, machine, rows, own[0])
     placed = suite.placed_by(said.program)
     if said.part:
-        Part(said.folder, said.part, placed, own[said.lane], stores, said.alone).run(rows, ways)
+        Part(said.folder, said.part, placed, own[said.lane], stores, said.alone,
+             said.tool_threads).run(rows, ways)
         return 0
     if why := stale_of(servers, rows, placed):
         raise suite.Cannot('\n  '.join(['this has to be mended first:', *why]))

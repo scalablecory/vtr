@@ -61,7 +61,14 @@
   once again. Else the cases that try 64, 256 and 512 connections ("waits", "waits at
   first", "dear", 20 to 25 s each) as few as the promises need, since
   `load_full_looks_test` plays most verdicts without a server. The limit stays 60 s. (12r
-  what-stops-a-machine self-review, 2026-12-31.)
+  what-stops-a-machine self-review, 2026-12-31.) And `load_server_cpu_test`, 51 to 53 s
+  alone: it ran into its limit at a load of 8.6 and failed a `done` that had nothing to do
+  with it. (12r tool-threads, 2026-12-31.)
+- [ ] **H81.** `load`'s result file has how busy the tool's threads were and the rate it got
+  to, for a share that was not reached, and `share_cell.name_the_tool()` reads these: today
+  it reads the printed sentences, and a changed word in `load/shares.cpp` makes a fault of a
+  result. The page calls the tool the limit only from 90 % of one thread on. (12r
+  tool-threads self-review, 2026-12-31; the 90 % is the lead's.)
 - [ ] **H2.** `insn.py --target NAME -p PRESET`: builds the target, a GCC `-O2` binary
   where the preset is Debug, finds its binary. (From the io-prototype step 4 second
   self-review, 2026-12-16; also tools batch 5, 2026-12-15: linux-gcc is Debug, so the

@@ -32,8 +32,12 @@ NOBODY_FULL = 'nobody was full'  # nobody_full_text() there: no limit at all
 NOBODY_IS = ('%s: no core of the machine was full, and nobody knows yet where the requests '
              'waited; that is an open question about vtr or Hyper-V, and no limit that was found.'
              % NOBODY_FULL.capitalize())
+TOOL_LIMIT = 'the load tool was the limit'  # share_cell.name_the_tool()
+TOOL_IS = ('%s: its threads were busy before the machine was, so the machine can do at least what '
+           'is said there, and nobody knows how much more. More --tool-threads would tell, where '
+           'there are cores for them.' % TOOL_LIMIT.capitalize())
 # What the page says of a share that was not reached for no limit of the server's.
-NOT_THE_SERVERS = {WAY_FULL: WAY_IS, NOBODY_FULL: NOBODY_IS}
+NOT_THE_SERVERS = {WAY_FULL: WAY_IS, NOBODY_FULL: NOBODY_IS, TOOL_LIMIT: TOOL_IS}
 COMMON = 'common'  # the row at one rate for all servers
 WHO = {'server': 'the server', 'databases': 'the databases', 'tool': 'the load tool'}
 WAYS_ARE = {'http1': 'HTTP/1.1 has no encryption', 'https': 'HTTPS is HTTP/1.1 with TLS',

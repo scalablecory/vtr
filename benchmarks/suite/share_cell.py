@@ -5,7 +5,9 @@
            processors, or one of its threads. A result about the server, and nothing is to be done.
            Or it saw that the way to a machine is full (suite_page.WAY_FULL): a result about this
            computer, which the page says. Or, of a machine of several processors alone, that nobody
-           was full (suite_page.NOBODY_FULL): an open question, which the page says too.
+           was full (suite_page.NOBODY_FULL): an open question, which the page says too. Or that the
+           load tool was the limit (suite_page.TOOL_LIMIT), of a machine whose check was told how
+           many threads the tool has. Without that a busy tool is a fault.
   open     its share moves so far from one second to the next that the runs say nothing, whether
            they hit or missed. So asking again until one hits makes no "ok" of it.
   a fault  the reason alone: the share missed by more than its movement explains, or anything else
@@ -30,6 +32,12 @@ WORD = re.compile(r'(open|\d+ of \d+): ')
 # always says how many are open and how far each server's share moved.
 MOST_OPEN = 5
 TOOL_WAITED = 'the tool stood in line'  # Windows does not say it of any program
+TOOL_BUSY = 'the tool was busy'  # too_little() of load/shares.cpp, as are the words of WHY_BUSY
+WHY_BUSY = re.compile(
+    r'^load: the server does not stay at (\d+) %\. The most was ([\d.]+ % of [\d,]+ processors?)\b'
+    r".* The tool's own threads were busy for (\d+ % of the time(?:, and one of them for \d+ %)?):",
+    re.M)
+ANSWERED = re.compile(r'^  as many requests as are answered, ([\d,]+) a second', re.M)
 MOVES = (
     'HOW FAR A SHARE MOVES by itself from one second to the next, in points of 100 (a standard',
     'deviation), where one was looked for again. Much more by one server than by the others is a',
@@ -105,6 +113,22 @@ def open_text(loads):
                    compare.share_text(load['runs'][0]['server_share'])) for load in those),
                points(moves), ran,
                '. To tell, it would take {:,} s'.format(needed) if needed > ran else '')
+
+
+def name_the_tool(loads, threads, said):
+    """Makes a result of each share that was not reached since the load tool was busy: with so many
+    threads, how busy they were and the rate that they got to, by what the tool `said`. One of
+    which it did not say that stays a fault."""
+    whys = {int(found[1]): found for found in WHY_BUSY.finditer(said)}
+    rates = [int(rate.replace(',', '')) for rate in ANSWERED.findall(said)]
+    for load in loads:
+        why = whys.get(load['asked'].get('server_cpu'))
+        if load['missing'] == TOOL_BUSY and why and rates:
+            load['missing'] = '%s%s with %d thread%s, busy for %s, at %s requests a second; the ' \
+                              'server was at %s at most' % (
+                                  suite_page.NOT_REACHED, suite_page.TOOL_LIMIT, threads,
+                                  '' if threads == 1 else 's', why[3],
+                                  '{:,}'.format(max(rates)), why[2])
 
 
 def limits_text(loads):
