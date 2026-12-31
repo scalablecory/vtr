@@ -450,22 +450,45 @@ public:
     return n;
   }
   [[nodiscard]] std::size_t sunk() const noexcept { return sunk_; }
-  std::size_t write(std::span<const std::byte> in) noexcept;
+  // Takes what the send ring has room for and returns how much. `more` is the writer's
+  // promise that another write, release(), push() or shutdown_write() follows: until then
+  // what is left after the last full segment may stay here (held()). A write without it
+  // lets go of all that was promised before.
+  std::size_t write(std::span<const std::byte> in, bool more = false) noexcept;
   // Lends `in` to the connection, which sends from it without copying it to the send ring.
   // False (nothing taken) when it cannot write or the send buffer has no free range. The
   // bytes must stay valid until `take_released` returns `token` (on acknowledgment, or at
-  // once on abort or reset).
-  bool write_external(std::span<const std::byte> in, std::uint16_t token) noexcept;
+  // once on abort or reset). `more` as write()'s.
+  bool write_external(std::span<const std::byte> in, std::uint16_t token,
+                      bool more = false) noexcept;
+  // Nothing written so far waits for more: next_output gives it as far as the windows allow.
+  void release() noexcept { promised_ = 0; }
+  // Whether all that is unsent stays here for its writer's promise: less than a full segment,
+  // written with `more`, and nobody waits for the room that sending it would make. Until
+  // then no output comes of it, no timer runs for it, and keep-alive takes the connection
+  // as idle.
+  [[nodiscard]] bool held() const noexcept {
+    if (promised_ == 0 || !(snd_max_ < data_end()))
+      return false;
+    const auto unsent = static_cast<std::uint32_t>(data_end() - snd_max_);
+    return unsent < payload_max() && stays(unsent, flight());
+  }
+  // Whether something written waits that isn't held(): next_output may have a segment of it.
+  [[nodiscard]] bool data_due() const noexcept { return snd_nxt_ < data_end() && !held(); }
+  // A writer waits for room, so what is held() no longer waits for it, unless two full
+  // segments are unacknowledged: the peer then owes an acknowledgment, which makes room (RFC
+  // 9293 3.8.6.3). Until the next write.
+  void writer_waits() noexcept { writer_waits_ = true; }
   [[nodiscard]] bool external_room() const noexcept { return can_write() && tx_.external_room(); }
-  // Room for the next lent write: a free range, and what waits unsent is less than a
-  // segment and part of the newest range (Nagle's tail; not a range of which a window probe
-  // took a byte). The peer's window and ACKs pace lent writes, so a reader that stops
+  // Room for the next lent write: a free range, and what waits unsent is held() or is less
+  // than a segment and part of the newest range (Nagle's tail; not a range of which a window
+  // probe took a byte). The peer's window and ACKs pace lent writes, so a reader that stops
   // reading leaves at most one unsent range queued beside what its window took, however
   // many ranges are free and however small each write (decision 0117 item 5, amendment A1).
   [[nodiscard]] bool lend_room() const noexcept {
     const std::size_t queued = tx_.size(), out = flight();
     return external_room() &&
-           (queued <= out || queued - out < std::min<std::size_t>(tx_.back_size(), mss_));
+           (queued <= out || queued - out < std::min<std::size_t>(tx_.back_size(), mss_) || held());
   }
   // Whether an owned write of `bytes` is copied into the send ring instead of lent: one of
   // at most a segment that the ring can hold. Its buffer goes back as the write completes,
@@ -487,10 +510,11 @@ public:
   // not read past (RFC 9293 MUST-31/32: the application learns of it and how much remains).
   [[nodiscard]] std::optional<std::size_t> urgent_offset() const noexcept;
   void shutdown_write() noexcept;
-  // A flush (decision 0293): data Nagle's algorithm would hold goes at once, as with
-  // nodelay, until everything written so far has been sent. Sender SWS avoidance still
-  // applies (a small window does not get a tiny segment).
+  // A flush (decision 0293): release(), and data Nagle's algorithm would hold goes at once,
+  // as with nodelay, until everything written so far has been sent. Sender SWS avoidance
+  // still applies (a small window does not get a tiny segment).
   void push() noexcept {
+    release();
     push_end_ = data_end();
     push_now_ = snd_nxt_ < push_end_;
   }
@@ -569,10 +593,17 @@ private:
   void arm_rto(time::instant now) noexcept;
   void reset_bare(seq s) noexcept;
   std::uint32_t flight() const noexcept { return static_cast<std::uint32_t>(snd_max_ - snd_una_); }
-  // Everything written, and a queued FIN, has been sent and acknowledged.
+  // Everything written, but for what is held(), and a queued FIN has been sent and
+  // acknowledged.
   bool idle() const noexcept {
-    return flight() == 0 && tx_.size() == 0 && (fin_sent_ || !fin_queued_);
+    return flight() == 0 && (tx_.size() == 0 || held()) && (fin_sent_ || !fin_queued_);
   }
+  // Whether the last `tail` bytes written, less than a full segment, stay for a promise
+  // while `unacked` bytes are (held()).
+  bool stays(std::uint32_t tail, std::uint32_t unacked) const noexcept {
+    return tail <= promised_ && !fin_queued_ && (!writer_waits_ || unacked >= 2 * payload_max());
+  }
+  void note_write(std::size_t taken, bool more) noexcept;
   seq data_end() const noexcept { return data_seq_ + static_cast<std::uint32_t>(tx_.size()); }
   outgoing make(std::uint8_t flags, seq s) noexcept;
   // next_output's steps, in its order; each returns the segment to send, or nothing to
@@ -751,12 +782,17 @@ private:
   // receive sequence space
   seq irs_{}, rcv_nxt_{};
   std::uint32_t rcv_wnd_advertised_ = 0; // bytes, as the peer sees it
-  std::uint16_t rcv_mss_ = 536;          // the peer's sending MSS, estimated (delayed ACKs)
-  seq rcv_up_{};                         // receive urgent pointer (end of urgent data)
-  seq rcv_read_{};                       // sequence number of the next byte read() returns
+  // Of the send side, in this row's padding: how many bytes at the end of what was written
+  // came with `more` since the last write without it, up to 65535 (only a tail shorter than
+  // a segment is held to it). 0: none.
+  std::uint16_t promised_ = 0;
+  std::uint16_t rcv_mss_ = 536; // the peer's sending MSS, estimated (delayed ACKs)
+  seq rcv_up_{};                // receive urgent pointer (end of urgent data)
+  seq rcv_read_{};              // sequence number of the next byte read() returns
   bool rcv_urgent_ = false;
   bool fin_received_ = false;
   bool ooo_fin_ = false;
+  bool writer_waits_ = false; // writer_waits(); in this row's padding
   seq ooo_fin_seq_{};
   struct range {
     seq begin, end;

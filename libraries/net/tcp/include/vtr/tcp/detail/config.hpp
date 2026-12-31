@@ -33,9 +33,10 @@ struct config {
   // tcp_fin_timeout, also 60 s by default, RFC 9293 3.10.7 note).
   time::duration orphan_fin_timeout = time::seconds(60);
   time::duration persist_min = time::milliseconds(500);
-  // Nagle's algorithm is on unless `nodelay` (RFC 1122 4.2.3.4: MUST be possible to turn
-  // off per connection).
-  bool nodelay = false;
+  // `false` turns Nagle's algorithm on: a short segment then waits while data is
+  // unacknowledged (RFC 1122 4.2.3.4). What to hold is otherwise the writer's to say
+  // (write()'s `more`), who knows whether more follows.
+  bool nodelay = true;
   // Delayed ACKs (RFC 1122 4.2.3.2) unless `quickack`: at most `delayed_ack` late, and an
   // ACK for at least every second full-sized segment.
   bool quickack = false;

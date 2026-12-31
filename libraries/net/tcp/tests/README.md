@@ -30,6 +30,12 @@ each. SYN flood eviction is tested at the stack level (`netstack_ipv4_test`).
 proves and what it does not, the reordering window's growth, bound and end, what is sent
 while RACK waits, a peer that reports D-SACKs for ever, and a path that holds segments back.
 
+`tcp_test_held.cpp` holds the cases of `write(data, true)` (decision 0293): what stays and
+what lets it go, one at a time; behind a closed window, that nothing asks for what is held
+while full segments and a waiting writer are asked for; keep-alive meanwhile; and a writer
+that promises more with nearly every write over a line that loses and reorders, 300 seeds,
+with buffers and windows of less than a segment too.
+
 `tcp_test_packets.cpp` holds the cases of `packet.hpp`, `make_first_numbers` and
 `limited_connection` (decision 0240): two connections that talk through whole packets of
 either family, with data that lies in the buffer already and with a device's checksums, and

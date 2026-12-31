@@ -29,7 +29,7 @@ API: `vtr/tcp/tcp.hpp` (`connection`, `config`, `segment`, `parse`, `write`, `ou
 `vtr/tcp/challenge_limiter.hpp` (`challenge_limiter`), `vtr/tcp/testing/line.hpp`
 (`testing::line`).
 
-Untrusted input: segments from the network, fuzzed by `tcp_connection_fuzz` (two connections over a wire the input drives: segment sequences, bursts cut as a device would, refused outputs, lent writes, path MTU changes, SYN-cookie handshakes; also built minimal, with CUBIC and with pacing: `tcp_connection_minimal_fuzz`, `tcp_connection_cubic_fuzz`, `tcp_connection_pacing_fuzz`), `tcp_packet_fuzz` (any bytes as a packet of either family, what was read written again, and its refusal) and `netstack_input_fuzz`.
+Untrusted input: segments from the network, fuzzed by `tcp_connection_fuzz` (two connections over a wire the input drives: segment sequences, bursts cut as a device would, refused outputs, lent writes, promises of more, path MTU changes, SYN-cookie handshakes; also built minimal, with CUBIC and with pacing: `tcp_connection_minimal_fuzz`, `tcp_connection_cubic_fuzz`, `tcp_connection_pacing_fuzz`), `tcp_packet_fuzz` (any bytes as a packet of either family, what was read written again, and its refusal) and `netstack_input_fuzz`.
 Footprint gate: `tcp_footprint`.
 Compliance matrices (`research/protocols/compliance/`): `rfc9293.md`, `rfc2018.md`, `rfc3168.md`,
 `rfc5681.md`, `rfc5961.md`, `rfc6298.md`, `rfc6582.md`, `rfc7323.md`, `rfc8985.md`,
@@ -121,14 +121,20 @@ above and the other test builds' (its mutation, a field added, is in
 A FIN queued before the last data goes out rides on the last data segment when the peer's
 window has room for it (otherwise it follows alone), and goes again with that data when a
 timeout resends it (a fast retransmission resends the data alone; the FIN follows).
-`push()` sends what Nagle holds, once (a flush, decision 0293). Nagle on (`nodelay` turns
-it off), delayed ACK on (`quickack` turns it off; at most `delayed_ack`, 40 ms, immediate
-for every second full segment and for anything out of order), window scaling offered,
-keep-alive off (2 h idle, 75 s interval, 9 probes when on). `set_nodelay`, `set_quickack`
-and `set_keepalive` change them on a live connection. Keep-alive asks whenever nothing is
-outstanding (RFC 9293 3.8.4), on a half-closed connection too; with data or a FIN
-outstanding, the retransmission or persist timer finds out instead. An orphan in
-FIN-WAIT-2 has its own limit, `orphan_fin_timeout`.
+Nagle's algorithm is off; `nodelay = false` turns it on. What to hold is the writer's to
+say (decision 0293): `write(data, true)` promises that more follows, and what is left
+after the last full segment then stays (`held()`) until a write without the promise,
+`release()`, `push()` or `shutdown_write()`, or until it fills a segment. No timer runs
+for it, no probe asks a closed window for it, and keep-alive takes the connection as idle.
+A writer that waits for room says so with `writer_waits()`: what is held then goes, unless
+two full segments are unacknowledged, for which the peer owes an acknowledgment at once.
+`push()` also sends what Nagle holds, once. Delayed ACK is on (`quickack` turns it off; at
+most `delayed_ack`, 40 ms, immediate for every second full segment and for anything out of
+order), window scaling offered, keep-alive off (2 h idle, 75 s interval, 9 probes when
+on). `set_nodelay`, `set_quickack` and `set_keepalive` change them on a live connection.
+Keep-alive asks whenever nothing is outstanding (RFC 9293 3.8.4), on a half-closed
+connection too; with data or a FIN outstanding, the retransmission or persist timer finds
+out instead. An orphan in FIN-WAIT-2 has its own limit, `orphan_fin_timeout`.
 
 The effective send MSS is the smaller of the negotiated MSS, the path's
 (`set_path_mtu(mtu)` from the host, `mtu - 40`, never below 536) and the interface's
@@ -331,7 +337,8 @@ virtual time: loss, reordering, wraparound, zero windows, window scaling, Nagle,
 policies, challenge ACKs, urgent data, keep-alive and path MTU changes. Its "peer:" cases
 play the peer of every exchange the connection starts: a peer that accepts, refuses,
 answers late, twice or never. `tests/tcp_test_packets.cpp` has the whole packets, the
-first numbers and `limited_connection`. `tcp_differential_netns` sends the same segments
+first numbers and `limited_connection`, and `tests/tcp_test_held.cpp` what a writer
+promised to follow with more. `tcp_differential_netns` sends the same segments
 to Linux's TCP over TAP and to this stack and compares the answers. `tcp_web_runs` has
 `curl` visit the guide's server through a TUN device, where the machine gives an
 unprivileged namespace and one, and is skipped elsewhere. SYN flood eviction is tested in

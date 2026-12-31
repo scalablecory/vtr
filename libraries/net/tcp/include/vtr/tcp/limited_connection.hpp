@@ -84,6 +84,7 @@ public:
   using connection::push;
   using connection::read;
   using connection::readable_bytes;
+  using connection::release;
   using connection::reusable;
   using connection::set_keepalive;
   using connection::set_link_mtu;
@@ -102,6 +103,7 @@ public:
   using connection::write;
   using connection::write_external;
   using connection::write_shut;
+  using connection::writer_waits;
 
   // For what only reads a connection. Its next_deadline() does not know of the limit: ask this
   // object.

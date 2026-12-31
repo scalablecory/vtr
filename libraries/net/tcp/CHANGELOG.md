@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added (decision 0293): `write(data, true)` and `write_external(data, token, true)`
+  promise that more follows. What is left after the last full segment then stays until a
+  write without the promise, `release()`, `push()`, `shutdown_write()`, or until it fills
+  a segment. `held()` and `data_due()` say what a driver has to do, and `writer_waits()`
+  lets go of what is held for a writer that waits for room.
+- Changed: Nagle's algorithm is off by default (`config::nodelay` is true). A short
+  segment behind unacknowledged data goes at once; set `nodelay = false` for the old
+  behaviour. The usage guide says how to write an answer in pieces, and its table of times
+  over a lossy line is new.
 - Fixed: a fast retransmission of a short last segment took bytes with it that waited
   unsent behind it. The peer's acknowledgment was then past what had been sent and was
   refused, and both ends answered each other until the retransmission timeout. A
