@@ -1,5 +1,29 @@
 [
  {
+  "file": "libraries/io/async-io/include/vtr/io/stream_util.hpp",
+  "from": "i + 1 == last ? mode : io::more);",
+  "to": "i + 1 == last ? mode : io::write);",
+  "test": "async_io_test",
+  "filter": "gives every range but the last",
+  "why": "a stream that holds bytes sends a table in a piece for each range"
+ },
+ {
+  "file": "libraries/io/async-io/include/vtr/io/stream_util.hpp",
+  "from": "i + 1 == last ? mode : io::more);",
+  "to": "i + 1 == last ? mode : io::write);",
+  "test": "tls_stream_levels_test",
+  "filter": "a table of pieces leaves in one record",
+  "why": "a chunk over TLS leaves in three records"
+ },
+ {
+  "file": "libraries/io/async-io/include/vtr/io/stream_util.hpp",
+  "from": "i + 1 == last ? mode : io::more);",
+  "to": "io::more);",
+  "test": "async_io_test",
+  "filter": "gives every range but the last",
+  "why": "a table's last range waits for a write that never comes"
+ },
+ {
   "file": "libraries/io/async-io/include/vtr/io/must.hpp",
   "from": "  completion<T> good = raise_failures(std::move(done), &no_code_is_a_value);",
   "to": "  completion<T> good = raise_failures(std::move(done));",

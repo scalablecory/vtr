@@ -143,6 +143,18 @@ TEST_CASE("tls levels: what is given with io::more leaves in one record with the
 }
 
 namespace {
+// A side's state as the byte_stream that tls::stream makes of it.
+template <class State>
+struct stream_of {
+  State* state;
+  auto read(lease room, io::cancel_token token = {}) { return state->read(std::move(room), token); }
+  auto write(lease some, io::cancel_token token = {}, io::write_mode how = io::write) {
+    return state->write(std::move(some), token, how);
+  }
+  void shutdown_write() { state->shutdown_write(); }
+  void close() noexcept { state->close(); }
+};
+
 // What a chunk of HTTP/1.1 is: a size line, bytes that lie elsewhere, and an end of line.
 task<void> one_table(both& on, counts& got, std::string& heard) {
   co_await on.connect();
@@ -154,7 +166,8 @@ task<void> one_table(both& on, counts& got, std::string& heard) {
   REQUIRE(io::gather::add_copy(table, range("5\r\n")));
   REQUIRE(io::gather::add_borrowed(table, range("bytes")));
   REQUIRE(io::gather::add_copy(table, range("\r\n")));
-  const auto wrote = co_await io::write_all_gather(on.client.state, std::move(table));
+  stream_of client{&on.client.state};
+  const auto wrote = co_await io::write_all_gather(client, std::move(table));
   CHECK_EQ(wrote.status.value_or(0), 10u);
   got = on.since(before);
   co_await hears(on, 10, heard);

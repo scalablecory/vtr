@@ -5,7 +5,6 @@
 #include "http_fixture.hpp"
 #include <stdexcept>
 #include <string>
-#include <vtr/allocators/testing/refuse_nth.hpp>
 #include <vtr/testing/testing.hpp>
 
 namespace {
@@ -72,15 +71,28 @@ struct held_twin : fixture_t<Handler> {
   instant asked{}, first{}, ended{};
   sim::stream_mode_counts writes; // the server's, when the client has read all
 
+  bool broken = false; // the connection ended for want of a frame
+
   held_twin() { this->h.ex = &this->ex; }
+
+  static task<void> serves(held_twin* f, sim::legacy::stream server) {
+    try {
+      if (f->frames != nullptr)
+        co_await http::serve_connection(std::move(server), f->ex, f->conn_pool, f->resp_pool, f->h,
+                                        f->cfg, f->stats, f->stop.token(), *f->frames);
+      else
+        co_await http::serve_connection(std::move(server), f->ex, f->conn_pool, f->resp_pool, f->h,
+                                        f->cfg, f->stats, f->stop.token());
+    } catch (const vtr::out_of_space&) {
+      f->broken = true;
+    }
+  }
 
   // Sends `text`, waits for `pause`, and reads until the connection ends or nothing has come for
   // two minutes.
   task<void> talk(std::string text, duration pause) {
     auto [client, server] = sim::legacy::make_stream_pair(this->b, wire);
-    this->ex.spawn(http::serve_connection(std::move(server), this->ex, this->conn_pool,
-                                          this->resp_pool, this->h, this->cfg, this->stats,
-                                          this->stop.token()));
+    this->ex.spawn(serves(this, std::move(server)));
     asked = this->ex.now();
     co_await send_text(client, this->client_pool.try_acquire(), text);
     if (pause.ns != 0)
@@ -195,29 +207,40 @@ TEST_CASE("http held: when the held answer can't be sent, the handler is told to
   is_cut<mixes>("/s/stopped", 1); // its handler would come after the held answer
 }
 
-TEST_CASE("http held: with any one frame refused, no answer is lost in front of another") {
-  bool all = false;
-  int short_ones = 0;
-  for (std::size_t n = 1; !all; ++n) {
+TEST_CASE("http held: with any one frame refused, a held answer is lost only with its connection") {
+  int broken = 0, served = 0;
+  for (std::size_t n = 0;; ++n) {
     REQUIRE(n < 60);
-    held_twin<waits> f;
-    auto talk = f.talk(get("/now") + get("/soon"), {});
+    frame_set frames;
+    std::size_t refused = 0;
     {
-      refused_frames::refuse_nth refusal(n);
-      try {
-        (void)f.run(std::move(talk));
-      } catch (const vtr::out_of_space&) { // the client's or the test's own frame
+      held_twin<waits> f;
+      f.frames = &frames;
+      frames.refuse_after = n;
+      frames.refusals = 1;
+      f.ask(get("/now") + get("/soon"));
+      refused = frames.refused;
+      if (f.broken || f.got.empty()) { // no frame for a request, or within a send
+        ++broken;
+        CHECK_EQ(refused, 1u);
+      } else {
+        // Both are answered, a handler that got no frame with 500.
+        ++served;
+        CHECK_EQ(count(f.got, "HTTP/1.1 "), 2u);
+        CHECK(count(f.got, " done") + count(f.got, "HTTP/1.1 500 ") == 2u);
+        if (f.at("/now") != std::string::npos)
+          CHECK(f.at("/now") < f.got.rfind("HTTP/1.1 "));
       }
-      all = refusal.refused() == 0;
+      CHECK_EQ(f.resp_pool.in_use(), 0u);
     }
-    if (all) {
-      CHECK(f.at("/now") < f.at("/soon"));
-      CHECK(f.at("/soon") != std::string::npos);
-    } else if (f.at("/soon") != std::string::npos) {
-      CHECK(f.at("/now") < f.at("/soon"));
-    } else {
-      ++short_ones;
-    }
+    CHECK_EQ(frames.in_use(), 0u);
+    if (refused == 0)
+      break; // it asks for no more than that: every one had its turn
   }
-  CHECK(short_ones > 0);
+  CHECK(broken > 0);
+  if constexpr (!vtr::testing::elides_awaited_frames) {
+    // Four frames are the second request's own: of its watch, of its wait behind the held answer
+    // (two), and of the held answer's send, without which that answer leaves with the next one.
+    CHECK(served >= 6);
+  }
 }
