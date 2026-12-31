@@ -178,6 +178,7 @@ TEST_CASE("web server: limits and times that make no sense are refused before it
   };
   refused(web::limits{.connections = 0}, web::serve_error::bad_limits);
   refused(web::limits{.requests = 0}, web::serve_error::bad_limits);
+  refused(web::limits{.requests_until_close = 0}, web::serve_error::bad_limits);
   refused(web::limits{.header_bytes = 0}, web::serve_error::bad_limits);
   refused(web::limits{.receive_bytes = 0}, web::serve_error::bad_limits);
   refused(web::limits{.header_bytes = 0, .receive_bytes = 0}, web::serve_error::bad_limits);
@@ -640,6 +641,27 @@ TEST_CASE("web server: over the limit of connections is 503 and closed, until on
         on.stop();
       },
       web::limits{.connections = 1});
+}
+
+TEST_CASE("web server: a connection is closed after as many requests as the program says") {
+  scene at;
+  play(
+      at,
+      [](scene& on) -> task<void> {
+        caller one(on.net);
+        (void)co_await one.connect();
+        (void)co_await one.say(get("/porch"));
+        const std::string first = co_await one.hear();
+        CHECK(!has(first, "\r\nConnection: close\r\n"));
+        CHECK(!one.closed);
+        (void)co_await one.say(get("/porch"));
+        const std::string last = co_await one.hear();
+        CHECK(last.starts_with("HTTP/1.1 200"));
+        CHECK(has(last, "\r\nConnection: close\r\n"));
+        CHECK(one.closed);
+        on.stop();
+      },
+      web::limits{.requests_until_close = 2});
 }
 
 namespace {

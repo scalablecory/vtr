@@ -282,7 +282,6 @@ std::uint64_t round_trips(std::uint64_t n, std::string_view request, Handler h =
   fixed_buffer_pool<4096, 2>& resp_pool = resp ? *resp : own_resp;
   still_timers t;
   http::server_config cfg;
-  cfg.max_requests_per_connection = ~std::uint32_t{0};
   http::server_stats stats;
   std::uint64_t left = n, written = 0, sends = 0;
   mem_stream s{request, &left, &written};
@@ -398,7 +397,6 @@ void arena_round_trips(std::uint64_t n, bool from_pool) {
     memory.pages = &pages;
   still_timers t;
   http::server_config cfg;
-  cfg.max_requests_per_connection = ~std::uint32_t{0};
   http::server_stats stats;
   std::uint64_t left = n, written = 0;
   mem_stream s{"GET / HTTP/1.1\r\nHost: vtr.local\r\n\r\n", &left, &written};

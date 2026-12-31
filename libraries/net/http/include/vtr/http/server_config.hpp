@@ -12,6 +12,9 @@
 
 namespace vtr::http {
 
+// For server_config::max_requests_per_connection: as many as the client sends.
+inline constexpr std::uint32_t no_limit = ~std::uint32_t{0};
+
 // Per-server resource and protocol bounds, validated before admitting connections.
 struct server_config {
   http::limits limits{};
@@ -20,7 +23,9 @@ struct server_config {
   time::duration body_timeout = time::seconds(30);  // end of head to end of body
   time::duration write_timeout = time::seconds(30); // one response (one write when streaming)
   time::duration linger = time::seconds(1);         // draining input before close
-  std::uint32_t max_requests_per_connection = 1000;
+  // The answer to the last one says Connection: close, and the client opens another
+  // connection: for who has a reason to, such as clients that move to a new server.
+  std::uint32_t max_requests_per_connection = no_limit;
   std::string_view server_name = "vtr";
   // After an accept that failed for want of memory (or of descriptors with no connection of
   // the server's to end), the accept loop waits this long before trying again: a failure

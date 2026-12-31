@@ -83,14 +83,14 @@ What each test covers, the evidence behind the README's Verification.
   status; without a body from it, or with a forwarded one, the server's line goes; an answer
   to HEAD has GET's length and no body; one behind a request that was served has nothing of
   that request; a connection without room.
-- `tests/http_cut_test.cpp` (`http_cut_test`, 9 cases): a body the client ends early (RFC
-  9112 section 8). A streaming handler stopping at a Content-Length body cut by the
-  client's close, one writing and finishing a 200 after it, one throwing after it, a
-  chunked body without its last chunk and one never read: each the server's 400 alone.
-  After the head went out the connection closes with no last chunk; a reset gets no
-  answer, the handler's writes refused; a body ended whole, then closed, is answered as
-  usual; a buffered handler's cut body is answered 400 without the handler. The pulling
-  handler's case is `http_pulled_test`'s.
+- `tests/http_cut_test.cpp` (`http_cut_test`, 10 cases): 5,000 requests on one connection,
+  which nobody ends; a body the client ends early (RFC 9112 section 8). A streaming
+  handler stopping at a Content-Length body cut by the client's close, one writing and
+  finishing a 200 after it, one throwing after it, a chunked body without its last chunk
+  and one never read: each the server's 400 alone. After the head went out the connection
+  closes with no last chunk; a reset gets no answer, the handler's writes refused; a body
+  ended whole, then closed, is answered as usual; a buffered handler's cut body is
+  answered 400 without the handler. The pulling handler's case is `http_pulled_test`'s.
 - `tests/http_levels_test.cpp` (`http_levels_test`, 1 case): which writes of a streamed
   response wait for more of it, and how `io::write` and `io::flush` reach the stream.
 - `tests/http_bodies_test.cpp` (`http_bodies_test`, 9 cases): bodies and responses past
