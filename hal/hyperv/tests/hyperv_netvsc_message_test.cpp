@@ -80,7 +80,7 @@ TEST_CASE("what a host can spread over: the question, and the answers that are o
   CHECK(!answer({0x00120288, 0x301, 1, 64, 128}, 17));
   CHECK(!answer({0x00120289, 0x301, 1, 64, 128}, 18));
   CHECK(!answer({0x00110288, 0x301, 1, 64, 128}, 18)); // which says that it is shorter
-  CHECK(!answer({}, 0));
+  CHECK(!answer({0x00120288}, 0));
 }
 
 TEST_CASE("a table for receiving is written with its key behind it") {

@@ -208,6 +208,7 @@ TEST_CASE("end: a host that sends without a pause holds a lane for its time and 
   CHECK(took >= time::seconds(1));
   CHECK(took < time::milliseconds(1200));
   on = false;
+  guest.pass(time::milliseconds(1)); // the last of them, while `more` is there
   CHECK(flow > 10'000);
   CHECK_EQ(guest.lane(1).stats().received, 0u);
   CHECK(guest.lane(1).stats().receive_dropped > 10'000);
@@ -253,7 +254,9 @@ TEST_CASE("end: a ring that breaks on a lane ends the adapter, and says why") {
   model::host_channel* const broken = guest.port.channel(3);
   guest.host.set_index(*broken, true, 0, 0xffff'fff1);
   guest.host.interrupt(*broken);
+  const std::uint64_t rings = guest.first_rings;
   guest.pass(time::milliseconds(1));
+  CHECK_EQ(guest.first_rings, rings + 1); // the first core may be asleep
   CHECK_EQ(guest.send(3), said(error::ring_corrupt));
   CHECK_EQ(guest.send(0), said(error::ring_corrupt));
   CHECK(stop_takes(guest) < time::milliseconds(20));

@@ -47,6 +47,7 @@ struct lanes_fixture : bus_fixture<24, 40> {
   netvsp port{host};
   std::array<core_type, Further> cores;
   bool first_rung = false;
+  std::uint64_t first_rings = 0;
   std::array<hv::netvsc_further, Further> further =
       made(std::make_index_sequence<Further>()); // not moved, so made in place
   std::optional<hv::netvsc_lanes> nic;
@@ -185,6 +186,7 @@ private:
   }
   static void ring_first(void* context) noexcept {
     static_cast<lanes_fixture*>(context)->first_rung = true;
+    ++static_cast<lanes_fixture*>(context)->first_rings;
   }
   static void ring_core(void* context) noexcept {
     auto& core = *static_cast<core_type*>(context);
