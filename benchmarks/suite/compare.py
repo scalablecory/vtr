@@ -117,6 +117,12 @@ def mean(values):
     return math.exp(statistics.fmean(map(math.log, values)))
 
 
+def way_of(asked):
+    """HTTP/1.1, HTTPS, h2c, HTTP/2 or HTTP/3."""
+    return {('HTTP/1.1', True): 'HTTPS', ('HTTP/2', False): 'h2c'}.get(
+        (asked['protocol'], asked['tls']), asked['protocol'])
+
+
 def nothing_answered(load):
     """Why a load has no rate: in one of its runs nothing was answered before the end. Empty: it
     has one. The load tool tells such a run as it was, with 0 requests a second. That is no number
@@ -124,11 +130,21 @@ def nothing_answered(load):
     for run in load['runs']:
         if not run['done_in_time']:
             asked, rest = load['asked'], run.get('rest_seconds')
-            way = {('HTTP/1.1', True): 'HTTPS', ('HTTP/2', False): 'h2c'}.get(
-                (asked['protocol'], asked['tls']), asked['protocol'])
             return 'it answered nothing by %s in %d s%s' % (
-                way, asked['seconds'], '' if not run['right'] or not rest else
+                way_of(asked), asked['seconds'], '' if not run['right'] or not rest else
                 '; its last answers came %.1f s after the end' % rest)
+    return ''
+
+
+def not_all_open(load):
+    """Why a load was another one than its row says: the server had not taken all connections when
+    it began, though the load tool asked again. Empty: all were open, or an older file does not
+    say."""
+    for run in load['runs']:
+        if run.get('not_open'):
+            asked = load['asked']
+            return 'before the load it took {:,} of {:,} connections by {}'.format(
+                asked['connections'] - run['not_open'], asked['connections'], way_of(asked))
     return ''
 
 

@@ -574,6 +574,11 @@ TEST_CASE("load: a rate that was not held, and what went wrong, stand under the 
                   "CONNECTION_REFUSED.\n"));
   seen.failed_connects = 1;
   CHECK(has(told(what, {seen}), "\n1 time the server did not take a connection. Why"));
+  CHECK(!has(text, "not open when the load began"));
+  seen.not_open = 1;
+  CHECK(has(told(what, {seen}), "\n1 connection was not open when the load began: the server had"));
+  seen.not_open = 1136;
+  CHECK(has(told(what, {seen}), "\n1,136 connections were not open when the load began"));
 }
 
 TEST_CASE("load: a server that refuses at once is told by its refusals: nobody waits") {

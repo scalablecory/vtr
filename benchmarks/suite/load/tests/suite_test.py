@@ -654,6 +654,18 @@ class SuiteTest(InAFolder):
         self.assertEqual(suite.ended_or_wrong(its['loads'][0]), '')
         self.assertIn('answered nothing', suite.load_failed(its))
 
+    def test_a_load_on_fewer_connections_than_the_row_has_is_a_failed_start_and_says_so(self):
+        its = compare_test.result(10)
+        its['loads'][0]['asked'].update(protocol='HTTP/3', tls=True, connections=2000)
+        first, *_ = its['loads'][0]['runs']
+        first.update(went_wrong=23, not_open=0)
+        self.assertEqual(suite.load_failed(its), '23 requests went wrong')
+        first['not_open'] = 136
+        self.assertEqual(suite.load_failed(its),
+                         'before the load it took 1,864 of 2,000 connections by HTTP/3')
+        first['went_wrong'] = 0
+        self.assertIn('1,864 of 2,000', suite.load_failed(its))
+
     def test_a_server_that_fails_again_has_the_reason_and_the_others_their_verdict(self):
         def ends(name, turn, _, its):
             if name == 'tokio' and turn in (1, 4):

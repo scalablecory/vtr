@@ -243,7 +243,7 @@ def fault_in(load, stores=True, seen=True):
               *(['databases_share'] if stores else [])]
     if load['missing'].startswith(suite_page.NOT_REACHED):
         return ''  # limits_of() tells it
-    if why := suite.ended_or_wrong(load) or load['missing']:
+    if why := compare.not_all_open(load) or suite.ended_or_wrong(load) or load['missing']:
         return why
     found = [doubt for doubt in load['doubts'] if doubt.startswith(FAULTS)]
     if load['failed'] or found:

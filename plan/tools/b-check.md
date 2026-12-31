@@ -126,6 +126,8 @@
 - [ ] **B82.** `check.py test` prints the number and the names of the unittest cases that
   skipped: a new case skipped in three runs and counted as passed. (12r more-connections
   self-review, 2026-12-30.)
+- [ ] **B83.** `check.py` prints the sockets in TIME_WAIT beside a test that failed on a
+  port that was taken. (12r open-connections self-review, 2026-12-30.)
 
 Done:
 

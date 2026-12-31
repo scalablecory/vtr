@@ -538,11 +538,30 @@ and the last answers came 2.02 s after its end. That was kept as a rate of 0 and
 trial's page. It is a failed start now, in a folder begun earlier too, and a trial loads
 for 3 s with 1,000 connections or more (`suite_test`, `compare_test`).
 
-- [ ] ASP.NET Core by HTTP/3 with 2,000 connections on one processor: both starts tried
-      that day on the busy PC failed for reasons of their own. After the full load, whose
-      last answers came 1.03 s late, the next load was refused (`CONNECTION_REFUSED`). In
-      the other start 500 connections were refused and 23 requests of 3,042 were lost with
-      theirs. Why MsQuic refuses is not looked at, nor a quiet computer or more processors.
+**Refused connections** (2026-12-30): ASP.NET Core by HTTP/3 with 2,000 connections on one
+processor of the busy PC failed in two of two starts. In one the load after the full one
+was refused, in the other 500 connections were, and 23 of 3,042 requests were lost.
+
+- **What refuses, by the source of MsQuic 2.6.0:** a worker whose work has waited for over
+  250 ms on average (`MaxWorkerQueueDelayUs`) takes no new connection.
+  `QuicRegistrationAcceptConnection` says `CONNECTION_REFUSED`, and `binding.c` drops a
+  first datagram without a word, which our tool tells as "no answer in 5 seconds". The
+  average begins anew when the worker has nothing to do. .NET's listener says the same
+  word when `Backlog` is full, but that is 4,096 here, more than all connections of the
+  row. Not counted inside MsQuic.
+- **No setting for it:** Kestrel's `QuicTransportOptions` has none, and MsQuic's own is
+  documented for Windows' registry and for programs that call it themselves.
+- **The others:** quinn lets 65,536 new connections wait, and vtr's endpoint refuses for
+  want of a place or memory, neither by a time.
+- **What was ours:** the tool opened 64 at a time, but tried each once. The load began
+  without those that were refused, and they knocked again on a server busy with the load.
+  Now it begins when all are open (the load tool's README, "The load begins when all
+  connections are open"), the same for every server. Without a refusal that costs no time.
+  A start in which the server still did not take all is a failed one, and the page says how
+  many it took.
+- **After it** two of two starts were whole, on the same busy PC. In one of them the server
+  refused 352 times first, and no request was lost.
+- [ ] The row again with each server on a quiet computer, and with more processors.
 
 ## 10,000 connections by h2 on Hyper-V
 
@@ -1109,8 +1128,10 @@ they come at all.
 that a machine needs: right after the test had closed its port 44795, `refuse_taken()`
 found it taken, and `ss` named no program that listens there. After it the case passed 60
 of 60 alone, 13 of 13 in the whole test, and 184 of 184 beside five tests of the load
-tool. The port is from the range that the system gives to any program, so another may have
-taken it in that moment; that is suspected and not shown.
+tool. The cause was seen later that day: the test took a port that was free at 127.0.0.2
+and then needed it at 127.0.0.1 too, where the suite's own check had left 21,543
+connections in TIME_WAIT. 10 of 24 runs failed so, and in the four that were looked at `ss`
+showed one at that port. The test takes its port from below that range now: 0 of 24.
 
 ## A statement's first use
 

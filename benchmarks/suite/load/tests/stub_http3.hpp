@@ -101,6 +101,8 @@ struct http3_behaviour {
   // When another one with the same key takes its place (http3_runs.hpp), which knows nothing of the
   // connections that there were; none: never.
   vtr::time::duration forgets_after{};
+  // From the first one who comes on it refuses everybody for so long, as a busy MsQuic does.
+  vtr::time::duration refuses_for{};
 };
 
 // What the server counted.
@@ -250,6 +252,11 @@ public:
 private:
   static vtr::quic::tls_session* greet(void* self, std::size_t slot) noexcept {
     auto* const me = static_cast<http3_server*>(self);
+    const vtr::time::instant now = me->net_->loop().now();
+    if (!me->first_came_)
+      me->first_came_ = now;
+    if (now < *me->first_came_ + me->how_->refuses_for)
+      return nullptr;
     me->sessions_[slot] = std::make_unique<session>(me->credentials_);
     return me->sessions_[slot].get();
   }
@@ -368,6 +375,7 @@ private:
   const http3_behaviour* how_;
   http3_served* seen_;
   socket socket_;
+  std::optional<vtr::time::instant> first_came_;
   vtr::tls::testing::no_time time_;
   vtr::crypto::hmac_drbg chance_;
   session::config credentials_;
