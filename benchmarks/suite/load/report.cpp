@@ -21,6 +21,8 @@ constexpr double full_tool = full_server;
 // Behind the number of requests whose connection ended after an idle time.
 constexpr const char* perhaps_dropped = " perhaps dropped";
 constexpr const char* perhaps_lost = " perhaps lost by the server";
+// The flaw by which compare.py knows it too (STOOD).
+constexpr std::string_view tool_stood_still = "the tool stood still";
 
 std::string padded(std::string text, std::size_t width) {
   return text.size() < width ? std::string(width - text.size(), ' ') + text : text;
@@ -33,7 +35,8 @@ std::uint64_t a_second(const options& what, std::uint64_t in_time) {
 double mean(double a, double b) { return a / 2 + b / 2; }
 std::uint64_t mean(std::uint64_t a, std::uint64_t b) { return (a + b) / 2; }
 histogram::reading mean(const histogram::reading& a, const histogram::reading& b) {
-  return {vtr::time::nanoseconds((a.time.ns + b.time.ns) / 2), a.at_least || b.at_least};
+  return {vtr::time::nanoseconds((a.time.ns + b.time.ns) / 2), a.at_least || b.at_least,
+          a.at_most || b.at_most};
 }
 
 struct row {
@@ -51,15 +54,28 @@ std::vector<Value> of_runs(std::vector<Value> values, Less less) {
           values.back()};
 }
 
-row times(std::string_view name, std::span<const tally> runs, auto read) {
-  std::vector<histogram::reading> values;
-  for (const tally& each : runs)
-    values.push_back(read(each));
+row times(std::string_view name, std::vector<histogram::reading> of_each) {
+  const auto shorter = [](const auto& a, const auto& b) { return a.time < b.time; };
+  std::sort(of_each.begin(), of_each.end(), shorter);
+  // One that may be shorter may belong below those before it.
+  for (std::size_t i = of_each.size() - 1; i-- > 0;)
+    of_each[i].at_most |= of_each[i + 1].at_most;
   row out{name, {}};
-  for (const auto& value :
-       of_runs(std::move(values), [](const auto& a, const auto& b) { return a.time < b.time; }))
+  for (const auto& value : of_runs(std::move(of_each), shorter))
     out.cells.push_back(time_text(value));
   return out;
+}
+
+// The P50, P90 or P99 of the runs. When the tool `stood` still for long enough to be the P99, that
+// is no more than an upper limit.
+row times(std::string_view name, std::span<const tally> runs, std::uint32_t place, bool stood) {
+  std::vector<histogram::reading> values;
+  for (const tally& each : runs) {
+    values.push_back(of_the_server(each.latency, each.lateness, place));
+    if (stood && place == 990 && !values.back().at_least)
+      values.back().at_most = true;
+  }
+  return times(name, std::move(values));
 }
 
 // How often it was, when that is more than once for some of so many requests.
@@ -158,6 +174,11 @@ void add_failures(std::string& out, const tally& all, bool mix) {
     out += with_commas(all.failed_connects) + (all.failed_connects == 1 ? " time" : " times") +
            " the server did not take a connection. Why, the last time: " +
            std::string(all.not_taken_since) + ".\n";
+  if (all.not_open != 0)
+    out +=
+        with_commas(all.not_open) + (all.not_open == 1 ? " connection was" : " connections were") +
+        " not open when the load began: the server had not taken so many, also when it was asked "
+        "again for some seconds.\n";
 }
 
 // What the numbers of the runs are weakened by.
@@ -165,7 +186,9 @@ struct doubts {
   tally all;
   double share = 0;   // the median, when it is known
   double busiest = 0; // of all runs
-  bool rate_not_held = false, tool_late = false;
+  bool rate_not_held = false;
+  double tool_stood = 0; // the part of the time, when that is long enough to be the P99
+  bool limits = false;   // the report has an upper limit: report() alone sets it
   bool share_moved = false;
   bool one_thread_full = false; // while the server's processors are not
   bool server_in_line = false;
@@ -192,7 +215,7 @@ void add_calls(std::string& out, const options& what, std::size_t runs, const ta
            std::string(name_width - std::min(name_width, each.name.size()), ' ') +
            padded(with_commas((each.done_in_time + in_all_runs / 2) / in_all_runs), cell_width);
     for (const std::uint32_t place : {500U, 900U, 990U})
-      out += padded(time_text(each.latency.within(place)), cell_width);
+      out += padded(time_text(of_the_server(each.latency, all.lateness, place)), cell_width);
     if (each.not_right != 0)
       out += "    " + with_commas(each.not_right) + " without a right answer";
     out += "\n";
@@ -211,6 +234,17 @@ void add_whose_times(std::string& out, const options& what, std::size_t runs, co
   const tally& all = in.all;
   const std::string own =
       "P50 " + time_text(all.lateness.within(500)) + ", P99 " + time_text(all.lateness.within(990));
+  if (in.tool_stood > 0)
+    out += "For " + percent(in.tool_stood) + " of the time the tool itself stood still, at most " +
+           time_text({all.stands.longest, false}) +
+           " at once: what waited meanwhile is among the slowest answers, so the P99 is the "
+           "tool's as much as the server's.\n";
+  const std::string limits =
+      !in.limits
+          ? ""
+          : "\"<\" before a time: the server was faster than that, and nobody can say by how "
+            "much, since the tool's own delay is over half of it. Two servers cannot be "
+            "told apart by such a time.\n";
   if (what.rate > 0) {
     const std::uint64_t all_seconds = std::uint64_t{what.seconds} * runs;
     if (in.rate_not_held)
@@ -219,22 +253,19 @@ void add_whose_times(std::string& out, const options& what, std::size_t runs, co
              " ended, so the times grow with the length of the run.\n";
     out += "A time counts from the moment that a request was due. Of it the tool itself took at "
            "least " +
-           own + ".\n";
-    if (in.tool_late)
-      out += "That is over a tenth: these times are the tool's as much as the server's.\n";
+           own + ".\n" + limits;
     return;
   }
-  if (in.tool_late)
+  if (in.limits)
     out += "Of these times the tool itself took at least " + own +
-           ". That is over a tenth: they are the tool's as much as the server's, and the server "
-           "may be able to do more.\n";
+           ", so the server may be able to do more.\n" + limits;
   if (in.full == full_one::databases || in.full == full_one::tool)
     return; // add_who_was_full() says it
   const bool known = !server.shares.empty();
-  if (known ? in.full == full_one::server : !in.tool_late)
+  if (known ? in.full == full_one::server : !in.limits)
     out += "The server had all that it could do, so these are the times of a full server. --rate "
            "or --server-cpu shows those at a set load.\n";
-  else if (known && !in.tool_late && !in.server_in_line &&
+  else if (known && !in.limits && !in.server_in_line &&
            in.tool_busy == 0) // else a line of its own says why
     out += "The server's processors were not full: it waited for something else, as a disk or a "
            "database, or for more --connections.\n";
@@ -293,8 +324,12 @@ doubts doubts_of(const options& what, std::size_t threads, std::span<const tally
     out.all.add(each);
   const tally& all = out.all;
   out.rate_not_held = what.rate > 0 && !held(all);
-  out.tool_late = all.lateness.within(500).time * 10 > all.latency.within(500).time ||
-                  all.lateness.within(990).time * 10 > all.latency.within(990).time;
+  // Then one request in a hundred waited for it. A P99 of twice its length has another reason. In
+  // runs that were like others these parts were under 0.8 %, on a busy Windows too.
+  const double stood = static_cast<double>(all.stands.together.ns) /
+                       (1e9 * what.seconds * static_cast<double>(threads * runs.size()));
+  if (stood >= 0.01 && all.stands.longest * 2 > all.latency.within(990).time)
+    out.tool_stood = stood;
   if (!server.shares.empty()) {
     out.share = median(server.shares);
     if (!server.busiest.empty())
@@ -512,8 +547,8 @@ std::vector<std::string> flaws(const options& what, std::size_t threads,
     out.push_back("the tool was full, and not the server");
   else if (in.tool_busy > 0)
     out.push_back("the tool was busy");
-  if (in.tool_late)
-    out.push_back("the tool was late");
+  if (in.tool_stood > 0)
+    out.emplace_back(tool_stood_still);
   if (in.all.datagrams_lost != 0)
     out.push_back("the tool lost datagrams");
   for (std::size_t i = 0; i < runs.size(); ++i)
@@ -546,15 +581,16 @@ std::string time_text(histogram::reading read) {
   const double value = ns / units[which].ns;
   const int digits = value < 9.995 ? 2 : value < 99.95 ? 1 : 0;
   std::array<char, 48> text;
-  std::snprintf(text.data(), text.size(), "%s%.*f %s", read.at_least ? "> " : "", digits, value,
-                units[which].name);
+  const char* const sign = read.at_least ? "> " : read.at_most ? "< " : "";
+  std::snprintf(text.data(), text.size(), "%s%.*f %s", sign, digits, value, units[which].name);
   return text.data();
 }
 
 std::string run_line(const options& what, std::size_t number, const tally& seen) {
   return "run " + std::to_string(number) + " of " + std::to_string(what.runs) + ": " +
          with_commas(a_second(what, seen.done_in_time)) + " requests a second, P50 " +
-         time_text(seen.latency.within(500)) + ", P99 " + time_text(seen.latency.within(990)) +
+         time_text(of_the_server(seen.latency, seen.lateness, 500)) + ", P99 " +
+         time_text(of_the_server(seen.latency, seen.lateness, 990)) +
          (seen.went_wrong() != 0 ? "; " + with_commas(seen.went_wrong()) + " went wrong" : "") +
          (seen.idle_requests != 0 ? "; " + with_commas(seen.idle_requests) + perhaps_dropped : "") +
          (seen.idle_lost != 0 ? "; " + with_commas(seen.idle_lost) + perhaps_lost : "") + "\n";
@@ -607,7 +643,7 @@ std::string head_of(const options& what, std::size_t threads, const server_use& 
 
 std::string report(const options& what, std::size_t threads, bool same_content,
                    std::span<const tally> runs, const server_use& server) {
-  const doubts in = doubts_of(what, threads, runs, server);
+  doubts in = doubts_of(what, threads, runs, server);
   const tally& all = in.all;
   const bool mix = !what.mix.name.empty();
   std::string out = head_of(what, threads, server);
@@ -652,10 +688,13 @@ std::string report(const options& what, std::size_t threads, bool same_content,
       out_row.cells.push_back(size_text(value));
     rows.push_back(std::move(out_row));
   }
-  rows.push_back(times("latency P50", runs, [](const tally& t) { return t.latency.within(500); }));
-  rows.push_back(times("latency P90", runs, [](const tally& t) { return t.latency.within(900); }));
-  rows.push_back(times("latency P99", runs, [](const tally& t) { return t.latency.within(990); }));
-  rows.push_back(times("latency maximum", runs, [](const tally& t) { return t.latency.most(); }));
+  rows.push_back(times("latency P50", runs, 500, false));
+  rows.push_back(times("latency P90", runs, 900, false));
+  rows.push_back(times("latency P99", runs, 990, in.tool_stood > 0));
+  std::vector<histogram::reading> longest;
+  for (const tally& each : runs)
+    longest.push_back(each.latency.most());
+  rows.push_back(times("latency maximum", std::move(longest)));
   constexpr std::size_t name_width = 18;
   constexpr std::size_t cell_width = 13;
   if (runs.size() > 1)
@@ -673,6 +712,7 @@ std::string report(const options& what, std::size_t threads, bool same_content,
     if (!runs[i].pieces.empty())
       out += (runs.size() > 1 ? "run " + std::to_string(i + 1) + "\n" : "") +
              course_text(what.seconds, runs[i], course_of(server, runs.size(), i)) + "\n";
+  in.limits = out.find(" < ") != std::string::npos; // of time_text(), in any of the tables
   if (!server.growth_text.empty())
     out += server.growth_text + "\n";
 
@@ -761,11 +801,9 @@ std::string summary(const options& what, std::string_view server, std::size_t pr
       rates.push_back(a_second(its, run.done_in_time));
     out += padded(percent(each.share), 10) + padded(percent(each.busiest), 22) +
            padded(with_commas(of_runs(std::move(rates), std::less<>()).front()), 21);
+    const bool stood = std::ranges::find(each.flaws, tool_stood_still) != each.flaws.end();
     for (const std::uint32_t place : {500U, 900U, 990U})
-      out +=
-          padded(times("", each.runs, [place](const tally& t) { return t.latency.within(place); })
-                     .cells.front(),
-                 width);
+      out += padded(times("", each.runs, place, stood).cells.front(), width);
     std::string_view between = "    ";
     if (each.connections != 0) {
       out += std::string(between) + "with " + with_commas(each.connections) + " connections";

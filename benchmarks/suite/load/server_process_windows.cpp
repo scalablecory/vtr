@@ -29,15 +29,25 @@
 #include <set>
 #include <utility>
 
+// Of ntdll.dll, which no header has: the thread of a process that comes after `last`, or its first.
+// Under 0: there is no more. Unlike the lists of TlHelp32.h it looks at that process alone.
+extern "C" NTSTATUS NTAPI NtGetNextThread(HANDLE process, HANDLE last, ACCESS_MASK access,
+                                          ULONG attributes, ULONG flags, HANDLE* out);
+
 namespace load {
 namespace {
 
 using windows::handle;
 
-handle look_into(int process) {
-  return windows::own(
-      ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(process)));
+handle look_into(int process, DWORD how = PROCESS_QUERY_LIMITED_INFORMATION) {
+  return windows::own(::OpenProcess(how, FALSE, static_cast<DWORD>(process)));
 }
+// Whether look_into(), which has just given this, was refused, and not told that nobody is there.
+bool is_hidden(const handle& process) {
+  return !process && ::GetLastError() != ERROR_INVALID_PARAMETER;
+}
+// As NtGetNextThread() has to be allowed to.
+handle look_at_threads_of(int process) { return look_into(process, PROCESS_QUERY_INFORMATION); }
 bool runs(const handle& process) {
   DWORD status = 0;
   return process && ::GetExitCodeProcess(process.get(), &status) && status == STILL_ACTIVE;
@@ -74,27 +84,43 @@ std::vector<process_entry> all_processes() {
   return out;
 }
 
-// These processes with their children and those of the children. What starts this program may be
-// the server itself, so it is none of a server's children: it counts when it is asked for, alone.
-// The console that Windows gives a program is none of its work.
-// Windows gives a number again, so a child is younger than its parent.
-std::set<int> family_of(const std::vector<int>& processes) {
-  const std::vector<process_entry> all = all_processes();
+// These processes with their children and those of the children, and when each began. What starts
+// this program may be the server itself, so it is none of a server's children: it counts when it
+// is asked for, alone, and needs no list. The console that Windows gives a program is none of its
+// work. Windows gives a number again, so a child is younger than its parent. One into which this
+// program may not look is with them, with 0 for its beginning.
+std::map<int, std::uint64_t> family_of(const std::vector<int>& processes) {
   const auto own = static_cast<int>(::GetCurrentProcessId());
-  std::set<int> out;
+  const std::vector<process_entry> all =
+      processes == std::vector{own} ? std::vector<process_entry>() : all_processes();
+  std::map<int, std::uint64_t> out;
   std::vector<int> next = processes;
   while (!next.empty()) {
     const int one = next.back();
     next.pop_back();
     const handle its = look_into(one);
-    if ((one == own && !std::ranges::contains(processes, one)) || !runs(its) ||
-        !out.insert(one).second || one == own)
-      continue;
+    const bool hidden = is_hidden(its);
     const std::uint64_t began = start_of(its);
-    for (const process_entry& each : all)
-      if (each.parent == one && each.number != one && each.program != L"conhost.exe" &&
-          start_of(look_into(each.number)) >= began)
+    if ((one == own && !std::ranges::contains(processes, one)) || !(hidden || runs(its)) ||
+        !out.try_emplace(one, began).second || one == own)
+      continue;
+    for (const process_entry& each : all) {
+      if (each.parent != one || each.number == one || each.program == L"conhost.exe")
+        continue;
+      const handle child = look_into(each.number);
+      if (is_hidden(child) || start_of(child) >= std::max(began, std::uint64_t{1}))
         next.push_back(each.number);
+    }
+  }
+  return out;
+}
+// Those of them that have not ended. One that Windows does not let this program see is with them.
+std::set<int> still_there(const std::map<int, std::uint64_t>& family) {
+  std::set<int> out;
+  for (const auto& [number, began] : family) {
+    const handle its = look_into(number);
+    if (is_hidden(its) || (runs(its) && start_of(its) == began))
+      out.insert(number);
   }
   return out;
 }
@@ -108,31 +134,87 @@ struct thread_entry {
   handle its;
   std::uint64_t began;
 };
-// The threads of these processes, the first one of each process before its others.
-std::vector<thread_entry> threads_of(const std::set<int>& family) {
+// The threads of these processes, the first one of each process before its others. Nothing: Windows
+// did not tell all of them, or a process has just ended.
+std::optional<std::vector<thread_entry>> threads_of(const std::set<int>& family) {
+  constexpr auto no_more = static_cast<NTSTATUS>(0x8000001A); // STATUS_NO_MORE_ENTRIES
   std::vector<thread_entry> out;
-  const handle list = windows::own(::CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0));
-  THREADENTRY32 each{};
-  each.dwSize = sizeof each;
-  for (BOOL more = list && ::Thread32First(list.get(), &each); more;
-       more = ::Thread32Next(list.get(), &each)) {
-    const auto process = static_cast<int>(each.th32OwnerProcessID);
-    if (!family.contains(process))
-      continue;
-    handle its =
-        windows::own(::OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, each.th32ThreadID));
-    FILETIME began{};
-    FILETIME ended{};
-    FILETIME system{};
-    FILETIME own{};
-    if (its && ::GetThreadTimes(its.get(), &began, &ended, &system, &own))
+  for (const int process : family) {
+    const handle its = look_at_threads_of(process);
+    HANDLE next = nullptr; // each is open until the one after it is found
+    while (true) {
+      const NTSTATUS answer =
+          ::NtGetNextThread(its.get(), next, THREAD_QUERY_LIMITED_INFORMATION, 0, 0, &next);
+      if (answer == no_more)
+        break;
+      if (answer < 0)
+        return std::nullopt;
+      FILETIME began{};
+      FILETIME ended{};
+      FILETIME system{};
+      FILETIME own{};
+      ::GetThreadTimes(next, &began, &ended, &system, &own);
       out.push_back(
-          {static_cast<int>(each.th32ThreadID), process, std::move(its), number_of(began)});
+          {static_cast<int>(::GetThreadId(next)), process, windows::own(next), number_of(began)});
+    }
   }
   std::ranges::sort(out, [](const thread_entry& a, const thread_entry& b) {
     return std::pair(a.process, a.began) < std::pair(b.process, b.began);
   });
   return out;
+}
+
+// What these processes computed. Nothing, as threads_of(): a part of it would be told as all.
+std::optional<server_times> times_of(const std::set<int>& family) {
+  server_times all;
+  for (const int each : family) {
+    ULONG64 cycles = 0;
+    if (const handle its = look_into(each); !its || !::QueryProcessCycleTime(its.get(), &cycles))
+      return std::nullopt;
+    all.processes[each] = {windows::time_of(cycles), {}};
+  }
+  all.at_ns = std::chrono::steady_clock::now().time_since_epoch() / std::chrono::nanoseconds(1);
+  const auto threads = threads_of(family);
+  if (!threads)
+    return std::nullopt;
+  for (const thread_entry& each : *threads) {
+    ULONG64 cycles = 0;
+    if (!::QueryThreadCycleTime(each.its.get(), &cycles))
+      return std::nullopt;
+    all.threads[each.number] = {windows::time_of(cycles), {}};
+  }
+  return all;
+}
+std::optional<holding> held_by(const std::set<int>& family) {
+  holding out;
+  for (const int each : family) {
+    const handle its = look_into(each);
+    PROCESS_MEMORY_COUNTERS_EX memory{};
+    DWORD open = 0;
+    if (!its ||
+        !::K32GetProcessMemoryInfo(its.get(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory),
+                                   sizeof memory) ||
+        !::GetProcessHandleCount(its.get(), &open))
+      return std::nullopt;
+    // What Windows has promised it, in memory or not, also where it has not written yet.
+    out.memory += memory.PrivateUsage;
+    out.files += open;
+  }
+  return out;
+}
+// What `look` says of a family of which these processes run. A child may end while it looks: so it
+// looks again, without that one.
+template <class Look>
+auto ask(const std::vector<int>& processes, const std::map<int, std::uint64_t>& all, Look look)
+    -> decltype(look(std::set<int>())) {
+  for (int tries = 3; tries != 0; --tries) {
+    const std::set<int> family = still_there(all);
+    if (!all_run(processes, family))
+      break;
+    if (auto out = look(family))
+      return out;
+  }
+  return std::nullopt;
 }
 
 // The processors on which a thread may run. A job object's limit is in it.
@@ -255,7 +337,7 @@ std::expected<server_process, std::string> server_process::behind(const vtr::io:
     if (program == "wslrelay.exe")
       return std::unexpected("the server on port " + port +
                              " runs in WSL, so nobody here knows how much it computes");
-    if (program.empty())
+    if (program.empty() || !look_at_threads_of(each))
       ++out.hidden_;
     else
       out.processes_.push_back(each);
@@ -286,7 +368,7 @@ std::optional<server_process> server_process::at_all(std::span<const std::uint16
 
 std::expected<server_process, std::string> server_process::named(std::vector<int> numbers) {
   for (const int each : numbers)
-    if (!runs(look_into(each)))
+    if (!runs(look_at_threads_of(each)))
       return std::unexpected("there is no process " + std::to_string(each) +
                              " that this program can look into");
   server_process out;
@@ -311,7 +393,10 @@ processor_set server_process::given() const {
     return out;
   }
   int last = 0;
-  for (const thread_entry& each : threads_of({processes_.begin(), processes_.end()}))
+  const auto threads = threads_of({processes_.begin(), processes_.end()});
+  if (!threads)
+    return out;
+  for (const thread_entry& each : *threads)
     if (std::exchange(last, each.process) != each.process) // the first of a process
       out |= allowed(each);
   return out;
@@ -357,14 +442,22 @@ std::string server_process::start() const {
 }
 
 void server_process::call_it_by_its_processes() {
-  const std::size_t all = std::max(family_of(processes_).size(), processes_.size());
+  look_up();
+  const std::size_t all = std::max(family_.size(), processes_.size());
   name_ = file_name(windows::program_of(processes_.front())) +
           (all == 1 ? " (process " + std::to_string(processes_.front()) + ")"
                     : " (" + std::to_string(all) + " processes)");
 }
 
+bool server_process::look_up() const {
+  if (in_wsl_)
+    return false;
+  const auto before = std::exchange(family_, family_of(processes_));
+  return family_ != before;
+}
+
 std::vector<int> server_process::numbers() const {
-  const std::set<int> family = family_of(processes_);
+  const std::set<int> family = still_there(family_);
   return {family.begin(), family.end()};
 }
 
@@ -373,22 +466,7 @@ std::optional<server_times> server_process::until_now() const {
     auto seen = look_there(*in_wsl_);
     return seen ? std::optional(std::move(seen->times)) : std::nullopt;
   }
-  const std::set<int> family = family_of(processes_);
-  if (!all_run(processes_, family))
-    return std::nullopt;
-  server_times all;
-  for (const int each : family) {
-    ULONG64 cycles = 0;
-    if (const handle its = look_into(each); its && ::QueryProcessCycleTime(its.get(), &cycles))
-      all.processes[each] = {windows::time_of(cycles), {}};
-  }
-  all.at_ns = std::chrono::steady_clock::now().time_since_epoch() / std::chrono::nanoseconds(1);
-  for (const thread_entry& each : threads_of(family)) {
-    ULONG64 cycles = 0;
-    if (::QueryThreadCycleTime(each.its.get(), &cycles))
-      all.threads[each.number] = {windows::time_of(cycles), {}};
-  }
-  return all;
+  return ask(processes_, family_, times_of);
 }
 
 std::optional<holding> server_process::holds() const {
@@ -396,26 +474,12 @@ std::optional<holding> server_process::holds() const {
     const auto seen = look_there(*in_wsl_);
     return seen ? std::optional(seen->holds) : std::nullopt;
   }
-  const std::set<int> family = family_of(processes_);
-  if (!all_run(processes_, family))
-    return std::nullopt;
-  holding out;
-  for (const int each : family) {
-    const handle its = look_into(each);
-    PROCESS_MEMORY_COUNTERS_EX memory{};
-    // What Windows has promised it, in memory or not, also where it has not written yet.
-    if (its && ::K32GetProcessMemoryInfo(
-                   its.get(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory), sizeof memory))
-      out.memory += memory.PrivateUsage;
-    DWORD open = 0;
-    if (its && ::GetProcessHandleCount(its.get(), &open))
-      out.files += open;
-  }
-  return out;
+  return ask(processes_, family_, held_by);
 }
 
 void server_process::join(const server_process& other) {
   processes_.insert(processes_.end(), other.processes_.begin(), other.processes_.end());
+  family_.insert(other.family_.begin(), other.family_.end());
 }
 
 allowance server_process::processors() const {
@@ -426,7 +490,10 @@ allowance server_process::processors() const {
   std::vector<processor_set> first;
   std::vector<processor_set> others;
   int last = 0;
-  for (const thread_entry& each : threads_of(family_of(processes_)))
+  const auto threads = ask(processes_, family_, threads_of);
+  if (!threads)
+    return {};
+  for (const thread_entry& each : *threads)
     (std::exchange(last, each.process) != each.process ? first : others).push_back(allowed(each));
   return allowance_of(first, others);
 }

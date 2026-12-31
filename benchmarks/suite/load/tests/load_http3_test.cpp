@@ -373,6 +373,26 @@ TEST_CASE("load: a server without room for a connection is told by its own word,
   CHECK_EQ(told.not_taken_since, "CONNECTION_REFUSED");
   CHECK(has(words_of(told), " times the server did not take a connection. Why, the last time: "
                             "CONNECTION_REFUSED.\n"));
+  CHECK_EQ(told.not_open, 3u);
+  CHECK(has(words_of(told), "\n3 connections were not open when the load began: "));
+}
+
+TEST_CASE("load: the load begins when a server that refuses for a while has taken all") {
+  // For the second time none has opened for longer than the run waits for the next one.
+  for (const auto& [refuses, not_open] : {std::pair(2'000_ms, 0u), std::pair(20'000_ms, 6u)}) {
+    load::part what = a_part();
+    what.connections = 6;
+    http3_behaviour how;
+    how.refuses_for = refuses;
+    http3_served seen;
+    const load::tally told = run(what, how, seen);
+    CHECK(told.failed_connects > 6);
+    CHECK_EQ(told.not_open, not_open);
+    CHECK_EQ(told.lost == 0, not_open == 0);
+    CHECK_EQ(told.connected_in_time, 0u);
+    CHECK_EQ(seen.connections, 6u - not_open);
+    CHECK_EQ(has(words_of(told), "not open when the load began"), not_open != 0);
+  }
 }
 
 TEST_CASE("load: a connection of HTTP/3 with nothing to do stays, by a sign now and then") {

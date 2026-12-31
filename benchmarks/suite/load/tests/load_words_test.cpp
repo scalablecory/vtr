@@ -439,17 +439,17 @@ TEST_CASE("load: without a rate the tool's own delay is told too, and the server
   load::tally seen = ten_seconds(1000, 40_ms);
   seen.lateness = {};
   for (int i = 0; i < 200; ++i)
-    seen.lateness.add(10_ms);
+    seen.lateness.add(21_ms);
   const auto late = [&](const load::server_use& server) {
     return told(what, {seen}, true, server);
   };
   const std::string alone = late({});
   CHECK(has(alone,
-            "\nOf these times the tool itself took at least P50 10.0 ms, P99 10.0 ms. That is "
-            "over a tenth: they are the tool's as much as the server's, and the server may "
-            "be able to do more.\n"));
+            "\nOf these times the tool itself took at least P50 21.0 ms, P99 21.0 ms, so the "
+            "server may be able to do more.\n\"<\" before a time: the server was faster than that, "
+            "and nobody can say by how much, since the tool's own delay is over half of it. Two "
+            "servers cannot be told apart by such a time.\n"));
   CHECK(!has(alone, "all that it could do"));
-  CHECK(load::flaws(what, 1, {&seen, 1}, {}) == std::vector<std::string>{"the tool was late"});
   // Idle processors are no word of a disk then, and full ones are the server's all the same.
   CHECK(!has(late({"shop", 4, {0.3}}), "waited for something else"));
   CHECK(has(late({"shop", 4, {0.97}}), "all that it could do"));
@@ -492,11 +492,52 @@ TEST_CASE("load: a page that changes is said to, and what alone was checked") {
   CHECK(has(told(what, {seen}), "\nThe page changes: "));
 }
 
+TEST_CASE("load: a tool that stood still for as long as the P99 needs says so, by any load") {
+  using flaws = std::vector<std::string>;
+  // Of 10 s, `times` standstills so long, and a server that takes `each` for a request.
+  const auto with = [](int times, time::duration late, time::duration each) {
+    load::tally seen = ten_seconds(1000, each);
+    for (int i = 0; i < times; ++i)
+      seen.stands.add(late);
+    return seen;
+  };
+  for (const load::options& what :
+       {*typed({"localhost"}), *typed({"localhost", "--rate", "1000"})}) {
+    const load::tally seen = with(10, 16_ms, 1_ms);
+    CHECK(has(told(what, {seen}),
+              "\nFor 1.6 % of the time the tool itself stood still, at most 16.0 ms at once: what "
+              "waited meanwhile is among the slowest answers, so the P99 is the tool's as much as "
+              "the server's.\n"));
+    CHECK(load::flaws(what, 1, {&seen, 1}, {}) == flaws{"the tool stood still"});
+    CHECK(has(told(what, {seen}), "\nlatency P90             1.00 ms\nlatency P99           < "));
+    CHECK(has(told(what, {seen}), "\n\"<\" before a time: "));
+    CHECK(!has(told(what, {with(6, 16_ms, 1_ms)}), "stood still"));   // under one in a hundred
+    CHECK(!has(told(what, {with(10, 16_ms, 40_ms)}), "stood still")); // the server's own time
+    CHECK(has(told(what, {with(10, 16_ms, 30_ms)}), "stood still"));
+    CHECK(!has(told(what, {seen, ten_seconds(1000, 1_ms)}), "stood still")); // half of the time
+    CHECK(!has(load::report(what, 2, true, {{seen}}, {}), "stood still"));   // of one of two
+  }
+}
+
+TEST_CASE("load: a thread stood still when it was 2 ms late, and of several the longest is told") {
+  load::stand_stills one;
+  one.add(2_ms - 1_us);
+  CHECK_EQ(one.together.ns, 0);
+  one.add(2_ms);
+  one.add(5_ms);
+  one.add(3_ms);
+  load::stand_stills other;
+  other.add(4_ms);
+  other.add(one);
+  CHECK_EQ(other.together.ns, (14_ms).ns);
+  CHECK_EQ(other.longest.ns, (5_ms).ns);
+}
+
 TEST_CASE("load: a rate that was not held, and what went wrong, stand under the table") {
   const load::options what = *typed({"localhost", "--rate", "1000"});
   const std::string held = told(what, {ten_seconds(1000, 1_ms)});
   CHECK(!has(held, "not held"));
-  CHECK(!has(held, "over a tenth"));
+  CHECK(!has(held, "<"));
   CHECK(has(held, "Of it the tool itself took at least P50 1.00 us, P99 1.00 us."));
   CHECK(has(held, "due a second              1,000\nrequests a second         1,000\n"));
 
@@ -533,6 +574,11 @@ TEST_CASE("load: a rate that was not held, and what went wrong, stand under the 
                   "CONNECTION_REFUSED.\n"));
   seen.failed_connects = 1;
   CHECK(has(told(what, {seen}), "\n1 time the server did not take a connection. Why"));
+  CHECK(!has(text, "not open when the load began"));
+  seen.not_open = 1;
+  CHECK(has(told(what, {seen}), "\n1 connection was not open when the load began: the server had"));
+  seen.not_open = 1136;
+  CHECK(has(told(what, {seen}), "\n1,136 connections were not open when the load began"));
 }
 
 TEST_CASE("load: a server that refuses at once is told by its refusals: nobody waits") {
@@ -565,12 +611,66 @@ TEST_CASE("load: a slow server that keeps up has held the rate, though many are 
   CHECK(!load::held(behind));
 }
 
-TEST_CASE("load: the tool says when it is late or full itself") {
+TEST_CASE("load: a time of which the tool took over half is an upper limit, each by itself") {
   const load::options what = *typed({"localhost", "--rate", "1000"});
-  load::tally late = ten_seconds(1000, 1_ms);
-  for (int i = 0; i < 200; ++i)
-    late.lateness.add(900_us);
-  CHECK(has(told(what, {late}), "these times are the tool's as much as the server's"));
+  // The tool took so long for the last 2 of 100 requests, and hardly anything for the others.
+  const auto late_by = [](time::duration took) {
+    load::tally seen = ten_seconds(1000, 1_ms);
+    for (int i = 0; i < 205; ++i)
+      seen.lateness.add(took);
+    return seen;
+  };
+  const load::tally over = late_by(520_us), under = late_by(480_us);
+  const std::string text = told(what, {over});
+  CHECK(has(text, "\nlatency P50             1.00 ms\nlatency P90             1.00 ms\n"
+                  "latency P99           < 1.00 ms\nlatency maximum         1.00 ms\n"));
+  CHECK(has(text, "\n\"<\" before a time: the server was faster than that, "));
+  CHECK(load::flaws(what, 1, {&over, 1}, {}).empty()); // the time itself says it
+  CHECK(!has(told(what, {under}), "<"));
+  CHECK(has(load::run_line(what, 1, over), "P50 1.00 ms, P99 < 1.00 ms"));
+  CHECK(!has(load::run_line(what, 1, under), "<"));
+
+  // Of several runs: what may be shorter in the slowest one may have been the lowest, and what may
+  // be in the fastest one moves neither the median nor the highest.
+  const load::tally slow = ten_seconds(1000, 3_ms), slower = ten_seconds(1000, 4_ms);
+  load::tally slowest = ten_seconds(1000, 5_ms);
+  for (int i = 0; i < 205; ++i)
+    slowest.lateness.add(3_ms);
+  CHECK(has(told(what, {over, slow, slower}),
+            "\nlatency P99             3.00 ms    < 1.00 ms      4.00 ms\n"));
+  CHECK(has(told(what, {slow, slower, slowest}),
+            "\nlatency P99           < 4.00 ms    < 3.00 ms    < 5.00 ms\n"));
+
+  // Each call has its own times, and the tool's delay is that of all.
+  load::tally calls = under;
+  calls.calls.resize(2);
+  calls.calls[0].name = "GET /quick";
+  calls.calls[1].name = "GET /slow";
+  for (load::call_tally& each : calls.calls)
+    each.done_in_time = 5000;
+  calls.calls[0].latency.add(900_us);
+  calls.calls[1].latency.add(2_ms);
+  const std::string of_calls = told(what, {calls});
+  CHECK(has(of_calls, "\nGET /quick                     500     900 us     900 us   < 900 us\n"
+                      "GET /slow                      500    2.00 ms    2.00 ms    2.00 ms\n"));
+  CHECK(has(of_calls, "\n\"<\" before a time: "));
+
+  // One that had no answer yet may be longer, and then it is no upper limit.
+  load::tally open = over;
+  for (int i = 0; i < 300; ++i)
+    open.latency.add_unfinished(1_ms);
+  CHECK(has(told(what, {open}), "\nlatency P99           > 1.00 ms\n"));
+  CHECK(!load::of_the_server(open.latency, open.lateness, 990).at_most);
+
+  // The table of the shares has the same.
+  load::share_result one{.asked = 25, .missing = "", .runs = {over}, .flaws = {}};
+  CHECK(has(load::summary(what, "shop", 4, {&one, 1}), "1.00 ms      1.00 ms    < 1.00 ms\n"));
+  one = {.asked = 25, .missing = "", .runs = {under}, .flaws = {"the tool stood still"}};
+  CHECK(has(load::summary(what, "shop", 4, {&one, 1}), "1.00 ms      1.00 ms    < 1.00 ms  "));
+}
+
+TEST_CASE("load: the tool says when it is full itself") {
+  const load::options what = *typed({"localhost", "--rate", "1000"});
   load::tally full = ten_seconds(1000, 1_ms);
   full.used.computed = 7'100_ms;
   CHECK(has(told(what, {full}), "busy for 71 % of the time"));
@@ -933,10 +1033,6 @@ TEST_CASE("load: each warning under a table has its words for the summary's row"
   CHECK(flaws(bad, fine) == words{"the tool was busy"});
   bad.used = {1_s, 1_s};
   CHECK(flaws(bad, fine) == words{"the tool stood in line"});
-  bad = good;
-  for (int i = 0; i < 200; ++i)
-    bad.lateness.add(900_us);
-  CHECK(flaws(bad, fine) == words{"the tool was late"});
   load::server_use server = fine;
   server.shares = {0.4};
   CHECK(flaws(good, server) == words{"not the share asked for"});

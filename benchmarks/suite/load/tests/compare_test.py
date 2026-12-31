@@ -305,6 +305,70 @@ class Compare(unittest.TestCase):
         self.assertIn('> 2.00 ms', open_run(1))
         self.assertIn('> 2.00 ms', open_run(0))
 
+    def with_the_tools(self, late, latency=None, doubts=()):
+        """Five starts whose load tool was so late, as times()."""
+        def how(each):
+            for load in each['loads']:
+                load['doubts'] = list(doubts)
+                for its in load['runs']:
+                    its['tool_late'] = late
+        return changed(self.with_times(latency or times(1_000_000, 1000)), how)
+
+    def test_a_time_that_is_mostly_the_tools_own_is_an_upper_limit_and_no_difference(self):
+        others = self.with_times(times(5_000_000, 1000))
+        reason = "  no difference shown (< : mostly the load tool's own delay)"
+        for late, limit in ((500_001, True), (500_000, False)):  # over half of 1 ms
+            its = self.with_the_tools(times(late, 1))
+            for lines in (self.said(its, others), self.said(others, its)):
+                for name in ('P50', 'P90', 'P99'):
+                    line = self.line(lines, name)
+                    self.assertEqual(('< 1.00 ms' in line, line.endswith(reason),
+                                      ' comparisons' in line), (limit, limit, not limit), line)
+                self.assertEqual('< 1.00 ms' in self.line(lines, 'GET /me P99'), limit)
+                self.assertEqual(lines.count(compare.LIMIT), limit)
+                self.assertIn('requests a second', self.line(lines, 'requests a second'))
+
+    def test_each_time_is_held_against_the_tools_delay_at_its_own_place(self):
+        late = {'up_to_ns': [1000, 900_000], 'counts': [97, 3], 'most_ns': 900_000}
+        lines = self.said(self.with_the_tools(late), self.with_times(times(5_000_000, 1000)))
+        for name, limit in (('P50', False), ('P90', False), ('P99', True)):
+            self.assertEqual('< 1.00 ms' in self.line(lines, name), limit)
+        # One that had no answer yet can be longer, and is no upper limit.
+        both = {**times(1_000_000, 1000), 'unfinished_from_ns': 1_000_000}
+        lines = self.said(self.with_the_tools(late, both), starts(CLOSE))
+        self.assertIn('> 1.00 ms', self.line(lines, 'P99'))
+        self.assertNotIn('<', self.line(lines, 'P99'))
+
+    def test_a_tool_that_stood_still_makes_the_p99_an_upper_limit_and_no_other_time(self):
+        its = self.with_the_tools(times(1000, 1), doubts=[compare.STOOD])
+        lines = self.said(its, self.with_times(times(5_000_000, 1000)))
+        self.assertIn('< 1.00 ms', self.line(lines, 'P99'))
+        self.assertNotIn('<', self.line(lines, 'P90'))
+
+    def test_a_limit_of_a_run_below_the_median_moves_nothing(self):
+        def limited(number):
+            files = starts([[100, 100, 100]] * 5)
+            for each in files:
+                for i, its in enumerate(each['loads'][0]['runs']):
+                    its['latency'] = times((i + 1) * 1_000_000, 1000)
+                each['loads'][0]['runs'][number]['tool_late'] = times(2_900_000, 1)
+            return self.line(self.said(files, starts([[100, 100, 100]] * 5)), 'P50')
+        self.assertNotIn('<', limited(0))
+        self.assertIn('< 2.00 ms', limited(1))
+        self.assertIn('< 2.00 ms', limited(2))
+
+    def test_a_file_of_before_is_read_by_the_rule_of_today(self):
+        """Its load tool doubted nearly every run for a tenth, or did not tell its delay at all."""
+        old = self.with_the_tools(times(200_000, 1), doubts=['the tool was late', 'rate not held'])
+        (path, _) = self.names(*in_turns(old[:1], starts(CLOSE)[:1]))[:2]
+        self.assertEqual(compare.readable.read(path)['loads'][0]['doubts'], ['rate not held'])
+        for each in old:
+            del each['loads'][0]['runs'][0]['tool_late']
+        self.assertNotIn('<', '\n'.join(self.said(old, starts(CLOSE))))
+        for each in old:
+            each['loads'][0]['runs'][0]['tool_late'] = {**times(1, 1), 'counts': [1, 2]}
+        self.assertIn('tool_late', self.refused(*self.names(*in_turns(old, starts(CLOSE)))))
+
     def test_a_percentile_needs_ten_requests_beyond_it(self):
         for count, there in ((19, ''), (20, 'P50'), (99, 'P50'), (100, 'P50 P90'),
                              (999, 'P50 P90'), (1000, 'P50 P90 P99')):
@@ -439,6 +503,26 @@ class Compare(unittest.TestCase):
         bad[0]['loads'][0].update(runs=[], missing='full at 27 % of 4 processors')
         self.assertIn('nothing was measured after: full at 27 % of 4 processors',
                       self.no_verdict(starts(CLOSE), bad))
+
+    def test_a_run_without_an_answer_in_time_is_no_rate_of_0_and_in_no_mean(self):
+        ways = {('HTTP/1.1', False): 'HTTP/1.1', ('HTTP/1.1', True): 'HTTPS',
+                ('HTTP/2', False): 'h2c', ('HTTP/2', True): 'HTTP/2', ('HTTP/3', True): 'HTTP/3'}
+        for (protocol, tls), name in ways.items():
+            bad = starts([200] * 5)
+            for each in bad:
+                each['loads'][0]['asked'].update(protocol=protocol, tls=tls)
+            good = changed(copy.deepcopy(bad), lambda each: None)
+            bad[3]['loads'][0]['runs'][0].update(done_in_time=0, rest_seconds=2.02)
+            lines = self.said(good, bad, verdict=False)
+            said = ' '.join(' '.join(lines).split())
+            self.assertIn('a start after has no rate: it answered nothing by %s in 10 s; its last '
+                          'answers came 2.0 s after the end' % name, said)
+            self.assertRegex(self.line(lines, 'requests a second'), r' 200 to 200 +- ')
+        # One run of several is enough: a median would hide it.
+        load = result([100, 100, 100])['loads'][0]
+        self.assertEqual(compare.Side([load]).rates(), [100])
+        load['runs'][1]['done_in_time'] = 0
+        self.assertEqual(compare.Side([load]).rates(), [])
 
     def test_a_load_without_a_verdict_leaves_the_others_theirs(self):
         def two(rates):

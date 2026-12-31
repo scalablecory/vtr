@@ -2,7 +2,7 @@
 // UDP port of 127.0.0.1 it answers each request with "hello" after so many microseconds. It prints
 // the port and the SHA-256 fingerprint of its certificate, whose key everybody knows, and ends with
 // its input.
-// Usage: load_http3_server DELAY_US [PLACES]
+// Usage: load_http3_server DELAY_US [PLACES [REFUSES_MS]]
 #include "stub_http3.hpp"
 
 #include <array>
@@ -51,6 +51,7 @@ int main(int argc, char** argv) {
     return out;
   };
   how.places = argc > 2 ? static_cast<std::size_t>(std::atol(argv[2])) : 16;
+  how.refuses_for = vtr::time::milliseconds(argc > 3 ? std::atol(argv[3]) : 0);
 
   vtr::net::testing::test_authority authority(1, "a bench");
   const std::vector<std::byte> own = authority.issue("localhost", 1'735'689'600, 4'000'000'000);

@@ -36,6 +36,7 @@ It ends with 0 when all rows have a number, with 1 when one has none, and with 2
 begin.
 """
 import argparse
+import collections
 import concurrent.futures
 import contextlib
 import dataclasses
@@ -232,6 +233,18 @@ class Measured(conformance.Shop):
         super().start()
         self.look_at_settings()
 
+    def words(self):
+        """The last lines of the server and of memcached, and those of PostgreSQL that tell a
+        failure. They are gone when it stops."""
+        out = []
+        for file in (os.path.join(self.data.sockets, 'server.log'), *self.data.logs()):
+            signs = ('ERROR:', 'FATAL:', 'PANIC:') if file.endswith('postgres.log') else ('',)
+            with contextlib.suppress(FileNotFoundError), \
+                    open(file, encoding='utf-8', errors='replace') as f:
+                out += collections.deque(
+                    (line for line in f if any(sign in line for sign in signs)), 200)
+        return ''.join(out)
+
     def look_at_settings(self):
         """Asks PostgreSQL itself. Raises database.Missing when it runs as for conformance.py, which
         has it log each statement."""
@@ -392,14 +405,17 @@ def load_failed(file):
     """Why the numbers of a load are no measurement of the server; empty: they are, or the load
     says itself why it has none."""
     load = file['loads'][0]
-    if why := ended_or_wrong(load):
+    # First, since requests get lost for want of these connections.
+    if why := suite_page.compare.not_all_open(load) or ended_or_wrong(load):
         return why
     if load['failed']:
         return 'the load tool found: ' + ('; '.join(load['doubts']) or 'a failure')
-    return ''
+    return suite_page.compare.nothing_answered(load)
 
 
 def ended_or_wrong(load):
+    """What a piece of a warm-up may not be either. One way may answer nothing in it: a cold server
+    is slow, and its number is on no page."""
     if load.get('ended'):
         return 'it ended: ' + load['ended']
     wrong = sum(run['went_wrong'] for run in load['runs'])
@@ -694,7 +710,8 @@ class Suite:
 
     @contextlib.contextmanager
     def running(self, name):
-        """A fresh server before fresh databases, with this program on the tool's processors."""
+        """A fresh server before fresh databases, with this program on the tool's processors.
+        said-NAME.txt gets what they said: why an answer was a 503, nobody else knows."""
         speaks = self.speaks(name)
         conformance.without = [way for way in suite_page.WAYS if way not in speaks]
         allowed = os.sched_getaffinity(0)
@@ -713,7 +730,12 @@ class Suite:
                 os.sched_setaffinity(0, self.division.tool)
                 yield shop
             finally:
-                shop.stop()
+                try:
+                    if words := shop.words():
+                        with open(self.path('said-%s.txt' % name), 'a', encoding='utf-8') as f:
+                            f.write('== a start that ended at %s\n%s\n' % (time.ctime(), words))
+                finally:
+                    shop.stop()
         finally:
             os.sched_setaffinity(0, allowed)
 
@@ -904,6 +926,8 @@ class Suite:
         os.makedirs(self.path('failed'), exist_ok=True)
         for name in names:
             its = os.path.basename(self.base(name, turn))
+            if note := self.note_of(name, turn):
+                keep_json(self.base(name, turn) + '.json', note)  # with the reason, for the page
             for file in os.listdir(self.folder):
                 if file.startswith((its + '-', its + '.')):
                     os.rename(self.path(file), os.path.join(self.path('failed'), file))
@@ -913,8 +937,7 @@ class Suite:
         for turn in range(self.starts):
             self.one_turn(turn, rows)
         for turn in range(self.starts):
-            if any(read_json(self.base(name, turn) + '.json')['failed'] for name in rows
-                   if os.path.exists(self.base(name, turn) + '.json')) and not any(
+            if any((self.note_of(name, turn) or {}).get('failed') for name in rows) and not any(
                        os.path.exists(os.path.join(self.path('failed'), os.path.basename(
                            self.base(name, turn)) + '.json')) for name in rows):
                 print('Turn %d is repeated, since a server failed in it.' % (turn + 1), flush=True)
@@ -945,6 +968,12 @@ class Suite:
                     if not isinstance(rate, int):
                         out.without[name, suite_page.share_row(int(share), way)] = rate
             out.starts[name] = [self.start_of(name, turn) for turn in range(self.starts)]
+            for turn in range(self.starts):
+                old = read_json(self.path('failed/%s.json' % os.path.basename(
+                    self.base(name, turn))))
+                if old and old['failed']:
+                    out.repeated.append('%s %d: %s' % (suite_page.TITLES[name], turn + 1,
+                                                       old['failed']))
             out.about[name] = list(about(programs['servers'][name],
                                          {} if name in self.elsewhere else
                                          judged.get(self.of[name].name, {})))
@@ -969,23 +998,33 @@ class Suite:
                 suite_page.TITLES[name] for name in self.elsewhere))
         return out
 
+    def rows_in(self, name, turn):
+        """{row: the file of the load tool} of a start, one after the other."""
+        begin = os.path.basename(self.base(name, turn)) + '-'
+        for file in sorted(os.listdir(self.folder)):
+            if file.startswith(begin) and file.endswith('.json'):
+                yield file[len(begin):-len('.json')], readable.read(self.path(file))
+
+    def note_of(self, name, turn):
+        """What one_start() has kept of a start; None: it was not made yet. An earlier commit kept
+        one in which nothing was answered in time as a good one: it has failed too."""
+        note = read_json(self.base(name, turn) + '.json')
+        if note and not note['failed']:
+            with contextlib.suppress(readable.Unreadable):  # whoever reads the row tells it
+                note['failed'] = next(filter(None, (
+                    load_failed(file) for _, file in self.rows_in(name, turn))), '')
+        return note
+
     def start_of(self, name, turn):
-        base = self.base(name, turn)
-        note = read_json(base + '.json')
-        if note is None:
-            return None
-        begin = os.path.basename(base) + '-'
-        return {**note, 'rows': {
-            file[len(begin):-len('.json')]: readable.read(self.path(file))
-            for file in os.listdir(self.folder) if file.startswith(begin)
-            and file.endswith('.json')}}
+        note = self.note_of(name, turn)
+        return note and {**note, 'rows': dict(self.rows_in(name, turn))}
 
     def whole(self):
         """Whether nothing is left to measure, so that no program is needed."""
         kept, asked = read_json(self.path('suite.json')) or {}, self.settings()
         where = MACHINE_OF_DATABASES
         return asked.items() <= kept.items() and kept.get(where) == asked.get(where) and all(
-            (read_json(self.base(name, turn) + '.json') or {'failed': 'not there'})['failed'] == ''
+            (self.note_of(name, turn) or {'failed': 'not there'})['failed'] == ''
             for name in self.servers for turn in range(self.starts))
 
     def run(self):
@@ -1039,7 +1078,7 @@ class Suite:
 
 
 class Trial(Suite):
-    """The same path from the start to the page with loads of a second, to see whether it works.
+    """The same path from the start to the page with short loads, to see whether it works.
     What takes minutes is left out, or done once: where `searches` is set one rate is looked for,
     by one way for each server, on a server that warmed up by the rule. What the contract says is
     asked when the folder of suite_contract.py is given, and this has not been asked."""
@@ -1089,8 +1128,7 @@ class Trial(Suite):
         return out
 
     def seconds_of(self, rate):
-        # The first answer of each of 10,000 takes a slow server several seconds.
-        return 12 if self.row.connections >= 10_000 else 1
+        return suite_rows.seconds_to_try(self.row.connections)
 
     def minutes(self, names):
         many = len(self.ways) + 1 + len(suite_page.share_rows(self.ways))
@@ -1100,7 +1138,7 @@ class Trial(Suite):
         for turn in range(self.starts):
             self.set_aside(turn, [
                 name for name in rows  # of an earlier command
-                if (read_json(self.base(name, turn) + '.json') or {}).get('failed')])
+                if (self.note_of(name, turn) or {}).get('failed')])
             self.one_turn(turn, rows)
 
 

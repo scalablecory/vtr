@@ -79,7 +79,7 @@ IN_WSL = (  # 1,700 requests a second took 0.2 s of each, and the machine said 0
 YET = 'cannot be asked: '  # said of a cell that the server is known not to have; it is no fault
 PATIENCE = 90  # seconds for one call of the load tool, but for the search of the shares
 LOOKS = 14  # at most for a share; then two of four times the length (most_looks in load/share.hpp)
-LONGEST_LOOK = 2  # seconds (look_seconds in load/main.cpp); shorter when the run is
+LONGEST_LOOK = 2  # seconds (look_seconds in load/shares.cpp); shorter when the run is
 # The seconds of a run at a share that missed its mark. A runtime computes unevenly: ASP.NET Core,
 # warm and at one rate, was some 4 points off from one second to the next. The load tool reckons
 # from its looks how long the run has to be for that (load/steady_rate.hpp).
@@ -149,9 +149,10 @@ class Row:
         look = min(self.seconds, LONGEST_LOOK)
         short, long, run = LOOKS, 2, self.seconds
         # A server that waits gets more connections, and with each number the search can begin anew.
+        # Their first look is measured after a second.
         again = steps_from(self.connections)
         loads = (2 + short + long) * again
-        seconds = (2 * look + short * look + long * 4 * look) * again
+        seconds = (1 + 2 * look + short * look + long * 4 * look) * again
         if self.at_most:
             short, long, run = short + MORE_LOOKS, long + LONGER_LOOKS, self.at_most
         loads += 2 + shares * (short + long + 1)
@@ -173,8 +174,7 @@ class Row:
 
 def rows_of(asked):
     """All that is tried, by name: each row that suite.py measures, and those at a set rate."""
-    # The first answer of each of 20,000 takes a slow server on a full processor several seconds.
-    alone = {name: Row(its, seconds=12 if its.connections >= 20_000 else 1)
+    alone = {name: Row(its, seconds=suite_rows.seconds_to_try(its.connections))
              for name, its in asked.items()}
     out = {
         **{name: its for name, its in alone.items() if name == its.asked.scenario},
@@ -244,16 +244,16 @@ def fault_in(load, stores=True, seen=True):
               *(['databases_share'] if stores else [])]
     if load['missing'].startswith(suite_page.NOT_REACHED):
         return ''  # limits_of() tells it
-    if why := suite.ended_or_wrong(load) or load['missing']:
+    if why := compare.not_all_open(load) or suite.ended_or_wrong(load) or load['missing']:
         return why
     found = [doubt for doubt in load['doubts'] if doubt.startswith(FAULTS)]
     if load['failed'] or found:
         return '; '.join(found or load['doubts']) or 'a failure without a reason'
     if not load['runs']:
         return 'no run ended'
+    if why := compare.nothing_answered(load):
+        return why
     for run in load['runs']:
-        if not run['right']:
-            return 'no answer'
         if any(compare.within(run['latency'], place) is None for place in (500, 900, 990)):
             return 'no P50, P90 and P99'
         for what in needed:
@@ -298,6 +298,8 @@ def missed_by(load):
             compare.rate_text(run['done_in_time'] / asked['seconds'])))
     if out and TOOL_WAITED in doubts:
         out.append('other programs ran on the load tool\'s processors')
+    if out and compare.STOOD in doubts:
+        out.append('the load tool itself stood still')
     return ', '.join(out)
 
 

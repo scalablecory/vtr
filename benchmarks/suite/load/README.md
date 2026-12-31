@@ -354,12 +354,15 @@ TechEmpower's seven tests, 2,000 and 20,000 connections, and 32 requests at once
 TechEmpower's tests go to the two programs that follow its entries, and to vtr's shop
 (`../programs.py`).
 
-`--try` goes the same way from the start to the page with loads of a second, one start of
-each server, two seconds of warm-up and low rates that every server holds: two minutes for
-each row by all five ways, or three quarters of an hour for `--rows all`. Once for each
-program it also warms the server up by the rule below and looks for one rate by one way.
-It says whether everything works, on a busy computer too, and its page says at the top
-that the numbers mean nothing.
+`--try` goes the same way from the start to the page with loads of a second (3 with 1,000
+connections or more, 12 with 10,000), one start of each server, two seconds of warm-up and
+low rates that every server holds: two minutes for each row by all five ways, or three
+quarters of an hour for `--rows all`. Once for each program it also warms the server up by
+the rule below and looks for one rate by one way. It says whether everything works, on a
+busy computer too, and its page says at the top that the numbers mean nothing.
+
+A load in whose time nothing was answered has no rate, not a rate of 0: that start has
+failed, for each server alike, and its reason says when the last answers came.
 
 A start begins with full load by all ways at once, in pieces of 8 seconds, until three in
 a row bring less than 3 % more than the best one before them (`../warming.py`). That is
@@ -523,6 +526,11 @@ it says "at least so much longer", or nothing.
 - **A server that takes no connection** has a line with how often, and why the last time.
   A server of HTTP/3 without room says `CONNECTION_REFUSED`. One that is silent before the
   load begins is told with the datagrams that it did not answer.
+- **The load begins when all connections are open.** They open 64 at a time on each thread,
+  and what the server refuses is asked for again, so that the numbers are of a server with
+  that many connections and not of one that is still taking them. When 3 seconds brought
+  none more, or 30 not all, the load begins without the others, and a line has their
+  number. `suite.py` counts such a start as failed.
 - **With HTTP/3 lost datagrams cost time**, and no request. They get lost on one computer
   too, since the system keeps only so many for a socket whose program has not read them
   yet. A line says how many of those for the server went that way in the measured time,
@@ -627,10 +635,13 @@ it says "at least so much longer", or nothing.
   needs seconds for them, and that is no fault.
 - **`>` before a time:** some requests never had an answer, or none in those 30 seconds,
   so the true time is longer.
-- **The program's own delay** is told when it is over a tenth of the times, with a rate
-  and without: a request had its place and went out later. The run is marked then. The
-  program says too when it waited for a processor that another program had, and when a
-  rate was not held.
+- **`<` before a time:** over half of this P50, P90 or P99 is the program's own delay: a
+  request had its place and went out later. The server was faster than that, and nobody
+  can say by how much. `compare.py`, `suite.py` and `connections.py` decide nothing by
+  such a time. So it is with the P99 of a run in which the program itself stood still for
+  1 % of the time.
+- **The program says too** when it waited for a processor that another program had, and
+  when a rate was not held.
 
 The server and the program share one computer, so they take processors from each other. A
 result says nothing about a server that has a computer of its own.
@@ -640,7 +651,11 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 
 ## Files
 
-- `main.cpp`: the threads of a run, and their common start.
+- `main.cpp`: what has to be so before a load is made, and the file of `--result`.
+- `runs.hpp`, `runs.cpp`: the threads of a run and their common start, the warm-up, and all
+  runs of a load with their table.
+- `shares.hpp`, `shares.cpp`: the load at each share of `--server-cpu`: looks for its rate,
+  with more connections when the server only waits, and measures there.
 - `options.hpp`, `options.cpp`: the command line.
 - `probe.hpp`: the first look at a server, and the right answer.
 - `patience.hpp`: how long that waits, without the time in which this program stood still.
@@ -726,12 +741,12 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   protocols, against a shop that knows its customers' tokens: every answer right, orders
   alone on HTTP/1.1 and never sent twice, no cold session used again, a body that the
   server's window holds back, wrong answers counted for their call, and the first look.
-- `load_words_test` (49 cases): what is typed, the first look, and every line of the
+- `load_words_test` (52 cases): what is typed, the first look, and every line of the
   report.
 - `load_trend_test` (10 cases): 300 made-up runs of each kind, healthy and ill, and how
   many are named: times that vary and pause, slow leaks, saw teeth, steps, pools that
   fill.
-- `load_course_test` (18 cases): made-up courses and every line on them, also of a run
+- `load_course_test` (19 cases): made-up courses and every line on them, also of a run
   that was ended; the last piece's end for every length up to a day; and what a process
   holds.
 - `load_long_run_test`: a run of 20 seconds has its course in the report and the file,
@@ -769,7 +784,8 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   connection's 8 in one piece, and the test sees no other processes: then the counts stay
   within 2 %, also with five other programs on the same two processors. The processor time
   (1.3 and 1.5 us) has a bound only where the processor does not count.
-- `load_warm_up_test`: the program against a server that becomes faster after 3 seconds.
+- `load_warm_up_test`: the program against a server that becomes faster after 3 seconds;
+  and that it says so when it stood still itself, with and without a rate.
 - `load_server_cpu_test`: the same for the server's processors: one working thread among
   idle ones, a child that answers, another program on this program's processor, the length
   of a run that the looks chose, and the connections that a server took that waits for 20
@@ -806,7 +822,12 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   it ran on the processors of its shell, the server, this program and the databases apart.
   The programs are made up (`little_suite.py`).
 - `load_machine_test` (2 cases, Windows): the connected UDP sockets of `--h3-to-machine`
-  over loopback, and which servers it refuses.
+  over loopback, and which servers it refuses. `load_look_windows_test` (6 cases,
+  Windows): a look at a server while the load runs computes less than a fourth of what a
+  list of the computer's threads takes, and with 100 threads less than a millisecond, and
+  sees a new thread's work; a process that began or ended is found by the look after the
+  run; of a server with a process that is hidden nothing is told; and the first look does
+  not wait for the clock's pace.
 - `on_hyperv_test`: `on_hyperv.py` with a runner and an image that are made up: which
   words the image gets, which run's address counts, how a start fails, and that the
   machine is told to end.

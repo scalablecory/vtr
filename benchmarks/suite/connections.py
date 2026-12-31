@@ -91,10 +91,17 @@ class Look:
 
 @dataclasses.dataclass(frozen=True)
 class Seen:
-    """One run: requests a second, and the times in ns."""
+    """One run: requests a second, and the times in ns. A time that is `..._tools` is an upper limit
+    (compare.LIMIT), and nothing is chosen for one."""
     rate: float
     p50: float
     p99: float
+    p50_tools: bool = False
+    p99_tools: bool = False
+
+    def text(self, which):
+        return ('< ' if getattr(self, which + '_tools') else '') + compare.time_text(
+            getattr(self, which))
 
 
 def looks(servers):
@@ -132,7 +139,9 @@ def together(starts):
     the starts for each row, and the geometric mean of the rows, whose last digits are noise."""
     return Seen(*(round(statistics.geometric_mean(
         statistics.mean(getattr(start[row], what) for start in starts) for row in starts[0]), 3)
-        for what in ('rate', 'p50', 'p99')))
+        for what in ('rate', 'p50', 'p99')),
+        *(any(getattr(its, what) for start in starts for its in start.values())
+          for what in ('p50_tools', 'p99_tools')))
 
 
 def by_rate(tried):
@@ -142,11 +151,14 @@ def by_rate(tried):
 
 def taken(tried, best=None):
     """By the rule: of {setting: its starts} the one with the lowest P99 among those that are as
-    fast as the fastest, or as `best`. When none is, the fastest."""
+    fast as the fastest, or as `best`. When none is, the fastest. A P99 that is only an upper limit
+    is no better and no worse than another: of those and the lowest one the fastest is taken."""
     order = by_rate(tried)
     best = best or together(tried[order[0]]).rate
-    near = [one for one in order if together(tried[one]).rate >= AS_FAST * best]
-    return min(near, key=lambda one: together(tried[one]).p99, default=order[0])
+    near = {one: its for one in order if (its := together(tried[one])).rate >= AS_FAST * best}
+    lowest = min((one for one, its in near.items() if not its.p99_tools),
+                 key=lambda one: near[one].p99, default=None)
+    return next((one for one, its in near.items() if its.p99_tools or one == lowest), order[0])
 
 
 def differed(name, tried):
@@ -166,7 +178,8 @@ def price_of(chosen, tried):
     """What a clearly lower P99 at full load would cost, of the fastest that has one."""
     its = together(tried[chosen])
     calmer = {one: starts for one, starts in tried.items()
-              if together(starts).p99 <= CLEARLY * its.p99 and together(starts).rate < its.rate}
+              if together(starts).p99 <= CLEARLY * its.p99 and together(starts).rate < its.rate
+              and not its.p99_tools and not together(starts).p99_tools}
     if not calmer:
         return ''
     other = by_rate(calmer)[0]
@@ -178,7 +191,11 @@ def price_of(chosen, tried):
 
 
 def note_of(chosen, late, rate):
-    """`late` has the P99 of each start in ns, {setting: [ns]}, at `rate`."""
+    """`late` has the P99 of each start in ns, {setting: [ns]}, at `rate`; None for one that is only
+    an upper limit."""
+    late = {setting: its for setting, its in late.items() if None not in its}
+    if chosen not in late:
+        return ''
     other = min(late, key=lambda setting: statistics.mean(late[setting]))
     its, best = late[chosen], late[other]
     if max(best) >= min(its) or statistics.mean(best) > CLEARLY * statistics.mean(its):
@@ -290,8 +307,8 @@ class Sweep:
         if why := suite.load_failed(result):
             raise suite.Cannot('%s with %s: %s' % (look.name, text(setting), why))
         (load,) = result['loads']
-        if not load['runs'] or not all(run['done_in_time'] for run in load['runs']):
-            raise suite.Cannot('%s with %s: a run has no answers' % (look.name, text(setting)))
+        if not load['runs']:
+            raise suite.Cannot('%s with %s: no run ended' % (look.name, text(setting)))
         return load
 
     def tell(self, look, setting, which, seen):
@@ -302,7 +319,7 @@ class Sweep:
 
     def line(self, look, setting, which, what, its):
         self.say(LINE % (look.name, text(setting), which, what, compare.rate_text(its.rate),
-                         compare.time_text(its.p50), compare.time_text(its.p99)))
+                         its.text('p50'), its.text('p99')))
 
     def first(self, look, setting):
         """Step 1."""
@@ -350,7 +367,7 @@ class Sweep:
             for setting in reversed(finals) if turn % 2 else finals:
                 seen, calm = self.start(look, setting, 'end %d' % (turn + 1), half=half)
                 fast[setting].append(seen)
-                late[setting].append(calm and calm.p99)
+                late[setting].append(None if calm is None or calm.p99_tools else calm.p99)
         chosen = taken(fast)
         if self.starts > 1:
             self.say(differed(look.name, fast))
@@ -402,6 +419,8 @@ class Sweep:
             'division': measure['division'], 'servers': chosen})
         self.say('\nTaken: the fastest, and among those within %.0f %% of it the one with the '
                  'lowest P99 at full load.' % (100 * (1 - AS_FAST)))
+        if any(' < ' in line for line in self.page):
+            self.say(compare.LIMIT)
         for name, its in chosen.items():
             self.say('%s: %s' % (name, text((its['arguments'], its['environment'].items()))))
             if its['note']:
@@ -425,7 +444,8 @@ LINE = '%-18s %-44s %-8s %-12s %9s %8s %8s'
 def seen_in(load):
     (run,) = load['runs']
     return Seen(run['done_in_time'] / load['asked']['seconds'],
-                *(compare.within(run['latency'], share)[0] for share in (500, 990)))
+                *(compare.within(run['latency'], share)[0] for share in (500, 990)),
+                *(compare.Side([load]).is_the_tools(share) for share in (500, 990)))
 
 
 def asked_for(words):

@@ -99,7 +99,16 @@ class Test(unittest.TestCase):
         def run(**what):
             return self.fault(lambda load: load['runs'][0].update(what))
         self.assertEqual(run(went_wrong=3), '3 requests went wrong')
-        self.assertEqual(run(right=0), 'no answer')
+        self.assertEqual(run(went_wrong=3, not_open=0), '3 requests went wrong')
+        self.assertEqual(run(went_wrong=3, not_open=1),
+                         'before the load it took %d of %d connections by HTTP/1.1'
+                         % (suite_check.CONNECTIONS - 1, suite_check.CONNECTIONS))
+        self.assertRegex(run(right=0, done_in_time=0),
+                         r'^it answered nothing by HTTP/1\.1 in \d+ s$')
+        self.assertRegex(run(done_in_time=0, rest_seconds=0.96),
+                         r'^it answered nothing .*; its last answers came 1\.0 s after the end$')
+        self.assertEqual({name: row.seconds for name, row in suite_check.ROWS.items()
+                          if row.seconds != 1}, {'connections': 3, 'many': 12})
         self.assertEqual(run(latency={'up_to_ns': [], 'counts': [], 'most_ns': 0}),
                          'no P50, P90 and P99')
         for what, said in (('server_share', 'server share'), ('server_memory', 'server memory'),
@@ -116,11 +125,11 @@ class Test(unittest.TestCase):
 
     def test_a_busy_computer_is_no_fault_and_a_broken_rule_is_one(self):
         self.assertEqual(self.fault(lambda load: load.update(doubts=[
-            'the tool stood in line', 'not warmed up', 'the tool was late'])), '')
+            'the tool stood in line', 'not warmed up', 'the tool stood still'])), '')
         for doubt in ('the server broke a rule', 'at most 1 at once on a connection',
                       'connections ended with an error'):
             self.assertEqual(self.fault(lambda load, doubt=doubt: load.update(
-                doubts=['the tool was late', doubt])), doubt)
+                doubts=['the tool stood still', doubt])), doubt)
         self.assertEqual(self.fault(lambda load: load.update(
             failed=True, doubts=['the database does not have the work'])),
                          'the database does not have the work')
@@ -296,7 +305,7 @@ class Test(unittest.TestCase):
             its['loads'] = []
             for share in asked[-1] or [0]:
                 used, *doubts = looks[len(asked) - 1].get(share) or [share / 100 or 0.5]
-                its['loads'].append({**load, 'doubts': ['the tool was late', *doubts],
+                its['loads'].append({**load, 'doubts': ['a thread of the server was full', *doubts],
                                      'asked': {**load['asked'], 'rate': 1000,
                                                **({'server_cpu': share, 'seconds': 4}
                                                   if share else {})},
@@ -320,6 +329,9 @@ class Test(unittest.TestCase):
         self.assertEqual(self.missing_its_mark('shares', {75: off}, {}), ('', [[25, 50, 75], [75]]))
         self.assertEqual(self.missing_its_mark('shares', {25: off, 75: off}, {25: off}),
                          ('25 % was asked for and 92.4 % measured', [[25, 50, 75], [25, 75]]))
+        stood = [*off, 'the tool stood still']
+        self.assertEqual(self.missing_its_mark('shares', {25: stood}, {25: stood})[0],
+                         '25 % was asked for and 92.4 % measured, the load tool itself stood still')
         both = self.missing_its_mark('shares', {25: off, 75: off}, {
             25: [0.3, 'not the share asked for'],
             75: [1.0, 'rate not held', 'not the share asked for', 'the tool stood in line']})[0]
@@ -356,9 +368,9 @@ class Test(unittest.TestCase):
         # from one to the next.
         again = 2 * 2 + 3 * (22 * 2 + 7 * 8 + 20) + 2 * (2 + 3 * (22 + 7 + 1))
         # And twice the search for one share anew, with 128 and with 512 connections.
-        again += 2 * (2 * 2 + 14 * 2 + 2 * 8 + 2 * (2 + 14 + 2))
+        again += 2 * (1 + 2 * 2 + 14 * 2 + 2 * 8 + 2 * (2 + 14 + 2))
         self.assertEqual(longer, [False, False, False, '20'])
-        self.assertEqual(seen, [('1', True, 0, 297), ('8', False, 0, 90), ('8', False, 1, 90),
+        self.assertEqual(seen, [('1', True, 0, 299), ('8', False, 0, 90), ('8', False, 1, 90),
                                 ('4', True, 2, again)])
         way, options = part.warmed[0]
         self.assertEqual((way, options[:2]), ('h2', ['--scenario', 'me']))
@@ -769,8 +781,9 @@ class Test(unittest.TestCase):
     def test_the_search_of_the_shares_has_the_time_for_all_its_looks_and_is_not_hung_twice(self):
         # Of the search: 2 at full load, and for each of 3 shares 14, 2 of four seconds and 1.
         looks, seconds = 2 + 3 * (14 + 2 + 1), 2 + 3 * (14 + 2 * 4 + 1)
-        # With 128 and with 512 connections, for a server that waits, the search can begin anew.
-        looks, seconds = looks + 2 * (2 + 14 + 2), seconds + 2 * (2 + 14 + 2 * 4)
+        # With 128 and with 512 connections, for a server that waits, the search can begin anew,
+        # and the first look with them is measured after a second.
+        looks, seconds = looks + 2 * (2 + 14 + 2), seconds + 2 * (1 + 2 + 14 + 2 * 4)
         self.assertEqual([suite_check.steps_from(each) for each in (1, 32, 128, 511, 512, 20_000)],
                          [5, 2, 1, 1, 0, 0])  # as load_share_test.cpp has them
         shares = suite_check.ROWS['shares']
@@ -783,7 +796,7 @@ class Test(unittest.TestCase):
         part = MadeUp(self.folder, does=hang)
         part.run(['shares'], ['h2'])
         self.assertEqual((part.cells, len(part.calls)),
-                         ({'shares h2': 'the load tool did not end within 297 s'}, 1))
+                         ({'shares h2': 'the load tool did not end within 299 s'}, 1))
 
     def test_a_share_that_took_more_connections_is_told_with_their_number(self):
         def measure(file):  # 75 % misses at first

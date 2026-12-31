@@ -479,8 +479,8 @@ the PC (load 15 to 20). No number of these runs says how fast a server is.
 
 - **Two cells of 10,000 connections** with vtr's shop were refused: too few free ports.
   The check waited until fewer than 3,000 ports waited, and the load tool also leaves
-  4,096 to others. The check now waits for both (`suite_check_test`). The cells have not
-  run again in the check; in the trial that row worked with all three servers.
+  4,096 to others. The check now waits for both (`suite_check_test`). Both cells, HTTP/1.1
+  and HTTP/2, then worked in the check (56 s, normal priority, load 5.7 to 6.6).
 - **Shares of the CPU:** 7 cells failed, and alone 3: vtr by h2c (63.4 % at most) and by
   h3 (60.3 %, which had passed before), ASP.NET Core by HTTP/1.1 (46.9 % where 75 % was
   asked). Which cells fail changes from run to run. Suspected: the busy PC. The same
@@ -491,13 +491,77 @@ the PC (load 15 to 20). No number of these runs says how fast a server is.
   rounds (`databases_test`). The contract runs at low priority.
 - **Tokio's row `plaintext`** was left out, since the server's port was in use (error
   10048). `Beside.cs` had it from the range that Windows gives to outgoing connections,
-  and now takes one from 20000 to 49151. No test of a machine holds this: `beside_test`
-  has a made-up Windows. The row alone, at 84ae8ff7b, then worked by all five ways, after
-  a second fault: `beside.exe` was to be replaced while the server ran from it, which
-  comes after each change of `Beside.cs` (now made first, `beside_test`).
-- **Tokio with 2,000 connections by h2c** answered one request with another status, as
-  503, while it warmed up: in 1 of 4 runs, the 3 repeats with that server alone. Not
-  explained. What the server's log says at such an answer would show more.
+  and now takes one from 20000 to 49151 (`beside_test` reads the range from the source,
+  since only Windows runs it). The row alone, at 84ae8ff7b, then worked by all five ways,
+  after a second fault: `beside.exe` was to be replaced while the server ran from it,
+  which comes after each change of `Beside.cs` (now made first, `beside_test`).
+- **Tokio by h2c** answered one request with another status, as 503, while it warmed up
+  for the row of 2,000 connections: in 1 of 4 runs. Not explained; see below.
+
+### Where Tokio's shop says 503
+
+The warm-up does not use the row's 2,000 connections. It has 64 by each of the five ways
+at once, for a second, and the load tool waits 2 s more for the last answers. The shop had
+20 connections to PostgreSQL, 5 of them lent to who writes.
+
+| Why it says 503 | After | Can it have been this |
+|---|---|---|
+| No lent connection is free | 15 s | no: the load is over after 3 s |
+| A new lent connection cannot be made | at once, or 15 s | yes, at once: one call fails |
+| A statement fails, or its connection ends | at once | yes, on a lent one; on a shared one all calls that wait there fail |
+| No shared connection is left | at once | no: all 15 would be gone |
+| No random number for a token | at once | no: `browse` signs nobody in |
+
+memcached is none of them: after 1 s it counts as a miss. So the suspect is a lent
+connection that was not made or that broke. It did not come again in 33 starts of the same
+warm-up (2026-12-30, load 5 to 7, normal priority), with the server's and PostgreSQL's
+logs read after each. Whether a busy PC brings it is not known.
+
+**The three servers** (read in the sources, not run): a call waits for a free connection
+15 s at Tokio, 15 s at ASP.NET Core and 30 s at vtr (`database_config::within`), then it
+is a 503 for each. ASP.NET Core's and vtr's are their libraries' defaults: Npgsql 11.0.0
+has `DefaultTimeout = 15`, which covers the wait for a free connection too (its source,
+`PoolingDataSource.cs`). Tokio's is our shop's (`CONNECT_PATIENCE`): it sets the pool's
+`wait_timeout`, without which deadpool has no limit. When one new connection cannot be
+made, Tokio's pool and Npgsql fail the call that asked for it. vtr's lets it wait for
+another connection as long as one is there (`pool::not_opened`). The contract makes no
+rule of it and names the three numbers (the lead, 2026-12-30). No server was changed.
+
+**What a page shows of it:** a wrong answer fails the whole start, for every server alike.
+A trial leaves the row out. A measurement makes the turn again once, and until now its
+page did not say so: it names each such start and the reason now (`suite_test`). The
+server's own words stay in the folder, in `said-NAME.txt`.
+
+**A load without an answer in its time** (2026-12-30, in the Ubuntu machine): 2,000
+connections to ASP.NET Core by HTTP/3 had no request answered within the second of load,
+and the last answers came 2.02 s after its end. That was kept as a rate of 0 and ended the
+trial's page. It is a failed start now, in a folder begun earlier too, and a trial loads
+for 3 s with 1,000 connections or more (`suite_test`, `compare_test`).
+
+**Refused connections** (2026-12-30): ASP.NET Core by HTTP/3 with 2,000 connections on one
+processor of the busy PC failed in two of two starts. In one the load after the full one
+was refused, in the other 500 connections were, and 23 of 3,042 requests were lost.
+
+- **What refuses, by the source of MsQuic 2.6.0:** a worker whose work has waited for over
+  250 ms on average (`MaxWorkerQueueDelayUs`) takes no new connection.
+  `QuicRegistrationAcceptConnection` says `CONNECTION_REFUSED`, and `binding.c` drops a
+  first datagram without a word, which our tool tells as "no answer in 5 seconds". The
+  average begins anew when the worker has nothing to do. .NET's listener says the same
+  word when `Backlog` is full, but that is 4,096 here, more than all connections of the
+  row. Not counted inside MsQuic.
+- **No setting for it:** Kestrel's `QuicTransportOptions` has none, and MsQuic's own is
+  documented for Windows' registry and for programs that call it themselves.
+- **The others:** quinn lets 65,536 new connections wait, and vtr's endpoint refuses for
+  want of a place or memory, neither by a time.
+- **What was ours:** the tool opened 64 at a time, but tried each once. The load began
+  without those that were refused, and they knocked again on a server busy with the load.
+  Now it begins when all are open (the load tool's README, "The load begins when all
+  connections are open"), the same for every server. Without a refusal that costs no time.
+  A start in which the server still did not take all is a failed one, and the page says how
+  many it took.
+- **After it** two of two starts were whole, on the same busy PC. In one of them the server
+  refused 352 times first, and no request was lost.
+- [ ] The row again with each server on a quiet computer, and with more processors.
 
 ## 10,000 connections by h2 on Hyper-V
 
@@ -793,8 +857,9 @@ nothing of the servers. Each ran to the end; the programs wrote no byte of their
 | ASP.NET Core, Linux | 2,494 | 2.26 s | 70.9 to 134 MB | 642 to 650 | 22,563 | 6.85 MB |
 | ASP.NET Core, `--windows` | 2,218 | 1.86 s | 53.8 to 107 MB | 1,073 to 1,077 | 20,052 | 6.06 MB |
 
-- **Its commands,** at a commit whose programs are built, from a quiet computer (the run
-  waits two minutes for a load under 2, then refuses):
+- **Its commands on the PC,** at a commit whose programs are built, on a quiet computer
+  (the run waits two minutes for a load under 2, then refuses). The Linux computer's is in
+  [its page](../briefs/linux-baseline.md#the-long-run):
 
   ```sh
   taskset -c 0,2,4,6,8,10,12,14 python3 -u benchmarks/suite/suite_long.py \
@@ -803,8 +868,10 @@ nothing of the servers. Each ran to the end; the programs wrote no byte of their
       build/res/long-windows --division 1/2/4 --windows --databases vtr-databases
   ```
 
-  With `--servers vtr` one server alone, and with `--settings FILE` what `connections.py`
-  has found for it. About 24 minutes for each server, twice that for one with a doubt.
+  With `--servers vtr` one server alone. `--settings FILE` takes what `connections.py`
+  found for the same division; without it each server has 20 connections to PostgreSQL,
+  and the page says so. About 24 minutes for each server, twice that for one with a doubt.
+  What the servers printed is in the folder, in `said-NAME.txt`.
 - **The disk:** an order leaves 274 bytes in the tables; PostgreSQL's log keeps up to
   about 4 GB, and the customers' cold sessions take 0.6 GB. A run refuses to start with
   less than 9.6 GB free on one server processor. All of it is on the databases' disk, and
@@ -862,6 +929,9 @@ to 512, before it says that a server waited for something else (`more_connection
   there. In one pair of runs with 128 connections, not repeated in turns, vtr was at 97 %
   at the normal one and at 50 % at the low one, with a stop of 2 s in the second. Several
   servers beside each other stay low, and the page says so.
+- The first look at a number of connections is measured a second after its load began,
+  also with `--warm-up 0`, which `suite_check.py` uses for programs. From the start on it
+  told too little, and 512 were taken where 128 do.
 - Not run yet on Windows or Hyper-V with the real servers.
 
 Not built: that the load tool says on Windows when a server had work and no processor.
@@ -1014,6 +1084,68 @@ cause.
 
 tcpdump missed packets with its own settings, once a trip of `/updates` among them. The
 count now fails when either side says that it has more than the capture shows.
+
+## The tool stood still
+
+On Windows, for 15 to 18 ms at the start or end of the measured time: there it asked for a
+list of all processes and one of all threads, on the processor that makes the load. What
+falls due in 16 ms is 1.6 % of a run of 1 s, so its P99 is among it. Ten runs of 1 s each
+on 2026-12-30, vtr's `GET /me` at 12,000 a second on one processor, with other work on the
+computer:
+
+| The tool | Runs with a request over 5 ms late | The latest | P99 |
+|---|---|---|---|
+| as it was, on one processor | 10 of 10 | 15.5 to 16.5 ms | 8.29 to 10.09 ms |
+| as it was, on two | 2 of 10 | 0.7 to 10.6 ms | 0.77 to 6.65 ms |
+| that looks for processes before a run and after it | 0 of 10 | 1.4 to 1.8 ms | 1.06 to 2.92 ms |
+
+So a P99 of a short run on Windows from before that day is the tool's. A run of 10 s had
+it once as well: its P99 was 1.07 to 2.18 ms before. On Linux, where a look reads `/proc`,
+the same runs had 13 to 24 requests over 1 ms late and none over 5 ms (the latest 2.9 ms),
+too few to reach P99.
+
+A run without `--result` stood still for 21 to 34 ms more, once at its first look: the
+program measured the pace of the processor's clock there, by a sleep of 20 ms. It does so
+at its start now. With `--result`, as the suite asks it, that was before the runs.
+
+The threads are still found at each look, from the server's processes alone
+(`NtGetNextThread`), which takes 0.3 ms of a processor for 103 of them. A process of the
+server that began or ended in the run is found after it, and then the run has no share of
+the CPU, and says why. So has one in which Windows did not tell this program all of the
+server's work.
+
+**What the tool says of itself.** A coroutine in each thread that makes the load wants to
+be woken every millisecond. What it was late counts from 2 ms on, also when all
+connections were busy, which `tool_late` does not see. In 18 ordinary runs of 1 s on a
+busy PC, without a rate and at 1,000 and 12,000 a second, this was 0 to 0.75 % of the
+time. From 1 % on, and when the longest is over half of the P99, the report says so, and
+the suite's pages have the doubt "the tool stood still".
+
+**A time that is mostly the tool's own.** The doubt "the tool was late" (over a tenth of a
+time) stood on 92 of 97 runs and told nobody anything: in 90 runs of the repaired tool on
+that PC the median of its own P99 was 1.0 ms and that of the whole P99 1.7 ms, and in 49
+of them its own was over half. Now each P50, P90 and P99 of which that is so has a `<`
+before it, and no page tells two servers apart by it.
+
+- [ ] A run of the tool against a server that does nothing, at the beginning of each
+      measurement, as its floor beside the numbers.
+- [ ] Fewer of the tool's own microseconds.
+
+**Not all long answers are the tool's.** With the repaired tool 2 of 10 runs, and then 3
+of 20, had a P99 over 5 ms, mostly without a late request. It was not the last change of
+the tool: by turns with the version before it, on a PC at a load of 7 to 11, 2 of 20 runs
+had one with the new version and 5 of 20 with the old. Whether the server, the databases
+in WSL or another program makes them is not known; a quiet PC would tell first whether
+they come at all.
+
+**`databases_test` failed once,** in `check.py done` on 2026-12-30, in the case of a port
+that a machine needs: right after the test had closed its port 44795, `refuse_taken()`
+found it taken, and `ss` named no program that listens there. After it the case passed 60
+of 60 alone, 13 of 13 in the whole test, and 184 of 184 beside five tests of the load
+tool. The cause was seen later that day: the test took a port that was free at 127.0.0.2
+and then needed it at 127.0.0.1 too, where the suite's own check had left 21,543
+connections in TIME_WAIT. 10 of 24 runs failed so, and in the four that were looked at `ss`
+showed one at that port. The test takes its port from below that range now: 0 of 24.
 
 ## A statement's first use
 

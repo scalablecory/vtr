@@ -20,7 +20,8 @@ namespace load {
 
 // "812,345".
 [[nodiscard]] std::string with_commas(std::uint64_t value);
-// A time with three digits that count, "7.42 ms"; "> 2.10 s" when the true one may be longer.
+// A time with three digits that count, "7.42 ms"; "> 2.10 s" when the true one may be longer,
+// and "< 7.42 ms" when it may be shorter.
 [[nodiscard]] std::string time_text(histogram::reading read);
 
 // The run's line while others are still to come: "run 1 of 3: ...".

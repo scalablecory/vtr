@@ -165,12 +165,33 @@ public:
 private:
   static constexpr std::size_t connecting_at_once = 64; // more could overrun a server's queue
   static constexpr duration tick = vtr::time::milliseconds(1);
+  // The run begins without the connections that the server refuses when each was tried and none
+  // more opened for the first time, or when they were tried again for the second.
+  static constexpr duration none_opens_for = vtr::time::seconds(3);
+  static constexpr duration opens_at_most = vtr::time::seconds(30);
+
+  // Before the load, which is one on open connections: a server that refuses some while many come
+  // at once takes them a moment later, and one that is busy with the load does not.
+  [[nodiscard]] bool is_opening() noexcept {
+    if (tried_ != links_.size())
+      return true;
+    const instant now = loop_->now();
+    all_tried_ = std::min(all_tried_, now);
+    return open_ != links_.size() && now < last_opened_ + none_opens_for &&
+           now < all_tried_ + opens_at_most;
+  }
+  // For a link: it has its first connection.
+  void opened() noexcept {
+    ++open_;
+    last_opened_ = loop_->now();
+  }
 
   template <class Line>
   vtr::task<void> drive(vtr::exec::open_scope& scope, Line& line) {
     for (link& each : links_)
       scope.start(each.live(scope));
-    while (tried_ != links_.size())
+    last_opened_ = loop_->now();
+    while (is_opening())
       (void)co_await loop_->sleep_for(tick);
     if (what_.due != nullptr)
       for (link& each : links_)
@@ -181,6 +202,7 @@ private:
     if (what_.due != nullptr)
       what_.due->begin(start, end_);
     (void)co_await loop_->sleep_until(start);
+    seen_.not_open = links_.size() - open_;
     if (what_.due != nullptr) {
       scope.start(pace(scope.token()));
     } else {
@@ -190,6 +212,7 @@ private:
     }
     (void)co_await loop_->sleep_until(from_);
     counting_ = true; // from now on every request that ends counts
+    scope.start(note_stands(scope.token()));
     seen_.asked += under_way_;
     const thread_use before = until_now();
     if (what_.enough != nullptr)
@@ -213,6 +236,16 @@ private:
     while (what_.looked != nullptr && !what_.looked->load() && loop_->now() < end_ + what_.patience)
       (void)co_await loop_->sleep_for(tick);
     scope.cancel();
+  }
+  // Wants to be woken every `tick`, and notes how much later than that it was: as late were all
+  // answers that came meanwhile, and all requests that were to go out.
+  vtr::task<void> note_stands(vtr::io::cancel_token stop) {
+    for (instant next = loop_->now();; next = loop_->now() + tick) {
+      const auto slept = co_await loop_->sleep_until(next, stop);
+      if (!slept)
+        co_return;
+      seen_.stands.add(loop_->now() - next);
+    }
   }
   [[nodiscard]] thread_use until_now() const {
     return what_.thread_until_now != nullptr ? what_.thread_until_now() : thread_use{};
@@ -407,6 +440,8 @@ private:
   vtr::sync::semaphore door_;
   std::deque<link> links_;
   std::size_t tried_ = 0; // the links whose first connection was made, or failed
+  std::size_t open_ = 0;  // those that have had one
+  instant last_opened_{}, all_tried_ = instant::max(); // for is_opening()
   instant from_ = instant::max(), end_ = instant::max(), stopped_{};
   instant answered_{}; // when the last answer came
   // With a rate: the connections with so many requests under way, for each number. In each list

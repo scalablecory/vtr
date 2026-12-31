@@ -45,10 +45,12 @@ public:
   // What is longer is counted as "at least this".
   static constexpr vtr::time::duration longest = vtr::time::seconds(100);
 
-  // A time read off it, and whether the true one may be longer.
+  // A time read off it, and whether the true one may be longer; or shorter, which a histogram does
+  // not know by itself (tally.hpp's of_the_server).
   struct reading {
     vtr::time::duration time{};
     bool at_least = false;
+    bool at_most = false;
   };
 
   // A request that took this long. A negative time counts as none.

@@ -595,6 +595,76 @@ class SuiteTest(InAFolder):
         self.assertTrue(page.startswith('Tokio answers'))
         self.assertIn('FAILED, 7 requests went wrong', self.said)
         self.assertTrue(os.path.exists(os.path.join(self.folder, 'failed/tokio-02.json')))
+        # Who reads the page alone hears of it, and of no other server's.
+        self.assertIn('of the last try: Tokio 2: 7 requests went wrong.\n', page)
+        self.assertNotIn('last try', self.run_it(MadeUp(self.folder + '-well'))[0])
+
+    LATE = ('it answered nothing by HTTP/3 in %d s; its last answers came 2.0 s after the end')
+
+    @staticmethod
+    def all_late(its):
+        """A load whose answers all came after its end, as the load tool tells it."""
+        load = its['loads'][0]
+        load['asked'].update(protocol='HTTP/3', tls=True)
+        load['runs'][0].update(right=2000, done_in_time=0, rest_seconds=2.02)
+        load['runs'][0]['latency']['counts'] = [2000]
+
+    def test_a_trial_in_which_nothing_was_answered_in_time_goes_on_without_that_server(self):
+        def late(name, turn, row, its):
+            if (name, row) == ('aspnet', 'h3'):
+                self.all_late(its)
+        more = {'starts': 1, 'ways': ('http1', 'h3'), 'row': suite_rows.ROWS['connections']}
+        page, whole = self.run_it(MadeUpTrial(self.folder, does=late, **more))
+        self.assertFalse(whole)
+        self.assertIn('ASP.NET Core, start 1 of 1: FAILED, ' + self.LATE % 3, self.said)
+        self.assertIn('in 1 of 1 starts ' + self.LATE % 3, page)
+        self.assertRegex(page, r'\n  HTTP/3 +2\d,\d+ +3\d,\d+ +not measured ')
+        again = MadeUpTrial(self.folder, **more)
+        page, whole = self.run_it(again)
+        self.assertTrue(whole)
+        self.assertEqual(again.made, ['aspnet'])
+        self.assertIn('of the last try: ASP.NET Core 1: ' + self.LATE % 3 + '.\n', page)
+
+    def test_a_start_without_an_answer_in_time_that_was_kept_as_a_good_one_is_made_again(self):
+        # As an earlier commit left it: the start's note says nothing.
+        for kind, starts, made_again in ((MadeUpTrial, 1, ['tokio']),
+                                         (MadeUp, 2, ['aspnet', 'tokio', 'vtr'])):
+            folder = os.path.join(self.folder, kind.__name__)
+            self.run_it(kind(folder, starts=starts, ways=('h3',)))
+            file = os.path.join(folder, 'tokio-%02d-h3.json' % starts)
+            its = suite.read_json(file)
+            self.all_late(its)
+            suite.keep_json(file, its)
+            self.assertEqual(suite.read_json(file[:-8] + '.json')['failed'], '')
+            again = kind(folder, starts=starts, ways=('h3',))
+            again.check_folder()
+            self.assertFalse(again.whole())
+            page, whole = self.run_it(again)
+            self.assertTrue(whole)
+            self.assertEqual(again.made, made_again)
+            self.assertIn('of the last try: Tokio %d: it answered nothing by HTTP/3 in ' % starts,
+                          page)
+            self.assertEqual(self.run_it(last := kind(folder, starts=starts, ways=('h3',))),
+                             (page, True))
+            self.assertEqual(last.made, [])
+
+    def test_a_piece_of_a_warm_up_may_have_no_answer_by_one_way(self):
+        its = compare_test.result(10)
+        self.all_late(its)
+        self.assertEqual(suite.ended_or_wrong(its['loads'][0]), '')
+        self.assertIn('answered nothing', suite.load_failed(its))
+
+    def test_a_load_on_fewer_connections_than_the_row_has_is_a_failed_start_and_says_so(self):
+        its = compare_test.result(10)
+        its['loads'][0]['asked'].update(protocol='HTTP/3', tls=True, connections=2000)
+        first, *_ = its['loads'][0]['runs']
+        first.update(went_wrong=23, not_open=0)
+        self.assertEqual(suite.load_failed(its), '23 requests went wrong')
+        first['not_open'] = 136
+        self.assertEqual(suite.load_failed(its),
+                         'before the load it took 1,864 of 2,000 connections by HTTP/3')
+        first['went_wrong'] = 0
+        self.assertIn('1,864 of 2,000', suite.load_failed(its))
 
     def test_a_server_that_fails_again_has_the_reason_and_the_others_their_verdict(self):
         def ends(name, turn, _, its):
@@ -682,6 +752,18 @@ class SuiteTest(InAFolder):
         self.assertNotIn('too few requests in a run', page)  # compare.py's reason: wide, and twice
         self.assertIn('"too few": a run had fewer requests than such a time takes: ', page)
         self.assertIn('P99 takes 1,000', page)
+
+    def test_a_time_that_is_the_load_tools_own_is_an_upper_limit_that_the_page_explains(self):
+        def slow(name, _turn, row, its):  # tokio's P99 is twice as long, and mostly the tool's
+            run = its['loads'][0]['runs'][0]
+            if row.startswith('share25') and name == 'tokio':
+                run['latency']['up_to_ns'] = [2 * run['latency']['up_to_ns'][0]]
+                run['latency']['most_ns'] *= 2
+                run['tool_late'] = compare_test.times(run['latency']['most_ns'] * 6 // 10, 1)
+        page, _ = self.run_it(MadeUp(self.folder, starts=1, does=slow))
+        self.assertRegex(page, r'  Tokio, 25 % [^<\n]*< \S+ \S+ +< \S+ \S+ +< ')
+        self.assertRegex(page, r'  vtr, 25 % [^<\n]*\n')
+        self.assertEqual(page.count(suite_page.compare.LIMIT), 1)
 
     def test_a_number_that_stands_apart_has_its_mark_beside_it_and_no_verdict(self):
         def of(name):
@@ -996,6 +1078,45 @@ class RowsTest(InAFolder):
                 pass
         self.assertEqual(seen, [('h3', False), ('http1', True)])
 
+    def test_what_a_server_said_is_there_when_its_start_has_ended(self):
+        logs = {'server.log': 'no connection for an order\n', 'memcached.log': 'full\n',
+                'postgres.log': '14:05 LOG:  a checkpoint\n14:06 FATAL:  too many clients\n'}
+        stopped = []
+
+        class Made(suite.Measured):
+            def __init__(self, *_):  # noqa: super().__init__ is left out
+                self.data = types.SimpleNamespace(sockets=folder, logs=lambda: [
+                    os.path.join(folder, name) for name in ('postgres.log', 'memcached.log')])
+
+            def start(self):
+                for name, text in logs.items():
+                    with open(os.path.join(folder, name), 'w', encoding='utf-8') as f:
+                        f.write(text)
+
+            def stop(self):
+                stopped.append(os.listdir(folder))
+                for name in stopped[-1]:
+                    os.remove(os.path.join(folder, name))
+        folder = os.path.join(self.folder, 'sockets')
+        os.makedirs(folder)
+        self.addCleanup(setattr, suite, 'Measured', suite.Measured)
+        self.addCleanup(os.sched_setaffinity, 0, os.sched_getaffinity(0))
+        suite.Measured = Made
+        made = MadeUp(self.folder)
+        made.division.server = made.division.tool = sorted(os.sched_getaffinity(0))[:1]
+        for _ in range(2):
+            with self.assertRaises(suite.Cannot), suite.Suite.running(made, 'tokio'):
+                raise suite.Cannot('1 requests went wrong')
+        with open(made.path('said-tokio.txt'), encoding='utf-8') as f:
+            lines = f.read().splitlines()
+        self.assertEqual([line for line in lines if not line.startswith('== ')], 2 * [
+            'no connection for an order', '14:06 FATAL:  too many clients', 'full', ''])
+        self.assertEqual(len(stopped), 2)
+        logs.clear()  # one that says nothing leaves nothing
+        with suite.Suite.running(made, 'aspnet'):
+            pass
+        self.assertFalse(os.path.exists(made.path('said-aspnet.txt')))
+
     def test_each_of_vtrs_programs_is_looked_for_in_the_tree_that_it_is_built_in(self):
         for row in ('me', 'db'):
             its = suite.programs_of.of_row('vtr', suite_rows.ROWS[row].scenario)
@@ -1111,7 +1232,8 @@ class RowsTest(InAFolder):
             its['loads'][0]['runs'][0]['server_share'] = 0.01  # nobody looked for the rates
             if name == 'vtr' and row == 'h2' and not works:
                 its['loads'][0].update(doubts=['the database does not have the work'], failed=True)
-        for works, name, seconds in ((True, 'me', 1), (False, 'me', 1), (True, 'many', 12)):
+        for works, name, seconds in ((True, 'me', 1), (False, 'me', 1), (True, 'connections', 3),
+                                     (True, 'many', 12)):
             made = MadeUpTrial(tempfile.mkdtemp(dir=self.temporary.name), starts=1, does=busy,
                                ways=('http1', 'h2'), row=suite_rows.ROWS[name])
             page, whole = self.run_it(made)
@@ -1122,6 +1244,7 @@ class RowsTest(InAFolder):
             self.assertEqual(len(made.pieces), 6)
             self.assertEqual({options[3] for *_, options in made.pieces}, {'2'})
             self.assertTrue(page.startswith('A TRIAL (--try), '), page[:99])
+            self.assertIn('its loads were short', page)
             self.assertNotIn('SAY NOTHING', page)
             self.assertIn('Times at the placeholders for 25, 50 and 75 %', page)
             self.assertNotIn('Times while each server uses 25', page)

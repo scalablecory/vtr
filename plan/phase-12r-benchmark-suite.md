@@ -154,6 +154,8 @@ for each core. For the owner: point it at any server and read the table.
     - [x] The load tool no longer calls a server silent when it stood still itself.
       - [ ] That this was the one start by HTTP/3 without an answer is
             [suspected](adhoc/phase-12r-details.md#a-start-by-http3-that-nobody-answered).
+    - [x] No look [stops it](adhoc/phase-12r-details.md#the-tool-stood-still) now.
+      - [ ] Unexplained: a P99 over 5 ms in 5 of 30 runs; one failed `databases_test`.
     - [x] The servers call the databases at WSL's own address, since [WSL's relay stands
           still](adhoc/phase-12r-details.md#wsls-relay-stands-still).
     - [ ] The whole table takes more than its limit of ten minutes, on Linux too
@@ -322,7 +324,7 @@ for each core. For the owner: point it at any server and read the table.
         12, run with `nice`, 2026-12-30, load 6 to 37). `load_no_share_test`, which failed
         6 of 12, passed 12 of 12 at a load of 10 to 28.
 - [x] It says when it is the limit itself (0285 item 6): threads busy for over 70 % of the
-      time, a delay of its own over a tenth of the times that it tells, or a wait for a
+      time, a delay of its own over half of a P50, P90 or P99 (`<`), or a wait for a
       processor that another program had.
   - [ ] That the server stood in line for a processor is told by the part of the time that
         it wanted one. For a server that computes a few microseconds for a request of

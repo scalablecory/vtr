@@ -162,6 +162,26 @@ TEST_CASE("load: a server that is slower at the end is told by what became slowe
   CHECK_EQ(even.flaws().size(), 1u);
 }
 
+TEST_CASE("load: times that are mostly the tool's own name no server that became slower") {
+  long_run one(1200);
+  for (std::size_t i = 45; i < pieces; ++i)
+    one.answers(i, 1000, 3_ms);
+  for (const auto& piece : one.seen.pieces)
+    one.seen.latency.add(piece.latency);
+  CHECK(has(one.text(), "P50 from 2.00 ms to 3.00 ms and P99 from 2.00 ms to 3.00 ms"));
+  REQUIRE(one.flaws().size() == 1);
+  for (int i = 0; i < 100; ++i)
+    one.seen.lateness.add(1'600_us);
+  CHECK(one.flaws().empty());
+  CHECK(has(one.text(), "\n    to 120 s         50  < 2.00 ms  < 2.00 ms"));
+  CHECK(has(one.text(), "a second, P99 < 2.00 ms."));
+  // One piece alone can have such times, and then the report has the sentence as well.
+  one.seen.latency = {};
+  one.seen.latency.add(10_ms);
+  one.seen.right = one.seen.asked = 1;
+  CHECK(has(load::report(one.what, 1, true, {&one.seen, 1}, {}), "\n\"<\" before a time: "));
+}
+
 TEST_CASE("load: answers that became slower on a busy computer are no word against the server") {
   long_run one(1200);
   for (std::size_t i = 45; i < pieces; ++i)

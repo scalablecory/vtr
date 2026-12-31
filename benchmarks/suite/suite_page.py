@@ -37,7 +37,7 @@ APART = {('vtr', 'cached-queries'): (
     'for this server and this test')}
 # Which lines of compare.py's are judged: chosen here, before there are numbers.
 AT_FULL_LOAD = ('requests a second', "server's memory")
-TRIAL = ('A TRIAL (--try), to see whether everything works: its loads lasted a second, so its '
+TRIAL = ('A TRIAL (--try), to see whether everything works: its loads were short, so its '
          'numbers mean nothing.',
          'The rates for 25, 50 and 75 % are placeholders, the same for all servers, but for one '
          'way of each server where it was tried whether they can be looked for.')
@@ -77,6 +77,7 @@ class Kept:
         self.tree = {}  # of built.checked_out(), when the first start was made
         self.tuned = False  # whether a file had the servers' settings (suite.py --settings)
         self.trial = False  # whether it was only to see that it works (suite.py --try)
+        self.repeated = []  # each start that failed and was made again, with the reason
         self.said = []  # lines for the end of the page
 
     def why_not(self, name, row):
@@ -231,7 +232,7 @@ class Pair:
 def pairs_of(kept, row):
     """Each two servers that have the row, the slower one first."""
     there = [name for name in kept.servers if not kept.why_not(name, row)]
-    there.sort(key=lambda name: compare.mean(side(kept, name, row).rates() or [0]))
+    there.sort(key=lambda name: compare.mean(side(kept, name, row).rates()))
     return [Pair(kept, one, other) for one, other in itertools.combinations(there, 2)]
 
 
@@ -353,8 +354,9 @@ def orders(kept):
 
 
 def median_time(kept, name, row, per_mille):
-    times, longer, why = side(kept, name, row).times(per_mille)
-    return TOO_FEW if why else ('> ' if longer else '') + compare.time_text(compare.mean(times))
+    its = side(kept, name, row)
+    _, _, why = its.times(per_mille)
+    return TOO_FEW if why else its.time_text(per_mille)
 
 
 def rate_row(kept, name, row, notes, what):
@@ -390,6 +392,8 @@ def at_rates(kept, way, notes):
         yield ('"%s": a run had fewer requests than such a time takes: %s.' % (
             TOO_FEW, ', '.join('P%d takes %s' % (place / 10, '{:,}'.format(compare.LEAST[place]))
                                for place in (500, 900, 990))))
+    if any(' < ' in line for line in tables):
+        yield compare.LIMIT
     yield ''
     yield from tables
 
@@ -617,6 +621,9 @@ def page(kept):
     if busy:
         out += ['', 'The computer was busy with other programs just before these starts: %s.' % (
             '; '.join(busy))]
+    if kept.repeated:
+        out += ['', 'These starts failed, and their turns were made again with every server. The '
+                'numbers above are of the last try: %s.' % '; '.join(kept.repeated)]
     out += ['', kept.division, *warm_ups(kept), *orders(kept), *programs(kept), *kept.said]
     return out
 
