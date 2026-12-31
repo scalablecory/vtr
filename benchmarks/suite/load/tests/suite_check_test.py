@@ -256,6 +256,25 @@ class Test(unittest.TestCase):
         at = lines.index('1) Tokio: ' + why)
         self.assertTrue(lines[at - 2].endswith(' | 1 of 3 1)'), lines[at - 2])
         self.assertTrue(lines[at - 3].endswith(' |        h2'), lines[at - 3])  # as wide as that
+        # Of the way to a machine the page says whose limit that is, and of no other.
+        of_the_way = "The way to the machine was full: that is a limit of Hyper-V's network"
+        self.assertNotIn(of_the_way, '\n'.join(lines))
+        lines, good = suite_check.table_of(
+            {'tokio': {'shares h2': '2 of 3: not reached: 75 %, the way to the machine was full '
+                                    "(Windows' processor 5 spent 98 % on the network)"}},
+            ['tokio'], ['shares'], ['h2'])
+        self.assertTrue(good)
+        self.assertIn(', 1 in part, 0 open, 0 faults', lines[0])
+        self.assertIn('\n\n' + of_the_way, '\n'.join(lines))
+        of_nobody = 'Nobody was full: the machine did not use its other cores, and nobody knows yet'
+        self.assertNotIn(of_nobody, '\n'.join(lines))
+        lines, good = suite_check.table_of(
+            {'tokio': {'shares h2': '1 of 3: not reached: 50 and 75 %, nobody was full: at most '
+                                    '42.9 % of 4 processors'}}, ['tokio'], ['shares'], ['h2'])
+        self.assertTrue(good)
+        self.assertIn(', 1 in part, 0 open, 0 faults', lines[0])
+        self.assertIn('\n\n' + of_nobody, '\n'.join(lines))
+        self.assertNotIn(of_the_way, '\n'.join(lines))
         # Nor when another share is looked for once more.
         def at_first(file):
             full(file)
@@ -749,7 +768,7 @@ class Test(unittest.TestCase):
         self.assertEqual([line.split('|')[0].strip() for line in lines if '25,50,75' in line],
                          ['cached-queries of 35 rows at 25,50,75 %',
                           'cached-queries of 35 rows at 25,50,75 %, 4 processors'])
-        self.assertIn('`cached-queries`, not of `me`', suite_check.COUNTED[1])
+        self.assertIn('`cached-queries`, not of `me`', suite_check.COUNTED[2])
         # Beside the others once one of these was tried, and in their own table too.
         suite.keep_json(suite_check.cells_file(self.folder, 'tokio', True), {'me h2': ''})
         self.assertEqual(titles(), 'vtr Tokio ASP.NET Core vtr on Hyper-V'.split())
@@ -880,6 +899,22 @@ class Test(unittest.TestCase):
             part.run(['me'], ['h2'])
             self.assertEqual(seen, [settles])
 
+    def test_the_search_of_a_machine_has_time_for_its_longer_looks(self):
+        self.addCleanup(suite.SERVERS.pop, suite.take_machine(['a', 'command']))
+        for name, machine in (('machine', True), ('tokio', False)):
+            part, seen = MadeUp(self.folder, name), []
+            part.made.strayed = lambda shop: False
+            call = part.call_load
+
+            def noted(shop, way, said, options, patience, call=call, seen=seen):
+                seen.append((options[options.index('--seconds') + 1], patience))
+                call(shop, way, said, options, patience)
+            part.made.call_load = noted
+            part.run(['shares'], ['h2c'])
+            row = suite_check.row_of(name, 'shares')
+            self.assertIn(('1', row.patience('h2c', machine=machine)), seen)
+            self.assertNotEqual(row.patience('h2c', machine=True), row.patience('h2c'))
+
     def test_the_search_of_the_shares_has_the_time_for_all_its_looks_and_is_not_hung_twice(self):
         # Of the search: 2 at full load, and for each of 3 shares 14, 2 of four seconds and 1.
         looks, seconds = 2 + 3 * (14 + 2 + 1), 2 + 3 * (14 + 2 * 4 + 1)
@@ -892,6 +927,10 @@ class Test(unittest.TestCase):
         self.assertEqual(shares.patience('http1'), seconds + looks * 2)
         self.assertEqual(shares.patience('h3'), seconds + looks * 6)
         self.assertEqual(suite_check.ROWS['me'].patience('h3'), 90)
+        # A machine is looked at for four seconds, after one, with 32, 128 and 512, and each time
+        # the search begins anew.
+        looks, seconds = looks + 3 * (1 + 14 + 2), seconds + 3 * (1 + 4 + 14 + 2 * 4)
+        self.assertEqual(shares.patience('http1', machine=True), seconds + looks * 2)
 
         def hang(file):
             raise subprocess.TimeoutExpired('load', 1)

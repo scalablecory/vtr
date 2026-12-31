@@ -66,6 +66,8 @@ thread_use thread_until_now() {
 
 void wake_on_time() noexcept { (void)::prctl(PR_SET_TIMERSLACK, 1UL, 0UL, 0UL, 0UL); }
 
+std::vector<vtr::time::duration> time_for_devices() { return {}; }
+
 void hold_more(std::intptr_t socket) noexcept {
   constexpr int bytes = 4 << 20;
   (void)::setsockopt(static_cast<int>(socket), SOL_SOCKET, SO_RCVBUF, &bytes, sizeof bytes);

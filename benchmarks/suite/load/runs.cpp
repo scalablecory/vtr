@@ -241,6 +241,7 @@ outcome one_look(const load::options& look, const bench& on, std::uint64_t seed,
   outcome out = one_run(look, on, seed, settles);
   for (int more = 2; out.said_late && more != 0; --more)
     out = one_run(look, on, seed, settles);
+  out.seconds = look.seconds;
   return out;
 }
 
@@ -346,6 +347,8 @@ std::optional<load::share_result> measure_runs(const load::options& what, const 
       if (!believable(what, one))
         use.unknown = load::too_little_text();
     }
+    if (one.way)
+      use.ways.push_back(*one.way);
     if (!one.no_share.empty())
       use.unknown = one.no_share;
     if (use.unknown.empty()) // a thread may have come with the load
@@ -414,8 +417,12 @@ std::optional<load::share_result> measure_runs(const load::options& what, const 
     out.missing = "how much it computed is not known";
   out.share = use.shares.empty() ? 0 : load::median(use.shares);
   out.busiest = use.shares.empty() ? 0 : load::median(use.busiest);
-  out.runs = std::move(runs);
   out.failed = !use.not_kept.empty();
+  if (!what.server_cpu.empty() && !out.failed && out.missing.empty()) {
+    out.missing = load::missed_by_the_way(made, on.threads, runs, use);
+    out.by_way = !out.missing.empty();
+  }
+  out.runs = std::move(runs);
   return out;
 }
 

@@ -2,6 +2,7 @@
 // are made while another thread makes the load, maybe on the same processor: a list of all threads
 // of the computer stopped that one for 16 ms.
 #include "../server_process.hpp"
+#include "../system.hpp"
 #include "../windows_calls.hpp"
 
 #define WIN32_LEAN_AND_MEAN
@@ -196,6 +197,27 @@ TEST_CASE("load: of a server with a process that is hidden from this program not
     CHECK(!its->until_now().has_value());
     ::TerminateProcess(child.get(), 0);
   }
+}
+
+TEST_CASE("load: Windows says of each processor how long it has worked for devices") {
+  const auto before = load::time_for_devices();
+  const auto from = std::chrono::steady_clock::now();
+  CHECK_EQ(before.size(), std::size_t{::GetActiveProcessorCount(0)});
+  std::this_thread::sleep_for(std::chrono::milliseconds(500));
+  const auto after = load::time_for_devices();
+  const auto most = std::chrono::steady_clock::now() - from + std::chrono::milliseconds(50);
+  REQUIRE(after.size() == before.size());
+  std::int64_t all = 0;
+  for (std::size_t i = 0; i < after.size(); ++i) {
+    const std::int64_t ns = after[i].ns - before[i].ns;
+    CHECK(ns >= 0);
+    CHECK(ns <= std::chrono::nanoseconds(most).count());
+    all += after[i].ns;
+  }
+  CHECK(all > 0); // the clock alone interrupts them
+  // As Win32_PerfRawData_PerfOS_Processor has it: PercentDPCTime + PercentInterruptTime.
+  std::printf("processor 0 has worked for devices for %lld steps of 100 ns\n",
+              static_cast<long long>(after[0].ns / 100));
 }
 
 TEST_CASE("load: a look at a server with 100 threads computes for less than a millisecond") {

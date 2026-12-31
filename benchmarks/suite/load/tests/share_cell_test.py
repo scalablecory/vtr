@@ -85,6 +85,15 @@ class Test(unittest.TestCase):
         self.assertEqual((share_cell.text_of(loads), share_cell.word_of(why)), (why, '1 of 3'))
         self.assertTrue(share_cell.text_of([load(25, 25, 1), load(50, 50, 1),
                                             none(75, FULL)]).startswith('2 of 3: '))
+        # A machine whose way was full is told so too.
+        way = ("the way to the machine was full (Windows' processor 5 spent 98 % on the network) "
+               'at 94,055 requests a second, the machine at 78.2 % of 1 processor')
+        self.assertEqual(share_cell.text_of([load(25, 25, 1), load(50, 50, 1), none(
+            75, 'not reached: ' + way)]), '2 of 3: not reached: 75 %, ' + way)
+        nobody = 'nobody was full: at most 42.9 % of 4 processors'
+        self.assertEqual(share_cell.text_of([load(25, 25, 1), *(
+            none(share, 'not reached: ' + nobody) for share in (50, 75))]),
+                         '1 of 3: not reached: 50 and 75 %, ' + nobody)
         # For any other reason it is none of these words, and what is open is told before.
         self.assertEqual(share_cell.limits_text([none(75, 'the tool was busy')]), '')
         self.assertTrue(share_cell.text_of([load(25, 25, 20, 9), *loads[1:]]).startswith('open: '))

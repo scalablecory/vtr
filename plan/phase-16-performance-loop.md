@@ -35,14 +35,15 @@ costs that no trace asks for stay in 12k, 12j and 17.
         the requests with them, at 31,347 requests a second; of 40,000 the P99 is over 25
         s at 21,007. The one UDP socket drops the datagrams (the item on it below).
   - [x] The Linux web host's UDP socket holds 4 MiB while the server is busy, and the host says so where... (done: plan/done/phase-16-performance-loop.md)
-  - [ ] What a longer stall costs: stopped for 0.5 s, a server of 3,000 connections lost
-        no datagram; stopped for 2 s some 2,400, and clients waited 2 s and more
+  - [ ] What a longer stall costs: after 2 s some 2,400 datagrams were lost
         ([detail](adhoc/phase-16-details.md#what-a-longer-stall-costs)).
   - [x] The shop's image on one core answers 19,000 requests a second with 10,000
         connections by h2 on Hyper-V, 2,430 before: its RAM below 4 GiB was uncached
         ([numbers](adhoc/phase-16-details.md#the-shops-image-with-10000-connections-by-http2)).
   - [ ] Once in six runs on Hyper-V the image stood still for 0.2 s
         ([detail](adhoc/phase-16-details.md#one-standstill-of-02-s)).
+  - [ ] To look at: one packet an answer, on Hyper-V
+        ([detail](adhoc/phase-16-details.md#one-packet-for-each-answer)).
   - [ ] A receive window that grows with its reader; TCP timers due at once in turns
         ([detail](adhoc/phase-16-details.md#a-receive-window-that-grows)).
   - [ ] RFC 6675's duplicate ACK slows a lossy line

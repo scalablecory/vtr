@@ -70,10 +70,11 @@ CONNECTIONS = 32
 # them: it was 36 to 67 % full.
 TO_FILL_A_MACHINE = 128
 MOST_THREADS = 3  # of the load tool, one on each of its processors
-COUNTED = (  # the difference is measured in servers/vtr/README.md
-    'A machine counts itself how busy its processors are, up to 14 points off from what its host',
-    'counts, and its shares are of `cached-queries`, not of `me`: it answers these alone, without',
-    'a database. So its shares are not to be compared with those of a program on Linux or Windows.')
+COUNTED = (  # the differences are measured in servers/vtr/README.md
+    'A machine counts itself how busy its processors are. Hyper-V counted 2 to 8 points more at',
+    'set rates, and Linux under KVM 14 more at a low one and 11 less at full load. Its shares are',
+    'of `cached-queries`, not of `me`: it answers these alone, without a database. So they are not',
+    'to be compared with the shares of a program on Linux or Windows.')
 IN_WSL = (  # 1,700 requests a second took 0.2 s of each, and the machine said 0.25 to 0.76
     'A machine in WSL takes the time in which it waits for its processor for work of its own. QEMU',
     'itself and every other program there make it wait, so its shares move while its work does',
@@ -103,10 +104,10 @@ FAULTS = ('connections ended with an error', 'the server broke a rule', 'at most
 TOOL_WAITED = share_cell.TOOL_WAITED
 WORDS = textwrap.wrap(
     'ok: right answers alone, the database has the work, and P50, P90, P99, processors and memory '
-    'are there. 1 of 3: of the three shares the server reached one, and is full with it: that is a '
-    'result, and no fault. open: its share moves too much by itself for these runs to tell '
-    'anything. A number alone: a fault. ?: not tried yet. -: no cell. The measured numbers '
-    'themselves mean nothing.', 96)
+    'are there. 1 of 3: of the three shares the server reached one, and is full with it, or the '
+    'way to its machine is, or nobody was: that is a result, and no fault. open: its share moves '
+    'too much by itself for these runs to tell anything. A number alone: a fault. ?: not tried '
+    'yet. -: no cell. The measured numbers themselves mean nothing.', 96)
 
 
 class Hung(Exception):
@@ -148,8 +149,9 @@ class Row:
         """Whether it is at shares of the server's processors."""
         return '--server-cpu' in self.more
 
-    def patience(self, way, shares=len(suite_page.SHARES)):
-        """The seconds after which the load tool hangs, that looks for so many shares."""
+    def patience(self, way, shares=len(suite_page.SHARES), machine=False):
+        """The seconds after which the load tool hangs, that looks for so many shares, of a machine
+        without an operating system or of a program."""
         if not self.shares:
             return PATIENCE
         # At full load twice; for each share the short looks, two longer ones and the run.
@@ -160,6 +162,11 @@ class Row:
         again = steps_from(self.connections)
         loads = (2 + short + long) * again
         seconds = (1 + 2 * look + short * look + long * 4 * look) * again
+        if machine:
+            # With each number, the first one too, it is looked at for longer, once and after a
+            # second, and the search begins anew (look_longer() in load/shares.cpp).
+            loads += (1 + short + long) * (again + 1)
+            seconds += (1 + 4 * look + short * look + long * 4 * look) * (again + 1)
         if self.at_most:
             short, long, run = short + MORE_LOOKS, long + LONGER_LOOKS, self.at_most
         loads += 2 + shares * (short + long + 1)
@@ -437,7 +444,7 @@ class Part:
         """What the load tool found, of these shares alone in a row that has some. BASE.txt gets
         what it says."""
         suite.remove(base + '.json')
-        patience = its.patience(way, len(shares))
+        patience = its.patience(way, len(shares), self.name in suite.MACHINES)
         threads = len(self.made.division.tool) if its.fills else 1
         # QEMU's network lets one connection wait at a port. The others come a second later, when
         # Windows asks again: that second is not to be the one that is measured.
@@ -563,6 +570,9 @@ def table_of(cells, servers, rows, ways):
         out.append('')
         out += ['%d) %s: %s' % (i + 1, suite_page.TITLES[name], why)
                 for i, (name, why) in enumerate(whys)]
+    for words, sentence in suite_page.NOT_THE_SERVERS.items():
+        if any(words in why and share_cell.word_of(why) for _, why in whys):
+            out += ['', *textwrap.wrap(sentence, 96)]
     again, took = (['%s, %s, %s: %s' % (suite_page.TITLES[name], row, way, more) for name in servers
                     for row in rows for way in ways if (more := cells[name].get(note % (row, way)))]
                    for note in (AGAIN, TOOK))

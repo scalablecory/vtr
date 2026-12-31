@@ -812,6 +812,32 @@ also spoils the numbers.
     load tool may run on 2, 4 and 6 alone, so 4 is probably a thread of it. Which
     processor the machine was on is not known: 8 and 9 took turns, and neither moved with
     it alone. So a busy neighbor is neither shown nor excluded.
+- By h2c its one processor was at 78 % by its own count when it answered all that it
+  could, 94,055 `cached-queries` a second (2026-12-30, bbc578bdb). At 90,176 a second half
+  of the requests took over 20.2 ms, with 128 connections. Windows' side of the switch was
+  at its limit:
+  - Without a set rate HTTP/1.1 and h2c, with 128 and with 512 connections, all stopped at
+    91,000 to 97,000 a second. The machine said 73 to 82 %, and Hyper-V 76 to 84 %.
+  - In every full second one logical processor of Windows was busy for 96 to 100 %, and
+    with nothing but deferred procedure calls and interrupts: 81 to 115 %, as the two
+    counters are read a little apart in time. It was processor 3 in the first second and 5
+    after. The load tool's processors stood at 55 to 85 %.
+  - The load tool sees this itself now, and such a share is "in part" with that reason.
+  - [x] Seen on Hyper-V (2026-12-31, 1e9ff46a5): HTTP/1.1 at 93,548 a second with
+        processor 5 at 98 % and the machine at 70.8 %, h2c at 92,364 with 100 and 76.2 %.
+  - [ ] Not explained: 149,009 a second went through over HTTP/1.1 at 21:22 that evening.
+- With four processors by HTTPS it was told to wait for something else, with core 0 at
+  88.8 and 89.6 % (2026-12-31, ca3c28e8c). A core counts as full over 90 %, and that
+  stays: with 128 connections it did 112,845 requests a second with core 0 at 88.8 %, and
+  in the next look 130,488 with core 0 at 88.0 %.
+  - Such a machine is now looked at for four times as long before the load tool says that
+    a core is full or that it waited, and the reason names the core, the load tool and
+    Windows' busiest processor for devices.
+  - By that look its core 0 was full, at 93.0 % (1e9ff46a5). By h2c nobody was: such a
+    share is "in part" now, and the question is phase 16's
+    ([numbers](phase-16-details.md#core-0-of-an-image-on-several-cores)).
+  - [ ] A machine with one processor is called full from 85 % on. Nothing measured shows
+        that this is right between 85 and 90 %.
 - Its shares of four processors by HTTP/3 were not found, since the load tool had two
   threads and was full. It has a third one when the databases have their own machine;
   that has not run on Hyper-V yet.

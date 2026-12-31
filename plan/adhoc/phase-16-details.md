@@ -273,6 +273,28 @@ By HTTP/1.1 `/plaintext`, one row and 35 rows gave 5,600 to 8,700 requests a sec
 is not what the shop computes for a request. HTTP/3's row is from the load tool on Linux,
 the others from the one on Windows.
 
+On Hyper-V, with 4 processors and `/cached-queries` of 35 rows (2026-12-31, 1e9ff46a5), no
+way reached 75 %, and HTTP/3 alone reached 50 %:
+
+| Way | At most, of 4 processors | Core 0 | Load tool | Windows' busiest processor, for devices | Requests a second then |
+|---|---|---|---|---|---|
+| HTTP/1.1 | 41.1 % | 91.4 % | 60.5 % | 53.6 % | 115,779 |
+| HTTPS | 48.6 % | 93.0 % | 70.1 % | 43.8 % | 112,416 |
+| h2c | 42.9 % | 87.2 % | 62.1 % | 66.5 % | 108,349 |
+| HTTP/2 | 43.0 % | 94.1 % | 65.5 % | 61.6 % | 101,302 |
+| HTTP/3 | 54.8 % | 90.8 % | 89.1 % | 46.9 % | 116,511 |
+
+By h2c nobody was full, and the first try by HTTP/1.1 was so too (41.4, 82.6, 60.6 and
+76.5 %). Where the requests waited is not known. That it is the same question as core 0's
+under KVM is expected and not shown. The same row by h2c had done more a few minutes
+before, with 512 connections: 140,064 a second at 53.6 %, core 0 at 91.7 %.
+
+## One packet for each answer
+
+vtr sends one packet for each answer, and Hyper-V's switch takes them on one processor of
+Windows: 65,000 exits a second at 95,000 packets (2026-12-30), and that processor was
+full. Whether it can be better is not known.
+
 ## The tests with a database
 
 The tests with a database: `/db`, `/queries` (1 to 500 rows, a query for each),

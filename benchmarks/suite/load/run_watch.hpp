@@ -68,6 +68,7 @@ struct signals {
 
 struct outcome {
   tally seen;
+  std::uint32_t seconds = 0;    // that were measured; one_look() alone says it
   std::optional<holding> holds; // of the server, at the end
   course its_course;            // of a long run
   // Why a long run ended before its time. Then `seen` has nothing but the pieces that were over,
@@ -83,6 +84,7 @@ struct outcome {
   std::optional<double> databases_share;
   double databases_busiest = 0;
   std::optional<std::uint64_t> datagrams_lost; // as server_use's
+  std::optional<device_look> way; // to a machine, in the measured time; none: nobody told it
 };
 
 // The course of a run that ended before its time, of this number, and that it is in no number

@@ -306,8 +306,8 @@ Hyper-V's Default Switch. PostgreSQL and memcached are in a second machine there
 `vtr-databases`, which this program starts and ends (`../machine/README.md`), and vtr's
 machine calls them itself.
 
-How much the machine computes it says itself, and that is up to 14 points off from what
-its host counts (`../servers/vtr/README.md`): its shares are not to be compared with those
+How much the machine computes it says itself, and at set rates Hyper-V counted 2 to 8
+points more (`../servers/vtr/README.md`): its shares are not to be compared with those
 of a program on Linux or Windows. How much memory it uses, nobody says. Its shares are
 those of `cached-queries`, not of `me` as for the programs, since the machine answers
 `cached-queries` without a database. It is asked for 35 rows, which one segment holds: at
@@ -581,6 +581,13 @@ it says "at least so much longer", or nothing.
   random, as people come, so a short run has some more or fewer than the rate. They are
   the same for each start, so two servers get the same.
 - **A rate was held** when as many requests ended as were due.
+- **A machine whose requests queue is at a limit**, though it holds the rate. With 128
+  connections and 90,000 requests a second each may take 1.4 ms: when half of them take
+  longer, they come faster than connections are free again. The search for a share does
+  not take such a rate, and the report of such a run says so. That does not tell what is
+  at its limit: the machine, what it waits for, its host, the way to it or this program.
+  For a program the queue is not looked at, since the system says whether the program is
+  full.
 - **The warm-up** is for servers that become faster while they run, as .NET and Java do,
   and is the same for all. It ends when the last seconds, a third of `--warm-up`, agree
   with as many before them: in the requests a second and in their mean time, within 5 % or
@@ -608,10 +615,21 @@ it says "at least so much longer", or nothing.
 - **Its busiest thread** is told of one processor, in every table. A server with one
   working thread on 4 processors is full at 25 % of them: the program says so when that
   thread is full, and answers `--server-cpu 50` with "not reached: at most 24.9 % of 4
-  processors, one of its threads full, 8,028 requests a second". The numbers are those of
-  the look with the largest share. That is a result about the server and not an error, and
-  `suite.py` and `suite_check.py` take it so, for every server. Two looks without a set rate
-  show it, and nothing is searched then.
+  processors, one of its threads full, 8,028 requests a second". Of a machine it names the
+  core and how busy that was: "core 0 full at 98.1 %". The numbers are those of the look
+  with the largest share. That is a result about the server and not an error, and
+  `suite.py` and `suite_check.py` take it so, for every server. Two looks without a set
+  rate show it, and nothing is searched then.
+- **The way to a machine** goes over Hyper-V's switch, and Windows works on that with one
+  processor. The program on Windows reads for each run what part of the time each
+  processor spent for devices. When one was full with that and the machine was not, a
+  share that is not reached, or that a run missed while its requests queued, says so:
+  "not reached: the way to the machine was full (Windows' processor 5 spent 98 % on the
+  network) at 94,055 requests a second, the machine at 78.2 % of 1 processor". That is a
+  limit of this computer and says nothing of the server. A full core of the machine comes
+  before it. Which device it was Windows does not say: a disk or a sound card with so much
+  work would be taken for the network. When Windows does not tell these times, and for
+  every server that is a program, nothing of this is said.
 - **Who was full.** Without a rate, or when one was not held, somebody can do no more. The
   report names the server when it used 85 % of its processors or one thread was full; else
   the databases when they used 85 % of theirs; else this program when its threads were
@@ -639,6 +657,19 @@ it says "at least so much longer", or nothing.
   that waits with 512 too is told as "at most 31.0 % of 4 processors, with up to 512
   connections: it waited for something else", without numbers and with exit status 1.
   `suite.py` measures each share with the number that its rate was found with.
+- **A machine is looked at for longer** before the program says that one of its several
+  cores is full, or that it waited: for four times the length, with as many connections as
+  gave the most requests. That look then stands for all shorter ones, and the search
+  begins again with it. The reason names what else was near its limit, as in "core 0 at
+  89.6 %, the load tool at 68.1 %, Windows' processor 5 at 86.0 % for devices"; the last
+  only where Windows tells it.
+- **Nobody was full** is said of a machine with several processors alone, when it is asked
+  `cached-queries`, for which it calls no database: none of these three was at its limit
+  in the longer look, the program was not busy, and there are no more connections to try.
+  "not reached: nobody was full: at most 42.9 % of 4 processors, ..., with up to 512
+  connections, 108,349 requests a second" is a result with exit status 0, and an open
+  question: it is not known where the requests waited. When one of the three numbers is
+  not known, as under KVM, it stays "it waited for something else".
 - **A server that is busy without requests** gets two more looks of four times the length,
   since a small mistake in its share is a large one in the rate. Where one point of its
   CPU is still more than a tenth of the rate, a line and the summary say how much.
@@ -760,7 +791,7 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   protocols, against a shop that knows its customers' tokens: every answer right, orders
   alone on HTTP/1.1 and never sent twice, no cold session used again, a body that the
   server's window holds back, wrong answers counted for their call, and the first look.
-- `load_words_test` (52 cases): what is typed, the first look, and every line of the
+- `load_words_test` (57 cases): what is typed, the first look, and every line of the
   report.
 - `load_trend_test` (10 cases): 300 made-up runs of each kind, healthy and ill, and how
   many are named: times that vary and pause, slow leaks, saw teeth, steps, pools that
@@ -813,8 +844,9 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   apart, one that does not get to the share, one that only falls behind, another program
   on its processors, and threads that choose other processors.
 - `load_machine_share_test`: the rate for a share of a made-up machine with two cores,
-  whose process the program cannot see, answers that come too late, and a server that says
-  nothing of cores. `load_machine_times_test` (3 cases): which answers are believed.
+  whose process the program cannot see, answers that come too late, a server that says
+  nothing of cores, and the longer look: at a machine that waits, that waits at first, and
+  that has one full core. `load_machine_times_test` (3 cases): which answers are believed.
 - `load_scenario_program_test`: `--scenario` against a small server in Python: one of
   unknown sources is refused; the sessions that are used once go on in the next run, also
   after one that was broken off, differ between two at once, or run out; and one that
@@ -842,12 +874,13 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   it ran on the processors of its shell, the server, this program and the databases apart.
   The programs are made up (`little_suite.py`).
 - `load_machine_test` (2 cases, Windows): the connected UDP sockets of `--h3-to-machine`
-  over loopback, and which servers it refuses. `load_look_windows_test` (6 cases,
+  over loopback, and which servers it refuses. `load_look_windows_test` (7 cases,
   Windows): a look at a server while the load runs computes less than a fourth of what a
   list of the computer's threads takes, and with 100 threads less than a millisecond, and
   sees a new thread's work; a process that began or ended is found by the look after the
-  run; of a server with a process that is hidden nothing is told; and the first look does
-  not wait for the clock's pace.
+  run; of a server with a process that is hidden nothing is told; the first look does
+  not wait for the clock's pace; and Windows says of each processor how long it has worked
+  for devices.
 - `on_hyperv_test`: `on_hyperv.py` with a runner and an image that are made up: which
   words the image gets, which run's address counts, how a start fails, and that the
   machine is told to end.
