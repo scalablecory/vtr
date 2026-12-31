@@ -230,6 +230,7 @@ private:
   bool asks_ = false;                    // before_sleep() is called
   bool progress_ = false;                // of the poll under way
   std::atomic<bool> some_ended_ = false; // set by the bus's core, cleared by poll
+  std::uint32_t attached_ = 0;           // channels in channels_
 };
 
 } // namespace vtr::hyperv

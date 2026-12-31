@@ -167,46 +167,56 @@ TEST_CASE("board sleep: the end finds what the host finished in silence while a 
   CHECK(seen.took < at_once.took + 100_ms);
 }
 
+namespace {
+// The program of the first processor, which counts its interrupts awake, asleep and between.
+task<void> counts_interrupts(hv::testing::board& board, auto& on) {
+  (void)co_await on.loop().sleep_for(has_address_after);
+  const hv::testing::frame_bytes frame(60); // of no protocol
+  hv::testing::host_channel& channel = *board.adapter().channel();
+  board.adapter().arrive(frame);
+  co_await on.loop().yield();
+  co_await on.loop().yield();
+  // Awake: its loop turns between two of them.
+  const std::uint64_t before = channel.interrupts;
+  const std::uint64_t received = board.card().driver().stats().received;
+  for (int i = 0; i < 20; ++i) {
+    board.adapter().arrive(frame);
+    co_await on.loop().yield();
+    co_await on.loop().yield();
+  }
+  CHECK_EQ(board.card().driver().stats().received - received, 20u);
+  CHECK_EQ(channel.interrupts - before, 0u);
+  // Asleep.
+  for (int i = 0; i < 20; ++i) {
+    board.after(500_us, [&] { board.adapter().arrive(frame); });
+    (void)co_await on.loop().sleep_for(1_ms);
+  }
+  CHECK_EQ(channel.interrupts - before, 20u);
+  // As it falls asleep: the machine's own wait turns back, once. The frame before is read while
+  // the core is awake, which ends the interrupts that the last sleep asked for.
+  board.adapter().arrive(frame);
+  co_await on.loop().yield();
+  co_await on.loop().yield();
+  board.adapter().arrive(frame);
+  const std::uint64_t awake = board.vm().interrupts().kept_awake();
+  const std::uint64_t sleeps = board.host.clock().sleeps;
+  board.vm().wait(on.loop().now());
+  CHECK_EQ(board.host.clock().sleeps - sleeps, 0u);
+  CHECK_EQ(board.vm().interrupts().kept_awake() - awake, 1u);
+  board.vm().wait(on.loop().now());
+  CHECK_EQ(board.host.clock().sleeps - sleeps, 1u);
+}
+} // namespace
+
 TEST_CASE("board sleep: the first processor is interrupted only while it sleeps, and does not "
           "sleep when a frame has come") {
   net::testing::office office;
   hv::testing::board board(office);
   net::machine net(board, {.hostname = "pc"});
-  net::run(net, [&](auto& on) -> task<void> {
-    (void)co_await on.loop().sleep_for(has_address_after);
-    const hv::testing::frame_bytes frame(60); // of no protocol
-    hv::testing::host_channel& channel = *board.adapter().channel();
-    board.adapter().arrive(frame);
-    co_await on.loop().yield();
-    co_await on.loop().yield();
-    // Awake: its loop turns between two of them.
-    const std::uint64_t before = channel.interrupts;
-    const std::uint64_t received = board.card().driver().stats().received;
-    for (int i = 0; i < 20; ++i) {
-      board.adapter().arrive(frame);
-      co_await on.loop().yield();
-      co_await on.loop().yield();
-    }
-    CHECK_EQ(board.card().driver().stats().received - received, 20u);
-    CHECK_EQ(channel.interrupts - before, 0u);
-    // Asleep.
-    for (int i = 0; i < 20; ++i) {
-      board.after(500_us, [&] { board.adapter().arrive(frame); });
-      (void)co_await on.loop().sleep_for(1_ms);
-    }
-    CHECK_EQ(channel.interrupts - before, 20u);
-    // As it falls asleep: the machine's own wait turns back, once. The frame before is read while
-    // the core is awake, which ends the interrupts that the last sleep asked for.
-    board.adapter().arrive(frame);
-    co_await on.loop().yield();
-    co_await on.loop().yield();
-    board.adapter().arrive(frame);
-    const std::uint64_t awake = board.vm().interrupts().kept_awake();
-    const std::uint64_t sleeps = board.host.clock().sleeps;
-    board.vm().wait(on.loop().now());
-    CHECK_EQ(board.host.clock().sleeps - sleeps, 0u);
-    CHECK_EQ(board.vm().interrupts().kept_awake() - awake, 1u);
-    board.vm().wait(on.loop().now());
-    CHECK_EQ(board.host.clock().sleeps - sleeps, 1u);
+  bool ran = false;
+  net::run(net, [&](auto& on) {
+    ran = true;
+    return counts_interrupts(board, on);
   });
+  CHECK(ran);
 }

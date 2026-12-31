@@ -108,6 +108,7 @@ bool vmbus_channel::request_space(std::size_t bytes) noexcept {
 void vmbus_interrupts::attach(vmbus_channel& channel, channel_user user) noexcept {
   VTR_ASSERT(channel.interrupts_.load(std::memory_order_relaxed) == nullptr);
   channels_[channel.relid_ % bucket_count].push_back(channel);
+  ++attached_;
   if (asks_ && user == channel_user::polls) {
     channel.in_->set_quiet(true);
     channel.next_quiet_ = quiet_;
@@ -121,8 +122,7 @@ void vmbus_interrupts::attach(vmbus_channel& channel, channel_user user) noexcep
 void vmbus_interrupts::asks_before_sleep() noexcept {
   if (asks_)
     return;
-  for (const channel_list& bucket : channels_)
-    VTR_ASSERT(bucket.empty()); // one that is there already would never be quiet
+  VTR_ASSERT(attached_ == 0); // one that is there already would never be quiet
   asks_ = true;
 }
 
@@ -136,6 +136,7 @@ void vmbus_interrupts::detach(vmbus_channel& channel) noexcept {
     }
   channel.interrupts_.store(nullptr, std::memory_order_seq_cst);
   channel_list::erase(channel);
+  --attached_;
 }
 
 // Every channel's interrupts are unmasked, also after one that has a packet.

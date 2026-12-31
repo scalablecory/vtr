@@ -303,7 +303,7 @@ TEST_CASE("a loop that says too late that it asks before its sleeps panics") {
     f.interrupts.asks_before_sleep();
   });
   CHECK(panicked);
-  CHECK(sentence.contains("bucket.empty()"));
+  CHECK(sentence.contains("attached_ == 0"));
   polled_channel again; // to say it once more is nothing
   again.interrupts.asks_before_sleep();
 }
