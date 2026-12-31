@@ -64,6 +64,8 @@ Compliance matrices (`research/protocols/compliance/`): `rfc3442.md`, `rfc5227.m
   or for several.
 - `include/vtr/net_config/detail/crew.hpp`: what the cores have together: the rings
   between them, the ports in use, the news of the network and the end.
+- `include/vtr/net_config/detail/crew_lanes.hpp`: the same on a card with a queue for each
+  core, and what such a card is.
 - `include/vtr/net_config/detail/core_card.hpp`: the card and an address as each core has
   them, and how a frame finds its core.
 - `include/vtr/net_config/detail/card_shares.hpp`: how core 0 and the others divide the

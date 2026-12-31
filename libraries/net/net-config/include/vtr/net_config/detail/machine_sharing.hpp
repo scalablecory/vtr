@@ -54,6 +54,12 @@ bool machine<Card>::meet_others() noexcept {
   } else if (progress || (stack_.address_lost() && card_.told().interface.configured())) {
     hear_of_network(); // an address that this stack alone gave up is still the machine's
   }
+  if constexpr (detail::spreading_card<typename Card::whole_type>)
+    if (!has_card())
+      progress |= card_.take_lane(
+          stack_, frames_, loop_->now(),
+          [this](std::span<const std::byte> frame) noexcept { return self_.forged(frame); },
+          [&to = stack_]() noexcept { to.retry_output(); });
   return card_.take(stack_, frames_, loop_->now()) || progress;
 }
 

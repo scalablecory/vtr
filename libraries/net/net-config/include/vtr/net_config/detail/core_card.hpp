@@ -29,6 +29,7 @@
 #include <vtr/net_config/any_address6.hpp>
 #include <vtr/net_config/detail/card_shares.hpp>
 #include <vtr/net_config/detail/crew.hpp>
+#include <vtr/net_config/detail/crew_lanes.hpp>
 #include <vtr/net_config/detail/received_frame.hpp>
 #include <vtr/net_config/leased_address.hpp>
 #include <vtr/pools/buffer_pool.hpp>
@@ -39,12 +40,26 @@ namespace vtr::net::detail {
 template <class Real, class Config>
 class core_address; // below
 
+// What a core has of a card with a queue for each core (crew_lanes.hpp): nothing of another card.
+template <class Card>
+struct lane_part {};
+template <spreading_card Card>
+struct lane_part<Card> {
+  typename Card::lane_type* lane = nullptr; // this core's, which is not 0
+  lease space;                              // for the next frame from it
+  time::instant again{};    // it waits for a buffer until then; else the start of time
+  std::uint64_t starts = 0; // core 0's: the card's, when it last told the ways
+};
+
 // See the top of this file. It belongs to its core.
 template <counting_card Card>
 class core_card {
   static constexpr std::size_t at_a_time = 64; // frames, between two looks at the timers
+  static constexpr bool spreading = spreading_card<Card>;
 
 public:
+  using whole_type = Card; // which all cores have together
+  using crew_type = crew_for<Card>;
   // net::machine's addresses on such a card (machine.hpp, sharing_card).
   using shared_ipv4 = core_address<leased_address, leased_address_config>;
   using shared_ipv6 = core_address<any_address6, any_address6_config>;
@@ -63,15 +78,21 @@ public:
 
   // Core 0's, from its board. Throws: what that does.
   template <class Board>
-  core_card(crew& all, Board& board, buffer_pool& frames)
+  core_card(crew_type& all, Board& board, buffer_pool& frames)
       : all_(&all), card_(std::in_place, made_by<Board>{&board, &frames}) {}
   // Another core's.
-  core_card(crew& all, std::size_t core) noexcept
+  core_card(crew_type& all, std::size_t core) noexcept
       : all_(&all), core_(core), told_{.mac = all.told().mac} {}
+  // Another core's, with its queue of the card, which outlives this.
+  template <class Lane>
+    requires spreading
+  core_card(crew_type& all, std::size_t core, Lane& lane) noexcept : core_card(all, core) {
+    own_.lane = &lane;
+  }
   core_card(const core_card&) = delete;
   core_card& operator=(const core_card&) = delete;
 
-  [[nodiscard]] crew& all() const noexcept { return *all_; }
+  [[nodiscard]] crew_type& all() const noexcept { return *all_; }
   [[nodiscard]] std::size_t core() const noexcept { return core_; }
   // Whether this core has the card, and so what the network is asked.
   [[nodiscard]] bool first() const noexcept { return core_ == 0; }
@@ -103,6 +124,9 @@ public:
       }
       return sent;
     }
+    if constexpr (spreading)
+      if (all_->sends_itself(core_))
+        return sends_on_lane(std::move(frame));
     if (!all_->send(core_, frame.bytes(), told_.network))
       return std::unexpected(io::error::no_buffer_space);
     return {};
@@ -129,6 +153,14 @@ public:
   }
   [[nodiscard]] bool ready() const noexcept { return first() && card_->ready(); }
   bool poll() noexcept {
+    // Before this turn's look at the cable: once the others hear that it is in, they know their
+    // way.
+    if constexpr (spreading)
+      if (first() && card_->starts() != own_.starts) {
+        own_.starts = card_->starts();
+        for (std::size_t core = 1; core < all_->cores(); ++core)
+          all_->sends_itself(core, card_->has_lane(core));
+      }
     if constexpr (requires { card_->poll(); })
       return first() && card_->poll();
     else
@@ -140,6 +172,9 @@ public:
       next = std::min(next, try_again_);
     if (take_again_ != time::instant{})
       next = std::min(next, take_again_);
+    if constexpr (spreading)
+      if (own_.again != time::instant{})
+        next = std::min(next, own_.again);
     if constexpr (requires { card_->next_deadline(); })
       if (first())
         next = std::min(next, card_->next_deadline());
@@ -154,7 +189,7 @@ public:
              time::instant now) noexcept {
     if (all_->cores() == 1)
       return true;
-    const steer_result where = steer(all_->steering(), frame);
+    const steer_result where = all_->where(frame);
     if (where.to == steer_to::drop)
       return false;
     if (where.to == steer_to::every_core || is_for_all(frame)) {
@@ -219,6 +254,14 @@ public:
       (void)inbox.drain(
           [&](passed_frame&& it) noexcept {
             const std::span<const std::byte> frame = it.frame();
+            if constexpr (spreading)
+              if (it.asked == passed_frame::from_lane) {
+                if (leads(mine, frame, it.checksum_ok, now)) {
+                  fill(copy, frame);
+                  mine.input(std::move(copy), it.checksum_ok);
+                }
+                return;
+              }
             if (it.asked != passed_frame::to_that_core &&
                 !finds(mine, frame, core_, it.asked, it.own, it.checksum_ok))
               return;
@@ -255,6 +298,50 @@ public:
     look_again_ = now + time::milliseconds(1);
     return any;
   }
+  // What has come on this core's lane, on another core than 0: a flow's frames to its core, and to
+  // core 0 all that is no flow. `forged` says whether a frame is one that only this machine itself
+  // could send. Without a free buffer they wait in the lane, a millisecond at a time. try_again()
+  // as for send_out(). Whether there were any.
+  bool take_lane(stack& mine, buffer_pool& frames, time::instant now, auto&& forged,
+                 auto&& try_again) noexcept
+    requires spreading
+  {
+    if (refused_ && (own_.lane->sending() < (had_ + 1) / 2 || now >= try_again_)) {
+      refused_ = false;
+      try_again_ = now + time::milliseconds(1);
+      try_again();
+    }
+    if (now < own_.again)
+      return false;
+    own_.again = {};
+    bool any = false;
+    lease& buffer = own_.space;
+    for (std::size_t i = 0; i < at_a_time; ++i) {
+      if (buffer.empty()) // else the last frame was not for this core, or there was none
+        buffer = frames.try_acquire();
+      if (buffer.empty()) {
+        all_->count_no_buffer();
+        own_.again = now + time::milliseconds(1);
+        break;
+      }
+      auto got = own_.lane->try_receive(buffer);
+      if (!got)
+        break;
+      any = true;
+      buffer = std::move(got->buffer);
+      if (!got->status || forged(std::as_const(buffer).bytes()))
+        continue;
+      const std::span<const std::byte> frame = std::as_const(buffer).bytes();
+      const steer_result where = all_->where(frame);
+      if (where.to != steer_to::owner || part_of_datagram(frame)) {
+        if (where.to != steer_to::drop)
+          (void)all_->pass(0, frame, passed_frame::from_lane, false, false);
+      } else if (finds(mine, frame, where.core, 0, false, false)) {
+        mine.input(std::move(buffer), false);
+      }
+    }
+    return any;
+  }
 
   // --- the news
 
@@ -271,13 +358,38 @@ public:
   [[nodiscard]] bool may_sleep() noexcept {
     return all_->may_sleep(core_, seen_, take_again_ == time::instant{}, first() && !stands_);
   }
-  // Whether frames of the others have not reached the card yet, on core 0.
+  // Whether frames of the others have not reached the card yet, on core 0; or this core's have not
+  // left its lane.
   [[nodiscard]] bool has_to_send() noexcept {
+    if constexpr (spreading)
+      if (own_.lane != nullptr && own_.lane->sending() != 0)
+        return true;
     return first() && all_->cores() != 1 && (waits_ || !all_->nothing_out());
   }
   void awake() noexcept { all_->awake(core_); }
 
 private:
+  // Between two adapters, or on one whose address the network has not heard of, the frame is lost,
+  // as on a cable that is out.
+  io::outcome<void> sends_on_lane(lease frame)
+    requires spreading
+  {
+    if (!own_.lane->running() || own_.lane->mac() != told_.mac) {
+      all_->count_lost();
+      return {};
+    }
+    try {
+      const io::outcome<void> sent = own_.lane->try_transmit(std::move(frame));
+      if (!sent && sent.error() == io::error::no_buffer_space) {
+        refused_ = true;
+        had_ = own_.lane->sending();
+      }
+      return sent;
+    } catch (const failure&) { // the lane's own, which it counts; core 0 sees the adapter end
+      return {};
+    }
+  }
+
   // A part of a datagram that is too long for a frame: whether this core is to have it. All parts
   // go to the core with the socket, which the first one names by its port; one that comes before
   // the first waits for it. Where a socket is that some code bound on a core's stack itself, none
@@ -391,7 +503,8 @@ private:
     std::memcpy(copy.append(frame.size()).data(), frame.data(), frame.size());
   }
 
-  crew* all_;
+  crew_type* all_;
+  [[no_unique_address]] lane_part<Card> own_;
   std::size_t core_ = 0;
   std::optional<Card> card_; // core 0's
   network_news told_{};

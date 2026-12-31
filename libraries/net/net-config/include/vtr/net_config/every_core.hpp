@@ -61,6 +61,31 @@ namespace vtr::net {
 // What another core than 0 does: the board calls it there once.
 using core_part = void (*)(void* with, std::size_t core) noexcept;
 
+namespace detail {
+// What a board has besides (many_core_board) when its card has a queue for each core:
+//
+//   shares_out(cores, key, ring)  on core 0, once these cores are there: starts the card for them.
+//                                 `key` is receive_spread's, and ring(board, core) the board's
+//   stay_out(core)                on that core: it will not join()
+//   take_lanes_back()             on core 0, when no core's program works any more
+//   lanes_back()                  likewise, once in each turn after that: whether all came back.
+//                                 It does what it has to when they don't
+//   lane_waited_for()             the core whose queue that waits for, if it waits for one
+//
+// and its core_type has lane(), the queue, and join(), after which the queue is the core's.
+template <class B>
+concept spreading_board = requires(B& on, typename B::core_type& core, std::size_t number,
+                                   const lanes_crew::key_type& key, crew::ring_core ring) {
+  on.shares_out(number, key, ring);
+  { on.stay_out(number) } noexcept;
+  { on.take_lanes_back() } noexcept;
+  { on.lanes_back() } noexcept -> std::same_as<bool>;
+  { on.lane_waited_for() } noexcept -> std::same_as<std::optional<std::size_t>>;
+  { core.lane() } noexcept -> std::same_as<typename B::card_type::lane_type&>;
+  { core.join() } noexcept;
+};
+} // namespace detail
+
 // A board whose computer has several cores. Core 0 is the one that made it, and calls all but
 // `ring` and `tell`:
 //
@@ -79,9 +104,12 @@ using core_part = void (*)(void* with, std::size_t core) noexcept;
 //   tx_places()     how many frames it always has places for, 0 while it does not run. It may take
 //                   more, never fewer: with fewer the others fill it, and core 0 sends nothing
 //   tx_in_flight()  how many it has taken and not sent yet, as of now
+//
+// With a card that has a queue for each core: detail::spreading_board, too.
 template <class B>
 concept many_core_board =
     board<B> && detail::counting_card<typename B::card_type> &&
+    (!detail::spreading_card<typename B::card_type> || detail::spreading_board<B>) &&
     io::blocking_event_source<typename B::core_type> &&
     std::constructible_from<typename B::core_type, B&, std::size_t> &&
     requires(B& on, typename B::core_type& core, std::size_t number, core_part part, void* with) {
@@ -105,16 +133,21 @@ template <many_core_board Board>
 class board_of_first {
 public:
   using card_type = core_card<typename Board::card_type>;
-  board_of_first(Board& on, crew& all) noexcept : on_(&on), all_(&all) {}
+  board_of_first(Board& on, card_type::crew_type& all) noexcept : on_(&on), all_(&all) {}
   [[nodiscard]] exec::executor& loop() noexcept { return on_->loop(); }
   [[nodiscard]] decltype(auto) entropy() noexcept { return on_->entropy(); }
   card_type make_card(buffer_pool& frames) { return card_type(*all_, *on_, frames); }
   void start(card_type& card) {
-    if constexpr (requires { on_->start(card.itself()); })
+    constexpr bool spreading = spreading_card<typename Board::card_type>;
+    if constexpr (!spreading && requires { on_->start(card.itself()); })
       on_->start(card.itself());
     const std::size_t wanted = all_->cores();
     all_->settle(wanted == 1 ? 1 : std::min(wanted, on_->start_cores(wanted)),
                  card_type::shared(card.itself().capabilities()));
+    if constexpr (spreading)
+      on_->shares_out(all_->cores(), all_->key(), [](void* on, std::size_t core) noexcept {
+        static_cast<Board*>(on)->ring(core);
+      });
   }
   bool poll() noexcept { return on_->poll(); }
   void wait(time::instant deadline) noexcept { on_->wait(deadline); }
@@ -125,7 +158,7 @@ public:
 
 private:
   Board* on_;
-  crew* all_;
+  card_type::crew_type* all_;
 };
 
 // The same on another core.
@@ -133,11 +166,17 @@ template <many_core_board Board>
 class board_of_other {
 public:
   using card_type = core_card<typename Board::card_type>;
-  board_of_other(Board& on, crew& all, std::size_t core)
+  board_of_other(Board& on, card_type::crew_type& all, std::size_t core)
       : on_(&on), all_(&all), core_(core), mine_(on, core) {}
   [[nodiscard]] exec::executor& loop() noexcept { return mine_.loop(); }
   [[nodiscard]] decltype(auto) entropy() noexcept { return mine_.entropy(); }
-  card_type make_card(buffer_pool& /*frames*/) noexcept { return card_type(*all_, core_); }
+  card_type make_card(buffer_pool& /*frames*/) noexcept {
+    if constexpr (spreading_card<typename Board::card_type>)
+      return card_type(*all_, core_, mine_.lane());
+    else
+      return card_type(*all_, core_);
+  }
+  [[nodiscard]] typename Board::core_type& below() noexcept { return mine_; }
   bool poll() noexcept { return mine_.poll(); }
   void wait(time::instant deadline) noexcept { mine_.wait(deadline); }
   void tell(std::string_view line) noexcept {
@@ -147,7 +186,7 @@ public:
 
 private:
   Board* on_;
-  crew* all_;
+  card_type::crew_type* all_;
   std::size_t core_;
   typename Board::core_type mine_;
 };
@@ -215,13 +254,13 @@ void end_part(Network& net) noexcept {
   tell_of_sleepers(net);
 }
 
-// Core 0 works for the others until all have ended.
+// Core 0 works for the others until there is none that has not ended, whom `who` names.
 template <class Network>
-void wait_for_others(Network& net, crew& all) noexcept {
+void wait_for_others(Network& net, crew& all, auto who) noexcept {
   exec::executor& loop = net.loop();
   time::instant ending_since = time::instant::max();
   bool told = false;
-  while (const std::optional<std::size_t> core = all.still_there()) {
+  while (const std::optional<std::size_t> core = who()) {
     if (all.ending() && ending_since == time::instant::max())
       ending_since = loop.now();
     if (!told && ending_since != time::instant::max() &&
@@ -234,15 +273,52 @@ void wait_for_others(Network& net, crew& all) noexcept {
     }
     io::cancel_source late;
     const exec::executor::deadline limit(loop, late, loop.now() + time::seconds(1));
-    exec::event_loop(loop, [&] { return late.requested() || !all.still_there(); }, net);
+    exec::event_loop(loop, [&] { return late.requested() || !who(); }, net);
   }
+}
+
+// On a card with a queue for each core, after every core's program and network. Core 0 has the card
+// stopped, for which each core lets go of its queue; and returns when all have left. Its own loop
+// goes round meanwhile, and with it the board's.
+template <class Network, class Board>
+void take_card_back(Network& net, lanes_crew& all, Board& board) noexcept {
+  exec::executor& loop = net.loop();
+  const time::instant since = loop.now();
+  bool told = false;
+  board.take_lanes_back();
+  while (!board.lanes_back()) {
+    if (!told && loop.now() - since >= cores_end_within) {
+      told = true;
+      char line[] = "net::run_on_every_core: the network card has not stopped yet, after 5 s";
+      if (const std::optional<std::size_t> core = board.lane_waited_for()) {
+        char named[] = "net::run_on_every_core: core    still has its queue of the network card";
+        named[29] = static_cast<char>('0' + *core / 10);
+        named[30] = static_cast<char>('0' + *core % 10);
+        net.tell(named);
+      } else {
+        net.tell(line);
+      }
+    }
+    io::cancel_source late;
+    const exec::executor::deadline limit(loop, late, loop.now() + time::seconds(1));
+    exec::event_loop(loop, [&] { return late.requested() || board.lanes_back(); }, net);
+  }
+  all.all_back();
+  exec::event_loop(loop, [&] { return !all.still_there(); }, net);
+}
+
+// The same on another core, which passes frames on until then.
+template <class Network, class Lane>
+void give_lane_back(Network& net, lanes_crew& all, std::size_t core, const Lane& lane) noexcept {
+  all.over(core);
+  exec::event_loop(net.loop(), [&] { return all.is_back() && lane.idle(); }, net);
 }
 
 // What the parts of one call have.
 template <class Board, class Program, class Given>
 struct core_call {
   Board& board;
-  crew& all;
+  crew_for<typename Board::card_type>& all;
   const machine_config& config;
   const Program& program;
   Given& given;
@@ -251,18 +327,29 @@ struct core_call {
 // Another core's part.
 template <class Network, class Call, class Board>
 void run_other_core(Call& it, Board& board, std::size_t core) noexcept {
+  constexpr bool spreading = spreading_card<typename Board::card_type>;
+  [[maybe_unused]] bool joined = false;
   try {
     board_of_other<Board> here(board, it.all, core);
     Network net(it.all, core, here, it.config);
     net.start();
+    if constexpr (spreading) { // after all that can fail
+      here.below().join();
+      joined = true;
+    }
     it.all.open(core, true);
     bool first = false;
     (void)run_part(net, it.all, first, it.program, it.given);
     end_part(net);
     it.all.open(core, false);
+    if constexpr (spreading)
+      give_lane_back(net, it.all, core, here.below().lane());
   } catch (...) { // it has no network: no memory for it
     (void)it.all.failed(failure_note::of_current());
   }
+  if constexpr (spreading)
+    if (!joined)
+      board.stay_out(core);
   it.all.left(core);
 }
 
@@ -304,9 +391,16 @@ std::exception_ptr run_first_core(Call& it, Board& board) {
           },
           &it);
     failure = run_part(net, it.all, failed_first, it.program, it.given);
-    wait_for_others(net, it.all);
+    wait_for_others(net, it.all, [&] {
+      if constexpr (spreading_card<typename Board::card_type>)
+        return it.all.still_works();
+      else
+        return it.all.still_there();
+    });
   }
   end_part(net);
+  if constexpr (spreading_card<typename Board::card_type>)
+    take_card_back(net, it.all, board);
   if (it.all.cores() > 1)
     board.rest();
   return failed_first ? failure : nullptr;
@@ -330,10 +424,23 @@ void run_on_every_core(at_most most, Board& board, const machine_config& config,
   auto&& chance = board.entropy();
   if (!same.address_secret) // they all have the one address that is made of it
     same.address_secret = random::make_key(chance);
-  detail::crew all(
-      std::min({most.cores, board.cores(), detail::crew_most}), same.all_limits().listeners,
-      random::make_key(chance), __builtin_addressof(board),
-      [](void* on, std::size_t core) noexcept { static_cast<Board*>(on)->ring(core); });
+  const std::size_t cores = std::min({most.cores, board.cores(), detail::crew_most});
+  const random::key key = random::make_key(chance);
+  constexpr detail::crew::ring_core ring = [](void* on, std::size_t core) noexcept {
+    static_cast<Board*>(on)->ring(core);
+  };
+  detail::crew_for<typename Board::card_type> all = [&] {
+    if constexpr (detail::spreading_card<typename Board::card_type>) {
+      detail::lanes_crew::key_type spread;
+      if (!chance.fill(spread))
+        raise<io_failure>();
+      return detail::lanes_crew(cores, same.all_limits().listeners, key, __builtin_addressof(board),
+                                ring, spread);
+    } else {
+      return detail::crew(cores, same.all_limits().listeners, key, __builtin_addressof(board),
+                          ring);
+    }
+  }();
   detail::core_call<Board, Program, decltype(given)> call{board, all, same, program, given};
   if (std::exception_ptr failure = detail::run_first_core<network>(call, board))
     std::rethrow_exception(std::move(failure)); // NOLINT(performance-move-const-arg)

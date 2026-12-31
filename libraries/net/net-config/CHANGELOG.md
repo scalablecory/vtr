@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `run_on_every_core` on a card with a queue for each core: each core receives and sends its
+  connections' frames on its own queue, and core 0 gets the rest. The card is taken back
+  after the last program and before the last core leaves. Other cards are used as before.
+Usage guide unchanged: a program is written as before; the board chooses.
 - On every core of a machine the places of the card are divided between core 0 and the
   others by their number, so that neither starves the other at a card that is always
   full: a waiting connection of core 0 got one place in a thousand. The card of a
