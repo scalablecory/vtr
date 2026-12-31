@@ -488,7 +488,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   and gates, and wait for the answer before the mutation run: a mutant shows that a line
   is tested, never that a case is missing or that the test promises the wrong thing. What
   an administrator runs begins with a table of who can write each file at each step, which
-  the reader gets before there is code. A
+  the reader gets before there is code, and of what it needs the right to do there: its
+  fakes start with the least rights, and before a first install the rights on what an older
+  version left are read, read-only, on the real computer. A
   design whose rule its users cannot see in their own code goes to the reader before its
   numbers too. A limit on how much one may have (statements, places, bytes) comes with the
   case of who asks for more than it at once, and a panic in a destructor with the list of
@@ -876,7 +878,8 @@ gains checks and conventions while you work):
   Arm-specific path (an intrinsic kernel) adds `linux-aarch64`;
 - `tools/ci.sh compliance` only when your branch or the merge changed a matrix
   (`research/protocols/compliance/`) or a file one cites;
-- grep again for every API you removed or renamed.
+- grep again for every API you removed or renamed. A merge without a conflict brings back
+  uses of what your branch removed: call it clean only when the tests ran on that merge.
 
 Then `tools/check.py done`, as "Limits that always hold" says ("The end").
 

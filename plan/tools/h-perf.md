@@ -50,6 +50,10 @@
 - [ ] **H78.** A row of `suite_check.py`, run only when asked for by name, that holds one
   rate for 20 short runs and prints the cost of a request in each: it tells a server whose
   work moves from a search for the rate that does. (The same.)
+- [ ] **H79.** `suite_check.py --list` says how many cells a run with these options will
+  ask; and half of `test_a_part_gives_the_tool_the_processors_of_databases_that_are_elsewhere`
+  tries `--hyperv` without databases elsewhere, which can't happen any more: `--machine`
+  there. (12r one-way-to-databases self-review, 2026-12-30.)
 - [ ] **H2.** `insn.py --target NAME -p PRESET`: builds the target, a GCC `-O2` binary
   where the preset is Debug, finds its binary. (From the io-prototype step 4 second
   self-review, 2026-12-16; also tools batch 5, 2026-12-15: linux-gcc is Debug, so the

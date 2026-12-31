@@ -131,6 +131,12 @@
 - [ ] **B84.** `commit_checks.py --no-build` leaves out what compiles (the mutants, the tool
   tests) and says so, for a commit made while the machine measures: nine checks were called
   by hand in its place, two of them wrongly. (12r four-words self-review, 2026-12-30.)
+- [ ] **B85.** `check.py removed REV`: every line that still has a name (function, option,
+  constant) the branch removed since REV. Three times main's new lines used one, twice
+  without a conflict. (12r one-way-to-databases self-review, 2026-12-30.)
+- [ ] **B86.** `check.py done` counts the ten minutes anew after a merge of main that brought
+  code: time from two merges earlier left the last one under five minutes, and two tests
+  were not reached. (The same.)
 
 Done:
 
