@@ -83,8 +83,10 @@ task<void> serves(world& on) {
 }
 
 // How the streams of one connection write: each `pieces` pieces of `piece_size` bytes, one in each
-// of so many turns, all from the same turn on.
+// of so many turns 10 ms apart, all from the same turn on.
 enum class writing : std::uint8_t {
+  busy_more,       // io::more, and no pause: the next piece as soon as the others had their turn
+  busy_write,      // the same with io::write
   all_more,        // each piece with io::more: more comes, and nobody waits for it
   all_write,       // each with io::write
   one_flushes,     // the first stream flushes its fifth piece, and the rest is io::more
@@ -108,9 +110,10 @@ struct small_writes {
     }
     const bool first = begun++ == 0;
     const bool pauses = how == writing::one_goes_quiet || how == writing::writes_as_quiet;
-    const io::write_level usual =
-        how == writing::all_write || (how == writing::writes_as_quiet && !first) ? io::write
-                                                                                 : io::more;
+    const bool busy = how == writing::busy_more || how == writing::busy_write;
+    const bool writes = how == writing::all_write || how == writing::busy_write ||
+                        (how == writing::writes_as_quiet && !first);
+    const io::write_level usual = writes ? io::write : io::more;
     exec::executor& loop = *on->at.loop;
     (void)co_await loop.sleep_until(on->at.opens);
     for (std::size_t i = 0; i < pieces; ++i) {
@@ -118,7 +121,10 @@ struct small_writes {
       const std::string_view piece = std::string_view(on->at.small).substr(0, piece_size);
       const bool taken = co_await out.write(piece, flushes ? io::flush : usual);
       CHECK(taken);
-      (void)co_await loop.sleep_for(first && i == 4 && pauses ? 1_s : 10_ms);
+      if (busy)
+        co_await loop.yield();
+      else
+        (void)co_await loop.sleep_for(first && i == 4 && pauses ? 1_s : 10_ms);
     }
   }
 };
@@ -557,6 +563,12 @@ constexpr writers_counted tls_write{{176, 21, 21, 23}, 2, 0, 11656, 168, 0, 50};
 constexpr writers_counted tls_one_flushes{{17, 3, 7, 7}, 0, 5, 8947, 9, 250, 1000};
 constexpr writers_counted tls_one_quiet{{16, 3, 7, 7}, 0, 5, 8944, 8, 1000, 1000};
 constexpr writers_counted tls_quiet_among_writes{{156, 22, 22, 24}, 2, 0, 11570, 148, 0, 1000};
+// Without a pause. A handler that is ready to run is no bytes (decision 0293, item 12), so a record
+// holds what one pass brought: 472 bytes of eight streams, 3,776 of 64.
+constexpr writers_counted busy_8_more{{16, 3, 6, 6}, 0, 5, 8878, 8, 1000, 1000};
+constexpr writers_counted busy_8_write{{176, 21, 21, 22}, 1, 0, 11656, 168, 0, 50};
+constexpr writers_counted busy_64_more{{132, 17, 49, 49}, 0, 47, 70972, 68, 32, 1000};
+constexpr writers_counted busy_64_write{{1408, 22, 60, 61}, 1, 47, 82908, 1344, 0, 50};
 constexpr writers_counted clear_more{{16, 0, 6, 6}, 0, 0, 8812, 8, 1000, 1000};
 constexpr writers_counted clear_write{{176, 0, 21, 23}, 2, 0, 11194, 168, 0, 50};
 constexpr writers_counted clear_one_flushes{{17, 0, 7, 7}, 0, 0, 8881, 9, 250, 1000};
@@ -564,7 +576,7 @@ constexpr writers_counted clear_one_quiet{{16, 0, 7, 7}, 0, 0, 8878, 8, 1000, 10
 constexpr writers_counted clear_quiet_among_writes{{156, 0, 22, 24}, 2, 0, 11086, 148, 0, 1000};
 } // namespace streams_table
 template <bool Tls>
-writers_counted count_of_writers(const world& here) {
+writers_counted count_of_writers(const world& here, std::size_t streams) {
   const sent_notes& sent = here.at_server.sent;
   writers_counted out{
       .probes = sent.repeated, .on_wire = sent.on_wire, .smallest = ~std::size_t{0}};
@@ -579,7 +591,7 @@ writers_counted count_of_writers(const world& here) {
                                         out.smallest = std::min(out.smallest, size);
                                         out.largest = std::max(out.largest, size);
                                       });
-  CHECK_EQ(all, writers * pieces * piece_size);
+  CHECK_EQ(all, streams * pieces * piece_size);
   out.now = {frames, 0, sent.segments.size(), sent.told};
   if constexpr (Tls) {
     std::vector<std::size_t> ends; // of records, in the server's bytes
@@ -596,34 +608,34 @@ writers_counted count_of_writers(const world& here) {
   return out;
 }
 template <bool Tls, class Below>
-task<void> asks_writers_on(world& here, Below way, writers_counted& out) {
+task<void> asks_writers_on(world& here, Below way, std::size_t streams, writers_counted& out) {
   h2_guest one(here, std::move(way));
   CHECK_EQ(co_await one.ask("/small", 1, small_size), 1u);
   co_await here.settle();
   here.heard.clear();
   here.at.opens = here.server.loop().now() + 1_s;
   here.client.loop().spawn(forgets_at(here, here.at.opens - 500_ms));
-  CHECK_EQ(co_await one.ask("/writes", writers, pieces * piece_size), writers);
+  CHECK_EQ(co_await one.ask("/writes", streams, pieces * piece_size), streams);
   co_await here.settle();
-  out = count_of_writers<Tls>(here);
+  out = count_of_writers<Tls>(here, streams);
   co_await one.close();
 }
 template <bool Tls>
-task<void> asks_writers(world& here, writers_counted& out) {
+task<void> asks_writers(world& here, std::size_t streams, writers_counted& out) {
   if constexpr (Tls) {
     noted_stream way = co_await connects(here, "h2");
-    co_await asks_writers_on<true>(here, std::move(way), out);
+    co_await asks_writers_on<true>(here, std::move(way), streams, out);
   } else {
     auto way = co_await here.client.connect({here.server_address(), 443});
     REQUIRE(way.has_value());
-    co_await asks_writers_on<false>(here, std::move(*way), out);
+    co_await asks_writers_on<false>(here, std::move(*way), streams, out);
   }
 }
 template <bool Tls>
-writers_counted wrote_at_once(writing how) {
+writers_counted wrote_at_once(writing how, std::size_t streams = writers) {
   world here;
   writers_counted out;
-  here.run(serves_writers<Tls>(here, how), asks_writers<Tls>(here, out));
+  here.run(serves_writers<Tls>(here, how), asks_writers<Tls>(here, streams, out));
   return out;
 }
 void check(const writers_counted& expected, const writers_counted& got) {
@@ -734,6 +746,13 @@ TEST_CASE("web server units: eight streams of one HTTP/2 connection that write 5
   check(streams_table::tls_one_flushes, wrote_at_once<true>(writing::one_flushes));
   check(streams_table::tls_one_quiet, wrote_at_once<true>(writing::one_goes_quiet));
   check(streams_table::tls_quiet_among_writes, wrote_at_once<true>(writing::writes_as_quiet));
+}
+TEST_CASE("web server units: eight and 64 streams of one HTTP/2 connection that write 50 bytes "
+          "twenty times without a pause, over TLS") {
+  check(streams_table::busy_8_more, wrote_at_once<true>(writing::busy_more));
+  check(streams_table::busy_8_write, wrote_at_once<true>(writing::busy_write));
+  check(streams_table::busy_64_more, wrote_at_once<true>(writing::busy_more, 64));
+  check(streams_table::busy_64_write, wrote_at_once<true>(writing::busy_write, 64));
 }
 TEST_CASE("web server units: eight streams of one HTTP/2 connection that write 50 bytes in each "
           "of twenty turns, without TLS") {

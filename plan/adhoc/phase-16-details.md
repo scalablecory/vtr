@@ -455,7 +455,10 @@ delays a lone answer isn't one.
         `io::flush`, a system call for each connection on io_uring: its `flush()` and its
         batches share one send. No program in the tree uses it but a benchmark and tests.
         A DNS question over TCP goes with `io::flush` too, one for each lookup that needs
-        TCP.
+        TCP. So do an event of an events route and its head (`web/events.hpp`,
+        `web/router.hpp`: `out.flush()`), which over HTTP/1.1 on io_uring is a system call
+        for each listener of a broadcast, and HTTP/3's answers (`http3/src/response.cpp`),
+        where QUIC does the same for `io::write` today. `io::write` serves each of them.
   - [ ] Step 4a, after HTTP/2's part of step 4 and before M6 closes: a finished pipelined
         answer over HTTP/1.1 waits behind the next request's handler, a second behind one
         that sleeps for a second, 30 s for each call behind one that asks PostgreSQL (its

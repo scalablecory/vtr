@@ -299,7 +299,7 @@ simulated card, GCC and TLS, one run of each row, since its clock is simulated t
 | | Today | After it |
 |---|---|---|
 | a. `more` of all streams, 10 ms between their pieces | each stream's bytes stay in its own writer until its answer ends: the first of 8,000 bytes leaves in the last turn, in 6 segments | each turn's 400 bytes leave as it ends, in one segment with one DATA frame for each stream: about 21 segments, as with `write` |
-| b. `more` of all streams, each writing its next piece as soon as it had its turn, 8 streams and 64 | not counted yet | full records and full packets, all that a pass brings in one write |
+| b. `more` of all streams, each writing its next piece as soon as it had its turn, 8 streams and 64 | as a: each stream's bytes stay in its writer. 8 streams: 3 records, 6 segments. 64 streams with 64,000 bytes: 17 records, 49 segments. With `write`: 21 and 21, 22 and 60 | a record for each pass (472 bytes of 8 streams, 3,776 of 64), since a handler that is ready to run is no bytes (item 12), and no short segment while more passes of the same turn follow |
 | c. A `flush` | takes the 250 bytes of its own stream, in a segment of 318; the 250 that each of the seven others holds stay | takes along what the others wrote in that turn ("giving packet providers with available data a ride on the same i/o"); of earlier turns nothing is held |
 | d. A stream that is quiet | keeps its 250 bytes for its whole pause, whatever the others send | nothing of it is held past its turn |
 | e. Where a record ends | five of six segments end inside one, so the client opens nothing of these until the next arrives | a record ends where a packet does, by the size that the layer below names |
