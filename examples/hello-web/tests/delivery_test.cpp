@@ -1,12 +1,16 @@
 // The event log's request ends over TLS (web_host/delivery.hpp, common, so it runs hosted): a
 // response written to a TLS stream ends when TCP has sent the end of the records that seal its last
-// byte, never at the mark when its server told it written. A scripted stack, TCP stream and TLS
-// state stand in for netstack's and tls-stream's: the test moves their marks and calls the pump's
-// hook as tls::stream_state does.
+// byte, never at the mark when its server told it written. A scripted TCP stream and TLS state
+// stand in for netstack's and tls-stream's: the test moves their marks, wakes who waits for the
+// stream's changes and calls the pump's hook as tls::stream_state does.
+#include <coroutine>
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
+#include <vtr/allocators/testing/refuse_nth.hpp>
+#include <vtr/core/panic.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/web_host/delivery.hpp>
 
@@ -16,36 +20,51 @@ using web_host::held_request;
 
 namespace {
 
-// A stack with a transmit function the tap can go in front of.
-struct fake_stack {
-  using transmit_fn = int (*)(void* ctx, int frame, std::uint32_t segment_size) noexcept;
-  struct transmitter {
-    transmit_fn fn = nullptr;
-    void* ctx = nullptr;
-  };
-  transmit_fn fn = [](void*, int, std::uint32_t) noexcept { return 0; };
-  void* ctx = nullptr;
-  transmitter swap_transmitter(transmitter next) noexcept {
-    const transmitter was{fn, ctx};
-    fn = next.fn;
-    ctx = next.ctx;
-    return was;
-  }
-  // A frame goes: whatever function is in place now (the tap, while an end waits).
-  void transmit() noexcept { (void)fn(ctx, 0, 0); }
-};
-
-// A TCP stream's marks, moved by the test.
+// A TCP stream's marks, moved by the test, and the one coroutine that waits for its changes, as
+// net::tcp_stream::changed lets it.
 struct fake_tcp {
   struct marks {
     std::uint32_t written = 0;
     std::uint32_t sent = 0;
     std::uint32_t acknowledged = 0;
+    bool held = false;
   };
-  fake_stack* stack = nullptr;
+  struct change {
+    const fake_tcp* of;
+    std::coroutine_handle<> mine{};
+    ~change() {
+      if (mine && of->waiter == mine)
+        of->waiter = nullptr;
+    }
+    bool await_ready() const noexcept { return of->over; }
+    void await_suspend(std::coroutine_handle<> waits) noexcept {
+      VTR_ASSERT(!of->waiter);
+      of->waiter = mine = waits;
+    }
+    bool await_resume() const noexcept { return !of->over; }
+  };
   marks now{};
-  [[nodiscard]] fake_stack* owner() const noexcept { return stack; }
-  [[nodiscard]] std::optional<marks> send_marks() const noexcept { return now; }
+  bool over = false; // the stream is closed
+  mutable std::coroutine_handle<> waiter{};
+  mutable unsigned looks = 0; // how often its marks were read
+  [[nodiscard]] change changed() const noexcept { return {this}; }
+  [[nodiscard]] std::optional<marks> send_marks() const noexcept {
+    ++looks;
+    return over ? std::nullopt : std::optional(now);
+  }
+  // The stack did something with the connection.
+  void stir() const {
+    if (waiter)
+      std::exchange(waiter, nullptr).resume();
+  }
+  void send_to(std::uint32_t sent) {
+    now.sent = sent;
+    stir();
+  }
+  void acknowledge(std::uint32_t acknowledged) {
+    now.acknowledged = acknowledged;
+    stir();
+  }
 };
 
 // A TLS stream's state: its transport, its pump's hook and the plaintext it holds unsealed.
@@ -84,28 +103,20 @@ struct events {
   void request_acked(const held_request& held) noexcept { acked.push_back(held.status); }
 };
 
-// A connection over TLS followed by deliveries; with `acks`, the host's receive loop calls
-// `input` (frame_in) and the deliveries listen to it.
+// A connection over TLS followed by deliveries.
 struct fixture {
-  explicit fixture(bool acks = false) {
-    tls.tcp.stack = &stack;
+  fixture() {
     tls.tcp.now = {.written = 1000, .sent = 1000, .acknowledged = 1000};
     conn.follow_tls(tls);
     conn.responses_told();
-    if (acks)
-      ends.listen_to(input);
   }
-  fake_stack stack;
   fake_tls tls;
   events seen;
-  web_host::input_tap input;
   web_host::deliveries<events> ends{seen};
   connection_watch conn;
-  // A frame comes in, acknowledging up to `acknowledged`.
-  void frame_in(std::uint32_t acknowledged) {
-    tls.tcp.now.acknowledged = acknowledged;
-    input();
-  }
+  // Whether somebody waits for the connection's changes.
+  [[nodiscard]] bool followed() const noexcept { return tls.tcp.waiter != nullptr; }
+  void acknowledge(std::uint32_t acknowledged) { tls.tcp.acknowledge(acknowledged); }
   // A response of `plaintext` bytes, `ciphertext` on the wire, answered with `status`,
   // sealed, written and sent whole.
   void served(std::uint16_t status, std::size_t plaintext, std::uint32_t ciphertext) {
@@ -124,10 +135,7 @@ struct fixture {
     held->status = status;
   }
   // Frames leave until TCP's sent mark is `sent`.
-  void send_to(std::uint32_t sent) {
-    tls.tcp.now.sent = sent;
-    stack.transmit();
-  }
+  void send_to(std::uint32_t sent) { tls.tcp.send_to(sent); }
 };
 
 } // namespace
@@ -161,7 +169,6 @@ TEST_CASE("hello-web delivery: two pipelined TLS responses sharing one pump writ
   CHECK(f.seen.delivered.empty());
   f.send_to(1000 + 62 + 222);
   CHECK(f.seen.delivered == (std::vector<std::uint16_t>{201, 200}));
-  CHECK(!f.ends.tapping()); // nothing waits: the tap is out
 }
 
 TEST_CASE("hello-web delivery: a TLS response sealed apart from the next ends at its own "
@@ -216,20 +223,50 @@ TEST_CASE("hello-web delivery: a TLS pump write that takes part of a response's 
   CHECK(f.seen.delivered == std::vector<std::uint16_t>{200});
 }
 
-TEST_CASE("hello-web delivery: a TLS response ends at the frame TCP sends inside the pump "
-          "write, before the write returns") {
+TEST_CASE("hello-web delivery: a TLS response whose records TCP sends inside the pump's write "
+          "ends as that write returns, which the stack tells nobody") {
   fixture f;
   f.tls.write(100);
   f.answered(200);
   f.ends.written(f.conn);
   f.tls.seal(122);
-  // TCP takes the records and sends them before the pump's write returns to the stream.
-  f.tls.tcp.now.written += 122;
-  f.send_to(1000 + 122);
+  f.tls.tcp.now.sent = 1000 + 122;
+  f.tls.pump_written(122);
   CHECK(f.seen.delivered == std::vector<std::uint16_t>{200});
-  f.tls.queued -= 122;
-  f.tls.marks.written(122);
-  CHECK_EQ(f.seen.delivered.size(), 1u);
+}
+
+TEST_CASE("hello-web delivery: a response that waits only for the turn's end or for the next one "
+          "is not said to be sending; one that the window keeps back is") {
+  fixture f;
+  f.tls.write(100);
+  f.tls.seal(122);
+  f.tls.pump_written(122);
+  f.tls.tcp.now.held = true;
+  f.answered(200);
+  f.ends.written(f.conn);
+  f.tls.tcp.stir(); // an acknowledgment of something earlier
+  CHECK(f.seen.sending.empty());
+  f.tls.tcp.now.held = false;
+  f.send_to(1000 + 122);
+  CHECK(f.seen.sending.empty());
+  CHECK(f.seen.delivered == std::vector<std::uint16_t>{200});
+  // The turn's end let the next one go, and the window kept some of it.
+  f.tls.write(100);
+  f.tls.seal(122);
+  f.tls.pump_written(122);
+  f.tls.tcp.now.held = true;
+  f.answered(201);
+  f.ends.written(f.conn);
+  f.tls.tcp.now.held = false;
+  f.send_to(1122 + 60);
+  CHECK(f.seen.sending == std::vector<std::uint16_t>{201});
+  // TCP holds a tail for the next bytes, but of this response it hasn't taken any yet.
+  f.tls.tcp.now.held = true;
+  f.tls.write(100);
+  f.tls.seal(122);
+  f.answered(202);
+  f.ends.written(f.conn);
+  CHECK(f.seen.sending == (std::vector<std::uint16_t>{201, 202}));
 }
 
 TEST_CASE("hello-web delivery: a TLS seal of part of what is held does not place a response "
@@ -267,144 +304,130 @@ TEST_CASE("hello-web delivery: a TLS connection that closes ends the responses i
 
 TEST_CASE("hello-web delivery: a sent response is acknowledged once, by the first frame in "
           "whose acknowledged mark reaches its last byte") {
-  fixture f(true);
+  fixture f;
   f.served(200, 100, 122);
   CHECK(f.seen.delivered == std::vector<std::uint16_t>{200});
   CHECK(f.seen.acked.empty());
-  CHECK(f.input.fn != nullptr); // something waits: each frame in is checked
-  CHECK(f.ends.tapping());
-  f.frame_in(1000 + 121);
+  CHECK(f.followed());
+  f.acknowledge(1000 + 121);
   CHECK(f.seen.acked.empty());
-  f.frame_in(1000 + 122);
+  f.acknowledge(1000 + 122);
   CHECK(f.seen.acked == std::vector<std::uint16_t>{200});
-  f.frame_in(1000 + 122);
-  CHECK_EQ(f.seen.acked.size(), 1u);
-  // Nothing waits now: the input tap and the transmit tap are at rest, the record back.
-  CHECK(f.input.fn == nullptr);
-  CHECK(!f.ends.tapping());
+  // Nothing waits now, and the record is back.
+  CHECK(!f.followed());
   CHECK_EQ(f.ends.held(), 0u);
 }
 
 TEST_CASE("hello-web delivery: each of two responses on one connection is acknowledged by its "
-          "own mark, and the tap rests only after the second") {
-  fixture f(true);
+          "own mark, and nobody waits after the second") {
+  fixture f;
   f.served(200, 100, 122);
   f.served(404, 50, 72);
   CHECK(f.seen.delivered == (std::vector<std::uint16_t>{200, 404}));
-  f.frame_in(1000 + 122);
+  f.acknowledge(1000 + 122);
   CHECK(f.seen.acked == std::vector<std::uint16_t>{200});
-  CHECK(f.input.fn != nullptr);
-  f.frame_in(1000 + 194);
+  CHECK(f.followed());
+  f.acknowledge(1000 + 194);
   CHECK(f.seen.acked == (std::vector<std::uint16_t>{200, 404}));
-  CHECK(f.input.fn == nullptr);
+  CHECK(!f.followed());
   // A third, on the slot the first gave back, waits for its own mark again.
   f.served(201, 10, 32);
-  f.frame_in(1000 + 194);
+  f.acknowledge(1000 + 194);
   CHECK_EQ(f.seen.acked.size(), 2u);
-  f.frame_in(1000 + 226);
+  f.acknowledge(1000 + 226);
   CHECK(f.seen.acked == (std::vector<std::uint16_t>{200, 404, 201}));
   CHECK_EQ(f.ends.held(), 0u);
 }
 
 TEST_CASE("hello-web delivery: a connection that closes before its response is acknowledged "
-          "gives no acknowledgment and frees the record") {
-  fixture f(true);
+          "gives no acknowledgment, frees the record and waits for nothing") {
+  fixture f;
   f.served(200, 100, 122);
   f.ends.closed(f.conn);
   CHECK(f.seen.acked.empty());
-  CHECK(f.input.fn == nullptr);
-  CHECK(!f.ends.tapping());
+  CHECK(!f.followed());
   CHECK_EQ(f.ends.held(), 0u);
-  f.frame_in(1000 + 122);
-  CHECK(f.seen.acked.empty());
 }
 
-TEST_CASE("hello-web delivery: a host whose receive loop gives no input tap does not hold a sent "
-          "response for its acknowledgment") {
+TEST_CASE("hello-web delivery: a transport that closes under a connection ends its responses, "
+          "sent and unsent") {
   fixture f;
   f.served(200, 100, 122);
-  CHECK(f.seen.delivered == std::vector<std::uint16_t>{200});
-  CHECK_EQ(f.ends.held(), 0u);
-  CHECK(!f.ends.tapping());
-  CHECK(f.input.fn == nullptr);
-}
-
-TEST_CASE("hello-web delivery: a response its connection ends before sending is not held for "
-          "an acknowledgment") {
-  fixture f(true);
   f.tls.write(100);
   f.answered(500);
   f.ends.written(f.conn);
-  f.ends.closed(f.conn);
-  CHECK(f.seen.delivered == std::vector<std::uint16_t>{500});
-  CHECK(f.input.fn == nullptr);
+  f.tls.tcp.over = true;
+  f.tls.tcp.stir();
+  CHECK(f.seen.delivered == (std::vector<std::uint16_t>{200, 500}));
+  CHECK(f.seen.acked.empty());
+  CHECK(!f.followed());
   CHECK_EQ(f.ends.held(), 0u);
 }
 
-TEST_CASE("hello-web delivery: connections on two stacks are held at once, each end at its "
-          "own stack's frame, and each stack's tap comes off with its last end") {
-  fake_stack first_stack, second_stack;
-  const fake_stack::transmit_fn first_own = first_stack.fn, second_own = second_stack.fn;
-  fake_tcp first{.stack = &first_stack, .now = {.written = 100, .sent = 100}};
-  fake_tcp second{.stack = &second_stack, .now = {.written = 500, .sent = 500}};
+TEST_CASE("hello-web delivery: a response its connection ends before it was written is not held "
+          "for an acknowledgment") {
+  fixture f;
+  f.tls.write(100);
+  f.answered(500); // the coroutine is there and has not begun
+  CHECK(!f.followed());
+  f.ends.closed(f.conn);
+  CHECK(f.seen.delivered == std::vector<std::uint16_t>{500});
+  CHECK_EQ(f.ends.held(), 0u);
+}
+
+TEST_CASE("hello-web delivery: a connection without memory for a record or for its coroutine "
+          "holds no end, and holds the next") {
+  for (std::size_t n = 1;; ++n) {
+    fixture f;
+    std::optional<refused_frames::refuse_nth> refusal(std::in_place, n);
+    held_request* const held = f.ends.hold(f.conn);
+    const std::size_t refused = refusal->refused();
+    refusal.reset();
+    if (refused == 0) {
+      CHECK(held != nullptr);
+      CHECK(n >= 3u); // the coroutine's frame and the one that starts it had their turns
+      break;
+    }
+    CHECK(held == nullptr);
+    CHECK_EQ(f.ends.refusals(), 1u);
+    CHECK_EQ(f.ends.held(), 0u);
+    f.served(200, 100, 122);
+    f.acknowledge(1000 + 122);
+    CHECK(f.seen.acked == std::vector<std::uint16_t>{200});
+    CHECK_EQ(f.ends.refusals(), 1u);
+  }
+}
+
+TEST_CASE("hello-web delivery: each connection's answer costs four looks at it, however many "
+          "others are on their way in the same turn") {
+  constexpr std::size_t clients = 1000;
   events seen;
   web_host::deliveries<events> ends{seen};
-  connection_watch a, b;
-  a.follow(first);
-  a.responses_told();
-  b.follow(second);
-  b.responses_told();
-  // A response on the first stack waits for its frame: the first stack's tap goes on.
-  held_request* held_a = ends.hold(a);
-  REQUIRE(held_a != nullptr);
-  held_a->status = 200;
-  first.now.written = 160;
-  ends.written(a);
-  CHECK(first_stack.fn != first_own);
-  // One on the second stack meanwhile is held too (not ended at its answer), its stack tapped.
-  held_request* held_b = ends.hold(b);
-  REQUIRE(held_b != nullptr);
-  held_b->status = 201;
-  second.now.written = 540;
-  ends.written(b);
+  std::vector<fake_tcp> streams(clients);
+  std::vector<connection_watch> watches(clients);
+  for (std::size_t i = 0; i < clients; ++i) {
+    watches[i].follow(streams[i]);
+    watches[i].responses_told();
+    held_request* const held = ends.hold(watches[i]);
+    REQUIRE(held != nullptr);
+    held->status = 200;
+    streams[i].now = {.written = 100, .held = true};
+    ends.written(watches[i]);
+  }
   CHECK(seen.delivered.empty());
-  CHECK(second_stack.fn != second_own);
-  // The second stack's frame ends the second's request alone, and its tap comes off.
-  second.now.sent = 540;
-  second_stack.transmit();
-  CHECK(seen.delivered == std::vector<std::uint16_t>{201});
-  CHECK(second_stack.fn == second_own);
-  CHECK(first_stack.fn != first_own);
-  // Then the first's, by its own stack's frame.
-  first.now.sent = 160;
-  first_stack.transmit();
-  CHECK(seen.delivered == (std::vector<std::uint16_t>{201, 200}));
-  CHECK(first_stack.fn == first_own);
-  CHECK(!ends.tapping());
-  // Each stack's tap is kept and goes on again for its next end.
-  held_request* again = ends.hold(b);
-  REQUIRE(again != nullptr);
-  again->status = 202;
-  second.now.written = 600;
-  ends.written(b);
-  CHECK(second_stack.fn != second_own);
-  CHECK(first_stack.fn == first_own);
-  ends.closed(a);
-  ends.closed(b);
-  CHECK(seen.delivered == (std::vector<std::uint16_t>{201, 200, 202}));
-  CHECK(second_stack.fn == second_own);
-  CHECK_EQ(ends.held(), 0u);
-  // A connection slot reused on the other stack takes that stack's tap, not its last one's.
-  a.follow(second);
-  held_request* reused = ends.hold(a);
-  REQUIRE(reused != nullptr);
-  reused->status = 203;
-  second.now.written = 700;
-  ends.written(a);
-  CHECK(second_stack.fn != second_own);
-  CHECK(first_stack.fn == first_own);
-  ends.closed(a);
-  CHECK(second_stack.fn == second_own);
+  for (fake_tcp& stream : streams) {
+    stream.now.held = false;
+    stream.send_to(100);
+  }
+  CHECK_EQ(seen.delivered.size(), clients);
+  for (fake_tcp& stream : streams)
+    stream.acknowledge(100);
+  CHECK_EQ(seen.acked.size(), clients);
+  CHECK(seen.sending.empty());
+  std::size_t looks = 0;
+  for (const fake_tcp& stream : streams)
+    looks += stream.looks;
+  CHECK_EQ(looks, 4 * clients); // the hold, the answer, the turn's end, the acknowledgment
 }
 
 namespace {
@@ -437,8 +460,7 @@ struct events_with_waits : events {
 TEST_CASE("hello-web delivery: a response its transport holds unsent tells what the send waits "
           "on once, at its sending step, and a reused slot's transport that cannot say tells "
           "nothing") {
-  fake_stack stack;
-  fake_tcp_waits tcp{{.stack = &stack, .now = {.written = 100, .sent = 100}},
+  fake_tcp_waits tcp{{.now = {.written = 100, .sent = 100}},
                      {{.window = 0, .until = time::instant{5'000'000}}}};
   events_with_waits seen;
   web_host::deliveries<events_with_waits> ends{seen};
@@ -450,26 +472,21 @@ TEST_CASE("hello-web delivery: a response its transport holds unsent tells what 
   held->status = 200;
   tcp.now.written = 160;
   ends.written(conn);
-  tcp.now.sent = 130; // a frame, not the last: the window is closed, a probe due at 5 ms
-  stack.transmit();
+  tcp.send_to(130); // a frame, not the last: the window is closed, a probe due at 5 ms
   CHECK(seen.sending == std::vector<std::uint16_t>{200});
   REQUIRE(seen.waits.size() == 1u);
   CHECK(seen.waits[0].window_closed);
   CHECK(seen.waits[0].until == time::instant{5'000'000});
-  tcp.now.sent = 131; // once; a zero-window probe's byte is no end of the wait
-  stack.transmit();
+  tcp.send_to(131); // once; a zero-window probe's byte is no end of the wait
   CHECK_EQ(seen.waits.size(), 1u);
   tcp.waits_now = fake_tcp_waits::wait{.window = 4096, .until = time::instant{6'000'000}};
-  tcp.now.sent = 150; // the window open: the wait ends, once, before the response's end
-  stack.transmit();
+  tcp.send_to(150); // the window open: the wait ends, once, before the response's end
   REQUIRE(seen.waits.size() == 2u);
   CHECK(seen.waits[1].resumed);
   CHECK(seen.delivered.empty());
-  tcp.now.sent = 155;
-  stack.transmit();
+  tcp.send_to(155);
   CHECK_EQ(seen.waits.size(), 2u);
-  tcp.now.sent = 160;
-  stack.transmit();
+  tcp.send_to(160);
   CHECK(seen.delivered == std::vector<std::uint16_t>{200});
   CHECK_EQ(seen.waits.size(), 2u);
   // The window open, no timer armed: the wait for acknowledgments, with no deadline.
@@ -483,21 +500,19 @@ TEST_CASE("hello-web delivery: a response its transport holds unsent tells what 
   CHECK(!seen.waits[2].window_closed);
   CHECK(!seen.waits[2].resumed);
   CHECK(seen.waits[2].until == time::instant::max());
-  tcp.now.sent = 200; // acknowledgments let more out: that wait ends
-  stack.transmit();
+  tcp.send_to(200); // acknowledgments let more out: that wait ends
   REQUIRE(seen.waits.size() == 4u);
   CHECK(seen.waits[3].resumed);
   ends.closed(conn);
   // The slot reused for a stream that cannot say: its sending step alone.
-  fake_tcp plain{.stack = &stack, .now = {.written = 500, .sent = 500}};
+  fake_tcp plain{.now = {.written = 500, .sent = 500}};
   conn.follow(plain);
   held = ends.hold(conn);
   REQUIRE(held != nullptr);
   held->status = 202;
   plain.now.written = 560;
   ends.written(conn);
-  plain.now.sent = 530;
-  stack.transmit();
+  plain.send_to(530);
   CHECK(seen.sending == (std::vector<std::uint16_t>{200, 201, 202}));
   CHECK_EQ(seen.waits.size(), 4u);
   ends.closed(conn);
@@ -505,8 +520,7 @@ TEST_CASE("hello-web delivery: a response its transport holds unsent tells what 
 
 TEST_CASE("hello-web delivery: a watch that follows a TCP stream, then is forgotten or follows "
           "a told transport, reads no send wait of the stream it followed") {
-  fake_stack stack;
-  fake_tcp_waits tcp{{.stack = &stack, .now = {.written = 100, .sent = 100}},
+  fake_tcp_waits tcp{{.now = {.written = 100, .sent = 100}},
                      {{.window = 0, .until = time::instant{5'000'000}}}};
   connection_watch conn;
   conn.follow(tcp);
@@ -524,7 +538,18 @@ TEST_CASE("hello-web delivery: a watch that follows a TCP stream, then is forgot
   conn.follow_told();
   CHECK(!conn.waits_on().has_value());
   CHECK_EQ(fake_tcp_waits::reads, 1);
-  conn.forget();
+  // An end is over when it is told, and no record stays for an acknowledgment that never comes.
+  events seen;
+  web_host::deliveries<events> ends{seen};
+  conn.responses_told();
+  held_request* const held = ends.hold(conn);
+  REQUIRE(held != nullptr);
+  held->status = 200;
+  ends.written(conn);
+  CHECK(seen.delivered == std::vector<std::uint16_t>{200});
+  CHECK_EQ(ends.held(), 0u);
+  CHECK(seen.acked.empty());
+  ends.closed(conn);
 }
 
 namespace {

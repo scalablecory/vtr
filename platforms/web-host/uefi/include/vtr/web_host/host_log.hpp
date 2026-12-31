@@ -125,10 +125,6 @@ public:
     events_.start_levels(context.template option<event_log_at<Min, Slots>>());
     if constexpr (zoned)
       record_early_boot();
-#ifdef VTR_WEB_HOST_EVENT_LOG
-    // The acknowledgments, from the tap the receive loop calls in such an image (host_input.hpp).
-    listen_host_input(events_.deliveries());
-#endif
     // The DHCP host is the set's reported_dhcp_host (uefi_services.hpp, with the event log).
     static_cast<typename Context::dhcp_host&>(context.running.host)
         .report_to(this, &option_part::dhcp_changed, &option_part::dhcp_waits);

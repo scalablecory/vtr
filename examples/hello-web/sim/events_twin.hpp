@@ -97,14 +97,9 @@ using client_tls = hello_tls::client_tls<authenticator, virtual_wall_clock>;
 
 // The application booted on host 2 with the DNS server and the upstream running, torn down
 // in order: every task before the pools their leases come from.
-// With `acks`, the host's receive loop calls the network's input tap, which its event log
-// listens to (the acknowledgments: delivery.hpp); without, the host has none, as a Linux
-// host has none.
 struct twin {
-  explicit twin(std::uint64_t seed = 1, sim::link_config link = {}, bool acks = false)
+  explicit twin(std::uint64_t seed = 1, sim::link_config link = {})
       : env(random::key{seed, 2}), sim(seed, link) {
-    if (acks)
-      env.input = &sim.input_hook;
     for (std::uint8_t host = 1; host <= 4; ++host)
       sim.add_host(host);
     dns_socket.emplace(sim.hosts[0]->net.udp_bind(dns::server_port));

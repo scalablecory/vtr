@@ -140,8 +140,8 @@ TEST_CASE("hello-web json twin: a posted item's request says it is reading its b
   for (const hello_twin::logged_op& op : hello_twin::logged_ops(t.env.log)) {
     if (op.what == log::kind::start && op.line.find(" /items") != std::string::npos)
       requests.push_back({op});
-    else if (!requests.empty() && op.id == requests.back().front().id)
-      requests.back().push_back(op);
+    else if (!requests.empty() && op.id == requests.back().front().id && !op.aside)
+      requests.back().push_back(op); // not its acknowledgment
   }
   CHECK_EQ(requests.size(), 2u);
   REQUIRE(requests.size() == 2);
