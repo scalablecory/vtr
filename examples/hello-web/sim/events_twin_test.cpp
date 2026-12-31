@@ -419,7 +419,7 @@ TEST_CASE("hello-web events twin: a held response whose client pauses tells its 
   // is delivery_test's, over a transport whose window opens.
   int resumed_early = 0;
   for (const double loss : {0.0, 0.05}) {
-    for (std::size_t first = 15000; first <= 19000; first += 250) {
+    for (std::size_t first = 16000; first <= 20000; first += 250) {
       twin t(1, sim::link_config{.latency = one_way, .loss = loss});
       std::size_t got = 0;
       REQUIRE(t.sim.run(read_with_pause(t.sim.hosts[3]->net, t.client_pool, t.sim.ex, "/big", first,

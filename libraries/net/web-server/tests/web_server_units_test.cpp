@@ -262,8 +262,11 @@ constexpr row h2_small{.today = {2, 1, 1, 1}, .goal = {2, 1, 1, 1}};
 constexpr row h2_large{.today = {63, 51, 145, 145}, .goal = {14, 13, 142, each_batch}};
 constexpr row h2_32_at_once{.today = {64, 3, 7, 7}, .goal = {64, 1, 7, 1}};
 constexpr row h1_small{.today = {0, 1, 1, 1}, .goal = {0, 1, 1, 1}};
-// Told once more than there are segments: the last one is probed for.
-constexpr row h1_large{.today = {0, 51, 143, 144}, .goal = {0, 13, 142, each_batch}};
+constexpr row h1_large{.today = {0, 51, 143, 143}, .goal = {0, 13, 142, each_batch}};
+// Requests in one write. Of 16 answers 11 fill the buffer in which they are held, and go with
+// io::more in front of the twelfth; the last four leave together.
+constexpr row h1_4_in_one{.today = {0, 1, 1, 1}, .goal = {0, 1, 1, 1}};
+constexpr row h1_16_in_one{.today = {0, 2, 4, 4}, .goal = {0, 1, 4, 1}};
 constexpr row h3_small{.today = {0, 0, 1, 1}, .goal = {0, 0, 1, 1}};
 // Writes of 100 bytes, one after the other in one turn.
 constexpr row tcp_one{.today = {0, 0, 1, 1}, .goal = {0, 0, 1, 1}};
@@ -356,10 +359,12 @@ task<void> forgets_at(world& on, time::instant when) {
   (void)co_await on.client.loop().sleep_until(when);
   on.forget();
 }
-// One request over HTTP/1.1 and its whole answer.
+// `count` requests over HTTP/1.1 in one write, and all their answers.
 task<void> gets(world& on, noted_stream& way, buffer_pool& buffers, std::string_view path,
-                std::size_t size) {
-  const std::string text = "GET " + std::string(path) + " HTTP/1.1\r\nHost: 10.0.0.50\r\n\r\n";
+                std::size_t size, std::size_t count = 1) {
+  std::string text;
+  for (std::size_t i = 0; i < count; ++i)
+    text += "GET " + std::string(path) + " HTTP/1.1\r\nHost: 10.0.0.50\r\n\r\n";
   lease some = buffers.try_acquire();
   REQUIRE(some);
   std::ranges::copy(std::as_bytes(std::span(text)), some.append(text.size()).begin());
@@ -371,9 +376,9 @@ task<void> gets(world& on, noted_stream& way, buffer_pool& buffers, std::string_
     const std::string_view all(reinterpret_cast<const char*>(on.heard.data()) + from,
                                on.heard.size() - from);
     const auto head = all.find("\r\n\r\n");
-    if (head != std::string_view::npos && all.size() >= head + 4 + size) {
+    if (head != std::string_view::npos && all.size() >= count * (head + 4 + size)) {
       CHECK(all.starts_with("HTTP/1.1 200 "));
-      CHECK_EQ(all.size(), head + 4 + size);
+      CHECK_EQ(all.size(), count * (head + 4 + size)); // their heads are alike
       co_return;
     }
   }
@@ -421,22 +426,42 @@ counted asked_over_h2(std::string_view path, std::size_t count, std::size_t size
   here.run(serves(here), asks_h2(here, path, count, size, out));
   return out;
 }
-task<void> asks_h1(world& here, std::string_view path, std::size_t size, counted& out) {
+task<void> asks_h1(world& here, std::string_view path, std::size_t size, std::size_t count,
+                   counted& out) {
   noted_stream way = co_await connects(here, "http/1.1");
   paged_buffer_pool<> buffers(32768);
   co_await gets(here, way, buffers, "/small", small_size);
   co_await here.settle();
   here.forget();
   here.heard.clear();
-  co_await gets(here, way, buffers, path, size);
+  co_await gets(here, way, buffers, path, size, count);
   co_await here.settle();
   out = count_of(here.at_server.sent, 0, path);
+  std::printf("  %zu on the wire\n", here.at_server.sent.on_wire);
 }
-counted asked_over_h1(std::string_view path, std::size_t size) {
+counted asked_over_h1(std::string_view path, std::size_t size, std::size_t count = 1) {
   world here;
   counted out;
-  here.run(serves(here), asks_h1(here, path, size, out));
+  here.run(serves(here), asks_h1(here, path, size, count, out));
   return out;
+}
+// A request for /small and one for /later in one write: how long after the write the first byte
+// of an answer comes, when /later waits for a second.
+task<void> asks_behind(world& here, time::duration& first) {
+  noted_stream way = co_await connects(here, "http/1.1");
+  paged_buffer_pool<> buffers(32768);
+  co_await gets(here, way, buffers, "/small", small_size);
+  co_await here.settle();
+  const time::instant asked = here.client.loop().now();
+  here.at.opens = asked + 1_s;
+  constexpr std::string_view text = "GET /small HTTP/1.1\r\nHost: 10.0.0.50\r\n\r\n"
+                                    "GET /later HTTP/1.1\r\nHost: 10.0.0.50\r\n\r\n";
+  lease some = buffers.try_acquire();
+  REQUIRE(some);
+  std::ranges::copy(std::as_bytes(std::span(text)), some.append(text.size()).begin());
+  (void)co_await io::write_all(way, std::move(some));
+  (void)co_await way.read(buffers.try_acquire());
+  first = here.client.loop().now() - asked;
 }
 task<void> asks_h3(world& here, counted& out) {
   lamp_house::quic_crowd in{{}};
@@ -674,6 +699,20 @@ TEST_CASE("web server units: an answer of 200 KiB over HTTP/1.1") {
   const counted got = asked_over_h1("/large", large_size);
   check(table::h1_large, got);
   check_goal(table::h1_large, got, 1, large_size);
+}
+TEST_CASE("web server units: answers of 200 bytes to requests in one write over HTTP/1.1") {
+  check(table::h1_small, asked_over_h1("/small", small_size, 1));
+  check(table::h1_4_in_one, asked_over_h1("/small", small_size, 4));
+  check(table::h1_16_in_one, asked_over_h1("/small", small_size, 16));
+}
+// As it is today, and decision 0293's item 12 says that it is not to be: the answer is ready at
+// once, and leaves only with the next one.
+TEST_CASE("web server units: a ready answer waits for the next request's handler over HTTP/1.1") {
+  world here;
+  time::duration first{};
+  here.run(serves(here), asks_behind(here, first));
+  CHECK(first >= 1_s);
+  CHECK(first < 1_s + 1_ms);
 }
 TEST_CASE("web server units: an answer of 200 bytes over HTTP/3") {
   check(table::h3_small, asked_over_h3());

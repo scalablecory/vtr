@@ -604,7 +604,7 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::send(vtr::lease l, 
     // send it without copying (io::owned_write_stream).
     auto&& f = coroutine_frame_allocator();
     auto c = co_await io::send_owned(std::allocator_arg, f, *s_, std::move(l), src.token(),
-                                     held_.empty() ? o : io::write);
+                                     held_.empty() ? o : io::more);
     if (!c.status.has_value())
       co_return false;
     if (held_.empty())

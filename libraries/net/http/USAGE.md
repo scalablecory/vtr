@@ -391,6 +391,12 @@ response cut short, never a whole one. A client that went (a reset) gets nothing
 | came when a pool or the memory was empty | 503, or a close with no answer when no response buffer is left | `no_buffer`, `arena_refusals`, `frame_refusals` (not every path counts) |
 | met a handler that threw | 500 before the head went out; after it, a cut connection | `handler_failures` |
 
+A client that sends its next request before it has the answer to the last one (pipelining)
+gets the answers in order, and a finished one may come late: when the whole next request
+is there already, the answer leaves with the next one. If the next handler waits a second
+for a database, the first answer waits that second too, and nothing in the server bounds
+it.
+
 A test of the first program's handler, on simulated time, shows four of the rows and a
 success:
 

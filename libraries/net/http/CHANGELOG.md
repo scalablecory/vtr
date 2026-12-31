@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The server gives all pieces of an answer but the last, and held answers in front of the
+  one that no longer fits behind them, to the stream with `io::more`: 16 small answers to
+  requests in one write are two TLS records, not three (decision 0293). The README names a
+  hazard that was there before: "A finished answer waits for a pipelined request's
+  handler".
 - Added: a streamed response's writes take a level: `write(piece, io::write)` sends what
   is buffered with the piece, and `write(piece, io::flush)` is a write and `flush()`.
   Without one it is `io::more`, as before (decision 0293).
