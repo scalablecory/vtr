@@ -246,7 +246,8 @@ public:
     co_return co_await write(data);
   }
   // Hands what is buffered (and the head, the first time) to the connection. With rooms, any
-  // number of tasks may flush at the same time.
+  // number of tasks may flush at the same time. For before finish(), whose own answer says
+  // whether the response went: a flush after it may say false though all arrived.
   vtr::task<bool> flush() {
     if (failed_)
       co_return false;
@@ -828,8 +829,11 @@ bool server_connection<Stream, Timers, Handler, Storage>::take_head(stream_ctx& 
   // A response whose memory holds more (its trailers, or fields past inline_fields) ends in
   // fill_output (write_more), not with its head.
   bool end = q.out->dropped() || (q.end && q.posted.size() == 0 && !q.out->more().holds());
-  if constexpr (roomy)
-    end = end && q.rooms.empty(); // a dropped body has none
+  if constexpr (roomy) {
+    if (q.out->dropped())
+      q.rooms.close(); // also what was written before the status said that there is no content
+    end = end && q.rooms.empty();
+  }
   const std::uint64_t* length =
       q.out->content_length != response_stream::unknown_length ? &q.out->content_length : nullptr;
   if (!q.out->valid_status()) {

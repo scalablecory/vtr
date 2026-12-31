@@ -202,15 +202,17 @@ bool server_connection<Stream, Timers, Handler, Storage>::take_slices(stream_ctx
   if (!q.posting && !q.rooms.due())
     return true;
   if (!q.head_sent && !take_head(c))
-    return true; // refused: the next turn closes the list, another answer goes in its place
+    return true;     // refused: the next turn closes the list, another answer goes in its place
+  q.out->text_ = {}; // its text goes too, and a quiet handler holds no buffer
   q.rooms.going();
   // Counted anew each time: a piece in the list may have grown since.
   const std::uint64_t left = c.resp.size() + q.rooms.bytes();
   if (left == 0)
     return !q.posting;
-  // finish(), which posts no bytes while the list is open: the last piece ends the stream, and
-  // the handler's task need not wait.
-  const bool ends = q.posting && q.end;
+  // finish(): the last piece ends the stream, and the handler's task need not wait. A post with
+  // bytes of its own (failure_response's, whose list is closed) waits until those in front of it
+  // have gone.
+  const bool ends = q.posting && q.end && q.posted.size() == 0;
   if (ends) {
     q.end_after = true;
     keep_trailers(c);

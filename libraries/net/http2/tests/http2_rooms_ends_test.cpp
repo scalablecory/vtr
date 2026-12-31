@@ -85,6 +85,17 @@ struct ends_site {
       co_await one(out, 3000, io::write);
       if (path == "/bye-flushed")
         flushed = co_await out.flush();
+    } else if (path == "/throws") {
+      throw std::runtime_error("no page");
+    } else if (path == "/late-204" || path == "/late-204-flushed") { // the status comes too late
+      co_await one(out, 300, io::more);
+      out.status = 204;
+      if (path == "/late-204-flushed")
+        flushed = co_await out.flush();
+    } else if (path == "/text-then-slice") { // the slice asks for the text too
+      (void)co_await out.write(std::string_view("text"));
+      co_await one(out, 3, io::write);
+      co_await pause(seconds(5));
     } else if (path == "/more-later") { // more than the transport takes, and a late end
       co_await one(out, 3, io::flush);
       co_await pause(milliseconds(5));
@@ -172,8 +183,9 @@ struct sorry_site : ends_site {
   void failure_response(const http::request_head&, const std::exception*,
                         http2::response& rs) noexcept {
     rs.status = 500;
-    (void)rs.write("sorry");
+    (void)rs.write(sorry);
   }
+  std::string sorry = "sorry";
 };
 
 // Answers some requests whole, and streams the others with rooms.
@@ -534,6 +546,46 @@ TEST_CASE("rooms: failure_response answers a throw while a read holds a slice") 
   CHECK_EQ(f.resp_pool.in_use(), 1u); // the read's
   f.h.kept.reset();
   f.h.reading.reset();
+  CHECK_EQ(f.resp_pool.in_use(), 0u);
+}
+
+TEST_CASE(
+    "rooms: failure_response's answer of several buffers arrives whole, whatever the window") {
+  for (const std::uint32_t window : {1000u, 65535u, 1u << 20}) {
+    ends_twin<sorry_site> f(window);
+    for (int i = 0; f.h.sorry.size() < 150'000; ++i) // of 64 KiB each: three buffers
+      f.h.sorry += std::to_string(i);
+    peer_stream& s = f.ask("/throws");
+    REQUIRE(f.until([&] { return s.ended; }));
+    CHECK(!s.reset);
+    CHECK_EQ(s.status, 500);
+    CHECK_EQ(s.got.size(), f.h.sorry.size());
+    CHECK(s.got == f.h.sorry);
+    f.pass(milliseconds(1));
+    CHECK_EQ(f.resp_pool.in_use(), 0u);
+  }
+}
+
+TEST_CASE("rooms: a status without content that is set after a slice sends no DATA") {
+  for (const char* const path : {"/late-204", "/late-204-flushed"}) {
+    ends_twin f;
+    peer_stream& s = f.ask(path);
+    REQUIRE(f.until([&] { return s.ended && f.h.returned == 1; }));
+    CHECK(!s.reset);
+    CHECK_EQ(s.heads, 1);
+    CHECK_EQ(s.status, 204);
+    CHECK_EQ(s.got, "");
+    f.pass(milliseconds(1));
+    CHECK_EQ(f.resp_pool.in_use(), 0u);
+  }
+}
+
+TEST_CASE("rooms: text that went with a slice leaves no buffer with a quiet handler") {
+  ends_twin f;
+  peer_stream& s = f.ask("/text-then-slice");
+  f.pass(milliseconds(5));
+  CHECK_EQ(s.got, "textxxx");
+  CHECK_EQ(f.h.returned, 0);
   CHECK_EQ(f.resp_pool.in_use(), 0u);
 }
 

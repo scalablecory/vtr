@@ -348,7 +348,8 @@ Every limit is a template argument or a config value; the defaults:
   HTTP/1.1's `head_timeout` plus `body_timeout`).
 - **No window deadline unless one is configured.** `server_config::window_timeout` has no
   default: unset, a client that never reopens a stream's window, and sends a frame before
-  each `read_timeout`, holds that response's buffers. Set, the stream is reset (CANCEL)
+  each `read_timeout`, holds that response's buffers (with rooms four, and one for each
+  further task that writes). Set, the stream is reset (CANCEL)
   once its response has waited that long with no DATA sent (the web hosts set it to
   HTTP/1.1's `write_timeout`).
 - **No deadline for a head unless one is configured.** `server_config::head_timeout` has
@@ -398,7 +399,7 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   `http2_places_random_test`).
 - Rooms (decision 0294): http's shared suite over simulated streams, the native TCP stack
   with loss (`http2_rooms_test`, 14 cases) and io_uring's sockets
-  (`http2_rooms_linux_test`); how the last bytes get out (`http2_rooms_ends_test`, 26
+  (`http2_rooms_linux_test`); how the last bytes get out (`http2_rooms_ends_test`, 29
   cases), and random writers, lines and stops (`http2_rooms_random_test`).
 - h2spec 2.6.0 (146 of 146) and curl with nghttp2 on io_uring sockets (`http2_interop`,
   `http2_stream_interop`).

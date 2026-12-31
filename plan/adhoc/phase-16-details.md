@@ -460,7 +460,9 @@ delays a lone answer isn't one.
     - [x] A fresh reader took the code (2026-12-31): nine findings, all repaired, each
           with a test (`http2_rooms_ends_test`, `http_room_test`), and a random test of
           the whole server (`http2_rooms_random_test`).
-    - [ ] The same reader looks at the repairs.
+    - [x] The same reader looked at the repairs: the nine hold. Three more, repaired with
+          their tests: a `failure_response` of several buffers lost its last one, a 204
+          said after a slice sent DATA, and text that went with a slice kept its buffer.
     - [ ] Text without rooms has two of the same faults, older than rooms. A finished
           answer whose last piece waits behind another is reset by a graceful stop: 1,000
           of 80,000 bytes arrived with a window of 1,000 (HTTP/2, `post(end)` hears the
