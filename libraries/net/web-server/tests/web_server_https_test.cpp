@@ -758,7 +758,8 @@ TEST_CASE("web server https: a connection carries as many requests as its client
         int answered = 0;
         for (int i = 0; i < 3000 && !one.goodbye; ++i) {
           co_await one.say(get("/porch"));
-          answered += (co_await one.hear(1_ms)).ends_with("\r\n\r\noff") ? 1 : 0;
+          const std::string said = co_await one.hear(1_ms);
+          answered += said.ends_with("\r\n\r\noff") ? 1 : 0;
         }
         CHECK_EQ(answered, 3000);
         on.stop();

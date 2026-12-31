@@ -488,7 +488,7 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   `http_request_parser_test`); the SIMD scans against the portable ones (`http_scan_test`).
 - The server over simulated streams, by handler kind: buffered, awaited, pulling, mixed
   (19 cases of `http_mixed_test`) and streaming, bodies past one buffer (9 cases of
-  `http_bodies_test`), bodies the client ends early (9 cases of `http_cut_test`), arenas
+  `http_bodies_test`), bodies the client ends early (10 cases of `http_cut_test`), arenas
   and budgets, handler failures and refused frames.
 - The client and `pipelined_client` over scripted streams and the simulator.
 - Coroutine frames against `tests/frames.json` and `tests/frames_awaited.json`.
