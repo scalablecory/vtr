@@ -147,7 +147,8 @@ Footprint gate: `http2_footprint`, `http2_only_footprint`, `http1_only_footprint
 - `src/connection_headers.cpp`: HEADERS and CONTINUATION, decoding and the request,
   response and trailer checks.
 - `src/connection_send.cpp`: output: owed control frames, field blocks, DATA within the
-  windows, resets, GOAWAY and the choice of the next stream.
+  windows, resets and GOAWAY.
+- `src/connection_lines.cpp`: which stream sends next: the lines of streams that can send.
 - `src/hpack.cpp`: HPACK decoding, the dynamic table and the encoder.
 
 ## Ownership, cancellation, allocation
@@ -297,7 +298,7 @@ Every limit is a template argument or a config value; the defaults:
   100 fields, and the last 116 streams we reset (the streams and `resets_owed_bound`:
   every stream the peer may still count as open has its frames in flight ignored, RFC 9113
   5.1; a view with fewer starts failed). A server's connection with it and its 100 stream
-  slots is 108,392 bytes (GCC 14, the usage guide's station handler over a TCP stream), in
+  slots is 108,456 bytes (GCC 14, the usage guide's station handler over a TCP stream), in
   the connection's coroutine frame. It looks only at the places up to the last one that a
   stream is in: with one request at a time that is one of the 100. That bound falls when
   the next stream opens, so after 100 requests at once a connection looks at 100 places
@@ -425,6 +426,11 @@ parent); the split costs nothing measurable:
 | HPACK encode a response block (no dynamic table) | 509.4 | 508.8 | 0.999 |
 | Huffman encode and decode a 72-octet user agent | 736.8 | 737.1 | 1.000 |
 | connection receives a request and writes a 1 KiB response | 3,553 | 3,496 | 0.984 |
+
+The same file has a small request and its answer of 100 bytes with `next_stream()` asked
+for each piece, in instructions for one request (linux-clang, `tools/perf/insn.py`,
+2026-12-31): 3,153 one at a time, 3,045 of 8 at once, 4,055 of 64 at once. Before the
+streams that can send stood in lines it was 3,124, 3,091 and 4,993.
 
 `benchmarks/http2_stream_bench.cpp`: small answers of a streaming handler, as text and in a
 room, with this library's client and the simulated connection in each count. Instructions

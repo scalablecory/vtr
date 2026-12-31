@@ -85,6 +85,7 @@ struct run {
   sim::trial& checks;
   endpoint& is;
   h2t::peer client{};
+  bool server = true;
   std::uint32_t next = 1;      // the stream that opens next
   std::uint32_t urgencies = 8; // how many of the eight this run uses
   std::vector<std::byte> out = std::vector<std::byte>(1 << 15);
@@ -106,9 +107,19 @@ struct run {
       value += ", i";
     return value;
   }
+  // A connection that is a client opens the stream itself.
+  void asks(bool end) {
+    const http::field request[] = {
+        {":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {":authority", "x"}};
+    std::uint32_t id = 0;
+    if (is.c.write_request({request, {}, {}}, end, out, id))
+      next = id + 2;
+  }
   void opens() {
     if (is.c.active_streams() == most)
       return;
+    if (!server)
+      return asks(one_in(2));
     client.headers(next,
                    {{":method", "GET"},
                     {":scheme", "http"},
@@ -119,6 +130,11 @@ struct run {
     next += 2;
   }
   void prioritizes() {
+    if (!server) { // which has no priorities from its server, and is sometimes told to go
+      if (one_in(16))
+        client.goaway(upto(next), http2::error_code::no_error);
+      return;
+    }
     // One that has not begun takes a place, and without a place it is an error.
     const auto free = std::ranges::count(streams(), 0u, &http2::stream_slot::id);
     const std::uint32_t id = free > 1 && one_in(3) ? next : some();
@@ -126,10 +142,12 @@ struct run {
       client.priority_update(0, id, priority());
   }
   void has_to_send() {
+    if (one_in(8)) // of a stream that has not begun nothing is kept, also if it has a place
+      is.c.set_pending(next, 1000, true);
     const std::uint32_t id = some();
     if (id == 0)
       return;
-    if (one_in(4)) {
+    if (server && one_in(4)) {
       const http::field head[] = {{":status", "200"}};
       (void)is.c.write_headers(id, {head, {}, {}}, one_in(6), out);
     }
@@ -161,8 +179,12 @@ struct run {
       client.rst(id, http2::error_code::cancel);
     else if (one_in(2))
       is.c.reset(id, http2::error_code::cancel);
-    else if (s->state != http2::stream_state::half_closed_remote)
+    else if (s->state == http2::stream_state::half_closed_remote)
+      return;
+    else if (server)
       client.data(id, "x", true);
+    else
+      client.headers(id, {{":status", "200"}}, true);
   }
   void step() {
     switch (upto(12)) {
@@ -196,17 +218,21 @@ struct run {
   // One stream sends all that the connection's window allows, and ends.
   void uses_up_the_window() {
     static const std::vector<std::byte> body(http2::default_window);
-    client.headers(next,
-                   {{":method", "GET"}, {":scheme", "http"}, {":authority", "x"}, {":path", "/"}});
-    client.window_update(next, http2::default_window);
+    const std::uint32_t id = next;
+    if (server) {
+      client.get(id);
+      next += 2;
+    } else {
+      asks(false);
+    }
+    client.window_update(id, http2::default_window);
     is.feed(client);
-    is.c.set_pending(next, body.size(), true);
+    is.c.set_pending(id, body.size(), true);
     for (std::size_t sent = 0; sent < body.size();) {
-      const auto w = is.c.write_data(next, std::span(body).subspan(sent), true, out);
+      const auto w = is.c.write_data(id, std::span(body).subspan(sent), true, out);
       checks.must(w.taken != 0, "the window lets it all go");
       sent += w.taken;
     }
-    next += 2;
   }
   seen* counts = nullptr;
   void look() {
@@ -216,14 +242,17 @@ struct run {
 };
 
 void names_the_same(sim::trial& t, seen& counts) {
-  http2::config c = endpoint::make(http2::role::server);
+  const bool server = t.dice().below(4) != 0;
+  http2::config c = endpoint::make(server ? http2::role::server : http2::role::client);
   c.reset_budget = c.control_frame_budget = 100'000; // the client does more than an honest one
   const auto is = std::make_unique<endpoint>(c);
   const auto r = std::make_unique<run>(t, *is);
   r->counts = &counts;
   if (t.dice().below(2) == 0)
     r->urgencies = 1 + r->upto(2); // many of one urgency
-  r->client.preface();
+  r->server = server;
+  if (server)
+    r->client.preface();
   r->client.settings({{http2::setting_id::initial_window_size, r->upto(5000)}});
   is->feed(r->client);
   if (r->one_in(2))

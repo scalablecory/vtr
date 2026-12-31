@@ -129,10 +129,14 @@ struct stream_slot {
   bool want_end = false;      // set_pending: END_STREAM after the pending bytes
   bool response_done = false; // server: we sent END_STREAM (for the reset budget)
   bool head_request = false;  // client: a HEAD request (its response has no content)
-  priority prio{};
+  priority prio{};            // changes only while the stream is in no line
+  // The connection's own: its neighbors in the line of streams that can send (connection.cpp's
+  // lines), each a place counted from 1; `after` is 0 in no line.
+  std::uint32_t after = 0;
   std::int64_t send_window = 0; // may go negative after a SETTINGS change (6.9.2)
   std::int64_t recv_window = 0;
   std::uint32_t recv_unacked = 0; // consumed and not yet returned by WINDOW_UPDATE
+  std::uint32_t before = 0;
   std::uint64_t content_length = 0, data_received = 0;
   std::uint64_t pending = 0; // bytes the caller wants to send (scheduling)
   std::uint64_t served = 0;  // round-robin order among incremental streams
@@ -311,6 +315,7 @@ public:
   // The stream to send DATA on next: the most urgent; within one urgency the lowest
   // non-incremental ID and the incremental ones round robin, alternating between the two
   // kinds so neither starves. 0 when nothing can be sent (windows closed, nothing pending).
+  // It looks at the streams that can send, not at all, and mostly at one.
   [[nodiscard]] std::uint32_t next_stream() const noexcept;
 
   // --- state ----------------------------------------------------------------------------
@@ -354,6 +359,17 @@ private:
   stream_slot* slot(std::uint32_t id) noexcept;
   stream_slot* new_slot(std::uint32_t id) noexcept;
   void close(stream_slot& s) noexcept;
+  // Its place is free from here on. Whatever ends a stream goes through here.
+  void empty(stream_slot& s) noexcept;
+  // The lines of streams that can send (src/connection_lines.cpp). line_up() puts a stream into
+  // its line or takes it out, after each change of what it has to send, its window or its state.
+  void line_up(stream_slot& s) noexcept;
+  void enter_line(stream_slot& s) noexcept;
+  void leave_line(stream_slot& s) noexcept;
+  [[nodiscard]] stream_slot& at(std::uint32_t place) const noexcept {
+    return st_.streams[place - 1];
+  }
+  [[nodiscard]] const stream_slot* first_of(unsigned line) const noexcept;
   [[nodiscard]] bool peer_initiated(std::uint32_t id) const noexcept;
   [[nodiscard]] bool idle(std::uint32_t id) const noexcept;
   [[nodiscard]] bool recently_reset(std::uint32_t id) const noexcept;
@@ -451,6 +467,10 @@ private:
   std::uint64_t served_counter_ = 0;
   std::uint8_t prefer_incremental_ = 0; // per urgency, alternation (bit per level)
   bool windows_owed_ = false;           // a stream's WINDOW_UPDATE is due
+  // Two lines for each urgency, the streams that are not incremental and those that are: a bit
+  // for each line that holds any, and its first place (from 1; stale without the bit).
+  std::uint16_t lines_ = 0;
+  std::array<std::uint32_t, 16> line_first_{};
 
   // A frame taken in pieces (receive's in_full), set by start_piece and taken down by
   // take_piece: which kind of payload, the frame's header, its octets still to come and,

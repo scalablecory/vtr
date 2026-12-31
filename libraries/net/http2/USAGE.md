@@ -199,7 +199,7 @@ What it costs: each connection holds a buffer of `connections` for its input for
 and one for its output while it has something to write, and each stream with a body up to
 five more while its handler runs, with no limit for a connection of streaming handlers. A
 streamed response holds two of `answers`: one being sent, one being filled. A connection's
-state (100 streams' slots, the decoded fields' room, the streams it reset) is 108,392
+state (100 streams' slots, the decoded fields' room, the streams it reset) is 108,456
 bytes with GCC 14 for this program, in the connection's coroutine frame, which comes from
 the heap; the HPACK table the client fills grows on the heap beside it, up to 4096 octets.
 A pool that is empty is answered at once: a streamed response whose write finds no buffer

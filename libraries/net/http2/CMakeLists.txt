@@ -4,7 +4,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME http2 KIND portable DEPS http arena charconv field-coding
   SOURCES src/hpack.cpp src/connection.cpp src/connection_receive.cpp src/connection_pieces.cpp
-  src/connection_headers.cpp src/connection_send.cpp)
+  src/connection_headers.cpp src/connection_send.cpp src/connection_lines.cpp)
 vtr_test(NAME http2_hpack_test SOURCES tests/http2_hpack_test.cpp DEPS http2)
 if(TARGET http2_hpack_test)
   # The whole hpack-test-case corpus when it is installed (decision 0048), else the

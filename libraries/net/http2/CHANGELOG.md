@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `connection::next_stream()` looks at the first of the streams that can send, not at
+  every stream each time, and names the same one as before. With 64 requests at once a
+  small answer costs 940 instructions less. Alone it costs the connection 29 more, though
+  a served answer as a whole costs 85 less. A connection has 64 bytes more.
 - Added: rooms (`vtr/http/room.hpp`, decision 0294): `co_await out.send_room()` and
   `out.write(slice, level)` for a handler whose `stream` takes
   `http::room_stream auto& out`. At most four buffers of a response are on their way to a
