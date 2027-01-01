@@ -321,6 +321,8 @@ public:
     // Content-Length is what GET would send (RFC 9110 9.3.2, 8.6), with no body to meet it.
     if (content_length != unknown_length && written_ != content_length && !head_only_)
       failed_ = true;
+    else
+      c_->ending_.whole();
     co_return !failed_;
   }
   [[nodiscard]] bool started() const noexcept { return started_; }
@@ -365,9 +367,10 @@ private:
     }
     if (content_length != unknown_length)
       kind_ = body_kind::length;
-    else if (http10_)
+    else if (http10_) {
       kind_ = body_kind::until_close;
-    else
+      c_->ending_.cut_short(); // until its last byte has gone
+    } else
       kind_ = body_kind::chunked;
   }
   // Frames the body in `l` as a chunk and, the first time, puts the head in front.
@@ -824,13 +827,8 @@ vtr::task<void> connection<Stream, Timers, Handler, Frames>::finish(vtr::lease& 
   // class the M1 composition provides.)
   held_ = {};
   const auto how = ending_.how(stop.requested());
-  if (how == detail::connection_ending::close::reset) { // a stream that cannot send one closes
-    if constexpr (io::abortable_stream<Stream>)
-      s_->abort();
-    else
-      s_->close();
-    co_return;
-  }
+  if (how == detail::connection_ending::close::reset)
+    co_return; // the destructor's
   if (how == detail::connection_ending::close::flush_first) {
     auto leaving = send_held(io::flush | io::end);
     (void)co_await std::move(leaving);

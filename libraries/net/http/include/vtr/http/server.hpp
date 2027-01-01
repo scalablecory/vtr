@@ -137,6 +137,18 @@ public:
         cfg_(&cfg), stats_(&stats), frames_(frames), arena_(memory) {}
   connection(const connection&) = delete;
   connection& operator=(const connection&) = delete;
+  // An answer that is cut where the client couldn't tell ends with a reset, whatever ended run(): a
+  // refused frame throws out of it. A stream that can't send one closes.
+  ~connection() {
+    if constexpr (streaming || mixed) { // (the others' answers have a length)
+      if (!ending_.cut())
+        return;
+      if constexpr (io::abortable_stream<Stream>)
+        s_->abort();
+      else
+        s_->close();
+    }
+  }
 
   // Member coroutines take their frames from `Frames`.
   [[nodiscard]] decltype(auto) coroutine_frame_allocator() const noexcept { return frames_.get(); }

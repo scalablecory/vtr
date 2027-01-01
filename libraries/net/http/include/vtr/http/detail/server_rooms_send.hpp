@@ -100,9 +100,9 @@ bool connection<Stream, Timers, Handler, Frames>::torn(const room_response& out,
   if (!(threw && out.head_sent_) && out.trouble_ != room_response::trouble::lost)
     return false;
   // Where the framing shows that it isn't whole, an orderly close loses nothing of what the client
-  // was given before; else a reset.
-  if (out.head_sent_ && !out.over_ && out.kind_ == body_kind::until_close)
-    ending_.cut_short();
+  // was given before; else a reset, as start() has said.
+  if (!out.head_sent_)
+    ending_.whole();
   return true;
 }
 
@@ -405,6 +405,8 @@ void connection<Stream, Timers, Handler, Frames>::room_response::note_sent(
         this->written_ != this->content_length && !this->head_only_) {
       failed_ = true; // shorter than declared: the connection closes
       this->keep_ = false;
+    } else {
+      c_->ending_.whole();
     }
   }
   if (this->head_only_)

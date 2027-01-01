@@ -900,11 +900,12 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr:
       co_return true;
     }
     // Where only the close ends the body, the client takes one that was given up for a whole one,
-    // unless a reset comes in its place (finish()).
-    if (out.failed_ && out.head_sent_ && out.kind_ == body_kind::until_close)
-      ending_.cut_short();
+    // unless a reset comes in its place; but not when it got nothing.
+    if (!out.head_sent_)
+      ending_.whole();
     co_return false;
   }
+  ending_.whole(); // nothing of the handler's answer has gone, and the other one has a length
   // The connection closes: `in` may carry the answer when the response pool is empty (what
   // the handler buffered has the last response buffer).
   co_await send_error(error.status, error.why, &in); // one call site (see `failure`)

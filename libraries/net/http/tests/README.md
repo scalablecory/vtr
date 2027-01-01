@@ -119,12 +119,18 @@ What each test covers, the evidence behind the README's Verification.
 - `tests/http_rooms_ends_test.cpp` (`http_rooms_ends_test`, 29 cases): the suite
   `vtr/http/testing/room_ends.hpp` over HTTP/1.1 (`tests/rooms_twin.hpp`), for a streaming
   handler and for a mixed one.
-- `tests/http_rooms_test.cpp` (`http_rooms_test`, 14 cases): what rooms put on the wire
+- `tests/http_rooms_test.cpp` (`http_rooms_test`, 16 cases): what rooms put on the wire
   that HTTP/1.1 alone has: one send with its length, one chunk for many slices, long
-  slices and short ones, a declared length, HTTP/1.0, answers behind one another, one held
-  in front of another, `Expect`, a request body that is not read, trailers without a
-  place, a flush of nothing, two writers over a stream that holds `io::more`, and a
-  connection that is destroyed under a send.
+  slices and short ones, a declared length, HTTP/1.0 (with each frame refused in its turn,
+  and with a request's body that doesn't come, as text too), answers behind one another,
+  one held in front of another, `Expect`, a request body that is not read, trailers
+  without a place, a flush of nothing, two writers over a stream that holds `io::more`,
+  and a connection that is destroyed under a send.
+- `tests/http_rooms_random_test.cpp` (`http_rooms_random_test`, 2 cases): random pipelined
+  requests answered by random writers, with rooms and with text, over a random stream and
+  a pool of one to six buffers, with a stop, a client that leaves or takes nothing, and a
+  refused frame: every answer whole, or one that the client can tell isn't, for a reason
+  that is there. 1,500 connections each; 20,000 of each passed once on linux-gcc.
 - `tests/http_expect_test.cpp` (`http_expect_test`, 2 cases): `100 Continue` goes ahead of
   an answer that is written and not sent, and never behind the answer's head.
 - `tests/http_levels_test.cpp` (`http_levels_test`, 5 cases): which writes of a streamed

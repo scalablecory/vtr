@@ -4,12 +4,12 @@
 //
 // The facts that it keeps, and which of them can be true together:
 //
-//   a send is under way   with any other but `waited` and `cut short`: both are said at a
-//                         request's end, when nothing is sent
+//   a send is under way   with any other but `waited`, which is said when nothing is sent
 //   the stream may keep   the last send was no io::flush. With any other
 //   waited                the connection ended while it waited for a request. Never with `cut
 //                         short`, which is an answer's
-//   cut short             an answer that has begun will never be whole
+//   cut short             an answer that has begun isn't whole, and the client couldn't tell: it
+//                         never will be, or is not yet and the connection's end would end it
 //   the sends' end        unset until the stop comes during a send, or a send comes after the stop
 #pragma once
 
@@ -59,8 +59,13 @@ public:
 
   // The connection ended before a request's head was whole; `waiting` when no byte of it came.
   void without_request(bool waiting) noexcept { waited_ = waiting; }
-  // An answer whose head went out ends here, without its rest.
+  // An answer whose head went out ends here, without its rest. Also said when one begins whose end
+  // is the connection's (HTTP/1.0 without a length): whatever ends that connection, a refused frame
+  // too, has cut it, until it is whole.
   void cut_short() noexcept { cut_ = true; }
+  // The last byte of the answer has gone, or none of it ever will.
+  void whole() noexcept { cut_ = false; }
+  [[nodiscard]] bool cut() const noexcept { return cut_; }
 
   // The close drops what the stream still has of an answer that was to keep the connection (TLS
   // has a part until TCP takes it), and the stop chooses no good moment.

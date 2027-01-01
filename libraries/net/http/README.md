@@ -525,7 +525,8 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   sends and until when (28 cases of `http_stop_test`; 5 of `http_ending_test`, without a
   connection), how a response with rooms gets its last bytes out (29 cases of
   `http_rooms_ends_test`, the suite that `http2` runs too) and what it puts on the wire
-  (14 cases of `http_rooms_test`), arenas and budgets, handler failures and refused
+  (16 cases of `http_rooms_test`; 2 of `http_rooms_random_test`, over random connections),
+  arenas and budgets, handler failures and refused
   frames.
 - The client and `pipelined_client` over scripted streams and the simulator.
 - Coroutine frames against `tests/frames.json` and `tests/frames_awaited.json`.

@@ -212,9 +212,14 @@ struct over_http1_of {
     task<void> serves(sim::legacy::stream server) {
       ++serving;
       alloc::arena_memory own{};
-      co_await http::serve_connection(std::move(server), this->ex, this->conn_pool, this->resp_pool,
-                                      this->h, this->cfg, this->stats, base::stop.token(),
-                                      vtr::default_frames, memory != nullptr ? *memory : own);
+      try {
+        co_await http::serve_connection(std::move(server), this->ex, this->conn_pool,
+                                        this->resp_pool, this->h, this->cfg, this->stats,
+                                        base::stop.token(), vtr::default_frames,
+                                        memory != nullptr ? *memory : own);
+      } catch (const vtr::out_of_space&) { // a refused frame, which serve() counts
+        ++this->stats.frame_refusals;
+      }
       --serving;
     }
 

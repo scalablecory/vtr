@@ -187,12 +187,65 @@ struct mixed_wire : wire_site {
   }
 };
 
-using site = over_http1::twin<wire_site>;
-using small_site = over_http1_of<4096>::twin<wire_site>;
-
 std::string get(std::string_view path, std::string_view version = "1.1") {
   return "GET " + std::string(path) + " HTTP/" + std::string(version) + "\r\nHost: a\r\n\r\n";
 }
+
+// A few parts with a pause behind each, and another answer that the handler ends itself; as text,
+// and in the same words by a handler with rooms.
+struct text_parts {
+  exec::executor* ex = nullptr;
+  task<void> parts(const http::request_head& head, auto& out) {
+    const bool ends = head.target == "/ends";
+    for (int i = 0; i < 3; ++i) {
+      (void)co_await out.write(std::string_view("part "));
+      if (i == 2 && !ends) // the last part goes with the end
+        co_return;
+      (void)co_await out.flush();
+      (void)co_await ex->sleep_for(milliseconds(1));
+    }
+    if (ends)
+      (void)co_await out.finish();
+  }
+  task<void> stream(const http::request_head& head, auto&, auto& out) { return parts(head, out); }
+};
+struct room_parts : text_parts {
+  task<void> stream(const http::request_head& head, auto&, http::room_stream auto& out) {
+    return parts(head, out);
+  }
+};
+
+// Each frame that is taken behind the first part is refused in its turn, over HTTP/1.0: how many.
+template <class Site>
+std::size_t refuses_each() {
+  for (std::size_t nth = 1; nth < 100; ++nth) {
+    over_http1::twin<Site> f(ends::options{});
+    wire_answer& s = f.send(get("/parts", "1.0"));
+    REQUIRE(f.until([&] { return s.got == "part "; }));
+    const refused_frames::refuse_nth refusal(nth);
+    REQUIRE(f.until([&] { return s.closed && f.connections() == 0; }));
+    CHECK(s.broken || s.got == "part part part ");
+    CHECK_EQ(f.held(), 0u);
+    if (refusal.refused() == 0) {
+      CHECK(!s.broken);
+      return nth - 1;
+    }
+  }
+  return 0;
+}
+template <class Site>
+void ends_before_its_body() {
+  over_http1::twin<Site> f(ends::options{});
+  f.cfg.body_timeout = seconds(1);
+  wire_answer& s = f.send("POST /ends HTTP/1.0\r\nHost: a\r\nContent-Length: 50\r\n\r\nonly this");
+  REQUIRE(f.until([&] { return s.closed; }));
+  CHECK_EQ(s.got, "part part part ");
+  CHECK(!s.broken);
+}
+
+using site = over_http1::twin<wire_site>;
+using small_site = over_http1_of<4096>::twin<wire_site>;
+
 std::string post(std::string_view path, std::string_view body, std::string_view fields = "") {
   return "POST " + std::string(path) +
          " HTTP/1.1\r\nHost: a\r\nContent-Length: " + std::to_string(body.size()) + "\r\n" +
@@ -271,6 +324,19 @@ TEST_CASE("http rooms: over HTTP/1.0 the close ends the body, and a throw in it 
   CHECK_EQ(chunked.got, "half");
   CHECK(chunked.reset); // no last chunk says so, and an orderly close loses nothing
   CHECK(!chunked.broken);
+}
+
+TEST_CASE("http rooms: over HTTP/1.0 an answer that a refused frame cuts ends with a reset, with "
+          "rooms and as text") {
+  CHECK(refuses_each<room_parts>() > 1);
+  CHECK(refuses_each<text_parts>() > 1);
+}
+
+TEST_CASE(
+    "http rooms: over HTTP/1.0 an answer that its handler ended stays whole when the request's "
+    "body doesn't come, with rooms and as text") {
+  ends_before_its_body<room_parts>();
+  ends_before_its_body<text_parts>();
 }
 
 TEST_CASE("http rooms: answers follow one another on a connection, behind a HEAD and a late 204 "

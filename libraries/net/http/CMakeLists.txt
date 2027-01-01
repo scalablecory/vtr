@@ -51,6 +51,8 @@ vtr_test(NAME http_ending_test SOURCES tests/http_ending_test.cpp DEPS http)
 vtr_test(NAME http_stop_test SOURCES tests/http_stop_test.cpp DEPS http executor simulation)
 vtr_test(NAME http_rooms_test SOURCES tests/http_rooms_test.cpp
   DEPS http executor simulation REFUSES_NTH)
+vtr_test(NAME http_rooms_random_test SOURCES tests/http_rooms_random_test.cpp
+  DEPS http executor simulation REFUSES_NTH)
 vtr_test(NAME http_rooms_ends_test SOURCES tests/http_rooms_ends_test.cpp
   DEPS http executor simulation REFUSES_NTH)
 vtr_test(NAME http_prepared_test SOURCES tests/http_prepared_test.cpp DEPS http)

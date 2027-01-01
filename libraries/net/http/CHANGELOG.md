@@ -25,6 +25,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `Connection: close`.
 - Fixed: the stop ended the reading behind a rejected connection's 503
   (`lingering_rejections`), which could turn into a reset.
+- Fixed: over HTTP/1.0 without a length, an answer that a refused coroutine frame ended
+  closed in good order, so the client took the part for the whole: a reset now. And one
+  that its handler had ended with `finish()` is no longer reset when the rest of the
+  request's body doesn't come.
+  Usage guide unchanged: no program does anything for it.
 - Fixed: a response that fails or is given up with `abort()` after its head, over HTTP/1.0
   without a length, ends with a reset: the client took what it had for the whole.
 - Fixed: after a send whose frame was refused, what a handler wrote long after the stop

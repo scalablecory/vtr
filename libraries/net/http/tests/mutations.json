@@ -216,21 +216,21 @@
   "why": "what a streaming handler buffered goes out with the 500"
  },
  {
-  "file": "libraries/net/http/include/vtr/http/detail/server_response.hpp",
-  "from": "    if constexpr (io::abortable_stream<Stream>)\n      s_->abort();",
-  "to": "    if constexpr (io::abortable_stream<Stream>)\n      s_->close();",
+  "file": "libraries/net/http/include/vtr/http/server.hpp",
+  "from": "      if constexpr (io::abortable_stream<Stream>)\n        s_->abort();",
+  "to": "      if constexpr (io::abortable_stream<Stream>)\n        s_->close();",
   "test": "http_failure_test",
   "filter": "http boundary: a streaming handler's throw after its head",
   "why": "the server closes an abortable stream instead of resetting it"
  },
  {
-  "file": "libraries/net/http/include/vtr/http/detail/server_response.hpp",
-  "from": "    else\n      s_->close();\n    co_return;",
-  "to": "    else\n      (void)0;\n    co_return;",
+  "file": "libraries/net/http/include/vtr/http/server.hpp",
+  "from": "      else\n        s_->close();\n    }",
+  "to": "      else\n        (void)0;\n    }",
   "test": "http_failure_test",
   "filter": "http boundary: a stream without abort()",
   "expect": "survives",
-  "why": "a stream without abort() is left open after a throw past the head (survives: serve_connection's stream is destroyed, and closed, as soon as finish() returns, so no test can tell the explicit close from it)"
+  "why": "a stream without abort() is left open after a throw past the head (survives: serve_connection's stream is destroyed, and closed, right after the connection, so no test can tell the explicit close from it)"
  },
  {
   "file": "libraries/net/http/include/vtr/http/client.hpp",
@@ -765,7 +765,10 @@
  {"file": "libraries/net/http/include/vtr/http/detail/server_body.hpp", "from": "      told_size_ = whole_->body_size();\n", "to": "      told_size_ = 0;\n", "test": "http_stop_test", "filter": "adds nothing is answered with a 503", "why": "a pulling handler's part of an echo is sent as a whole answer"},
  {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "  } else if (!out.finished_ &&\n", "to": "  } else if ((!out.finished_ || true) &&\n", "test": "http_stop_test", "filter": "finishes its streamed answer", "why": "a handler's finish() after the stop doesn't stand"},
  {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "out.head_sent_ ? body.told_status_ : out.status)", "to": "out.status)", "test": "http_stop_test", "filter": "leaves without its rest is cut", "why": "a status that no client sees makes a whole answer of a part"},
- {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "    if (out.failed_ && out.head_sent_ && out.kind_ == body_kind::until_close)\n", "to": "    if (false)\n", "test": "http_stop_test", "filter": "leaves without its rest is cut", "why": "an HTTP/1.0 client takes the part that it got for the whole"},
+ {"file": "libraries/net/http/include/vtr/http/detail/server_response.hpp", "from": "      c_->ending_.whole();\n", "to": "      (void)0;\n", "test": "http_rooms_test", "filter": "that its handler ended stays whole", "why": "a whole HTTP/1.0 answer, as text, is reset when its request's body doesn't come"},
+ {"file": "libraries/net/http/include/vtr/http/detail/server_rooms_send.hpp", "from": "      c_->ending_.whole();\n", "to": "      (void)0;\n", "test": "http_rooms_test", "filter": "that its handler ended stays whole", "why": "a whole HTTP/1.0 answer, from rooms, is reset when its request's body doesn't come"},
+ {"file": "libraries/net/http/include/vtr/http/server.hpp", "from": "      if (!ending_.cut())\n", "to": "      if (!ending_.cut() || std::uncaught_exceptions() != 0)\n", "test": "http_rooms_test", "filter": "that a refused frame cuts", "why": "a refused frame ends the connection in good order, and an HTTP/1.0 client takes the part for the whole"},
+ {"file": "libraries/net/http/include/vtr/http/detail/server_response.hpp", "from": "      c_->ending_.cut_short(); // until its last byte has gone\n", "to": "", "test": "http_stop_test", "filter": "leaves without its rest is cut", "why": "an HTTP/1.0 client takes the part that it got for the whole"},
  {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "  keep_alive = keep_alive && !last_ && !stop.requested();", "to": "  (void)stop;\n  keep_alive = keep_alive && !last_;", "test": "http_stop_test", "filter": "a head that goes after the stop", "why": "a head after the stop promises a connection that ends"},
  {"file": "libraries/net/http/include/vtr/http/detail/server_response.hpp", "from": "kind_ != body_kind::until_close && !c_->stop_.requested();", "to": "kind_ != body_kind::until_close;", "test": "http_stop_test", "filter": "a head that goes after the stop", "why": "a streamed answer's head after the stop promises a connection that ends"},
  {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "      ending_.without_request(waiting);\n", "to": "      ending_.without_request(true);\n", "test": "http_stop_test", "filter": "may have asked again", "expect": "survives", "why": "a head that never came whole doesn't linger at the stop; its client has no answer to lose"},
