@@ -112,11 +112,11 @@ TEST_CASE("async-io stream ops: a token canceled before the call cancels at once
   queue_stream s(state);
   cancel_source source;
   source.request_cancel();
-  ended write, read;
-  vtr::start_detached(await_write(s, "never", source.token(), write));
+  ended wrote, read;
+  vtr::start_detached(await_write(s, "never", source.token(), wrote));
   vtr::start_detached(await_read(s, source.token(), read));
   state.poll();
-  CHECK(write.done && write.value == error::canceled);
+  CHECK(wrote.done && wrote.value == error::canceled);
   CHECK(read.done && read.value == error::canceled);
   CHECK(state.writes.empty() && state.reader == nullptr);
 }
@@ -147,14 +147,14 @@ TEST_CASE("async-io stream ops: close ends a pending read and the pending writes
   vtr::fixed_buffer_pool<64, 4> pool;
   queue_state state(pool);
   queue_stream s(state);
-  ended read, write;
+  ended read, wrote;
   vtr::start_detached(await_read(s, {}, read));
-  vtr::start_detached(await_write(s, "out", {}, write));
+  vtr::start_detached(await_write(s, "out", {}, wrote));
   s.close();
-  CHECK(!read.done && !write.done);
+  CHECK(!read.done && !wrote.done);
   state.poll();
   CHECK(read.thrown == error::closed);
-  CHECK(write.thrown == error::closed);
+  CHECK(wrote.thrown == error::closed);
 }
 
 TEST_CASE("async-io stream ops: dropping successful unread data releases storage and reader") {

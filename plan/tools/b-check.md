@@ -149,19 +149,30 @@
 - [ ] **B89.** `check.py done` adds up the parts that passed at the same commit, so that a run
   its budget stopped goes on instead of starting again. (Write levels 3 self-review,
   2026-12-31.)
+- [ ] **B95.** A result in the shared store gets the fingerprint of its own checkout's
+  inputs. `History.resolve()` (`tools/ci/history/history.py`) fills in every open row,
+  also another worktree's, by the input lists of the tree that calls it. So a second
+  `done` chose 47 tests again that had passed at the same commit: another worktree had run
+  `done` in between, and its tree gives 40 of the 51 fingerprints that stand there.
+  Perhaps the cause of B89 too. (Tools H83 to B94 self-review, 2026-12-31.)
 - [ ] **B90.** `commit_checks.py` runs the release step of each component whose public headers
   the commit changes, 3 to 4 s for each: a sentence in the worker's file did not bring it
   forward twice. (The same.)
-- [ ] **B91.** The command that `check.py done` leaves to its reader (`conformance.py`) comes
-  with the build that it needs, and `conformance.py` refuses a program older than its
-  sources: it said "passed" of an old `shop`. (Rooms step 1 and write levels 4
-  self-reviews, 2026-12-31.)
+- [x] **B91.** The command that `check.py done` leaves to its reader (`conformance.py`) comes
+  with the build that it needs, and `conformance.py` refuses a program of this checkout's
+  `build/PRESET` that ninja would build anew: it said "passed" of an old `shop`. With
+  `--built-elsewhere`, which that command had, it still asks it, and its last line says
+  that the program is old: a long run of the suite passes that flag and has looked at its
+  programs at its start. (Rooms step 1 and write levels 4 self-reviews, 2026-12-31.)
 - [ ] **B92.** `sim::search` says when few of its runs differ from each other (below one in
   ten, say), and what to put into a run's note. (The same.)
 - [ ] **B93.** `mutate.py` prints, beside a survivor, the callers of the function that it
   changed: the question is which of them no test came through. (The same.)
-- [ ] **B94.** `readme_image.py measure` takes a page with conflict markers in the lines that
-  it writes itself, and writes them anew: done by hand three times in one batch. (Write
+- [x] **B94.** `readme_image.py measure` takes a page with conflict markers in the lines that
+  it writes itself, and writes them anew. It did so before: a merge of two changed copies
+  of the showcase, with and without the base's lines, came out as the page. Nobody knew,
+  so its help says it now and a test holds it. New is that a conflict outside those lines
+  is refused with its line; before, it said "rewritten" and left the markers. (Write
   levels 4 self-review, 2026-12-31.)
 
 Done:

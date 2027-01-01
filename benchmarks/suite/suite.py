@@ -341,18 +341,7 @@ def last_line(name):
 
 def not_built(program):
     """Why a program of vtr's own build is not of the sources that are there; empty: it is."""
-    tree = '/'.join(program.split('/')[:2])  # build/PRESET
-    how = 'tools/check.py build -p %s %s' % (
-        os.path.basename(tree), os.path.splitext(os.path.basename(program))[0])
-    if not os.path.exists(os.path.join(ROOT, program)):
-        return '%s is not there: %s' % (program, how)
-    # Linking an image's .elf makes its .img too, and ninja does not know that name.
-    known, end = os.path.splitext(os.path.relpath(program, tree))
-    said = subprocess.run(['ninja', '-C', os.path.join(ROOT, tree), '-n',
-                           known + {'.img': '.elf'}.get(end, end)],
-                          capture_output=True, text=True, check=False)
-    return '' if 'no work to do' in said.stdout else (
-        '%s is not of the sources that are there now: %s' % (program, how))
+    return built.not_built(program, ROOT)
 
 
 def ticks():

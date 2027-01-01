@@ -12,9 +12,9 @@ has two parts, the shop and TechEmpower's tests (techempower.md), and --part ask
 --without h2c,h2,h3,/cached-queries,/fortunes, or some of them, is for a server that does not have
 them yet: the result says so, and the exit status is 3. Without h2c it is given no port for that.
 
-A program that servers/build.py made from other sources than those that are there now is refused
-(built.py), and so is one of which nothing is known. --built-elsewhere takes a server that another
-tool builds, as vtr's own; whether it is of this tree is then for that tool to know.
+A program of this checkout's build/PRESET or of servers/build.py that was made from other sources
+than those that are there now is refused (built.py), and so is one of which nothing is known.
+--built-elsewhere takes any program, and the last line says when this checkout would build it anew.
 
 It does so over each version of HTTP, with fresh data for each: http1, https (HTTP/1.1 by TLS), h2c
 (HTTP/2 without), h2 and h3. --over names fewer, --only the cases with TEXT in their name. What does
@@ -1247,13 +1247,18 @@ def main():
             or not set(without) <= {'h2c', 'h2', 'h3', '/cached-queries', '/fortunes'}):
         print(__doc__.strip(), file=sys.stderr)
         return 2
-    if not unknown and (why := built.why_not(command[0])):
+    ours = built.in_tree(command[0])
+    why = built.not_built(ours) if ours else not unknown and built.why_not(command[0])
+    if why and not unknown:
         print('conformance:', why, file=sys.stderr)
         return 1
     techempower.Asking.without = without
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     with kept_output.Output(database.folder()) as output:
-        return run(ways, command, parts, only, output, machine)
+        status = run(ways, command, parts, only, output, machine)
+    if why and status != 1:  # else the last line is the reason, which suite.py shows
+        print('This says nothing of the sources:', why)
+    return status
 
 
 def run(ways, command, parts, only, output, machine):

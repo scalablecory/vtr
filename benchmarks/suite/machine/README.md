@@ -58,6 +58,9 @@ whose signatures apt checks. The result is `databases.vhdx` (1 GiB, half of it f
 `key`, the only way into the machine. Whoever has the file `key` controls a machine that
 is started from this disk; it opens nothing else.
 
+A git worktree without a disk in its own `build/databases-machine` takes the one in the
+main checkout. So run the command there once, and every worktree has it.
+
 ## What the machine does
 
 - It lets in its own subnet alone: ssh, and the ports 20000 to 32767 of the databases.
@@ -87,7 +90,7 @@ is started from this disk; it opens nothing else.
 ## Verification
 
 `databases_machine_test` (10 cases), `databases_there_test` (19 cases) and
-`databases_place_test` (26 cases) run no machine: which disk is formatted, when the
+`databases_place_test` (29 cases) run no machine: which disk is formatted, when the
 machine ends, how its console is read, that a broken ssh is made again with its sockets,
 that a killed program's ssh ends, that a lost control is said before anybody waits for the
 machine, which calls are taken, which reason is told first, how a capture is read, that a

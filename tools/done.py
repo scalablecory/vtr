@@ -71,8 +71,10 @@ FAILED = re.compile(r'^\s*\[(?:FAIL|STALE|survived|unexpected|invalid)\]|^test: 
 
 # What asks a running server of the benchmark whether it does what its contract says: no test does.
 SHOP, SERVERS, SUITE = 'shop', 'benchmarks/suite/servers/', 'benchmarks/suite/'
-CONTRACT = ('python3 benchmarks/suite/conformance.py --built-elsewhere '
-            'build/linux-gcc/vtr/shop/shop', 'python3 benchmarks/suite/suite_contract.py FOLDER')
+# Each builds what it asks: an old program passes too.
+CONTRACT = ('tools/check.py build -p linux-gcc shop && '
+            'python3 benchmarks/suite/conformance.py build/linux-gcc/vtr/shop/shop',
+            'python3 benchmarks/suite/suite_all.py FOLDER --only build,contract')
 
 
 def contracts(code, linked):

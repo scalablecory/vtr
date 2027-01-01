@@ -2,7 +2,8 @@
 
 A mutation run leaves a server with a planted fault behind, and somebody forgets to build again:
 both would be tested, or measured, as the server. So servers/build.py notes beside each program
-what it was made from, and who starts one asks why_not() first.
+what it was made from, and who starts one asks why_not() first. Of vtr's own, which CMake builds,
+ninja knows it: not_built().
 
 Usage: built.py PROGRAM   (as the load tool asks: it prints why not, and ends with 1; else with 0)
        built.py --note PROGRAM COMPILER   (as the load tool's build does, for its results)
@@ -18,6 +19,7 @@ import sys
 import installed
 
 SERVERS = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'servers')
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(SERVERS)))
 # Windows' own, as servers/build.py finds them.
 DOTNET = '/mnt/c/Program Files/dotnet/shared'
 RUST = '/mnt/c/Users/*/.rustup/toolchains/*-x86_64-pc-windows-msvc/bin/rustc.exe'
@@ -128,6 +130,32 @@ def why_not(program, servers=SERVERS):
     if noted['sources'] == sources(noted['server'], servers):
         return None
     return '%s was not built from the sources that are there now: build it again' % program
+
+
+def in_tree(program, root=ROOT):
+    """The name below `root` of a program that vtr's own build makes there, build/PRESET/...; None:
+    it is another's."""
+    its = os.path.relpath(os.path.abspath(program), root)
+    parts = its.split(os.sep)
+    return its if len(parts) > 2 and parts[0] == 'build' and os.path.exists(
+        os.path.join(root, *parts[:2], 'build.ninja')) else None
+
+
+def not_built(program, root=ROOT):
+    """Why such a program (in_tree()) is not of the sources that are there; empty: it is."""
+    tree = '/'.join(program.split('/')[:2])  # build/PRESET
+    how = 'tools/check.py build -p %s %s' % (
+        os.path.basename(tree), os.path.splitext(os.path.basename(program))[0])
+    if not os.path.exists(os.path.join(root, program)):
+        return '%s is not there: %s' % (program, how)
+    # Linking an image's .elf makes its .img too, and ninja does not know that name. Where a CMake
+    # file changed, ninja speaks of that alone, and not of `no work`.
+    known, end = os.path.splitext(os.path.relpath(program, tree))
+    said = subprocess.run(['ninja', '-C', os.path.join(root, tree), '-n',
+                           known + {'.img': '.elf'}.get(end, end)],
+                          capture_output=True, text=True, check=False)
+    return '' if 'no work to do' in said.stdout else (
+        '%s is not of the sources that are there now: %s' % (program, how))
 
 
 def environment(program, servers=SERVERS):
