@@ -141,6 +141,8 @@ Footprint gate: `http2_footprint`, `http2_only_footprint`, `http1_only_footprint
   its writer: the head, the pieces, the end.
 - `include/vtr/http2/detail/server_rooms.hpp`: the rooms of a handler that takes them
   (`vtr/http/room.hpp`): `send_room`, the write of a slice, and the loop's side of both.
+- `include/vtr/http2/detail/stream_places.hpp`: which slot a stream is in, by its ID, and
+  which one is free: for the connection's table of streams and the server's slots.
 - `include/vtr/http2/detail/fields.hpp`: the field checks applied to field sections
   received and sent (Host against `:authority` is http's `detail::same_authority`, which
   http3 shares).
@@ -329,9 +331,11 @@ Every limit is a template argument or a config value; the defaults:
   100 fields, and the last 116 streams we reset (the streams and `resets_owed_bound`:
   every stream the peer may still count as open has its frames in flight ignored, RFC 9113
   5.1; a view with fewer starts failed). A server's connection with it and its 100 stream
-  slots is 109,192 bytes, `server_connection`'s 108,440 and `connection`'s 752 (GCC 14, a
+  slots is 109,432 bytes, `server_connection`'s 108,576 and `connection`'s 856 (GCC 14, a
   streaming handler over io_uring's TCP stream), in
-  the connection's coroutine frame. It looks only at the places up to the last one that a
+  the connection's coroutine frame. A stream is found by its ID without a search, and a
+  connection has 65,534 places at most. What is asked of all streams (deadlines, windows,
+  SETTINGS) looks only at the places up to the last one that a
   stream is in: with one request at a time that is one of the 100. That bound falls when
   the next stream opens, so after 100 requests at once a connection looks at 100 places
   until it is asked again.
@@ -428,7 +432,7 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   connection refused in turn (6 cases of `http2_refused_frame_test`); bodies past the
   buffers, ALTSVC (7 cases of `http2_altsvc_test`), the written-stream hook (3 cases of
   `http2_told_test`) and the places that a connection looks at (5 cases of
-  `http2_places_test`), also against the plain way over random steps (3 cases of
+  `http2_places_test`), also against the plain way over random steps (5 cases of
   `http2_places_random_test`); which stream sends next, against a look at all of them
   (`http2_next_stream_test`).
 - Rooms (decision 0294): http's shared suite over simulated streams, the native TCP stack
@@ -466,8 +470,9 @@ parent); the split costs nothing measurable:
 
 The same file has a small request and its answer of 100 bytes with `next_stream()` asked
 for each piece, in instructions for one request (linux-clang, `tools/perf/insn.py`,
-2026-12-31): 3,153 one at a time, 3,045 of 8 at once, 4,074 of 64 at once. Before the
-streams that can send stood in lines it was 3,124, 3,091 and 4,993.
+2026-12-31): 3,145 one at a time, 2,917 of 8 at once, 3,690 of 64, 2,895 of 100, and 3,171
+beside 99 open streams that have nothing to send: for a request `connection` doesn't look
+at each open stream.
 
 `benchmarks/http2_stream_bench.cpp`: small answers of a streaming handler, as text and in a
 room, with this library's client and the simulated connection in each count. Instructions
@@ -476,9 +481,11 @@ change:
 
 | An operation | as text | in a room |
 |---|---|---|
-| one row of 32 bytes | 27,157 | 27,774 |
-| ten rows, each a write | 30,254 | 30,898 |
-| eight such streams at once | 171,934 | 177,472 |
+| one row of 32 bytes | 28,891 | 29,510 |
+| ten rows, each a write | 31,986 | 32,633 |
+| eight such streams at once | 171,130 | 176,636 |
+| a hundred streams of one row at once | 1,949,247 | |
+| 200 of one row, one by one, beside 99 that wait | 11,947,421 | |
 
 So a room costs a small answer 620 to 690 instructions: it is for a program that makes its
 bytes in place, not for one that has them already.

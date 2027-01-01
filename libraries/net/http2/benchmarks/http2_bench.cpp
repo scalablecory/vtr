@@ -144,8 +144,9 @@ BENCHMARK("http2: connection receives a request and writes a 1 KiB response", n)
 namespace {
 
 // Requests, `Streams` of them at once: all arrive, all have an answer of `piece` bytes to send,
-// and the connection says each time whose turn it is. An operation is one request.
-template <std::uint32_t Streams>
+// and the connection says each time whose turn it is. Beside them `Waiting` older streams are open
+// that have nothing to send (events). An operation is one request.
+template <std::uint32_t Streams, std::uint32_t Waiting = 0>
 void answers_at_once(std::uint64_t n) {
   static constexpr std::size_t piece = 100;
   static connection_storage<> st;
@@ -175,12 +176,17 @@ void answers_at_once(std::uint64_t n) {
   connection c(cfg, st.view(), s);
   (void)c.receive(setup);
   (void)c.write_control(out);
+  const auto asked = [&] { // and the head of its answer is out
+    write_frame_header(head.data(), {static_cast<std::uint32_t>(size), frame_type::headers,
+                                     flags::end_headers | flags::end_stream, id});
+    (void)c.receive(head);
+    (void)c.write_headers(id, {status, {}, {}}, false, out);
+  };
+  for (std::uint32_t k = 0; k < Waiting; ++k, id += 2)
+    asked();
   for (std::uint64_t done = 0; done < n; done += Streams) {
     for (std::uint32_t k = 0; k < Streams; ++k, id += 2) {
-      write_frame_header(head.data(), {static_cast<std::uint32_t>(size), frame_type::headers,
-                                       flags::end_headers | flags::end_stream, id});
-      (void)c.receive(head);
-      (void)c.write_headers(id, {status, {}, {}}, false, out);
+      asked();
       c.set_pending(id, piece, true);
     }
     std::uint32_t sent = 0;
@@ -205,6 +211,15 @@ BENCHMARK("http2: a request and its answer of 100 bytes, of 8 at once", n) {
 }
 BENCHMARK("http2: a request and its answer of 100 bytes, of 64 at once", n) {
   answers_at_once<64>(n);
+}
+BENCHMARK("http2: a request and its answer of 100 bytes, of 100 at once", n) {
+  answers_at_once<100>(n);
+}
+BENCHMARK("http2: a request and its answer of 100 bytes, beside 7 that wait", n) {
+  answers_at_once<1, 7>(n);
+}
+BENCHMARK("http2: a request and its answer of 100 bytes, beside 99 that wait", n) {
+  answers_at_once<1, 99>(n);
 }
 
 VTR_BENCH_MAIN

@@ -56,6 +56,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   Eight of them that write 50 bytes each time take 8 segments and not 21.
 - The documented size of a connection's state is 109,192 bytes now. The 108,392 and
   108,456 given before left out the 752 bytes of its `connection`.
+- A connection and its server find a stream by its ID, and a free place for one, without a
+  look at each open stream. Beside 99 streams that wait, a request and its small answer
+  cost `connection` 3,171 instructions and not 6,842; alone 3,145 and not 3,164. A
+  served connection has 240 bytes more, 109,432. It uses 65,534 places at most.
+  Usage guide unchanged: no call is another.
 - `connection::next_stream()` looks at the first of the streams that can send, not at
   every stream each time, and names the same one as before. With 64 requests at once a
   small answer costs 920 instructions less. Alone it costs the connection 29 more, though

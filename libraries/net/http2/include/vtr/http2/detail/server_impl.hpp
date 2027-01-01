@@ -22,33 +22,27 @@ server_connection<Stream, Timers, Handler, Storage>::server_connection(
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-auto server_connection<Stream, Timers, Handler, Storage>::ctx(std::uint32_t id) noexcept
+auto server_connection<Stream, Timers, Handler, Storage>::slots::take(std::uint32_t id) noexcept
     -> stream_ctx* {
-  for (auto& c : ctx_)
-    if (c.id == id)
-      return &c;
-  return nullptr;
+  while (used != 0 && begin()[used - 1].id == 0)
+    --used; // the empty ones at the end leave the range
+  const std::size_t place = ids.first_free(begin(), used);
+  if (place == used) {
+    if (used == count)
+      return nullptr;
+    ++used;
+  }
+  stream_ctx& free = begin()[place];
+  free.clear();
+  ids.take(begin(), free, id);
+  return &free;
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 auto server_connection<Stream, Timers, Handler, Storage>::new_ctx(std::uint32_t id) noexcept
     -> stream_ctx* {
-  ctx_.trim();
-  stream_ctx* free = nullptr;
-  std::uint32_t held = 0; // those of reset streams whose handlers still run among them
-  for (auto& c : ctx_) {
-    if (c.id != 0)
-      ++held;
-    else if (free == nullptr)
-      free = &c;
-  }
-  if (held >= c_->stream_limit())
-    return nullptr;
-  if (free == nullptr && (free = ctx_.another()) == nullptr)
-    return nullptr;
-  free->clear();
-  free->id = id;
-  return free;
+  // Those of reset streams whose handlers still run are among the slots that are taken.
+  return ctx_.ids.taken() >= c_->stream_limit() ? nullptr : ctx_.take(id);
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
@@ -65,7 +59,7 @@ bool server_connection<Stream, Timers, Handler, Storage>::make_one(stream_ctx& c
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 void server_connection<Stream, Timers, Handler, Storage>::release(std::uint32_t id) noexcept {
   if (stream_ctx* c = ctx(id)) {
-    c->clear();
+    ctx_.free(*c);
     if constexpr (tells_streams)
       stream_done(id);
   }
@@ -314,7 +308,7 @@ void server_connection<Stream, Timers, Handler, Storage>::clear_slots() noexcept
     if constexpr (tasked)
       if (x.run.task)
         x.run.task.destroy(); // ended: its frame holds the response, the arena outlives it
-    x.clear();
+    ctx_.free(x);
   }
 }
 

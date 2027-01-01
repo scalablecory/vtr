@@ -474,6 +474,7 @@ private:
   // A stream slot's state but its arena: emptied by assigning {} (stream_ctx::clear).
   struct slot_state {
     std::uint32_t id = 0;
+    std::uint16_t next = 0;             // of `slots::ids`
     http::request_head* head = nullptr; // in the slot's arena, from the request's HEADERS
     vtr::lease req;                     // the request body, when it has one
     // A buffered body longer than `req` holds (decision 0124 item 1): `gathered` bytes at
@@ -557,12 +558,12 @@ private:
       for (stream_ctx& c : *this)
         c.~stream_ctx();
     }
-    // One slot more in the range, empty; null when it has all.
-    stream_ctx* another() noexcept { return used == count ? nullptr : begin() + used++; }
-    // The empty slots at the end leave the range.
-    void trim() noexcept {
-      while (used != 0 && begin()[used - 1].id == 0)
-        --used;
+    // An empty slot, which has stream `id` from here on; null when each has one.
+    stream_ctx* take(std::uint32_t id) noexcept;
+    // Empties a slot. What ends a stream in the server goes through here.
+    void free(stream_ctx& c) noexcept {
+      ids.leave(begin(), c);
+      c.clear();
     }
     stream_ctx* begin() noexcept { return std::launder(reinterpret_cast<stream_ctx*>(raw)); }
     stream_ctx* end() noexcept { return begin() + used; }
@@ -571,11 +572,14 @@ private:
     }
     const stream_ctx* end() const noexcept { return begin() + used; }
 
+    static_assert(count <= detail::stream_places::most);
     std::size_t used = 0;
+    detail::stream_places ids;
     alignas(stream_ctx) std::byte raw[count * sizeof(stream_ctx)];
   };
 
-  stream_ctx* ctx(std::uint32_t id) noexcept;
+  // The slot of stream `id`; null without one.
+  stream_ctx* ctx(std::uint32_t id) noexcept { return ctx_.ids.find(ctx_.begin(), id); }
   // A free slot, emptied, for stream `id`; null when the limit on streams is held.
   stream_ctx* new_ctx(std::uint32_t id) noexcept;
   // Makes the request's own object in its slot (one_each), the one place where one is made; false

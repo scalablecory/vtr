@@ -54,10 +54,12 @@ What each test checks; the README's Verification is the summary.
   by a request, SETTINGS both ways, a window update and a GOAWAY; after all eight were
   full, and with an empty place used again before seven others, one stream has one place.
   The server: its slots in use, one after another, four at once, and behind empty ones.
-- `http2_places_random_test` (3 cases): the same against the plain way. Each seed's steps
-  are taken twice, by a connection as it is and by one made to look at every place before
-  each step; places, frames, answers and times must be equal, and nothing may stand behind
-  the places in use. The core as server and as client, 1,500 seeds; a server whose
+- `http2_places_random_test` (5 cases): the same against the plain way. The table that
+  finds a stream by its ID against a look at each slot, with IDs that share an entry of it
+  (300 seeds), and storage for more streams than it can count. Of connections each seed's
+  steps are taken twice, by a connection as it is and by one made to look at every place
+  before each step; places, frames, answers and times must be equal, and nothing may stand
+  behind the places in use. The core as server and as client, 1,500 seeds; a server whose
   handlers run on after a reset, and one whose handlers run on after their answer, 200
   seeds each.
 - `http2_next_stream_test` (1 case): `next_stream()` names the stream that a look at all

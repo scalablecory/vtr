@@ -239,9 +239,10 @@ event connection::request_headers(stream_slot* s, std::uint32_t id,
   if (id > last_peer_stream_) {
     last_peer_stream_ = id;
     // Opening a stream closes the peer's idle streams below it (5.1.1), prioritized ones too.
-    for (auto& x : places())
-      if (x.id != 0 && x.id < id && x.state == stream_state::idle_prioritized)
-        x = {};
+    if (only_prioritized_ != 0)
+      for (auto& x : places())
+        if (x.id != 0 && x.id < id && x.state == stream_state::idle_prioritized)
+          empty(x);
   }
   if (goaway_sent_ && id > goaway_last_) {
     ++stats_->streams_refused;
@@ -255,6 +256,8 @@ event connection::request_headers(stream_slot* s, std::uint32_t id,
     ++stats_->streams_refused;
     return stream_fail(id, error_code::refused_stream); // 5.1.2
   }
+  if (buffered)
+    --only_prioritized_;
   s->state = stream_state::open;
   s->send_window = peer_initial_window_;
   s->recv_window = local_initial_window_;

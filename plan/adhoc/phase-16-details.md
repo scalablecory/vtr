@@ -460,10 +460,14 @@ delays a lone answer isn't one.
     - [x] A streaming handler's `flush()` that says true has given its bytes to the wire.
           It said so when the stream had them with `io::write`, which TCP may keep until
           its turn ends (`http2_flushed_test`; over the native stack, `http2_rooms_test`).
-    - [ ] `ctx(id)` and `connection::slot(id)` look at every open stream. With 64 streams
-          at once a small answer costs 1,029 instructions more in `connection` than with
-          8 (4,074 and 3,045, `http2_bench`); how much of that is these two is not
-          counted.
+    - [x] A stream is found by its ID, and a free place for one, without a look at each
+          open stream, in `connection` and in the server's slots
+          (`http2_places_random_test`). A small answer costs `connection` 3,145
+          instructions alone (3,164 before), 2,895 with 100 at once (4,708) and 3,171
+          beside 99 that wait (6,842).
+    - [ ] The server's loop still goes over each open stream at every turn: for its window
+          (`arm_windows`), its buffers, its room and its deadline. 200 answers one by one
+          beside 99 streams that wait cost client and server 11,947,421 instructions.
     - [ ] A head that goes after the stop prolongs the time of every streamed response of
           its connection, so an end may take the streams then open times `write_timeout`.
           A time for each stream would need 8 bytes each.
