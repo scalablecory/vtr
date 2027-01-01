@@ -538,6 +538,11 @@ delays a lone answer isn't one.
           handler may compute for long behind them (`http3_flushed_test`, and over a
           `net::machine` `web_server_units_test`): step 8 of 0293, first part, by
           [these rows](phase-16-http2-levels.md#step-8-first-part-http3s-awaited-flush).
+    - [ ] The rest of step 8: each datagram of HTTP/3 is a send of its own, and the driver
+          waits for it before it makes the next (32 answers of one moment: 67 to 77
+          `io_uring_enter`; 1 MiB: 1,026 to 1,042). `more` and `write` change nothing.
+          What was counted, and a proposal in five steps: [QUIC's batches and
+          levels](phase-16-quic-batches.md).
     - [ ] An HTTP/3 handler's last word of more than `write_window` (32 KiB) after the
           server's stop is cut: a write that waits for room fails at the stop, which
           HTTP/2's no longer does.
