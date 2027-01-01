@@ -54,8 +54,9 @@ bool connection::acceptable(const segment& s) const noexcept {
 // data is taken there, and process_ack holds the acknowledgment to RFC 5961, so a stranger
 // has two numbers to guess here in place of one, where an open window gives thousands.
 bool connection::behind_probe(const segment& s) const noexcept {
-  return receive_window() == 0 && s.sequence == rcv_nxt_ + 1 && s.length() == 0 &&
-         s.has(flag::ack) && !s.has(flag::rst);
+  if (s.sequence != rcv_nxt_ + 1) [[likely]]
+    return false;
+  return receive_window() == 0 && s.length() == 0 && s.has(flag::ack) && !s.has(flag::rst);
 }
 
 void connection::reset_bare(seq s) noexcept {

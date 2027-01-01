@@ -200,7 +200,7 @@ std::optional<outgoing> connection::next_output(time::instant now, std::uint32_t
 // peer's has, each side could find the other's ACKs too old and answer them for ever.
 seq connection::bare_sequence() const noexcept {
   const seq edge = snd_una_ + snd_wnd_;
-  if (snd_una_ < data_seq_ || snd_max_ <= edge) // our SYN is no probe
+  if (snd_max_ <= edge || snd_una_ < data_seq_) [[likely]] // our SYN is no probe
     return snd_max_;
   const auto past = static_cast<std::uint32_t>(snd_max_ - edge);
   const bool probe = snd_wnd_ == 0 && past == 1;
