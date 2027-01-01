@@ -113,7 +113,6 @@ vtr::task<void> driver<Socket, Timers, Frames>::serve(endpoint& ep, Handler& han
       if constexpr (sends_together) {
         if (sends.has(*conn)) { // its last turn is not over: it waits in line, where it may end
           ep.ready(*conn);
-          ep.settle(*conn);
           co_await typename sends_type::one_ended{sends};
           continue;
         }
@@ -167,7 +166,7 @@ vtr::task<void> driver<Socket, Timers, Frames>::serve(endpoint& ep, Handler& han
       if constexpr (sends_together) {
         if (sent == send_end::held)
           held = true;
-        ep.settle(*conn); // the timers of what is on its way
+        ep.settle(*conn); // for the driver's wait, which may be under way when these have ended
         sends.turn_over(*conn);
         continue;
       }

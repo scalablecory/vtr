@@ -301,7 +301,7 @@ What each test checks is in `tests/README.md`.
 - `http3_server_many_test` (3 cases): the instructions of a request with 1,000 connections
   against those with 10, a slot taken by another client while the first one's handler
   runs, and the server's end with 1,000 requests under way.
-- `http3_server_stop_test` (19 cases, the same bench): the stop's GOAWAY, a request taken
+- `http3_server_stop_test` (20 cases, the same bench): the stop's GOAWAY, a request taken
   let end and a later one refused, a connection kept open after its last answer closed a
   closing period after its client has acknowledged it all (also over a lossy link, and
   with a client that reads behind its QUIC stack, which gets every octet), one still open

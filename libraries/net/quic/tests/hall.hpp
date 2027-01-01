@@ -197,7 +197,12 @@ struct turn_log {
   std::function<void(connection&)> on_turn;
   std::vector<const connection*> turns;
   std::vector<const connection*> told, missed_some; // by `sent` and `missed`
-  void sent(connection& c) noexcept { told.push_back(&c); }
+  std::function<void()> on_told;                    // at each `sent`
+  void sent(connection& c) noexcept {
+    told.push_back(&c);
+    if (on_told)
+      on_told();
+  }
   void missed(connection& c) noexcept { missed_some.push_back(&c); }
   void operator()(connection& c) {
     event e;

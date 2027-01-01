@@ -104,6 +104,33 @@ TEST_CASE("quic together: a turn of several datagrams is over with its last answ
   CHECK(h.log.told == (addresses{&c, &c}));
 }
 
+TEST_CASE("quic together: a turn whose datagrams the socket takes at once is told of once, at its "
+          "end") {
+  hall h(1, true);
+  h.begin();
+  h.log.told.clear();
+  connection& c = h.guests[0]->server;
+  const auto id = c.open_stream(stream_kind::uni);
+  REQUIRE(id.has_value());
+  const std::vector<std::byte> bytes(of_four * 1100);
+  REQUIRE(c.write(*id, bytes, io::flush) == bytes.size());
+  const std::uint64_t before = h.stats.datagrams_out;
+  std::uint64_t when_told = 0;
+  h.log.on_told = [&] { when_told = h.stats.datagrams_out; };
+  h.serving->wake(c);
+  h.run(a_moment);
+  CHECK_EQ(when_told, before + of_four);
+  CHECK(h.log.told == addresses{&c});
+}
+
+TEST_CASE("quic together: what the client never acknowledges is sent again in time, though the "
+          "driver waited already when the socket had taken it") {
+  all_sending h(1);
+  h.sends.end(0);
+  h.run(time::seconds(2));
+  CHECK_EQ(h.sends.held.size(), 1u); // the probe
+}
+
 TEST_CASE("quic together: a socket without room for one of several is asked again after a while, "
           "and one that refuses it for good is not") {
   for (const bool for_good : {false, true}) {
@@ -302,6 +329,7 @@ TEST_CASE("quic together: a server that is destroyed with sends on their way lea
   one.frame.destroy();
   CHECK(sends.held.empty());
   CHECK_EQ(sends.with_it.size(), 5u);
+  CHECK(!h.serving->sends_pending());
   sends.holding = false;
   const by_hand next = serve_by_hand(h);
   h.run(time::milliseconds(1));

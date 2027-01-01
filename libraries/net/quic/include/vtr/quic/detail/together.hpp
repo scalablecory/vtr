@@ -54,7 +54,6 @@ public:
   // All three outlive it, and `stop` is serve's.
   together(driver& by, endpoint& ep, Handler& handler, io::cancel_token stop) noexcept
       : by_(by), ep_(ep), handler_(handler), stop_(stop) {
-    by_.on_the_way_ = 0;
     for (connection* const c : ep.slots()) // a serve that was destroyed may have left a turn there
       if (c != nullptr)
         endpoint::seat_of(*c).sending = 0;
@@ -64,6 +63,7 @@ public:
   ~together() {
     for (unsigned i = 0; i < made_; ++i)
       places_[i].carrier.destroy();
+    by_.on_the_way_ = 0;
   }
 
   [[nodiscard]] bool any() const noexcept { return by_.on_the_way_ != 0; }
@@ -73,10 +73,14 @@ public:
     return endpoint::seat_of(c).sending != 0;
   }
 
-  // Waits until one more has ended; not at all when none is on its way.
+  // Waits until one more has ended. There is one: with none the driver would come back here for
+  // ever, without a turn for anybody.
   struct one_ended {
     together& of;
-    [[nodiscard]] bool await_ready() const noexcept { return !of.any(); }
+    [[nodiscard]] bool await_ready() const noexcept {
+      VTR_ASSERT(of.any());
+      return false;
+    }
     void await_suspend(std::coroutine_handle<> driver) const noexcept { of.waiter_ = driver; }
     void await_resume() const noexcept {}
   };

@@ -345,7 +345,7 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
   connections. `quic_endpoint_names_test` (12) and `quic_id_table_test` (6): the index,
   also without memory. `quic_turns_test` (25): who has a turn at a server of up to 400
   connections, also when sends or receives fail, and again over a socket whose sends cost
-  less together (`quic_turns_together_test`). `quic_together_test` (14): how sends that
+  less together (`quic_turns_together_test`). `quic_together_test` (16): how sends that
   are on their way at once end. `quic_backlog_test` (8): what the driver keeps of a burst.
 - `quic_on_demand_test` (25): what a connection with memory on demand holds and until
   when, and its pools without a buffer. `quic_short_of_rings_test` (7): what counts of a

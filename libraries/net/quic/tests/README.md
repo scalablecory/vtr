@@ -118,7 +118,7 @@ together, whose sends end at once.
 
 ## quic_together_test
 
-14 cases over that socket, which holds the sends until the test ends each, in the order
+16 cases over that socket, which holds the sends until the test ends each, in the order
 and with the answer that it chooses: several connections' datagrams answered out of order;
 a turn of four, which ends with its last answer and keeps its connection from another turn
 until then, while another connection has one; no room for one of several, and a refusal
