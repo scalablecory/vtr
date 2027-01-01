@@ -31,6 +31,10 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
           `fuzz/host_features.hpp` and in `tls_bench.cpp`), so `tools/ci.sh build-test
           windows-clang` fails at its build. `windows-crypto.patch`
           (`plan/briefs/windows-pc-patches/`) mends it.
+    - [ ] `quic_on_demand_fuzz` and `quic_many_bench` don't link for Windows for the same
+          reason (2027-01-01), so `check.py test --component-set quic -p windows-clang`
+          fails at its build. `crypto_bench.cpp` and `load_secure_test.cpp` ask CPUID
+          itself.
     - [ ] `crypto`'s own tests do not run on Windows, though programs there encrypt with
           the CPU's AES: it is not in the registry's Windows list. All 23 pass there with
           `windows-crypto.patch`, which adds it.

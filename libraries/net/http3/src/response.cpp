@@ -18,6 +18,8 @@ constexpr bool final_status(std::uint16_t status) noexcept {
 
 bool server_connection::queue(quic::stream_id id, detail::byte_queue& q,
                               std::span<const std::byte> bytes, bool fin) noexcept {
+  if (&q == &encoder_out_)
+    encoder_written_ += bytes.size();
   if (q.empty()) {
     const auto w = quic_->write(id, bytes, fin ? io::flush | io::end : io::flush);
     if (!w) {
@@ -208,6 +210,7 @@ bool server_connection::encode_head(stream_record& s, std::uint16_t status,
   if (with_length)
     line("content-length", length_text);
   std::byte prefix[qpack::encoder::max_prefix_size];
+  const std::uint64_t blocking = encoder_.stats().blocking;
   const std::size_t prefix_size = encoder_.end_section(prefix);
   std::byte header[max_frame_header_size];
   const std::size_t header_size =
@@ -220,6 +223,8 @@ bool server_connection::encode_head(stream_record& s, std::uint16_t status,
     fail(error_code::closed_critical_stream);
     return false;
   }
+  if (encoder_.stats().blocking != blocking)
+    s.inserts_end = encoder_written_;
   // The head into the stream's queue (its room reserved above), `after` octets left free.
   (void)s.out.append({header, header_size});
   (void)s.out.append({prefix, prefix_size});
@@ -390,6 +395,23 @@ bool server_connection::response_ended(quic::stream_id stream) const noexcept {
   return s != nullptr && s->at == stream_record::phase::answered && !s->gone;
 }
 
+bool server_connection::response_lost(quic::stream_id stream) const noexcept {
+  const stream_record* s = find(stream);
+  return s == nullptr || s->gone || closed_;
+}
+
+std::uint64_t server_connection::inserts_owed(quic::stream_id stream,
+                                              bool acknowledged) const noexcept {
+  const stream_record* s = find(stream);
+  if (s == nullptr || s->inserts_end == 0)
+    return 0;
+  const std::uint64_t pending =
+      encoder_out_.size() +
+      (acknowledged ? quic_->unacknowledged(encoder_stream_) : quic_->unsent(encoder_stream_));
+  const std::uint64_t arrived = encoder_written_ - pending;
+  return s->inserts_end > arrived ? s->inserts_end - arrived : 0;
+}
+
 void server_connection::release(quic::stream_id stream) noexcept {
   stream_record* s = find(stream);
   if (s == nullptr || !s->claimed)
@@ -426,8 +448,13 @@ void server_connection::reset(quic::stream_id stream, error_code e) noexcept {
     abandon(stream, e);
     return;
   }
-  if (!s->gone && !closed_)
+  if (!s->gone && !closed_) {
+    // The client may be waiting to send more, and its stream would never end (RFC 9000 3.5).
+    if (!s->fin_read && !s->stopped)
+      (void)quic_->stop_sending(s->id, code(e));
+    s->stopped = true;
     (void)quic_->reset_stream(s->id, code(e));
+  }
   abandon_reading(*s); // kept for the caller, its input no longer read
   s->out.release();
   s->out_fin = false;

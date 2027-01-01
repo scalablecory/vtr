@@ -443,3 +443,65 @@ TEST_CASE("quic slots: whether each client proves its address first can change")
   g.ep->require_retry(false);
   CHECK(g.comes(b.bytes, 2).accepted);
 }
+
+TEST_CASE("quic slots: an endpoint that takes no clients refuses each one and keeps nothing") {
+  for (const bool proves_addresses : {false, true}) { // no client is asked for that in vain
+    growing g;
+    first_flight a(21, g.now), b(22, g.now);
+    REQUIRE(g.comes(a.bytes, 1).accepted);
+    g.ep->require_retry(proves_addresses);
+    g.ep->take_clients(false);
+    const auto got = g.comes(b.bytes, 2);
+    CHECK(!got.accepted);
+    CHECK_EQ(g.ep->in_use(), 1u);
+    CHECK_EQ(g.ep->statistics().refused, 1u);
+    REQUIRE(got.reply != 0);
+    b.c.receive(std::span(g.reply).first(got.reply), addr(2, 443), 0, g.now);
+    CHECK_EQ(b.c.close_reason().code,
+             static_cast<std::uint64_t>(transport_error::connection_refused));
+    auto more = a.next(g.now); // the one that was there goes on
+    if (!more.empty())
+      CHECK(g.comes(more, 1).conn != nullptr);
+    g.ep->require_retry(false);
+    g.ep->take_clients(true);
+    first_flight c(23, g.now);
+    CHECK(g.comes(c.bytes, 3).accepted);
+    CHECK(g.ep->consistent());
+  }
+}
+
+TEST_CASE("quic slots: a connection is live from its first datagram to its close") {
+  harness h;
+  CHECK_EQ(h.ep->live(), 0u);
+  REQUIRE(h.start());
+  REQUIRE(h.run_until([&] { return h.server.state() == conn_state::handshaking; }));
+  CHECK_EQ(h.ep->live(), 1u);
+  REQUIRE(h.run_until([&] { return h.server.handshake_confirmed(); }));
+  CHECK_EQ(h.ep->live(), 1u);
+  h.server.close(0);
+  CHECK_EQ(h.ep->live(), 0u);
+  CHECK_EQ(h.ep->in_use(), 1u);
+  CHECK(h.ep->consistent());
+
+  growing g; // one that gives way, and one that closes before its address is proven
+  first_flight a(21, g.now), b(22, g.now);
+  REQUIRE(g.comes(a.bytes, 1).accepted);
+  REQUIRE(g.comes(b.bytes, 2).accepted);
+  CHECK_EQ(g.ep->live(), 2u);
+  std::array<std::byte, 1500> farewell{};
+  CHECK(g.ep->drop_unproven(g.now, farewell).conn != nullptr);
+  CHECK_EQ(g.ep->live(), 1u);
+  auto last = b.closes(g.now);
+  (void)g.comes(last, 2);
+  CHECK_EQ(g.ep->live(), 0u);
+  CHECK_EQ(g.ep->in_use(), 1u);
+  CHECK(g.ep->consistent());
+
+  growing destroys; // the program, a connection that lives
+  first_flight c(23, destroys.now);
+  REQUIRE(destroys.comes(c.bytes, 1).accepted);
+  CHECK_EQ(destroys.ep->live(), 1u);
+  destroys.table[0] = nullptr;
+  destroys.slots[0].reset();
+  CHECK_EQ(destroys.ep->live(), 0u);
+}

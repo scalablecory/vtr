@@ -91,6 +91,7 @@ public:
     p.add("retry:", {p.digits_, count});
     return p;
   }
+  pieces() noexcept = default; // none
   pieces(const pieces& other) noexcept { *this = other; }
   // A copy's retry digits are its own.
   pieces& operator=(const pieces& other) noexcept {
@@ -148,7 +149,6 @@ private:
   struct part {
     std::string_view field, text;
   };
-  pieces() noexcept = default;
   void add(std::string_view field, std::string_view text) noexcept {
     parts_[count_++] = {field, text};
   }
@@ -181,7 +181,7 @@ public:
   // written (event_size).
   vtr::task<bool> send(const server_event& event) {
     (void)event_size(event);
-    return ops_->send(out_, event_detail::pieces::of(event));
+    return ops_->send(out_, event_detail::pieces::of(event), {}, io::write);
   }
   // Sends `events` in order as one piece, so a burst holds one response buffer rather than one
   // per event, and waits until they are taken: as send does. Their views, and the span, must
@@ -191,52 +191,45 @@ public:
   vtr::task<bool> send(std::span<const server_event> events) {
     for (const server_event& event : events)
       (void)event_size(event);
-    return ops_->send_all(out_, events, io::write);
+    return ops_->send(out_, {}, events, io::write);
   }
   // Sends `text` as a comment (a keep-alive the client ignores), as send does.
   vtr::task<bool> comment(std::string_view text) {
-    return ops_->send(out_, event_detail::pieces::comment(text));
+    return ops_->send(out_, event_detail::pieces::comment(text), {}, io::write);
   }
   // Sends `retry:` and `ms`, the client's reconnection time, as send does.
   vtr::task<bool> retry(std::uint32_t ms) {
-    return ops_->send(out_, event_detail::pieces::retry(ms));
+    return ops_->send(out_, event_detail::pieces::retry(ms), {}, io::write);
   }
   // What was sent before leaves now, before the handlers that are ready: for who computes for
-  // long next. When it says true the bytes have gone, over HTTP/3 as soon as the handler waits.
-  vtr::task<bool> flush() { return ops_->send_all(out_, {}, io::flush); }
+  // long next. When it says true the bytes have gone, in every version of HTTP.
+  vtr::task<bool> flush() { return ops_->send(out_, {}, {}, io::flush); }
   // Requested when the client goes or the server stops (the header comment).
   [[nodiscard]] io::cancel_token stop() const noexcept { return ops_->stop(out_); }
 
 private:
+  // One function for an event, a list and a flush: each would be there for every version of HTTP,
+  // in every program with a stream.
   struct ops {
-    vtr::task<bool> (*send)(void* out, event_detail::pieces what);
-    // Flushes too, with no events: a function of its own would be in every program with a stream.
-    vtr::task<bool> (*send_all)(void* out, std::span<const server_event> events,
-                                io::write_level level);
+    vtr::task<bool> (*send)(void* out, event_detail::pieces what,
+                            std::span<const server_event> events, io::write_level level);
     io::cancel_token (*stop)(const void* out) noexcept;
   };
-  // Writes every piece into the response, then says that nothing follows for now: one call
-  // site of each (each a frame of Out's).
+  // Writes `what` and then each event's pieces into the response, and says once when they shall
+  // leave: one call site of each (each a frame of Out's).
   template <class Out>
-  static vtr::task<bool> send_to(void* out, event_detail::pieces what) {
+  static vtr::task<bool> send_to(void* out, event_detail::pieces what,
+                                 std::span<const server_event> events, io::write_level level) {
     Out& to = *static_cast<Out*>(out);
-    std::string_view piece;
-    while (what.next(piece))
-      if (!co_await to.write(piece))
-        co_return false;
-    co_return co_await to.write(std::string_view(), io::write);
-  }
-  // Writes each event's pieces, and says once when they shall leave.
-  template <class Out>
-  static vtr::task<bool> send_all_to(void* out, std::span<const server_event> events,
-                                     io::write_level level) {
-    Out& to = *static_cast<Out*>(out);
-    std::string_view piece;
-    for (const server_event& event : events) {
-      event_detail::pieces what = event_detail::pieces::of(event);
+    for (;;) {
+      std::string_view piece;
       while (what.next(piece))
         if (!co_await to.write(piece))
           co_return false;
+      if (events.empty())
+        break;
+      what = event_detail::pieces::of(events.front());
+      events = events.subspan(1);
     }
     co_return co_await to.write(std::string_view(), level);
   }
@@ -245,7 +238,7 @@ private:
     return static_cast<const Out*>(out)->stop();
   }
   template <class Out>
-  static constexpr ops ops_for{&send_to<Out>, &send_all_to<Out>, &stop_of<Out>};
+  static constexpr ops ops_for{&send_to<Out>, &stop_of<Out>};
 
   void* out_;
   const ops* ops_;

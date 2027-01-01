@@ -1,4 +1,4 @@
-// The end of an HTTP/2 connection with two signals (server_connection::run(ending, cut)): at the
+// The end of an HTTP/2 connection with two signals (server_connection::run(ending, stop)): at the
 // first no new stream and the streaming handlers stopped, at the second the others. Over
 // simulated streams with a virtual clock and a raw client (pumped_peer.hpp). The end with one
 // signal is in http2_streaming_test.cpp and http2_awaited_test.cpp.
@@ -112,7 +112,8 @@ TEST_CASE("h2 ending: an open request is answered in full after `ending`, and ev
   CHECK(f.w.now() - asked < seconds(5));
 }
 
-TEST_CASE("h2 ending: `cut` stops the handler that `ending` left running, and its answer is sent") {
+TEST_CASE("h2 ending: `stop` stops the handler that `ending` left running, and its answer is "
+          "sent") {
   ending_fixture<ending_h<false>> f;
   f.connect_apart();
   f.start();
@@ -121,12 +122,12 @@ TEST_CASE("h2 ending: `cut` stops the handler that `ending` left running, and it
   f.ending.request_cancel();
   f.pass(seconds(1));
   CHECK_EQ(f.h.stopped, 0);
-  const instant cut = f.w.now();
-  f.cut.request_cancel();
+  const instant told = f.w.now();
+  f.told.request_cancel();
   REQUIRE(f.until([&] { return wait.ended; }));
   CHECK_EQ(f.h.stopped, 1);
   CHECK_EQ(text(wait), "stopped");
-  CHECK(f.w.now() - cut < milliseconds(100));
+  CHECK(f.w.now() - told < milliseconds(100));
   REQUIRE(f.until([&] { return f.over; }));
 }
 
@@ -174,7 +175,7 @@ TEST_CASE("h2 ending: a handler that writes without a pause is stopped at `endin
 }
 
 TEST_CASE("h2 ending: a request whose body is still arriving at `ending` is served, and one that "
-          "is complete after `cut` begins with its stop requested") {
+          "is complete after `stop` begins with its stop requested") {
   ending_fixture<ending_h<false>> f;
   f.connect_apart();
   f.start();
@@ -191,7 +192,7 @@ TEST_CASE("h2 ending: a request whose body is still arriving at `ending` is serv
   REQUIRE(f.until([&] { return first.ended; }));
   CHECK_EQ(text(first), "1000");
   CHECK_EQ(f.h.began_stopped, 0);
-  f.cut.request_cancel();
+  f.told.request_cancel();
   second.stop_at = second.size;
   f.st.wake();
   REQUIRE(f.until([&] { return second.ended; }));

@@ -56,6 +56,9 @@ With --event-log (hello_web: it passes web::event_log), the event log on stderr 
 11. stderr a pipe whose reader closed, in a fifth: requests answered, SIGTERM exits 0 (the
     host ignores SIGPIPE).
 
+With --https, last: a client of HTTP/2 that takes no body (deaf_h2.py) holds the end after
+SIGTERM for LAST_ANSWERS, and not for the server's write_timeout.
+
 With --ipv6 (hello_web: it passes web::ipv6), each port also serves ::1: the serving lines
 name [::1], and step 3's requests (and with --https, over HTTPS, the certificate verified
 for ::1) are made over IPv6 as well, to the same listener that serves 127.0.0.1.
@@ -90,6 +93,7 @@ SANITIZED = '--sanitized' in sys.argv  # no page heap gauge (the docstring)
 ASYNC_FRAMES = '--async-frames' in sys.argv  # where /fail waits (the docstring)
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'netns'))
 sys.path.insert(0, HERE)
+import deaf_h2  # noqa: E402
 import listener_options  # noqa: E402
 import log_lines  # noqa: E402
 import netns  # noqa: E402
@@ -101,6 +105,7 @@ import h3_fetch  # noqa: E402
 
 CHECKS = [('/', 200, 'Hello from vtr!\n'), ('/items/1', 200, '{"id":1,"name":"serve"}'),
           ('/items/9', 404, None)]
+LAST_ANSWERS = 5.0  # seconds; web/app.hpp's, at the end of its run
 # The checks this run could not make (a peer not installed): exit 77 at the end, never a pass.
 skipped = []
 
@@ -561,6 +566,28 @@ def check_gone_stderr(args):
             proc.wait()
 
 
+def check_deaf_h2(args):
+    """A client of HTTP/2 that takes no body holds the end after SIGTERM for LAST_ANSWERS, and not
+    for the server's write_timeout. Why not, or None."""
+    proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    try:
+        wait_serving(proc, True, False, False)
+        with deaf_h2.connect('127.0.0.1', 8443):
+            began = time.monotonic()
+            problem = stop_problem(proc)
+            took = time.monotonic() - began
+        if problem is None and not LAST_ANSWERS - 1 < took < LAST_ANSWERS + 2:
+            problem = 'the end took %.1f s' % took
+        if problem:
+            return 'a client of HTTP/2 that takes no body: ' + problem
+        print('hello_linux: a client of HTTP/2 that takes no body holds the end for %.1f s' % took)
+        return None
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+
 def terminal_run(args, no_color):
     """Runs the program with stderr a pty, GETs /, stops it: what the pty showed."""
     master, slave = os.openpty()
@@ -869,6 +896,10 @@ def main():
                 log_problem = check_gone_stderr(args)
             if log_problem:
                 raise RuntimeError(log_problem)
+        if secure:
+            deaf_problem = check_deaf_h2(args)
+            if deaf_problem:
+                raise RuntimeError(deaf_problem)
     except (RuntimeError, subprocess.TimeoutExpired) as e:
         problem = str(e)
     finally:

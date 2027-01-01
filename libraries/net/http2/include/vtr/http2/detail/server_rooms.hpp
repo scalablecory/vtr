@@ -64,11 +64,12 @@ bool server_connection<Stream, Timers, Handler, Storage>::response_stream::takes
   return failed_ || finished_ || c_->body.rooms.closed();
 }
 
-// A response without a body whose head is about to go: the list ends with it.
+// A response without a body whose head is about to go: the list ends with it. Should the status get
+// a body before that, the slices that are sent then call who waits; with none nobody would.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 bool server_connection<Stream, Timers, Handler, Storage>::response_stream::nobody_reads()
     const noexcept {
-  return dropped() && c_->body.rooms.due();
+  return dropped() && rooms().due() && (c_->head_request || !rooms().empty());
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
@@ -146,7 +147,7 @@ bool server_connection<Stream, Timers, Handler, Storage>::response_stream::put(
   if (!rooms().claim(piece))
     return false;
   written_ += size;
-  if (dropped())
+  if (c_->head_request) // a status without content may still change: take_head lets go then
     rooms().pass_over(std::move(piece), level, written_);
   else if (!rooms().add(std::move(piece), level))
     return no_buffer();

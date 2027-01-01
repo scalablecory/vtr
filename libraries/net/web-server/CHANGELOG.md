@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The end cuts a connection of HTTP/2 through `http2::server_config::cut` and no stream of
+  its own: nothing that a user sees changes.
+Usage guide unchanged: for that reason.
 - Changed behaviour: over HTTP/1.1 what an event stream or another handler still writes at
   the server's end goes out, for `times::last_answers` at most. The end cut it, so a last
   event could be lost.

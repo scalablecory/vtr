@@ -55,7 +55,8 @@ HTTP/2 over TLS (RFC 9113 3.2): `https_h2` is the same program built with `HTTPS
 connection that chose "h2" with `http2::serve_connection`, any other with HTTP/1.1;
 `https_app::serve`'s H2 parameter selects this at compile time. Its self test
 (`https_h2_runs`) also fetches over HTTP/2, both requests as streams of one connection;
-`https_h2_sim` is its simulated twin. `h2_interop_test.py` (ctest `https_h2_interop`; a
+`https_h2_sim` is its simulated twin. A second Ctrl-C ends its connections of HTTP/2 at
+once too. `h2_interop_test.py` (ctest `https_h2_interop`; a
 skip without curl with HTTP2, OpenSSL or the pinned h2spec 2.6.0): curl `--http2` gets
 HTTP/2 (three requests on one connection, a POST), curl `--http1.1` gets HTTP/1.1 from the
 same server, and h2spec `-t` passes all 146 tests. h2spec's Go TLS client offers TLS 1.2

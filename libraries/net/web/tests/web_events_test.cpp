@@ -99,6 +99,17 @@ vtr::task<void> bad_batch(web::event_writer& events, feed& f) {
   co_return;
 }
 
+// Three events in one list, none in the next, and one alone behind them.
+vtr::task<void> list(web::event_writer& events, feed& f) {
+  ++f.calls;
+  const web::server_event three[] = {
+      {.data = "one"}, {.data = "a\nb", .name = "x"}, {.data = "", .id = "3"}};
+  const bool all = co_await events.send(std::span<const web::server_event>(three));
+  const bool none = co_await events.send(std::span<const web::server_event>());
+  const bool last = co_await events.send({.data = "last"});
+  f.sent = int{all} + int{none} + int{last};
+}
+
 // Takes the request's head before its state, in either order: sends the request's
 // Last-Event-ID and target, after the head's first await (the stream's own head sent).
 vtr::task<void> resume(web::event_writer& events, const http::request_head& head, feed& f) {
@@ -129,11 +140,11 @@ struct page_errors {
 };
 static_assert(web::error_handler<page_errors>);
 
-using api =
-    web::routes<web::get<"/", hello>, web::events<"/numbers", numbers>, web::events<"/idle", idle>,
-                web::events<"/flood", flood>, web::events<"/bad", bad>,
-                web::events<"/bad_batch", bad_batch>, web::events<"/fails", fails>,
-                web::events<"/resume", resume>, web::events<"/resume_after", resume_after>>;
+using api = web::routes<web::get<"/", hello>, web::events<"/numbers", numbers>,
+                        web::events<"/idle", idle>, web::events<"/flood", flood>,
+                        web::events<"/bad", bad>, web::events<"/bad_batch", bad_batch>,
+                        web::events<"/list", list>, web::events<"/fails", fails>,
+                        web::events<"/resume", resume>, web::events<"/resume_after", resume_after>>;
 using router_t = web::router<api, feed, page_errors>;
 
 struct fixture {
@@ -244,6 +255,14 @@ TEST_CASE("web events: a GET to an events route streams text/event-stream, chunk
   CHECK(reply.ends_with("\r\n0\r\n\r\n"));
   CHECK_EQ(f.state.sent, 4);
   CHECK_EQ(f.stats.streamed, 1u);
+}
+
+TEST_CASE("web events: a list of events arrives whole and in order, and an empty one is nothing") {
+  fixture f;
+  std::string reply;
+  REQUIRE(f.run(exchange(f, "GET /list HTTP/1.1\r\nHost: a\r\n\r\n", &reply)));
+  CHECK_EQ(dechunk(reply), "data:one\n\nevent:x\ndata:a\ndata:b\n\nid:3\ndata:\n\ndata:last\n\n"sv);
+  CHECK_EQ(f.state.sent, 3);
 }
 
 TEST_CASE("web events: each send's await ends with its event sent") {

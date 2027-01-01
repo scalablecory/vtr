@@ -514,6 +514,16 @@ if(TARGET tcp_differential_test)
   set_tests_properties(tcp_differential_netns PROPERTIES
     LABELS "netns;build-target:tcp_differential_test" TIMEOUT 300)
 endif()
+vtr_test(NAME tcp_with_linux_test SOURCES tests/interoperability/tcp_with_linux.cpp
+  DEPS netstack executor uring)
+if(TARGET tcp_with_linux_test AND VTR_URING_RUNS)
+  set_tests_properties(tcp_with_linux_test PROPERTIES DISABLED TRUE)
+  add_test(NAME tcp_with_linux_netns COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/netns/run_in_netns.py --tap vtrtap0 --addr 10.0.0.1/24
+    -- $<TARGET_FILE:tcp_with_linux_test>)
+  set_tests_properties(tcp_with_linux_netns PROPERTIES
+    LABELS "netns;build-target:tcp_with_linux_test" TIMEOUT 120)
+endif()
 # http's handler boundary (decision 0096 item 19) on the native stack over the simulator
 # and on io_uring sockets: a 500 before the head, a TCP reset after it.
 vtr_test(NAME http_failure_integration_test SOURCES tests/integration/http_failure_test.cpp

@@ -775,6 +775,29 @@ TEST_CASE("quic streams: a stream whose first packet is declared lost by the ACK
   CHECK_EQ(drain(e.h.server, id), data.size());
 }
 
+TEST_CASE("quic streams: unsent counts the octets that no packet has had, and one for a FIN that "
+          "waits") {
+  established<> e;
+  quic::connection& client = e.h.client;
+  REQUIRE(e.h.settle(time::milliseconds(200)));
+  const stream_id id = *client.open_stream(stream_kind::bidi);
+  CHECK_EQ(client.unsent(id), 0u);
+  REQUIRE(*client.write(id, pattern(300), io::flush) == 300u);
+  CHECK_EQ(client.unsent(id), 300u);
+  REQUIRE(e.h.settle(time::milliseconds(200)));
+  CHECK_EQ(client.unsent(id), 0u);
+  REQUIRE(client.write(id, {}, io::flush | io::end).has_value()); // the FIN alone
+  CHECK_EQ(client.unsent(id), 1u);
+  CHECK_EQ(client.unacknowledged(id), 0u);
+  REQUIRE(e.h.settle(time::milliseconds(200)));
+  CHECK_EQ(client.unsent(id), 0u);
+  const stream_id both = *client.open_stream(stream_kind::bidi);
+  REQUIRE(*client.write(both, pattern(300), io::flush | io::end) == 300u);
+  CHECK_EQ(client.unsent(both), 301u);
+  REQUIRE(client.reset_stream(both, 9).has_value()); // nothing of it goes
+  CHECK_EQ(client.unsent(both), 0u);
+}
+
 TEST_CASE("quic streams: a stream without its FIN is never acknowledged, though all its "
           "octets are; a reset one is once its RESET_STREAM is; a gone one is") {
   established<> e;

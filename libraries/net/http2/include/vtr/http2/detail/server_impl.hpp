@@ -158,15 +158,13 @@ server_connection<Stream, Timers, Handler, Storage>::serve_until(io::cancel_toke
   c_ = &c;
   if constexpr (tasked && !Apart)
     wake_.stop = stop;
-  bool stopping = false, goaway = true;
-  // A frame that the loop needs may be refused at any turn. The handlers point into this
-  // connection, so that way out goes past their end too.
-  bool refused = false;
+  // `refused`: a frame that the loop needs, at any turn; the way out goes past the handlers' end,
+  // who point in here. `broken`: a send failed, perhaps inside a frame, so nothing may follow.
+  bool stopping = false, goaway = true, refused = false, broken = false;
   try {
     for (;;) {
       // Every complete frame already received, and a frame longer than in_ in pieces once in_
       // is full (read_more moved its start to the front). Nothing while DATA is parked.
-      bool broken = false;
       [[maybe_unused]] bool no_room = false; // the next frame opens a stream, and waits for a slot
       for (bool next = !still_parked(); next;) {
         if constexpr (tasked)
@@ -199,11 +197,12 @@ server_connection<Stream, Timers, Handler, Storage>::serve_until(io::cancel_toke
         break;
       if (next_request_until_ != time::instant{}) [[unlikely]]
         expire_requests(); // the deadlines passed, if any
-      // Here, not below where the output is empty: a handler that always writes keeps it full.
-      // At each turn, for a handler may be who requests the stop.
+      // At each turn: a handler may be who requests it, and one that always writes fills each.
       if (stop.requested() && !c.failed()) [[unlikely]] {
         if (!std::exchange(stopping, true))
           c.shutdown(); // GOAWAY of 2^31-1 and a PING; at its ACK the final one; open ones finish
+        if (cfg_->cut.requested())
+          break;
         if constexpr (streamed)
           stop_streams();
       }
@@ -216,8 +215,9 @@ server_connection<Stream, Timers, Handler, Storage>::serve_until(io::cancel_toke
       fill_output();
       if (must_write()) { // before every other wait: what is owed can't be forgotten
         const bool again = another_round();
-        if ((!again || out_.size() >= passed_on) &&
-            !co_await flush(again || left_ ? io::more : io::write))
+        if (!again || out_.size() >= passed_on)
+          broken = !co_await flush(again || left_ ? io::more : io::write);
+        if (broken)
           break;
         if constexpr (takes_rounds)
           if (again)
@@ -283,7 +283,7 @@ server_connection<Stream, Timers, Handler, Storage>::serve_until(io::cancel_toke
   }
   if (!refused) {
     try {
-      co_await finish(goaway && !c.failed());
+      co_await finish(goaway && !c.failed(), !broken);
     } catch (const vtr::out_of_space&) {
       refused = true;
     } catch (const std::bad_alloc&) {
@@ -351,8 +351,8 @@ vtr::task<bool> server_connection<Stream, Timers, Handler, Storage>::flush(io::w
       told_.rounds = 0;
     }
   }
-  io::cancel_source src;
-  typename Timers::deadline dl(*t_, src, t_->now() + cfg_->write_timeout);
+  io::linked_cancel_source src(cfg_->cut);
+  typename Timers::deadline dl(*t_, src.source(), t_->now() + cfg_->write_timeout);
   bool sent = true;
   do { // io::write_all writes nothing for no bytes
     auto c = co_await s_->write(std::move(out_), src.token(), level);
@@ -396,8 +396,9 @@ auto server_connection<Stream, Timers, Handler, Storage>::read_more(io::cancel_t
     head_left_ = cfg_->head_timeout;
   else if (head_left_ <= time::duration{})
     co_return read_result::timeout; // the last read brought nothing, and used up the time
-  // Once stopping, `stop` no longer cancels reads (it already has been requested).
-  io::linked_cancel_source src(stopping ? io::cancel_token{} : stop);
+  // Once stopping, `stop` no longer cancels reads (it already has been requested), but the cut
+  // does.
+  io::linked_cancel_source src(stopping ? cfg_->cut : stop);
   // Stopping with no stream open, only the PING's ACK after the first GOAWAY is due (RFC
   // 9113 6.8): linger at most, then the final GOAWAY goes without it.
   const time::duration quiet = stopping ? cfg_->linger : cfg_->idle_timeout;
@@ -443,7 +444,8 @@ auto server_connection<Stream, Timers, Handler, Storage>::read_more(io::cancel_t
       if constexpr (tasked)
         if (wake_.woken)
           co_return read_result::data; // woken by a handler's end: answer it
-      co_return stop.requested() && !stopping ? read_result::data : read_result::timeout;
+      const bool ends = stop.requested() && (!stopping || cfg_->cut.requested());
+      co_return ends ? read_result::data : read_result::timeout; // the loop sees to it
     }
     co_return read_result::failed;
   }
@@ -451,20 +453,21 @@ auto server_connection<Stream, Timers, Handler, Storage>::read_more(io::cancel_t
 }
 
 // GOAWAY (when the connection is still sound and has not sent one), then a graceful close:
-// shut down writing, drain input briefly, close.
+// shut down writing, drain input briefly, close. Without `writes`, nothing more is sent.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-vtr::task<void> server_connection<Stream, Timers, Handler, Storage>::finish(bool goaway) {
+vtr::task<void> server_connection<Stream, Timers, Handler, Storage>::finish(bool goaway,
+                                                                            bool writes) {
   for (int i = 0; goaway && i < 2 && !c_->going_away(); ++i)
     c_->shutdown(); // closing now: the final GOAWAY at once, not the first of a server's two
   if (out_.empty())
     out_ = conn_pool_->try_acquire(); // given back while it read; without one, no GOAWAY
-  if (!out_.empty()) {
+  if (writes && !out_.empty()) {
     out_.commit(static_cast<std::uint32_t>(c_->write_control(out_.spare())));
     (void)co_await flush(io::write);
   }
   if (s_->shutdown_write() && !in_.empty()) {
-    io::cancel_source src;
-    typename Timers::deadline dl(*t_, src, t_->now() + cfg_->linger);
+    io::linked_cancel_source src(cfg_->cut);
+    typename Timers::deadline dl(*t_, src.source(), t_->now() + cfg_->linger);
     while (!src.token().requested()) {
       in_.clear();
       auto r = co_await s_->read(std::move(in_), src.token());

@@ -1,14 +1,11 @@
 // What a server with web::h2 (vtr/web/h2.hpp) has beside one without: the handlers of each request
-// of a connection that has many at once, and the connection's stream, which the server's end cuts.
+// of a connection that has many at once, and the connection's settings.
 #pragma once
 
 #include <algorithm>
 #include <concepts>
-#include <coroutine>
 #include <cstddef>
 #include <cstdint>
-#include <expected>
-#include <optional>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -16,7 +13,6 @@
 #include <vtr/exec/executor.hpp>
 #include <vtr/http/server.hpp>
 #include <vtr/http2/server.hpp>
-#include <vtr/io/cancel.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/legacy.hpp>
 #include <vtr/web/detail/first_bytes.hpp>
@@ -112,69 +108,6 @@ struct http2_front {
   unsigned most = no_limit;        // likewise: web::limits::requests
 };
 
-// The token of an operation that a second one ends too. It outlives the operation.
-class ends_too {
-public:
-  explicit ends_too(io::cancel_token given) noexcept : either_(given), by_cut_(either_.source()) {}
-
-protected:
-  struct ends_with_it : io::cancel_registration {
-    explicit ends_with_it(io::cancel_source& source) noexcept : to(&source) {}
-    ends_with_it(const ends_with_it&) = delete;
-    ends_with_it& operator=(const ends_with_it&) = delete;
-    ~ends_with_it() { unregister(); }
-    static void fire(io::cancel_registration* self) noexcept {
-      static_cast<ends_with_it*>(self)->to->request_cancel();
-    }
-    io::cancel_source* to;
-  };
-  io::linked_cancel_source either_;
-  ends_with_it by_cut_;
-};
-
-// An operation of the connection's stream, which `cut` cancels too. After `cut` none begins, each
-// fails: http2 looks again after one that was canceled, and a write whose token is requested
-// already may still go through, with the answer that a handler gives when it is told to stop.
-// `Make` begins the stream's own operation, with a lease and a token.
-template <class Make>
-class cut_operation : ends_too, public maybe_begun<Make> {
-public:
-  cut_operation(io::cancel_token cut, io::cancel_token given, vtr::lease bytes, Make make)
-      : ends_too(given) {
-    if (cut.register_callback(by_cut_, &ends_with_it::fire))
-      this->begin(make, std::move(bytes), either_.token());
-    else
-      this->is_done({std::unexpected(io::error::connection_reset), std::move(bytes)});
-  }
-};
-
-// The stream of a connection of HTTP/2 (`Below` in the form of io::legacy_stream), whose reads and
-// writes end when the time for the last answers is over: http2's `cut` asks the handlers alone.
-template <class Below>
-class cut_stream : public Below {
-public:
-  cut_stream(Below&& stream, io::cancel_token cut) noexcept : Below(std::move(stream)), cut_(cut) {}
-
-  auto read(vtr::lease room, io::cancel_token stop = {}) {
-    return ended_by_cut(stop, std::move(room), [this](vtr::lease it, io::cancel_token either) {
-      return this->Below::read(std::move(it), either);
-    });
-  }
-  auto write(vtr::lease bytes, io::cancel_token stop = {}, io::write_mode mode = io::write) {
-    return ended_by_cut(stop, std::move(bytes),
-                        [this, mode](vtr::lease it, io::cancel_token either) {
-                          return this->Below::write(std::move(it), either, mode);
-                        });
-  }
-
-private:
-  template <class Make>
-  cut_operation<Make> ended_by_cut(io::cancel_token given, vtr::lease bytes, Make make) {
-    return cut_operation<Make>(cut_, given, std::move(bytes), make);
-  }
-  io::cancel_token cut_;
-};
-
 // What a server with web::h2 has for its connections of HTTP/2. `Secured` is the end of the
 // option that secures them (vtr/web/https.hpp), which offers the client both versions, or
 // in_the_clear: then a connection's first bytes tell (first_bytes.hpp).
@@ -212,10 +145,9 @@ public:
   template <class Below, class Front>
   vtr::task<void> serve_many(Below below, exec::executor& loop, Front& handler) {
     serving& all = *handler.all;
-    cut_stream<Below> stream(std::move(below), all.cut.token());
     const http2::server_config config = config_of(all);
-    http2::server_connection<cut_stream<Below>, exec::executor, Front> connection(
-        stream, loop, all.requests, all.answers, handler, config, stats_, *all.arenas);
+    http2::server_connection<Below, exec::executor, Front> connection(
+        below, loop, all.requests, all.answers, handler, config, stats_, *all.arenas);
     co_await connection.run(all.ending.token(), all.cut.token());
   }
 
@@ -223,7 +155,7 @@ private:
   static constexpr std::string_view protocols[] = {"h2", "http/1.1"}; // the first is preferred
   static_assert(http2::gives_rounds<exec::executor>, "busy streamed answers share no packets");
 
-  http2::server_config config_of(const serving& all) const noexcept {
+  http2::server_config config_of(serving& all) const noexcept {
     const http::server_config& from = all.config;
     http2::server_config to;
     static_assert(web::no_limit == http2::no_limit);
@@ -241,6 +173,7 @@ private:
     to.request_timeout = from.head_timeout + from.body_timeout;
     to.window_timeout = from.write_timeout;
     to.head_timeout = from.head_timeout;
+    to.cut = all.cut.token(); // the time for the last answers is over
     return to;
   }
 

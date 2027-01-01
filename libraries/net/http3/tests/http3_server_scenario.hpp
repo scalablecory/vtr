@@ -27,7 +27,8 @@ namespace h3 = vtr::http3;
 
 // Each stream's receive ring, which is its flow-control window (connection_storage).
 inline constexpr std::size_t stream_window = 8192;
-using storage = quic::connection_storage<32, stream_window, 4096, 64>;
+// More sent packets than a turn of quic::driver has.
+using storage = quic::connection_storage<32, stream_window, 4096, 256>;
 using socket_t = sim::legacy::datagram_socket;
 
 struct fixture {
@@ -174,9 +175,10 @@ inline task<void> fetch(fixture& f, socket_t& sock, quic::connection& c,
   done = true;
 }
 
-// One server with `Handler` (its tasks' frames from `Frames`, `Slots` QUIC slots) and one
-// client, run until the client's requests are done.
-template <class Handler, class Frames = alloc::default_pool, std::size_t Slots = 1>
+// One server with `Handler` (its tasks' frames from `Frames`, `Slots` QUIC slots, its socket a
+// `Socket` made from the network's) and one client, run until the client's requests are done.
+template <class Handler, class Frames = alloc::default_pool, std::size_t Slots = 1,
+          class Socket = socket_t>
 struct scenario {
   explicit scenario(Handler& handler, sim::datagram_config dc = {.latency = time::milliseconds(5)},
                     std::uint64_t seed = 1, h3::server_config cfg = {}, turn_log* watch = nullptr,
@@ -212,11 +214,12 @@ struct scenario {
   h3::server_config config;
   std::unique_ptr<server_side<Slots>> srv;
   quic::endpoint ep;
-  socket_t ss, cs;
+  Socket ss;
+  socket_t cs;
   h3::server_stats stats{};
   quic::driver_stats dstats{};
   Frames frames{};
-  h3::server<socket_t, exec::executor, Handler, Frames> server;
+  h3::server<Socket, exec::executor, Handler, Frames> server;
   std::unique_ptr<storage> cmem;
   quic::connection client;
   quic::testing::fake_tls ctls{{.seed = 3}};

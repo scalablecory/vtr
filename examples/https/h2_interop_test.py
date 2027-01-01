@@ -2,7 +2,8 @@
 """HTTP/2 over TLS (RFC 9113 3.2, ALPN "h2") against the https_h2 server: curl with
 nghttp2 (--http2: HTTP/2 chosen by ALPN; --http1.1: the same server falls back to
 HTTP/1.1) and h2spec 2.6.0 over TLS (-t -k, every test of its suites; through a relay,
-since h2spec's TLS stops at 1.2 and the server's starts at 1.3).
+since h2spec's TLS stops at 1.2 and the server's starts at 1.3). A client that takes no body
+holds the server after one Ctrl-C, and not after a second.
 Certificates are made fresh by openssl. Without openssl, curl with HTTP2, or the pinned
 h2spec (decision 0048): exit 77, a skip, never a pass."""
 import asyncio
@@ -11,13 +12,16 @@ import os
 import queue
 import re
 import shutil
+import signal
 import ssl
 import subprocess
 import sys
 import threading
+import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'tools',
                                 'netns'))
+import deaf_h2  # noqa: E402
 import run_dir  # noqa: E402
 
 SKIP = 77
@@ -245,6 +249,27 @@ check('the server exits 0 after SIGTERM: no failed handshake, no TLS alert sent 
       counts.get('alerts_sent') == '0' and counts.get('alerts_received') == '0', last)
 check('the server served every relayed connection over HTTP/2 (ALPN h2)',
       int(counts.get('h2', '0')) >= relay_stats['h2'] + 2, last)
+
+# --- Ctrl-C while a client takes no body ----------------------------------------------------
+
+srv = subprocess.Popen([exe, 'serve', '--chain', path('leaf.der'), '--key-file', path('leaf.raw'),
+                        '--connections', '2'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                       text=True)
+try:
+    with deaf_h2.connect('127.0.0.1', int(srv.stdout.readline())):
+        srv.send_signal(signal.SIGINT)
+        time.sleep(1)
+        check('after one Ctrl-C the server waits for a client of HTTP/2 that takes no body',
+              srv.poll() is None)
+        srv.send_signal(signal.SIGINT)
+        try:
+            srv.wait(timeout=10)  # the answer alone would have 30 s
+        except subprocess.TimeoutExpired:
+            pass
+        check('a second Ctrl-C ends the server at once, over HTTP/2 too', srv.poll() is not None)
+finally:
+    srv.kill()
+    srv.communicate()
 if failures:
     print('%d failed: %s' % (len(failures), ', '.join(failures)))
     sys.exit(1)

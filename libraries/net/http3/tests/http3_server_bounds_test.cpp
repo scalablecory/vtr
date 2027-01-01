@@ -638,7 +638,8 @@ struct refused_output {
 
 } // namespace
 
-TEST_CASE("http3 server: a head or a piece the heap refuses resets its stream at once") {
+TEST_CASE("http3 server: a head that the heap refuses is a 503 once the handler has returned, a "
+          "piece a reset") {
   for (const bool piece : {false, true}) {
     refused_output h{.piece = piece};
     heap_gate g; // before the scenario: what it holds goes back to it at the scenario's end
@@ -649,11 +650,13 @@ TEST_CASE("http3 server: a head or a piece the heap refuses resets its stream at
     sc.app.close_when_done = false;
     sc.app.requests.push_back(get("/"));
     sc.fx.ex.spawn(fetch(sc.fx, sc.cs, sc.client, sc.ctls, sc.app, sc.fetched));
-    REQUIRE(sc.fx.run_until([&] { return sc.app.requests[0].done; }, time::seconds(2)));
+    const time::duration longest = time::seconds(piece ? 2 : 12);
+    REQUIRE(sc.fx.run_until([&] { return sc.app.requests[0].done; }, longest));
     CHECK(!h.went);
     CHECK(g.refused != 0u);
-    CHECK(sc.app.requests[0].reset);
-    CHECK_EQ(sc.server.running(), piece ? 0u : 1u);
+    CHECK_EQ(sc.app.requests[0].reset, piece);
+    CHECK_EQ(sc.app.requests[0].status, piece ? 0u : 503u); // (the client reads whole answers)
+    CHECK_EQ(sc.server.running(), 0u);
   }
 }
 

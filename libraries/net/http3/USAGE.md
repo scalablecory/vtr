@@ -314,7 +314,8 @@ waits only for its own bytes. HEAD gets the fields alone, without the handler wr
 row. A client that does not trust the certificate gets no answer at all: curl refuses the
 handshake (exit 60) before a request is sent. What a handler writes goes at the
 connection's next turn, when this handler and those ready before it wait for something.
-Neither `out.flush()` nor `io::flush` beside a write makes that sooner.
+One that computes for long without waiting says `co_await out.flush()` before it: that
+returns true when the packets with all that was written are with the socket.
 
 What it costs. The four connection slots are held from the start, each 369,552 bytes with
 GCC 14 for this program: a QUIC connection's storage (16 streams' rings of 8 KiB each way,
@@ -479,29 +480,29 @@ or in each connection's `stats` (`connection.hpp`), which `protocol_answers` add
 |---|---|---|---|
 | sent a field section whose decoded size is over `max_field_section_size` (16384), or one over four times it | 431 (a streaming request's trailers: the stream is reset, H3_EXCESSIVE_LOAD) | `protocol_answers` | `src/request.cpp:229`, `:171` |
 | sent a gathered body over `max_body` (1 MiB) | 413 | `protocol_answers` | `src/request.cpp:443` |
-| sent a pulled body over `max_body` to a handler that reads it | 413, if no response has begun | `oversized_bodies` | `detail/server_stream.hpp:50` |
-| sent nothing for `read_timeout` (30 s) while a handler waits in a body read | 408, if no response has begun | `read_timeouts` | `detail/server_stream.hpp:71` |
-| took nothing for `write_timeout` (10 s) while a streaming write waits | the stream is reset | `write_timeouts` | `detail/server_stream.hpp:207` |
-| took or acknowledged none of a response's octets (queued here, or held by QUIC) for `stall_timeout` (when set) | the stream is reset (H3_REQUEST_CANCELLED), a handler still writing stopped | `stall_timeouts` | `src/response.cpp:354` |
-| used its connection for no request for `idle_timeout` (when set), PINGs or not | a GOAWAY, then the connection closes (H3_NO_ERROR) one `idle_timeout` later unless the client closes it | `idle_closes` | `detail/server_impl.hpp:522`, `:526` |
-| opened a request after the stop's GOAWAY | the stream is reset (H3_REQUEST_REJECTED) | | `src/connection.cpp:169` |
-| acknowledged the stop's GOAWAY and every answer it was given | the connection closes (H3_NO_ERROR) three PTOs later, before `drain_timeout` | `acknowledged_closes` | `detail/server_impl.hpp:322` |
-| kept its connection open past the stop's `drain_timeout` (5 s) with a request unanswered | the connection closes (H3_NO_ERROR) | `drain_closes` | `detail/server_impl.hpp:332` |
-| connected from an address with `max_connections_per_address` (when set) connections live | the connection closes at its handshake's end (H3_EXCESSIVE_LOAD) | `address_refusals` | `detail/server_impl.hpp:375` |
+| sent a pulled body over `max_body` to a handler that reads it | 413, if no response has begun | `oversized_bodies` | `body_reader::read` in `detail/server_stream.hpp` |
+| sent nothing for `read_timeout` (30 s) while a handler waits in a body read | 408, if no response has begun | `read_timeouts` | the same |
+| took nothing for `write_timeout` (10 s) while a streaming write or flush waits | the stream is reset | `write_timeouts` | `response_stream`'s `write` and `flush` in `detail/server_stream.hpp` |
+| took or acknowledged none of a response's octets (queued here, or held by QUIC) for `stall_timeout` (when set) | the stream is reset (H3_REQUEST_CANCELLED), a handler still writing stopped | `stall_timeouts` | `expire_stalled` in `src/response.cpp` |
+| used its connection for no request for `idle_timeout` (when set), PINGs or not | a GOAWAY, then the connection closes (H3_NO_ERROR) one `idle_timeout` later unless the client closes it | `idle_closes` | `watch_idle` in `detail/server_impl.hpp` |
+| opened a request after the stop's GOAWAY | the stream is reset (H3_REQUEST_REJECTED) | | `on_quic_event` in `src/connection.cpp` |
+| connected after the stop | its handshake is refused (CONNECTION_REFUSED) | the endpoint's `refused` | `begin_drain` in `detail/server_impl.hpp` |
+| acknowledged the stop's GOAWAY and every answer it was given | the connection closes (H3_NO_ERROR) three PTOs later, before `drain_timeout` | `acknowledged_closes` | `drain` in `detail/server_impl.hpp` |
+| kept its connection open past the stop's `drain_timeout` (5 s) with a request unanswered | the connection closes (H3_NO_ERROR) | `drain_closes` | `end_drained` in `detail/server_impl.hpp` |
+| connected from an address with `max_connections_per_address` (when set) connections live | the connection closes at its handshake's end (H3_EXCESSIVE_LOAD) | `address_refusals` | `open_session` in `detail/server_impl.hpp` |
 | broke a rule of RFC 9114 4.2 or 4.3.1 in a request, or a Content-Length | the stream is reset (H3_MESSAGE_ERROR) | `protocol_answers` | `src/request.cpp:234` |
 | broke the framing or QPACK on any stream, a request's included (RFC 9114 7.1, RFC 9204) | the connection closes with its H3 or QPACK code | | `src/request.cpp:130`, `:137`, `:194`, `:200`, `:467` |
-| asked when the heap refused the server's run record, or a section, its scratch, head, trailers or body | 503 | `refused_requests`, `protocol_answers` | `detail/server_impl.hpp:625`, `src/request.cpp:164`, `:189`, `:239`, `:420`, `:452` |
-| asked when the heap refused the connection's stream record | the stream is reset (H3_REQUEST_REJECTED) | the connection's `memory_refusals` | `src/connection.cpp:175` |
-| sent a body to a handler that reads it when the arena refused its piece buffer | 503 | | `detail/server_stream.hpp:36` |
-| asked a buffered or awaited handler when `answers` was empty | 503 | `no_response_buffer` | `detail/server_impl.hpp:636`, `:705` |
-| was answered by a streaming write the heap refused to queue | the stream is reset (H3_REQUEST_CANCELLED) | the connection's `memory_refusals` | `src/response.cpp:294` |
-| asked when no frame was left for the handler's task | 503 | `no_frame` | `detail/server_impl.hpp:643` |
-| connected when the heap refused the connection's state | the connection closes (H3_INTERNAL_ERROR) | `refused_connections` | `detail/server_impl.hpp:386` |
-| met a buffered or awaited handler that set a status outside 200 to 599, or any handler that set more fields than a head holds | 500 | `invalid_status`, `oversized_heads` | `detail/server_impl.hpp:775`, `:844` |
-| met a streaming handler that set a status outside 200 to 599 | 500, the handler's writes refused | `invalid_status` | `detail/server_stream.hpp:266`, `:284` |
-| met a handler that threw | 500 (or its `failure_response`) before the head, the stream reset if `answers` was empty; after the head, the stream is reset | `handler_failures`, `no_response_buffer` | `detail/server_impl.hpp:863`, `detail/server_stream.hpp:337` |
-| reset its stream | the handler's stop is requested, its answer dropped | `peer_resets` (also for a request already answered) | `detail/server_impl.hpp:449` |
-| ended the connection | every handler's stop is requested | | `detail/server_impl.hpp:414` |
+| asked when the heap refused the server's run record, or a section, its scratch, head, trailers or body | 503 | `refused_requests`, `protocol_answers` | `start` in `detail/server_impl.hpp`, `src/request.cpp:164`, `:189`, `:239`, `:420`, `:452` |
+| asked when the heap refused the connection's stream record | the stream is reset (H3_REQUEST_REJECTED) | the connection's `memory_refusals` | `on_quic_event` in `src/connection.cpp` |
+| sent a body to a handler that reads it when the arena refused its piece buffer | 503 | | `body_reader::read` in `detail/server_stream.hpp` |
+| asked a buffered or awaited handler when `answers` was empty | 503 | `no_response_buffer` | `start` and `call_buffered` in `detail/server_impl.hpp` |
+| was answered by a streaming write the heap refused to queue | the stream is reset (H3_REQUEST_CANCELLED) | the connection's `memory_refusals` | `respond_data` in `src/response.cpp` |
+| asked when no frame was left for the handler's task | 503 | `no_frame` | `start` in `detail/server_impl.hpp` |
+| connected when the heap refused the connection's state | the connection closes (H3_INTERNAL_ERROR) | `refused_connections` | `open_session` in `detail/server_impl.hpp` |
+| met a handler that set a status outside 200 to 599, or more fields than a head holds | 500; a streaming handler's writes are refused, and the 500 goes when it has returned | `invalid_status`, `oversized_heads` | `answer` and `send_head` in `detail/server_answer.hpp` |
+| met a handler that threw | 500 (or its `failure_response`) before the head, the stream reset if `answers` was empty; after the head, the stream is reset | `handler_failures`, `no_response_buffer` | `handler_failed` in `detail/server_answer.hpp`, `stream_failed` in `detail/server_stream.hpp` |
+| reset its stream | the handler's stop is requested, its answer dropped | `peer_resets` (also for a request already answered) | `on_reset` in `detail/server_impl.hpp` |
+| ended the connection | every handler's stop is requested | | `leave` in `detail/server_impl.hpp` |
 
 A request answered without its body read (the station's 405 to a POST) is refused the rest
 of its body with STOP_SENDING (H3_NO_ERROR), so a client's upload does not hold the

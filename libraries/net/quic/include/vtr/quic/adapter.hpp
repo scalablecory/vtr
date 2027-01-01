@@ -133,10 +133,11 @@ public:
   // accepted advertise the pool's buffer size as their receive limit
   // (endpoint::limit_receive). A handler with `sent(connection&) noexcept` is told after each
   // turn's send loop, once what that turn packed has been handed to the socket (what
-  // connection::send_ended then says of a stream was sent). One with `no_turn() noexcept` is
-  // told of a datagram that gave no connection a turn, once its answer has gone: a client that
-  // the endpoint refuses may have cost an ended connection its slot (endpoint::in_use). A
-  // handler without them pays nothing.
+  // connection::send_ended and unsent then say of a stream was sent). One with
+  // `missed(connection&) noexcept` is told just before when the socket did not take one of these
+  // datagrams: what was in it counts as lost, and goes again. In both, endpoint::any_ready says
+  // whether any connection, this one too, has more to send now. A handler without them pays
+  // nothing.
   template <class Handler>
   vtr::task<void> serve(endpoint& ep, Handler& handler, io::cancel_token stop);
 
@@ -173,10 +174,11 @@ private:
   // neither takes memory once it runs: with a frame for each, one that is refused would end
   // the server for all its connections.
   //
-  // Sends one datagram. Its value: whether the next may go: not without a buffer in the socket,
-  // or after `stop`. One that failed for another reason is lost, which concerns only its own
-  // connection. It is no endless loop: a lost datagram counts as sent, so the congestion window
-  // ends it.
+  // Sends one datagram. Its value: whether the socket took it, and when not, whether the next may
+  // go: not without a buffer in the socket, or after `stop` (held). One that failed for another
+  // reason is lost, which concerns only its own connection. It is no endless loop: a lost
+  // datagram counts as sent, so the congestion window ends it.
+  enum class taken : std::uint8_t { yes, lost, held };
   class sending;
   // Waits for a datagram until `at` (or a wake()); with the pool empty, receives into the
   // reserve and drops what comes (the header comment). After a failed receive it only waits,

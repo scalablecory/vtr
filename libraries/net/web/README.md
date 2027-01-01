@@ -516,7 +516,7 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   cases of `web_bind_test`); predicates and negotiation (20 cases of
   `web_predicates_test`); prepared heads, `created`, the wall clock and its page.
 - Coroutine handlers at the router (13 cases of `web_coro_test`) and through `http`'s
-  connection (23 cases of `web_serve_test`); events routes (12 cases of
+  connection (23 cases of `web_serve_test`); events routes (13 cases of
   `web_events_test`), and one event to 100 listeners in a few system calls (1 case of
   `web_events_linux_test`); bodies pulled into the arena; one table over HTTP/2 (7 cases
   of `web_h2_test`); error pages (39 cases of `web_error_test`); fetching by name.

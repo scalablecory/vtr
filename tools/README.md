@@ -342,7 +342,8 @@ Components:
   directory, deleted with its process or, when that was killed, by the checkout's next
   test (`run_dir.py`; tests `tools/tests/test_run_dir.py`, mutations
   `tools/tests/run_dir_mutations.json`), the dnsmasq
-  `nosetgroups` shim, `run_in_netns.py` and the lab. `tcp_control.py` uses tcpdump for
+  `nosetgroups` shim, `run_in_netns.py` and the lab. `deaf_h2.py` is a client of HTTP/2
+  that takes no body, for tests of a server's end. `tcp_control.py` uses tcpdump for
   bounded TCP control metadata without application payload in Linux HTTPS scenarios;
   `tests/test_tcp_control.py` covers its readiness, retention and process ownership;
   mutations are in `tests/tcp_control_mutations.json`. `listener_options.py` reads the

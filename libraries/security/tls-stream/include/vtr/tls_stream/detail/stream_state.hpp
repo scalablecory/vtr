@@ -241,24 +241,18 @@ bool stream_state<Conn, Inner, Frames, Hook>::update_key(bool ask_peer)
   return true;
 }
 
-// Waits in `slot` for the pump to make progress; a cancellation of `token` meanwhile
-// cancels the pump's transport write (the callback may not resume anything: the transport
-// completes the write from its poll, and the pump then wakes us). A token canceled already
-// cancels it at once.
+// The callback may not resume anything: the transport completes the canceled write from its
+// poll. A token canceled already cancels it at once.
 template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
-auto stream_state<Conn, Inner, Frames, Hook>::wait_for_pump(io::cancel_token token,
-                                                            std::coroutine_handle<>& slot)
-    -> vtr::task<void> {
-  cancel_link link;
-  link.state = this;
+auto stream_state<Conn, Inner, Frames, Hook>::pump_wait::await_suspend(
+    std::coroutine_handle<> waiter) noexcept -> void {
   if (token.requested())
-    pump_cancel_.request_cancel();
+    state.pump_cancel_.request_cancel();
   else
-    (void)token.register_callback(link, [](io::cancel_registration* r) noexcept {
-      static_cast<cancel_link*>(r)->state->pump_cancel_.request_cancel();
+    (void)token.register_callback(*this, [](io::cancel_registration* r) noexcept {
+      static_cast<pump_wait*>(r)->state.pump_cancel_.request_cancel();
     });
-  detail::slot_wait w{&slot};
-  co_await w;
+  place.await_suspend(waiter);
 }
 
 // Processes what `in` holds: at most one record.
@@ -391,7 +385,8 @@ auto stream_state<Conn, Inner, Frames, Hook>::ensure_pump() noexcept -> void {
 }
 
 // No memory for the pump: what is queued is never sent, so both directions end. Nobody waits
-// for the pump, which did not run.
+// for the pump, which did not run. The transport's output ends too: it may hold bytes that came
+// with io::more, and the peer learns from the missing close_notify that its input was cut off.
 template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
 auto stream_state<Conn, Inner, Frames, Hook>::lose_output() noexcept -> void {
   pump_running_ = alert_pending_ = false;
@@ -400,6 +395,7 @@ auto stream_state<Conn, Inner, Frames, Hook>::lose_output() noexcept -> void {
     out_error_ = io::error::no_space;
   if (!in_error_)
     in_error_ = out_error_;
+  transport_shutdown();
 }
 
 // Seals held plaintext into `out` (leaving `reserve`), then close_notify when asked

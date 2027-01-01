@@ -8,6 +8,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   does now: after the first pass in which no source had anything and no task is ready
   (decision 0016, amendment).
   Usage guide unchanged: a test sees the same times.
+- Fixed: a `stream` that closed after a write was refused with `connection_reset` panicked
+  over an earlier `io::more` when the peer's end had not arrived yet. Such a write ends
+  the promise, as the peer's end does.
 - Fixed: a write with `io::end` on a `sim::exchange_stream` whose token was requested
   before the call ended the output, though it was `canceled`.
 - Changed: `write_options()`, `peer_write_options()` and `option_counts` are

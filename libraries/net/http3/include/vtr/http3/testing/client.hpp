@@ -67,6 +67,8 @@ public:
   bool close_when_done = true;
   // It sends with its Finished, as browsers do, and not only once the handshake is confirmed.
   bool at_once = false;
+  // What its SETTINGS say. It can't read an answer that refers to a QPACK table of its own.
+  settings offers{};
   // Response octets (frames included) it still reads, each read taking from it: a slow or
   // stalled client, whose QUIC credit then closes. The caller raises it to read on.
   std::size_t read_budget = ~std::size_t{0};
@@ -92,6 +94,10 @@ public:
   void operator()(quic::connection& c) {
     quic::event e;
     while (c.poll_event(e)) {
+      if (e.kind == quic::event_kind::stream_reset) { // read, or QUIC keeps the stream
+        bool fin = false;
+        (void)c.read(e.stream, {}, fin);
+      }
       if (e.kind == quic::event_kind::stream_reset || e.kind == quic::event_kind::stop_sending)
         for (auto& [id, x] : open_) {
           if (id != e.stream)
@@ -152,10 +158,9 @@ private:
       return false;
     std::vector<std::byte> s;
     put_varint(s, stream_type::control);
-    const settings ours{};
     const std::size_t at = s.size();
-    s.resize(at + settings_frame_size(ours));
-    write_settings(s.data() + at, ours);
+    s.resize(at + settings_frame_size(offers));
+    write_settings(s.data() + at, offers);
     queue_.push_back({*control, std::move(s), false});
     std::vector<std::byte> e, d;
     put_varint(e, stream_type::qpack_encoder);

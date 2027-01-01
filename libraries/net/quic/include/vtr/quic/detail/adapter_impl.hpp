@@ -54,8 +54,10 @@ vtr::task<void> driver<Socket, Timers, Frames>::run(connection& c, Handler& hand
       vtr::lease out = next_datagram(c, to, sent);
       if (out.empty())
         break;
-      if (!co_await sending(*this, std::move(out), to, stop))
+      if (co_await sending(*this, std::move(out), to, stop) == taken::held) {
+        c.datagram_held();
         sent = send_end::held;
+      }
     }
     const time::instant at = c.next_timeout();
     if (at <= timers_->now()) {
@@ -92,37 +94,47 @@ vtr::task<void> driver<Socket, Timers, Frames>::serve(endpoint& ep, Handler& han
     if constexpr (keeps_backlog)
       if (backlog_.look_due(now))
         backlog_.take(*sock_, pool_->buffer_size(), *stats_);
-    connection* const c = turns < turns_between_looks ? ep.next_turn(now, held) : nullptr;
-    if (c != nullptr) {
+    connection* const conn = turns < turns_between_looks ? ep.next_turn(now, held) : nullptr;
+    if (conn != nullptr) {
       ++turns;
       ++stats_->turns;
-      handler(*c);
-      if (c->next_timeout() <= now) {
-        c->on_timeout(now);
-        if (c->state() == conn_state::closed) { // the idle timeout: its closed event
+      handler(*conn);
+      if (conn->next_timeout() <= now) {
+        conn->on_timeout(now);
+        if (conn->state() == conn_state::closed) { // the idle timeout: its closed event
           ++stats_->turns;
-          handler(*c);
+          handler(*conn);
           continue;
         }
       }
       send_end sent = send_end::more;
+      constexpr bool hears_missed = requires { handler.missed(*conn); };
+      [[maybe_unused]] bool missed = false;
       for (int i = 0; i < most_datagrams && sent == send_end::more && !stop.requested(); ++i) {
         endpoint_type to{};
-        vtr::lease out = next_datagram(*c, to, sent);
+        vtr::lease out = next_datagram(*conn, to, sent);
         if (out.empty())
           break;
-        if (!co_await sending(*this, std::move(out), to, stop))
+        const taken how = co_await sending(*this, std::move(out), to, stop);
+        if (how == taken::held) {
+          conn->datagram_held();
           sent = send_end::held;
+        }
+        if constexpr (hears_missed)
+          missed |= how != taken::yes;
       }
-      if constexpr (requires { handler.sent(*c); })
-        handler.sent(*c);
       if (sent != send_end::all)
-        ep.ready(*c);
+        ep.ready(*conn); // before `sent`, which may ask whether anybody has more to send
+      if constexpr (hears_missed)
+        if (missed) [[unlikely]]
+          handler.missed(*conn);
+      if constexpr (requires { handler.sent(*conn); })
+        handler.sent(*conn);
       if (sent == send_end::held)
         held = true;
       else
         hold = time::milliseconds(1);
-      ep.settle(*c);
+      ep.settle(*conn);
       continue;
     }
     // With turns left to give, only what the socket has already.
@@ -158,9 +170,6 @@ vtr::task<void> driver<Socket, Timers, Frames>::serve(endpoint& ep, Handler& han
         (void)co_await sending(*this, std::move(out), to, stop);
       }
     }
-    if constexpr (requires { handler.no_turn(); })
-      if (o.conn == nullptr)
-        handler.no_turn();
   }
 }
 
@@ -196,18 +205,18 @@ public:
   auto await_suspend(std::coroutine_handle<Promise> waiter) {
     return send_.await_suspend(waiter);
   }
-  bool await_resume() {
+  taken await_resume() {
     const auto s = send_.await_resume();
     if (s.status) {
       ++by_.stats_->datagrams_out;
-      return true;
+      return taken::yes;
     }
     const io::error e = s.status.error();
     if (e == io::error::no_buffer_space)
       ++by_.stats_->no_buffer; // dropped: exhaustion is not waited out
     else if (e != io::error::canceled)
       ++by_.stats_->socket_errors;
-    return !io::is_outcome(e);
+    return io::is_outcome(e) ? taken::held : taken::lost;
   }
 
 private:

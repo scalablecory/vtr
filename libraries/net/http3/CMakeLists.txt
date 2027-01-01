@@ -30,6 +30,16 @@ vtr_test(NAME http3_server_stop_test SOURCES tests/http3_server_stop_test.cpp
   DEPS http3 executor simulation random)
 vtr_test(NAME http3_server_cut_test SOURCES tests/http3_server_cut_test.cpp
   DEPS http3 executor simulation random)
+vtr_test(NAME http3_cut_test SOURCES tests/http3_cut_test.cpp
+  DEPS http3 executor simulation random)
+vtr_test(NAME http3_late_status_test SOURCES tests/http3_late_status_test.cpp
+  DEPS http3 executor simulation random REFUSES_NTH)
+vtr_test(NAME http3_refused_head_test SOURCES tests/http3_refused_head_test.cpp
+  DEPS http3 executor simulation random)
+vtr_test(NAME http3_flush_lost_test SOURCES tests/http3_flush_lost_test.cpp
+  DEPS http3 executor simulation random)
+vtr_test(NAME http3_flushed_test SOURCES tests/http3_flushed_test.cpp
+  DEPS http3 executor simulation random REFUSES_NTH)
 vtr_test(NAME http3_server_alone_test SOURCES tests/http3_server_alone_test.cpp
   DEPS http3 executor simulation random)
 vtr_test(NAME http3_for_one_test SOURCES tests/http3_for_one_test.cpp

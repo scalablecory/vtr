@@ -289,8 +289,8 @@ TEST_CASE("http3 server: a stop with a drain deadline of zero closes at once") {
 }
 
 TEST_CASE("http3 server: a connection whose handshake ends after the stop is closed") {
-  // One connection is open (its request running), so serve drains; a second client's
-  // handshake then completes, and it is closed with H3_NO_ERROR, never served.
+  // One connection is open (its request running), so serve drains; a second client, whose
+  // handshake had begun, then completes it, and is closed with H3_NO_ERROR, never served.
   awaited_handler h{nullptr, time::seconds(3600)};
   scenario<awaited_handler, alloc::default_pool, 2> sc(h, {.latency = time::milliseconds(5)}, 1,
                                                        drain_config(time::seconds(30)));
@@ -299,10 +299,10 @@ TEST_CASE("http3 server: a connection whose handshake ends after the stop is clo
   sc.app.requests.push_back(get("/slow"));
   sc.fx.ex.spawn(fetch(sc.fx, sc.cs, sc.client, sc.ctls, sc.app, sc.fetched));
   REQUIRE(sc.fx.run_until([&] { return sc.server.running() == 1; }));
-  sc.stop_server();
-  REQUIRE(sc.fx.run_until([&] { return !sc.app.goaways.empty(); }));
   peer late(sc.fx, at(3, 50001), 11);
   sc.fx.ex.spawn(dial(sc.fx, late));
+  REQUIRE(sc.fx.run_until([&] { return sc.ep.live() == 2; }));
+  sc.stop_server();
   REQUIRE(sc.fx.run_until([&] { return late.done; }));
   CHECK(late.conn.close_reason().app);
   CHECK(!late.conn.close_reason().local);
@@ -411,10 +411,8 @@ task<void> send_garbage(fixture& fx, socket_t& from) {
 
 } // namespace
 
-TEST_CASE("http3 server: a stop ends though the last connection's slot went to a client that was "
-          "refused") {
-  // The last connection is in its closing period, closed once it had acknowledged everything
-  // or at the drain's deadline; a new client gets its slot and no TLS session.
+TEST_CASE("http3 server: a stop ends with the last connection's close, not its closing period") {
+  // Closed once it had acknowledged everything, or at the drain's deadline.
   for (const bool at_deadline : {false, true}) {
     refusing s(at_deadline ? time::seconds(3600) : time::milliseconds(1));
     REQUIRE(s.fx.run_until(
@@ -423,17 +421,48 @@ TEST_CASE("http3 server: a stop ends though the last connection's slot went to a
     const quic::connection& slot = s.side->conn[0];
     REQUIRE(s.fx.run_until([&] { return slot.state() == quic::conn_state::closing; }, drain * 2));
     CHECK_EQ(s.stats.drain_closes, at_deadline ? 1u : 0u);
-    s.refuse = true;
-    const time::instant came = s.fx.ex.now();
-    peer late(s.fx, at(4, 50001), 12);
-    s.fx.ex.spawn(dial(s.fx, late));
+    const time::instant closed = s.fx.ex.now();
     REQUIRE(s.fx.run_until([&] { return s.served; }, time::seconds(60)));
-    CHECK(s.fx.ex.now() - came < time::milliseconds(20)); // at once
-    CHECK_EQ(s.ep.statistics().refused, 1u);
-    REQUIRE(s.fx.run_until([&] { return late.done; })); // it was told
-    CHECK_EQ(late.conn.close_reason().code,
-             static_cast<std::uint64_t>(quic::transport_error::connection_refused));
+    CHECK(s.fx.ex.now() == closed);
+    CHECK(slot.state() == quic::conn_state::closing);
+    REQUIRE(s.fx.run_until([&] { return s.first.conn.state() != quic::conn_state::established; }));
+    CHECK_EQ(s.first.conn.close_reason().code, h3::code(h3::error_code::no_error)); // it was told
   }
+}
+
+TEST_CASE("http3 server: a stop ends when the last client has vanished for its idle timeout") {
+  slow_request s(time::seconds(3600), false, time::seconds(100));
+  REQUIRE(s.started);
+  s.sc.fx.net.config().loss = 1.0;
+  s.sc.stop_server();
+  REQUIRE(s.sc.fx.run_until([&] { return s.sc.served; }, time::seconds(200)));
+  const time::duration took = s.sc.fx.ex.now() - s.asked_at;
+  CHECK(took >= time::seconds(30));
+  CHECK(took < time::seconds(31));
+  CHECK_EQ(s.sc.stats.drain_closes, 0u);
+}
+
+TEST_CASE("http3 server: who was refused at a stop is served when the server serves again") {
+  refusing s(time::seconds(2));
+  REQUIRE(s.fx.run_until([&] { return s.server.running() == 1; }));
+  s.stop.request_cancel();
+  peer late(s.fx, at(4, 50001), 12);
+  s.fx.ex.spawn(dial(s.fx, late));
+  REQUIRE(s.fx.run_until([&] { return late.conn.close_reason().code != 0; }));
+  CHECK_EQ(late.conn.close_reason().code,
+           static_cast<std::uint64_t>(quic::transport_error::connection_refused));
+  CHECK_EQ(s.ep.statistics().refused, 1u);
+  CHECK(!s.served);
+  REQUIRE(s.fx.run_until([&] { return s.served; }, drain * 2));
+  bool served_again = false;
+  io::cancel_source stop;
+  s.fx.ex.spawn(serve(s.server, s.ep, stop.token(), served_again));
+  peer again(s.fx, at(4, 50002), 13);
+  s.fx.ex.spawn(dial(s.fx, again));
+  REQUIRE(s.fx.run_until([&] { return again.app.requests[0].done; }, time::seconds(10)));
+  CHECK_EQ(again.app.requests[0].status, 200u);
+  stop.request_cancel();
+  REQUIRE(s.fx.run_until([&] { return served_again; }, drain * 2));
 }
 
 TEST_CASE("http3 server: a stray datagram or a refused client at a server without clients does "

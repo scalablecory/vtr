@@ -19,7 +19,8 @@
 //     with its first write or flush, each write a DATA frame; a write waits while more
 //     than `write_window` octets of the stream are still queued for QUIC (the stream's
 //     flow control and the peer's reading are the back-pressure), at most
-//     `write_timeout`, after which the stream is reset.
+//     `write_timeout`, after which the stream is reset. A flush waits, in the same bound, until
+//     the socket has the packets with all that was written.
 // A handler that is awaited and also streams (http::mixed_handler, decision 0117 item 1) is
 // asked `streams(head)` for each request: a request it claims is served as the streaming
 // kind's, the others as the awaited (or pulling) kind's.
@@ -106,16 +107,26 @@
 // function neither is linked, and a client that never finishes keeps its place while it is awake.
 //
 // Stop (RFC 9114 5.2): serve's stop sends each connection a GOAWAY naming the first request stream
-// it did not take, so a later request is refused (H3_REQUEST_REJECTED) and every one taken goes on;
-// a connection whose handshake ends then is closed (H3_NO_ERROR). A connection is closed
+// it did not take, so a later request is refused (H3_REQUEST_REJECTED) and every one taken goes on.
+// A client that comes after the stop is refused (CONNECTION_REFUSED) and takes no slot; one whose
+// handshake had begun is closed when it ends (H3_NO_ERROR). A connection is closed
 // (H3_NO_ERROR, acknowledged_closes) once its client has acknowledged its GOAWAY and every answer
 // it was given, each response's last octet and end (server_connection::answers_acknowledged), and a
 // closing period later (three PTOs, quic::connection::closing_period, RFC 9000 10.2), so a client
 // stack that drops unread data at CONNECTION_CLOSE has handed its application the rest; never past
 // drain_timeout. A client that keeps its connection after its last answer does not hold the stop.
 // Else it is left to its client to close, up to `drain_timeout`; past it every one still open is
-// closed (H3_NO_ERROR, drain_closes). Once every QUIC slot has ended (its closing period included)
-// the driver stops and every handler still running has its stop requested.
+// closed (H3_NO_ERROR, drain_closes), or at once when server_config::cut is requested.
+//
+// Once every connection is closed and its CONNECTION_CLOSE has gone to the socket, or last_words
+// after drain_timeout or the cut, the driver stops and every handler still running has its stop
+// requested. So no client can hold the end: serve waits for no closing period, whose length a
+// client's late acknowledgments decide. RFC 9000 10.2 permits that to a program that closes its
+// socket then ("such as those that are able to close the UDP socket, MAY end these states
+// earlier"), and says that one that keeps it for new connections "SHOULD NOT". The price: when the
+// one datagram with the CONNECTION_CLOSE is lost, nobody sends it again, and that client learns of
+// the end from its own idle timeout. It has had its answers, but for a connection that
+// drain_timeout or the cut closed.
 //
 // Errors are values throughout but the handler's (above): a connection or stream error is
 // server_connection's; what escapes nothing else here, and every function but the
@@ -158,7 +169,7 @@ struct server_config {
   config protocol{};            // every connection's server_connection
   std::string_view server_name; // the server field on every response; empty: none
   // A streaming write waits for its stream's queue to drain at most this long; past it the
-  // stream is reset (write_timeouts).
+  // stream is reset (write_timeouts). A flush: at most this long for each octet to go.
   time::duration write_timeout = time::seconds(10);
   // A streaming write waits while more than this many octets of its stream are queued.
   std::size_t write_window = 32768;
@@ -190,6 +201,14 @@ struct server_config {
   // it every connection still open is closed (H3_NO_ERROR), counted in drain_closes. Zero:
   // closed at once, after their GOAWAY.
   time::duration drain_timeout = time::seconds(5);
+  // Ends what a stopped server still sends, at once: every connection is closed, as at
+  // drain_timeout. For a program that doesn't wait that long. Requested at serve's stop or after
+  // it.
+  io::cancel_token cut{};
+  // How long after drain_timeout or the cut serve returns at the latest, when a connection's
+  // CONNECTION_CLOSE can't be sent (no buffer, a socket that takes nothing). Else it returns when
+  // the last one has gone.
+  static constexpr time::duration last_words = time::milliseconds(100);
 
   // Refuses a protocol config that is not valid, an empty write window, a timeout that is
   // not positive and a negative stall_timeout, idle_timeout or drain_timeout.
@@ -213,7 +232,7 @@ struct server_stats {
   std::uint64_t no_response_buffer = 0;  // no response buffer: 503
   std::uint64_t oversized_heads = 0;     // more fields than a head holds: 500
   std::uint64_t invalid_status = 0;      // a status outside 200 to 599: 500
-  std::uint64_t write_timeouts = 0;      // streaming writes that waited write_timeout: reset
+  std::uint64_t write_timeouts = 0;      // streaming writes and flushes past write_timeout: reset
   std::uint64_t read_timeouts = 0;       // pulled body reads that waited read_timeout: 408
   std::uint64_t oversized_bodies = 0;    // pulled bodies past config::max_body: 413
   std::uint64_t stall_timeouts = 0;      // responses past server_config::stall_timeout: reset
@@ -311,8 +330,9 @@ public:
   ~server();
 
   // Serves `ep`'s connections until `stop`, then drains them (the header comment's "Stop");
-  // returns once every connection has ended, every handler has ended and every connection's
-  // state is gone.
+  // returns once every connection is closed and was told so, every handler has ended and every
+  // connection's state is gone. Close the socket then, or serve again: what is left of a closing
+  // period goes on with the next serve.
   vtr::task<void> serve(quic::endpoint& ep, io::cancel_token stop);
   // As serve, and after each turn of a connection (one the driver ran for a datagram, a
   // timer or a wake, and the last one a timer's close adds) calls `watch.turned(conn)`,
@@ -327,13 +347,14 @@ public:
   vtr::task<void> serve(quic::endpoint& ep, io::cancel_token stop, Watch& watch);
   // As serve(ep, ending), for a handler with an object for each request, with a time for the last
   // answers: at `ending` the drain begins, and the stop of the streaming handlers is requested,
-  // which have no end of their own. At `cut`, requested with `ending` or after it, that of the
-  // others: what they answer then is sent until drain_timeout, which runs from `ending`.
-  vtr::task<void> serve(quic::endpoint& ep, io::cancel_token ending, io::cancel_token cut)
+  // which have no end of their own. At `stop`, requested with `ending` or after it, that of the
+  // others: what they answer then is sent until drain_timeout, which runs from `ending`, or
+  // server_config::cut.
+  vtr::task<void> serve(quic::endpoint& ep, io::cancel_token ending, io::cancel_token stop)
     requires handler_for_each<Handler>;
   // The same with a watch, as above.
   template <class Watch>
-  vtr::task<void> serve(quic::endpoint& ep, io::cancel_token ending, io::cancel_token cut,
+  vtr::task<void> serve(quic::endpoint& ep, io::cancel_token ending, io::cancel_token stop,
                         Watch& watch)
     requires handler_for_each<Handler>;
 
@@ -428,14 +449,20 @@ private:
   void watch_stop(quic::endpoint& ep, io::cancel_token stop) noexcept;
   void end_serve() noexcept;
   static void stop_requested(io::cancel_registration* r) noexcept;
+  static void cut_requested(io::cancel_registration* r) noexcept;
   void begin_drain() noexcept;
   [[nodiscard]] static bool open(const quic::connection& c) noexcept;
   [[nodiscard]] time::instant drain(session& s) noexcept;
   void end_drained(quic::connection& c) noexcept;
   void end_if_drained() noexcept;
   void wake_writers(session& s) noexcept;
+  // For flushes (detail/server_stream.hpp): the turn's packets are with the socket, but for some
+  // that it refused; and what a response still has to put into one.
+  void packets_sent(quic::connection& c) noexcept;
+  void packets_missed(quic::connection& c) noexcept;
+  [[nodiscard]] static std::uint64_t owed(run& r) noexcept;
   void wake_reader(session& s, quic::stream_id id) noexcept;
-  // Requests: started, answered (detail/server_impl.hpp).
+  // Requests: started (detail/server_impl.hpp), answered (detail/server_answer.hpp).
   void start(session& s, quic::stream_id id) noexcept;
   void refuse(session& s, quic::stream_id id, std::uint16_t status) noexcept;
   void refuse_unserved(session& s, quic::stream_id id, std::uint16_t status) noexcept;
@@ -454,8 +481,9 @@ private:
                      std::span<const std::byte> body, alloc::arena& arena, whose request) noexcept;
   void answer(session& s, quic::stream_id id, response& rs, vtr::lease& rb) noexcept;
   template <class Fields>
-  bool send_head(session& s, quic::stream_id id, const Fields& rs,
-                 const http::prepared_view& prepared, std::uint64_t length, bool end) noexcept;
+  [[nodiscard]] std::uint16_t send_head(session& s, quic::stream_id id, const Fields& rs,
+                                        const http::prepared_view& prepared, std::uint64_t length,
+                                        bool end) noexcept;
   void handler_failed(whose request, const http::request_head& head,
                       const std::exception* what) noexcept;
   void handler_failed(whose request, const http::request_head& head, const std::exception* what,
@@ -481,18 +509,19 @@ private:
   const server_config* cfg_;
   server_stats* stats_;
   quic::driver<Socket, Timers> driver_;
-  // The driver's stop and every handler's: requested when the drain ends (every slot ended),
-  // serve's stop having begun it.
+  // The driver's stop and every handler's: requested when the drain ends (every connection closed
+  // and told so, or last_words past), serve's stop having begun it.
   io::cancel_source drive_;
   io::cancel_token stop_;        // drive_'s token, for the handlers
   quic::endpoint* ep_ = nullptr; // serve's, while it runs
-  bool draining_ = false;        // serve's stop came: GOAWAY sent, new connections closed
+  bool draining_ = false;        // serve's stop came: GOAWAY sent, new clients refused
   time::instant drain_until_{};  // then: past it, every connection still open is closed
   bool drain_over_ = false;      // it is past, and every connection was given a turn for it
   struct stop_alarm : io::cancel_registration { // on serve's stop: begin_drain
     server* self = nullptr;
   };
   stop_alarm stop_reg_;
+  stop_alarm cut_reg_; // on server_config::cut, while draining: the drain ends
   using session_list = intrusive_list<session>;
   session_list sessions_; // every connection's state, live or ending
   std::size_t session_count_ = 0;
@@ -516,6 +545,7 @@ private:
 
 } // namespace vtr::http3
 
+#include <vtr/http3/detail/server_answer.hpp> // IWYU pragma: export
 #include <vtr/http3/detail/server_impl.hpp>   // IWYU pragma: export
 #include <vtr/http3/detail/server_one.hpp>    // IWYU pragma: export
 #include <vtr/http3/detail/server_stream.hpp> // IWYU pragma: export

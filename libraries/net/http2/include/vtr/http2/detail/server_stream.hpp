@@ -216,9 +216,11 @@ public:
           co_return false;
         continue;
       }
-      if (dropped()) { // HEAD, or a status without content: counted, not sent
-        if (c_->body.head_sent)
-          co_return false; // the response has ended with it
+      if (dropped() && c_->body.head_sent)
+        co_return false; // the response has ended with its head
+      // Counted, not stored. With a status without content it is stored: another may come before
+      // the head, which settles it (take_head).
+      if (c_->head_request) {
         written_ += data.size();
         data = {};
         hold();
@@ -351,8 +353,10 @@ public:
   [[nodiscard]] const http::prepared_view& h1_prepared() const noexcept { return prepared_; }
   [[nodiscard]] const prepared_view& h2_prepared() const noexcept { return h2_; }
   // Whether the response carries no content (HEAD, or 1xx, 204, 304): the head ends the
-  // stream and writes are dropped.
-  [[nodiscard]] bool dropped() const noexcept { return c_->head_request || without_content(); }
+  // stream and writes are dropped. Before the head it follows `status`; the head settles it.
+  [[nodiscard]] bool dropped() const noexcept {
+    return c_->head_request || (c_->body.head_sent ? bodiless_ : without_content());
+  }
 
 private:
   friend class server_connection;
@@ -527,6 +531,7 @@ private:
   prepared_view h2_{};
   std::uint64_t accepted_ = 0, written_ = 0;
   bool finished_ = false, failed_ = false;
+  bool bodiless_ = false; // the head has gone, and had a status without content (take_head)
 };
 
 // --- the loop's side ------------------------------------------------------------------
