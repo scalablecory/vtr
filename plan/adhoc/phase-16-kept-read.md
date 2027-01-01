@@ -44,8 +44,10 @@ then chose the small version that is described here.
       until then.
 - [x] The read is kept over HTTP/1.1, where nothing is in the way (`http_kept_read_test`,
       and over TLS, an exchange stream and io_uring's sockets).
-- [ ] Right after it: a quiet connection gives its read buffer back ("Tens of thousands of
-      quiet connections").
+- [ ] Right after it: a quiet connection gives its read buffer back, and TLS's block
+      ("Tens of thousands of quiet connections").
+- [ ] Then HTTP/2's connection, 81 KB for each, the largest of all: one decoding room for
+      each core, and places for streams as they come ("HTTP/2's connection").
 - [ ] HTTP/2, only once its three conditions have an answer ("HTTP/2, not with this").
 
 ## What it saves, counted
@@ -198,6 +200,49 @@ isn't asked, so that answer goes alone: one send more, and no harm.
 versions. With `web-server`'s 16,384 bytes, 10,000 quiet connections hold 164 MB. The kept
 read leaves that as it is.
 
+### What a quiet connection holds, counted
+
+2027-01-01, `web::serve` with one route, Clang 20 (`linux-clang`), each connection asked
+once. Bytes for one connection. The blocks were counted in the allocators by size and
+caller, with 2,000 connections over http and with HTTP/2 and 400 over https; resident
+memory without that count, with 2,000, 1,000 and 1,000.
+
+| Owner | http | https | https, HTTP/2 |
+|---|---|---|---|
+| HTTP/2's connection: 100 places for streams, 16 KiB each for a field block and for its decoded text | | | **81,184** |
+| TLS's block | | **57,792** | **57,792** |
+| The read buffer (`in`) | 16,384 | 16,384 | 16,384 |
+| The task of the accept, with `http`'s connection and its frames inside | 6,752 | 8,248 | 8,272 |
+| The task that ends TLS (`quiesce`), a frame of a read, HTTP/2's table | | 648 | 1,000 |
+| A slab's record, the scope's task | 184 | 184 | 184 |
+| **Together** | **23,320** | **83,256** | **164,816** |
+| Resident on Linux, where only touched pages count | 11.7 KiB | 36.4 KiB | 108.7 KiB |
+| 10,000 of them, resident | 114 MiB | 355 MiB | 1,061 MiB |
+
+The ring has nothing for each: the operation lies in a frame. What Linux keeps for a
+socket isn't in this.
+
+**In an image all of it is memory, and the page heap rounds up to a power of two of
+pages.** Over http counted on two `net::machine`s joined by a cable, 100 connections; the
+other two columns are worked out from the sizes above, not run.
+
+| KiB for one connection | http | https | https, HTTP/2 |
+|---|---|---|---|
+| HTTP/2's connection | | | **128** |
+| TLS's block | | **64** | **64** |
+| TCP's two rings | 32 | 32 | 32 |
+| The read buffer | 16 | 16 | 16 |
+| The task | 8 | 10 | 10 |
+| TCP's place, and the rest (by subtraction) | 2 | 2 | 2 |
+| **Together** | **58** | **124** | **252** |
+| 10,000 of them | 0.6 GiB | 1.2 GiB | 2.4 GiB |
+
+**What follows from it.** HTTP/2 holds most wherever it is spoken, then TLS, then TCP's
+rings (not in this batch), then the buffer that the first design was about. The buffer
+comes first all the same: its time limit is what tells TLS that the connection is quiet.
+
+### The design
+
 **Proposed, text alone (2027-01-01).** A connection that was quiet for some time ends its
 read **once**, gives the buffer back, and waits for the next request without it. A busy
 connection never gets there, so no request pays for it.
@@ -251,15 +296,100 @@ is no memory. Today its buffer is its own until it ends. With `paged_buffer_pool
 comes only when the page heap is empty, and requests are refused there already. With a
 fixed pool sized for its connections it can't come, since no more are admitted.
 
-**What it does not give back:**
+**What `http`'s step alone does not give back:** TLS's block (the next heading), HTTP/2's
+connection (the one after it), and the native stack's rings (`phase-16-copies.md`, step
+A).
 
-- **TLS.** A connection of `web::https` holds a block of 64 KiB for its whole life, four
-  times what `http` has. Its `in` has an owner now, so the same step fits there: between
-  two records nothing is in it, and the small read takes a record's first 256 bytes. That
-  is the larger gain, and the second step.
-- **HTTP/2** holds its `in` too. "Quiet" there means that no stream is open and no part of
-  a frame has come. It waits for that loop's own repair (below).
-- The native stack's rings (`phase-16-copies.md`, step A).
+### TLS between two records
+
+The block is taken apart in two. **What stays, some 5 KiB:** the connection (keys,
+sequence numbers, secrets, the transport; 3,995 bytes today), and small rooms: 256 bytes
+to read into, 512 to send from, 256 of text to seal. **What goes, 53,770 bytes:** `in` and
+`out` (16,645 each), `plain` (4,096), and the room for a handshake message in several
+records (16,384). Nothing that a busy connection does changes: it has both parts.
+
+**Who says that it is quiet.** `http` does, by a new optional call of a stream after its
+own read has ended: "nobody reads now; give back what you can". TLS has no clock of its
+own, so there is one time limit and not two. The call never waits and never fails; where
+something below is in the way, nothing is given back, and it isn't asked again until the
+next pause. Every wrapper in between passes it on (the legacy form, `web-server`'s watched
+stream, TLS's handle), and one that lacks it is refused when it is compiled.
+
+| In the block between two records | Where | At the call |
+|---|---|---|
+| Keys, IVs, sequence numbers, the secrets for a KeyUpdate and for resumption | the connection | stay |
+| Tickets to send | sealed into `out` at the handshake's end; `web::https` sends none | as output, below |
+| Output that TCP hasn't taken, sealed or not, an alert, a `close_notify` | `out`, `plain`; the pump runs | in the way: nothing goes |
+| Bytes written with `io::more` that wait for others | `plain`, and no pump runs | in the way |
+| A half record | `in` | in the way. It is no quiet connection; the idle time ends it |
+| Text that was opened and not read | `in` | in the way; `http`'s next read has it at once |
+| A half handshake message of the client, after the handshake | the message room | in the way |
+| A KeyUpdate from the client | answered when it is read: then it is output | as output |
+| A KeyUpdate that we owe and had no room for | there is none: a record isn't read before `out` has room for its answer | |
+| A transport read that is under way, or was given up and still writes | `in` | in the way. `http` has ended and awaited its read first, so this is only the one that waits for room in `out` |
+| The client's end, an error | flags in the connection | nothing is given back: the connection ends next |
+
+**When the client sends again.** The small read has up to 256 bytes of a record. The large
+part is taken, they are copied to its front, and all goes on. A KeyUpdate alone wakes it
+too, and the large part then stays until the next pause or the idle time: nobody can make
+the server take it more often than once for each of their records.
+
+**When there is no memory for the large part.** The connection still has keys and its
+small rooms, so it isn't silent: the read fails with `no_buffer_space`, `http` answers as
+it does without a buffer of its own, and that 503 of some 200 bytes goes out through the
+small rooms, with the `close_notify` behind it. (A record may be small: nothing in TLS's
+writing asks for a large room.) The request was not read and can't be, so `http` doesn't
+drain: a client that is still sending may see a reset in place of the 503. That is said in
+the README, and is what closing without a word would always give.
+
+**When the connection is destroyed while it is quiet,** the small read may still write
+into its room. So the owner of reads that are given up (`input_owner`) lies in the part
+that stays, and that part goes back when the read has ended. Both parts are wiped.
+
+**Secrets.** The large part held opened text, text to seal and the client's handshake
+messages. It is wiped before it goes back, at each pause and at the connection's end, and
+the part that stays at the end. Tests read the pages after they went back.
+
+**Which read is under way, and into what.** At most one of the transport's, always, and
+none is given up (an exchange stream panics then):
+
+| Moment | The transport's read | Writes into |
+|---|---|---|
+| A busy connection waits for a request | one | `in`, the large one |
+| `http`'s time is up | that one is canceled and **awaited** | `in` |
+| The call | none; asserted | |
+| Quiet | one, of `http`'s next read | the small `in` |
+| Bytes came | none: it has ended | |
+| The large part is taken, the small `in` copied to its front, the small one wiped | none | |
+| The rest of the record | one | the large `in`, behind the front |
+| The large part is refused | none; the connection ends | |
+
+So the exchange happens in one place, where a transport read has ended with bytes and
+before the next begins, and nothing is awaited in it.
+
+**What must fit in the small `out` at once.** Its lower limit is there already
+(`stream_state::min_out`, 236 bytes): a record that is written whole or not at all needs
+24 bytes (an alert, a `close_notify`) or 27 (the answer to a KeyUpdate), and 128 bytes are
+always kept free for one. Text needn't fit: it goes through `plain` in pieces of 256
+bytes, each a record of its own, and the writer waits for the pump between them. So a
+larger `Retry-After`, or a program's own refusal with its heads, takes more records and
+not more room. A case sends one of 4 KB.
+
+### HTTP/2's connection: a batch of its own, right after
+
+Decided by the lead (2027-01-01), since nothing there is lent to a system and it needs no
+clock. The count puts it first: 81,184 bytes, of which 44 KB are the protocol's storage
+and some 36 KB the places of 100 streams. Two ideas:
+
+- **One decoding room for each core.** The decoded text (16 KiB) and its fields are needed
+  from a field block's end until the request is stored. That is right only if nothing is
+  awaited while it is in use, which is to be shown. **The block itself (16 KiB) is another
+  thing:** a head in several CONTINUATION frames is gathered there over several reads, so
+  it can't be shared; but it is needed only then, and may be taken for it and given back.
+- **The places of streams** are taken a few at a time, as streams come, and go back when
+  none is open.
+
+Its `in` needs the clock, and that loop's own repair (below).
 
 **The price, to be measured at its first build:** one read and one cancel for each pause;
 the code in every server; the instructions of a request (a count that must not change,
@@ -269,7 +399,7 @@ whole.
 
 **Order of work:** a counted test that holds 1,000 quiet connections and reads the pool's
 slabs; `lent_room` with the small room, its table as a random test; `one_request`; then
-TLS.
+TLS. Both go to main together.
 
 ## HTTP/2, not with this
 
