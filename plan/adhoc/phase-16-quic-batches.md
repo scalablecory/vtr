@@ -255,8 +255,12 @@ The datagrams are the same on Linux and in the image. One small answer is one da
 before. With `flush` nothing changed. Our own instructions for 20 rounds of 32 answers
 went from 1,783 million to 1,745, 2 % fewer (callgrind, which doesn't count the kernel's).
 
-Three things differ from the tables above:
+Four things differ from the tables above:
 
+- **The bytes.** `hello_web`'s code is 3,312 bytes larger on x86-64 and 2,048 on AArch64,
+  not 300 to 600. Of the symbols' 3,329 on x86-64 QUIC has 2,510: to say whether a
+  connection holds bytes and whether they fill a packet takes 1,179, the loop that serves
+  576 more. An image without HTTP/3 (`hello_minimal`) has the same bytes as before.
 - **The places.** `serve`'s frame has 1,344 bytes more on io_uring (1,472 over IPv6), and
   each place makes a frame of up to 296 bytes at its first use and keeps it. No datagram
   buffer is held while nothing is on its way. A driver that is destroyed with sends on

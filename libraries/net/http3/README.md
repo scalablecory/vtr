@@ -320,7 +320,9 @@ What each test checks is in `tests/README.md`.
   closed at `drain_timeout` (also beside a stall deadline, and at once with zero), a
   handshake that ends later closed, a later client refused, serve returning with the last
   close, or at once with no connection open, and serving again; without a stop, a stray
-  datagram or a refused client does not end a server that has no client.
+  datagram or a refused client does not end a server that has no client. Over a socket
+  with several sends on their way, one more: the stop ends with the last of them, though
+  its client has gone.
 - `http3_server_cut_test` (6 cases, the same bench): an upload that the server's end or
   the time cuts, and what its handler then says or does not say.
 - `http3_flushed_test` (19 cases, the same bench): what the socket has when a flush says
