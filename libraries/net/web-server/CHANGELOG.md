@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The server's end also closes a connection at once whose read for the next request began
+  beside the handler of the last one, as `http`'s do now.
+Usage guide unchanged: "The end" there says so of every connection that waits.
 - Fixed: with `web::https` the pages of a connection went back at once, though the system
   might still write into them after a handler had given up a read of the body. They go back
   when that read has ended.

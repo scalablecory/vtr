@@ -146,7 +146,13 @@ between two per request:
   stays for the next request; a body
   reader pauses the watch before it reads and restarts it as it returns to the handler,
   so one read is outstanding at a time. `detach()` is refused while a read is
-  outstanding; a failed read leaves the buffer, and the body in it, intact.
+  outstanding; a failed read leaves the buffer, and the body in it, intact. The watch's
+  read stays under way while the answer goes, and is the next request's: a stream sees a
+  read and a write beside each other, and one read for each such request instead of two
+  and a cancel. It ends with the handler instead when a pulled body may be left, the
+  handler threw or took the buffer, or the connection closes. A quiet connection then
+  keeps the watch's frame too, and the first bytes of its next request are copied to the
+  front of its buffer.
   `request::with_arena` gives a router the request over an arena of its own for a handler
   frame (`web`'s coroutine routes that bind the request). `web::router` with a coroutine
   route is one;
@@ -573,7 +579,8 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   (16 cases of `http_rooms_short_test`, some over native TCP or TLS) and over real streams
   (2 cases of `http_rooms_streams_test`, 1 of `http_rooms_linux_test`), a cut answer
   behind a whole one (7 cases of `http_late_reset_test`, over TLS and native TCP), a
-  connection destroyed while it reads (8 cases of `http_abandoned_read_test`), arenas and
+  connection destroyed while it reads (8 cases of `http_abandoned_read_test`), the read
+  that outlives its request (20 cases of `http_kept_read_test`, one random), arenas and
   budgets, handler failures and refused frames.
 - The client and `pipelined_client` over scripted streams and the simulator.
 - Coroutine frames against `tests/frames.json` and `tests/frames_awaited.json`.

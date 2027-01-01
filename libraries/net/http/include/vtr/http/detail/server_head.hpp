@@ -44,6 +44,24 @@ template <io::byte_stream Stream, io::timer_service Timers, class Handler, class
 auto connection<Stream, Timers, Handler, Frames>::read_in(vtr::lease& in, read_phase& ph,
                                                           io::cancel_token stop)
     -> vtr::task<read_result> {
+  if constexpr (watches_peer) {
+    if (keeps_read()) {
+      peer_watch& kept = watch_.peer;
+      struct ends_read : io::cancel_registration {
+        io::cancel_source* quit;
+      } ends;
+      ends.quit = &kept.quit;
+      if (!kept.task.done()) {
+        ph.arm();
+        if (!ph.token().register_callback(ends, [](io::cancel_registration* self) noexcept {
+              static_cast<ends_read*>(self)->quit->request_cancel();
+            }))
+          kept.quit.request_cancel();
+      }
+      co_await finished{kept.task};
+      co_return take_read(in, stop.requested());
+    }
+  }
   if (in.tailroom() == 0)
     co_return read_result::failed;
   ph.arm();
@@ -69,9 +87,11 @@ connection<Stream, Timers, Handler, Frames>::one_request(std::allocator_arg_t, r
   // Wait for the first byte under the idle timeout, the rest of the head under the head
   // timeout.
   read_phase head_phase = phase(t_->now() + cfg_->idle_timeout, stop);
-  bool waiting = in.size() == 0; // for the first byte, under the idle timeout
+  const bool kept = keeps_read();        // what `in` holds is the last request then, until read_in
+  bool waiting = kept || in.size() == 0; // for the first byte, under the idle timeout
   if (waiting) {
-    in.clear();
+    if (!kept)
+      in.clear();
   } else {
     ++stats_->pipelined;
     head_phase.restart(t_->now() + cfg_->head_timeout);
@@ -414,9 +434,9 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::buffered_request(
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
-void connection<Stream, Timers, Handler, Frames>::drop_request(vtr::lease& in, const reply& r,
-                                                               std::size_t consumed) noexcept {
-  if (!r.keep || r.detached)
+void connection<Stream, Timers, Handler, Frames>::drop_request(
+    vtr::lease& in, const reply& r, std::size_t consumed) const noexcept {
+  if (!r.keep || r.detached || keeps_read())
     return;
   const std::size_t rest = in.size() - consumed;
   if (rest)
@@ -483,17 +503,13 @@ auto connection<Stream, Timers, Handler, Frames>::respond_awaited(vtr::lease& in
   // request is watched, body or not (watch_peer reads into `in`'s spare room; a failed
   // read no longer takes the buffer away, so a body the handler borrows stays valid).
   io::linked_cancel_source handler_stop(stop);
-  peer_watch watch;
-  watch.in = &in;
-  watch.dropped = &handler_stop.source();
-  watch.consumed = b.consumed;
+  body_reader* reader = nullptr;
   if constexpr (pulling) {
-    if (b.pulled.reader != nullptr) {
-      watch.reader = b.pulled.reader;
-      b.pulled.reader->watch_ = &watch;
-      b.pulled.reader->whole_ = &rs;
-    }
+    reader = b.pulled.reader;
+    if (reader != nullptr)
+      reader->whole_ = &rs;
   }
+  peer_watch& watch = watch_request(in, handler_stop.source(), b.consumed, reader);
   ds.watching = &watch.reading;
   // The one place the handler is awaited, so the one catch (decision 0096 item 19). The
   // request and the response stay in this frame until the awaitable completes.
@@ -544,6 +560,14 @@ auto connection<Stream, Timers, Handler, Frames>::respond_awaited(vtr::lease& in
     threw = handler_failed(head, nullptr, rs, out);
   }
   watch.start_on_read = false;
+  watch.dropped = nullptr; // both lie in frames that end before a kept read does
+  watch.reader = nullptr;
+  // The one place that decides whether the watch's read stays under way, for the next request:
+  // nothing of this one is left to read, `in` is the buffer that it reads into, and the connection
+  // goes on. (An answer that can't be made after all is send_error's, which ends the read.)
+  if (watch.reading && !threw && held == earlier::gone && !ds.detached && !unread(b) &&
+      keep_alive && !last_ && !rs.close && !stop.requested())
+    co_return finish_reply(in, out, rs, ds, threw, is_head, keep_alive, b, stop);
   if (watch.task.valid())
     co_await pause_watch(watch);
   if (watch.lost == peer_loss::failed)

@@ -70,6 +70,54 @@ TEST_CASE("web server end: connections that wait for nothing are closed at once"
   CHECK_EQ(at.net.told().size(), 1u); // no request, so nothing to say
 }
 
+TEST_CASE("web server end: a connection whose last request waited is closed at once too") {
+  // http's read began beside that request's handler, and waits for the next one.
+  scene at;
+  play(at, [](scene& on) -> task<void> {
+    caller one(on.net);
+    (void)co_await one.connect();
+    (void)co_await one.say(get("/think"));
+    const std::string answer = co_await one.hear(3_s);
+    CHECK(answer.ends_with("\r\n\r\nthought"));
+    CHECK(!one.closed);
+    on.stop();
+    (void)co_await one.hear();
+    CHECK(one.closed);
+    CHECK(!one.was_reset);
+  });
+  CHECK(at.ended - at.stopped < 10_ms);
+  CHECK_EQ(at.net.told().size(), 1u);
+}
+
+namespace {
+// The client sends on `After` milliseconds after the request, whose answer takes two seconds.
+template <int After>
+void answered_after_the_end() {
+  scene at;
+  play(at, [](scene& on) -> task<void> {
+    caller one(on.net);
+    (void)co_await one.connect();
+    (void)co_await one.say(get("/think"));
+    (void)co_await on.sleep(100_ms);
+    on.stop();
+    (void)co_await on.sleep(time::milliseconds(After - 100));
+    (void)co_await one.say("GET /por"); // never whole
+    const std::string answer = co_await one.hear(20_s);
+    CHECK(has(answer, "\r\n\r\nthought"));
+    CHECK(one.closed);
+    CHECK(!one.was_reset);
+  });
+}
+} // namespace
+
+TEST_CASE(
+    "web server end: an answer given after the end arrives whole, though its client sends on") {
+  answered_after_the_end<1900>();
+  answered_after_the_end<2000>();
+  answered_after_the_end<2001>();
+  answered_after_the_end<2010>();
+}
+
 TEST_CASE("web server end: a request that is half there has the time to be sent and answered") {
   scene at;
   play(at, [](scene& on) -> task<void> {

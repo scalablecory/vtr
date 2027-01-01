@@ -768,6 +768,8 @@ template <io::byte_stream Stream, io::timer_service Timers, class Handler, class
 vtr::task<void> connection<Stream, Timers, Handler, Frames>::send_error(std::uint16_t status,
                                                                         const char* why,
                                                                         vtr::lease* fallback) {
+  if constexpr (watches_peer) // a kept read has the room of `fallback`
+    co_await read_ended{watch_.peer};
   vtr::lease out = error_response(status, why, fallback);
   if (!out.empty() || !held_.empty())
     (void)co_await send(std::move(out), last_write(false)); // the connection closes next

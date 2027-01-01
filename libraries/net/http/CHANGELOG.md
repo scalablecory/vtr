@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed behaviour: the read that waits beside an awaited handler is no longer canceled
+  at the handler's end when the connection goes on with nothing left to read. It waits
+  while the answer goes out and is the next request's, which saves a cancel and a read for
+  each. A wrapper around a stream sees a read that begins under one request and ends with
+  the next one's bytes, and one that is under way beside an answer's write.
+  Usage guide unchanged: a program sees none of it.
 - Fixed: a connection whose task was destroyed while a read filled its buffer (the watch
   beside a waiting handler, a body's reader, the drain behind a last answer) gave that
   buffer back to its pool at once, and the system could still write into it when another

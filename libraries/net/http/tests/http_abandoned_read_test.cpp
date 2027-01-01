@@ -3,18 +3,11 @@
 // awaiter abandons the operation"). So the connection's buffer goes back to its pool only then,
 // in each of the ways in which a connection reads. Over a stream that keeps an abandoned read's
 // lease until the test gives it back.
-#include "http_fixture.hpp"
-#include <cstring>
+#include "one_connection.hpp"
 #include <optional>
-#include <string>
 #include <string_view>
-#include <vtr/io/testing/keeping_stream.hpp>
-#include <vtr/testing/testing.hpp>
 
 namespace {
-
-using io::testing::keeping_stream;
-using io::testing::keeping_wire;
 
 struct plain_h {
   void operator()(const http::request&, http::response& rs) { (void)rs.write("plain"); }
@@ -62,55 +55,6 @@ struct mixed_h : waiting_h {
 constexpr std::string_view get = "GET / HTTP/1.1\r\nHost: a\r\n\r\n";
 constexpr std::string_view half = "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 9\r\n\r\nabcd";
 constexpr std::string_view last = "GET / HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n";
-
-// One connection over a keeping stream, and all that it takes its memory from.
-template <class Handler>
-struct one_connection {
-  simulated_world world;
-  fixed_buffer_pool<16384, 1> conn_pool;
-  fixed_buffer_pool<4096, 1> resp_pool;
-  http::server_config cfg;
-  http::server_stats stats;
-  alloc::arena_memory memory;
-  Handler handler;
-  frame_set frames;
-  io::cancel_source stop;
-  keeping_wire on;
-  std::optional<task<void>> serving;
-
-  explicit one_connection(std::string_view request) {
-    on.comes = request;
-    if constexpr (requires { handler.ex; })
-      handler.ex = &world.ex;
-  }
-  void begin() {
-    serving.emplace(http::serve_connection(keeping_stream(on), world.ex, conn_pool, resp_pool,
-                                           handler, cfg, stats, stop.token(), frames, memory));
-    serving->handle().resume();
-  }
-  [[nodiscard]] bool ended() const { return serving->handle().done(); }
-  void run_for(duration limit) {
-    const instant end = world.w.now() + limit;
-    while (!ended() && world.w.now() < end) {
-      (void)world.run_until([&] { return ended() || on.poll(); }, milliseconds(1));
-      world.w.wait(std::min(end, world.w.now() + milliseconds(1)));
-    }
-  }
-  // The task has gone with a read under way, whose memory the system writes on.
-  void check_kept() {
-    REQUIRE(!on.kept.empty());
-    CHECK(conn_pool.try_acquire().empty()); // no other connection's, while the system has it
-    const auto room = on.kept.spare();
-    std::memset(room.data(), 0xee, room.size()); // on linux-asan: it is memory still
-    on.kept.reset();
-    check_all_back();
-  }
-  void check_all_back() {
-    CHECK(!conn_pool.try_acquire().empty());
-    CHECK(!resp_pool.try_acquire().empty());
-    CHECK_EQ(frames.in_use(), 0u);
-  }
-};
 
 // The connection reads behind `request`, its task is destroyed, and the system writes on.
 template <class Handler>

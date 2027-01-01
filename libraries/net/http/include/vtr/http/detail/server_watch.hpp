@@ -1,6 +1,7 @@
 // The watch of a connection's peer while a handler runs (http::connection's peer_watch): a read
-// behind the request, which finds that the client has gone. Part of server.hpp, which includes it
-// after the class; included first, it includes server.hpp.
+// behind the request, which finds that the client has gone, and which may then be the next
+// request's. Part of server.hpp, which includes it after the class; included first, it includes
+// server.hpp.
 #pragma once
 
 #include <vtr/http/server.hpp> // IWYU pragma: keep
@@ -50,8 +51,50 @@ vtr::task<void> connection<Stream, Timers, Handler, Frames>::watch_peer(peer_wat
   }
   if (loss != peer_loss::none) {
     w.lost = loss;
-    w.dropped->request_cancel();
+    if (w.dropped != nullptr) // else the handler has ended
+      w.dropped->request_cancel();
   }
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+auto connection<Stream, Timers, Handler, Frames>::take_read(vtr::lease& in, bool stopped) noexcept
+    -> read_result
+  requires(watches_peer)
+{
+  peer_watch& w = watch_.peer;
+  VTR_ASSERT(w.in == &in && w.task.done() && in.size() >= w.consumed);
+  w.task = {};
+  w.quit.reset();
+  const std::size_t came = in.size() - w.consumed;
+  if (came != 0)
+    std::memmove(in.bytes().data(), in.bytes().data() + w.consumed, came);
+  in.trim_back(static_cast<std::uint32_t>(w.consumed));
+  if (came != 0)
+    return read_result::data;
+  if (w.lost == peer_loss::none)
+    return stopped ? read_result::failed : read_result::timeout;
+  return w.lost == peer_loss::eof ? read_result::eof : read_result::failed;
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+auto connection<Stream, Timers, Handler, Frames>::watch_request(vtr::lease& in,
+                                                                io::cancel_source& dropped,
+                                                                std::size_t consumed,
+                                                                body_reader* reader) noexcept
+    -> peer_watch& {
+  peer_watch& w = watch_.peer;
+  VTR_ASSERT(!w.task.valid());
+  w.in = &in;
+  w.dropped = &dropped;
+  w.reader = reader;
+  w.consumed = consumed;
+  w.lost = peer_loss::none;
+  w.reading = false;
+  w.start_on_read = false;
+  if constexpr (requires { reader->watch_ = &w; })
+    if (reader != nullptr)
+      reader->watch_ = &w;
+  return w;
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
@@ -93,13 +136,7 @@ vtr::task<void> connection<Stream, Timers, Handler, Frames>::pause_watch(peer_wa
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 void connection<Stream, Timers, Handler, Frames>::start_watch(vtr::lease& in, body_reader& body) {
   watch_.stop.emplace(stop_);
-  peer_watch& w = watch_.peer;
-  w.in = &in;
-  w.dropped = &watch_.stop->source();
-  w.reader = &body;
-  body.watch_ = &w;
-  w.lost = peer_loss::none;
-  w.reading = false;
+  peer_watch& w = watch_request(in, watch_.stop->source(), 0, &body);
   w.start_on_read = true;
   start_peer_watch(w);
 }

@@ -4,7 +4,8 @@
 // test sees whether the memory is still there and nobody else has it.
 //
 // A read takes what `comes` has, and waits when that is empty. A waiting one ends at the test's
-// `poll()` after its token was canceled. A write's token isn't heard.
+// `poll()`, once more has come, the peer has gone or its token was canceled; bytes come before
+// the end. A waiting write ends at the test's `take_write()`; its token isn't heard.
 #pragma once
 
 #include <algorithm>
@@ -31,19 +32,28 @@ struct keeping_wire {
   bool writing = false;     // a write waits
   bool writes_wait = false; // else each is taken at once
   std::string went;         // what was written
+  bool closed = false;      // the peer ended its side, behind what `comes` has
+  bool reset = false;       // the peer has gone: what is under way fails, and what comes after
+  unsigned reads = 0;       // begun so far
+  unsigned cancels = 0;     // reads that waited and were canceled
 
-  // Ends a waiting read that was canceled. False when there is none.
+  // Ends a waiting read that has a reason to. False when there is none.
   bool poll() {
-    if (!std::exchange(canceled_, false))
+    if (!reading || (comes.empty() && !closed && !reset && !canceled_))
       return false;
     std::exchange(reader_, {}).resume();
     return true;
+  }
+  // The system takes the write that waits.
+  void take_write() {
+    if (writing)
+      std::exchange(writer_, {}).resume();
   }
 
 private:
   friend class keeping_stream;
   bool canceled_ = false; // the waiting read's token was
-  std::coroutine_handle<> reader_;
+  std::coroutine_handle<> reader_, writer_;
 };
 
 // The stream.
@@ -64,18 +74,29 @@ public:
         wire->kept = std::move(room);
       }
     }
-    bool await_ready() const noexcept { return !wire->comes.empty(); }
+    bool await_ready() const noexcept {
+      ++wire->reads;
+      return !wire->comes.empty() || wire->closed || wire->reset;
+    }
     void await_suspend(std::coroutine_handle<> reader) noexcept {
       wire->reading = waits = true;
       wire->reader_ = reader;
-      wire->canceled_ = !stop.register_callback(*this, [](cancel_registration* self) noexcept {
+      wire->canceled_ = stop.requested();
+      stop.register_callback(*this, [](cancel_registration* self) noexcept {
         static_cast<read_op*>(self)->wire->canceled_ = true;
       });
     }
     completion<std::size_t> await_resume() noexcept {
       unregister();
-      if (std::exchange(waits, false)) {
+      const bool canceled = std::exchange(wire->canceled_, false);
+      if (std::exchange(waits, false))
         wire->reading = false;
+      wire->cancels += canceled ? 1 : 0;
+      if (wire->reset)
+        return {std::unexpected(error::connection_reset), std::move(room)};
+      if (wire->comes.empty()) {
+        if (wire->closed)
+          return {std::size_t{0}, std::move(room)};
         return {std::unexpected(error::canceled), std::move(room)};
       }
       const std::size_t size = std::min<std::size_t>(wire->comes.size(), room.tailroom());
@@ -102,8 +123,15 @@ public:
       }
     }
     bool await_ready() const noexcept { return !wire->writes_wait; }
-    void await_suspend(std::coroutine_handle<>) noexcept { wire->writing = waits = true; }
+    void await_suspend(std::coroutine_handle<> writer) noexcept {
+      wire->writing = waits = true;
+      wire->writer_ = writer;
+    }
     completion<std::size_t> await_resume() {
+      if (std::exchange(waits, false))
+        wire->writing = false;
+      if (wire->reset)
+        return {std::unexpected(error::connection_reset), std::move(bytes)};
       const auto all = bytes.bytes();
       wire->went.append(reinterpret_cast<const char*>(all.data()), all.size());
       return {all.size(), std::move(bytes)};
