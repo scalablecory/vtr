@@ -657,7 +657,7 @@ delays a lone answer isn't one.
     - [ ] Text over HTTP/1.1, older than rooms: a handler that writes and then flushes
           (or fills a buffer) before its end, and a refused frame of that first send (two
           on GCC): the connection ends without an answer, where rooms give a 503. Seen on
-          2026-12-31 with `each_refused` of `http_rooms_short_test.cpp` and a handler
+          2026-12-31 with `each_refused` (now in `rooms_twin.hpp`) and a handler
           `write("sm"); flush(); write("all")`. Behind the head such a frame cuts the
           answer. Rooms await the stream's writes in the loop itself; the same in
           `response_stream`'s sends changes the frames and the bytes of every program.
