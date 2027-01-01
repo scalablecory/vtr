@@ -656,8 +656,10 @@ and its connection, for as long as it likes. So set `connections` where stranger
 **What it costs.** A program that does not name `web::https` links nothing of TLS. A
 connection that waits takes 6.4 KiB of memory with GCC and 12.0 KiB with Clang, and half a
 KiB more after its first request. It reads into a buffer of 16 KiB of which only the used
-pages count. Over https each connection has a block of 64 KiB more, and uses less than a
-third of it while it waits. While a request is answered it
+pages count, and gives it back when nobody has asked anything for a second
+(`web::times::quiet`). Over https each connection has 72 KiB more, of which 64 go back
+then too. So a server can have tens of thousands of clients that are mostly quiet. While a
+request is answered it
 also holds 4 KiB for the answer, and what its handler takes from the request's arena: a
 long answer is there whole until the client has read it. A body is there whole too before
 the handler sees it, on every route. A client that keeps back the last byte of a body of

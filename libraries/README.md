@@ -19,7 +19,7 @@ what each library is for, how they depend on each other and what conventions the
 | [`net/`](net/README.md) | ethernet, ip, udp, tcp, netstack, dhcp, dhcp6, linklocal, dns, dns-over-tls, mdns, network, network-testing, neighbors, net-config, net-config-testing, uri, field-coding, qpack, http, http2, web, web-client, web-json, web-server, quic, http3, ntp, ntp-keeper, memcached, postgres, phy |
 | [`platform/`](platform/README.md) | acpi, devicetree, pci, topology, machine, regs, usb, usb-device, serial-port, serial-bus, gpio, spi, i2c, i2s, pwm, adc |
 | [`time/`](time/README.md) | stability, timebase, robust, estimation, servo, clocksim, gpsdo, oscillator, nmea, hatproto |
-| [`media/`](media/README.md) | audio, audio-effect, color, theme, signal-filter, audio-sample, wav, filter-design, audio-process, audio-transition, signal-envelope, signal-resample, gain-curve, audio-dynamics, audio-meter, contour, text-grid, canvas, raster |
+| [`media/`](media/README.md) | audio, audio-effect, audio-output, color, theme, signal-filter, audio-sample, wav, filter-design, audio-process, audio-transition, signal-envelope, signal-resample, gain-curve, audio-dynamics, audio-meter, contour, text-grid, canvas, raster |
 | [`security/`](security/README.md) | crypto, passwords, secrets, x509, x509-crypto, tls, tls-stream, tls-connect |
 | [`storage/`](storage/README.md) | block, partition, fat, exfat, sd, sdio, flash, spi-nor, kept, drive, any-drive |
 | [`formats/`](formats/README.md) | json, qr |

@@ -31,8 +31,8 @@
 // the networks of Linux and Windows have it). On one that has no such function it runs portable
 // code, far slower, and says so when it starts.
 //
-// Memory: 64 KiB of pages for each connection beside what plain HTTP takes, from its first byte
-// to its last.
+// Memory: 72 KiB of pages for each connection beside what plain HTTP takes, of which 64 go back
+// while nobody asks it anything (web::times::quiet). One of HTTP/2 keeps them.
 #pragma once
 
 #include <concepts>
@@ -60,9 +60,8 @@
 #include <vtr/tls/provider.hpp>
 #include <vtr/tls/record.hpp>
 #include <vtr/tls/server.hpp>
-#include <vtr/tls_stream/input_owner.hpp>
+#include <vtr/tls_stream/resting_pages.hpp>
 #include <vtr/tls_stream/stream.hpp>
-#include <vtr/tls_stream/stream_pages.hpp>
 #include <vtr/web/cores_error.hpp>
 #include <vtr/web/detail/given_identity.hpp>
 #include <vtr/web/detail/kept_file.hpp>
@@ -162,22 +161,24 @@ private:
   bool speaks_plain_ = false;
 };
 
-// The server's end of one TLS connection over `Below`: keys, buffers and state, in one block of
-// `pages`, which is wiped when it goes. It does not move. Before it goes, `state().quiesce()` has
-// ended.
+// The server's end of one TLS connection over `Below`: keys and state, in `pages` with its buffers,
+// which are wiped when they go. It does not move. Before it goes, `state().quiesce()` has ended.
 template <io::converted_stream Below>
 class secure_line {
   using server_type = tls::server<tls::default_provider, own_identity::signer>;
 
 public:
-  using state_type = tls::stream_state<server_type, first_look<Below>>;
+  using state_type = tls::stream_state<server_type, first_look<Below>, vtr::alloc::default_pool,
+                                       tls::resting_hook>;
+  static_assert(
+      http::resting_stream<io::legacy_stream<decltype(std::declval<state_type&>().handle())>>);
 
-  using pages = tls::stream_pages<secure_line>;
+  using pages = tls::resting_pages<secure_line>;
 
   // For `pages`. `who` is an own_identity or a given_identity, which outlives it, as `protocols`
   // does: a list of what the client is offered, or nothing for HTTP/1.1 alone.
   template <class Identity, class... Protocols>
-  secure_line(tls::input_owner& owner, std::span<std::byte> in, crypto::hmac_drbg& chance,
+  secure_line(tls::two_rooms& rooms, const tls::stream_rooms& first, crypto::hmac_drbg& chance,
               const Identity& who, crypto::cpu_features cpu, Below below,
               const Protocols&... protocols) noexcept
       : server_({.random = chance,
@@ -186,9 +187,10 @@ public:
                  .key = who.key(),
                  .alpn = offered(protocols...),
                  .cpu = cpu},
-                messages_),
-        state_(server_, first_look<Below>(std::move(below), no_tls_),
-               {.in = in, .out = out_, .plain = plain_, .owner = &owner}) {}
+                first.messages),
+        state_(server_, first_look<Below>(std::move(below), no_tls_), first.buffers) {
+    state_.hook().use(rooms);
+  }
 
   [[nodiscard]] state_type& state() noexcept { return state_; }
   // The connection of a client that spoke plain HTTP, once `state()` is closed.
@@ -205,9 +207,6 @@ private:
   std::optional<Below> no_tls_;
   server_type server_;
   state_type state_;
-  // A record as large as they can be, as `in` is too; small writes until they are sealed; and a
-  // first message of the client that comes in several records, which is over 1 KiB today.
-  std::byte out_[tls::max_record], plain_[4096], messages_[16384];
 };
 
 // Owns a line.
@@ -280,16 +279,13 @@ protected:
       return {};
   }
   // One connection's TLS. `protocols` are those offered to the client where HTTP/1.1 is not the
-  // only one. Throws: out_of_space; `below` is closed then.
+  // only one.
   template <class Identity, io::converted_stream Stream, class... Protocols>
   line_owner<Stream> open_as(const Identity& who, Stream below, const Protocols&... protocols) {
     using pages = typename secure_line<Stream>::pages;
     // The pages come in powers of two.
-    static_assert(sizeof(pages) <= 65536, "a secure connection no longer fits 64 KiB");
-    auto* const room = pages::make(*chance_, who, cpu_, std::move(below), protocols...);
-    if (room == nullptr)
-      raise<out_of_space>(errc::no_buffer_space);
-    return line_owner<Stream>(room);
+    static_assert(sizeof(pages) <= 8192, "a quiet secure connection no longer fits 8 KiB");
+    return line_owner<Stream>(pages::make(*chance_, who, cpu_, std::move(below), protocols...));
   }
   // For web::h3, once the server has begun (vtr/web/detail/over_quic.hpp).
   [[nodiscard]] crypto::hmac_drbg& chance() noexcept { return *chance_; }

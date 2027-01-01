@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- New: `resting_pages` and `stream_state::rest()`: a connection whose large buffers go
+  back to the system while nobody sends anything, for a server with very many of them. A
+  stream with other buffers has no such call and no byte more.
+Usage guide unchanged: a server that `web::serve` runs has it, and its programs have one
+connection or a few.
+
 - New: `stream_buffers::owner`, an `input_owner` that tells when no read of the transport
   has `in` any more, and `stream_pages`, a connection in a block of pages that goes only
   then. A read whose task was destroyed may still write there. Without an owner nothing

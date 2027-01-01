@@ -8,7 +8,7 @@
   `libraries/io/executor/`, `libraries/net/http/`, `libraries/net/http2/`,
   `libraries/net/http3/`, `libraries/net/quic/`, `libraries/net/web-server/`,
   `hal/linux/uring/`, `hal/windows/iocp/`, `hal/windows/rio/`, `platforms/web-host/`,
-  `plan/rules-memory.md`
+  `libraries/security/tls-stream/`, `plan/rules-memory.md`
 
 ## Context
 

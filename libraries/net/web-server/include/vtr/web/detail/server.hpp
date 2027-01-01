@@ -784,6 +784,12 @@ private:
   struct if_outermost<Handler, false> {
     using type = outermost<Handler>;
   };
+  // http's part of a connection. Whatever is put around a handler passes web::times::quiet on.
+  template <class Stream, class Handler>
+  struct of_http1 {
+    static_assert(http::resting_handler<Handler>);
+    using type = http::connection<Stream, exec::executor, Handler>;
+  };
 
   template <class Stream, class Visitor>
   vtr::task<void> answer(Stream& stream, visit& of, Visitor from) {
@@ -802,14 +808,14 @@ private:
           handler, of, guard_.who(), wrong);
       if constexpr (speaks_http3)
         guarded.fields = quic_.always();
-      http::connection<Stream, exec::executor, decltype(guarded)> connection(
+      typename of_http1<Stream, decltype(guarded)>::type connection(
           stream, net_->loop(), all_.requests, all_.answers, guarded, all_.config, all_.stats,
           vtr::default_frames, *all_.arenas);
       co_await connection.run(of.hard.token());
     } else {
       if constexpr (speaks_http3)
         handler.fields = quic_.always();
-      http::connection<Stream, exec::executor, watched> connection(
+      typename of_http1<Stream, watched>::type connection(
           stream, net_->loop(), all_.requests, all_.answers, handler, all_.config, all_.stats,
           vtr::default_frames, *all_.arenas);
       co_await connection.run(of.hard.token());
@@ -844,7 +850,7 @@ private:
     }();
     if constexpr (speaks_http3)
       front.fields = quic_.always();
-    http::connection<Stream, exec::executor, std::remove_cvref_t<decltype(front)>> connection(
+    typename of_http1<Stream, std::remove_cvref_t<decltype(front)>>::type connection(
         stream, net_->loop(), all_.requests, all_.answers, front, all_.config, all_.stats,
         vtr::default_frames, *all_.arenas);
     co_await connection.run(of.hard.token());

@@ -44,6 +44,7 @@ void give_system_chunks(void* block, std::size_t) noexcept {
   using namespace refused_frames;
   taken[static_cast<std::size_t>(static_cast<std::byte*>(block) - first_chunk()) / chunk] = false;
 }
+void cool_system_pages(void*, std::size_t) noexcept {}
 } // namespace vtr::alloc
 
 namespace vtr::refused_frames {

@@ -311,6 +311,10 @@ per-packet state, coroutine frames on hot paths, and anything an interrupt touch
       queue, in a test. Part of it: the queue's blocks (`longer_queue.hpp`, `block_bytes`)
       become runs of 64 KiB, which serve a stack's connection slots as they are; and the
       sentences about this limit in netstack's README and at `hold_datagrams` go.
+      A web server's image needs it too: 1,000 connections that fell quiet over https gave
+      their runs of 64 KiB back, so that 53.8 KiB of each were held where it was 125.5,
+      and the heap had taken 149.5 KiB for each as before. What is free there serves only
+      other secure connections.
 - [ ] Native coalescing page-frame allocator (buddy or LLFree-style) replacing
       `page_heap`'s never-merging runs (decision 5); its own adversarial review.
 - [ ] Adversarial review of the phase.
