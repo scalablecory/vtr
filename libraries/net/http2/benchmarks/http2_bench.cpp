@@ -141,4 +141,70 @@ BENCHMARK("http2: connection receives a request and writes a 1 KiB response", n)
   }
 }
 
+namespace {
+
+// Requests, `Streams` of them at once: all arrive, all have an answer of `piece` bytes to send,
+// and the connection says each time whose turn it is. An operation is one request.
+template <std::uint32_t Streams>
+void answers_at_once(std::uint64_t n) {
+  static constexpr std::size_t piece = 100;
+  static connection_storage<> st;
+  static std::byte out[4096];
+  static const std::byte body[piece] = {};
+  const http::field status[] = {{":status", "200"}};
+  const http::field request[] = {
+      {":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {":authority", "h"}};
+  std::vector<std::byte> setup;
+  for (char c : client_preface)
+    setup.push_back(static_cast<std::byte>(c));
+  const auto settings = frame(frame_type::settings, 0, 0, {});
+  setup.insert(setup.end(), settings.begin(), settings.end());
+  std::vector<std::byte> block(256);
+  hpack::encoder e;
+  std::size_t size = 0;
+  for (const auto& f : request)
+    size += e.encode(block.data() + size, f.name, f.value, hpack::indexing::without);
+  block.resize(size);
+  std::byte whole[4];
+  write_u32(whole, Streams * piece);
+  const auto window = frame(frame_type::window_update, 0, 0, whole);
+  auto head = frame(frame_type::headers, flags::end_headers | flags::end_stream, 1, block);
+  std::uint32_t id = 1;
+  const config cfg;
+  stats s;
+  connection c(cfg, st.view(), s);
+  (void)c.receive(setup);
+  (void)c.write_control(out);
+  for (std::uint64_t done = 0; done < n; done += Streams) {
+    for (std::uint32_t k = 0; k < Streams; ++k, id += 2) {
+      write_frame_header(head.data(), {static_cast<std::uint32_t>(size), frame_type::headers,
+                                       flags::end_headers | flags::end_stream, id});
+      (void)c.receive(head);
+      (void)c.write_headers(id, {status, {}, {}}, false, out);
+      c.set_pending(id, piece, true);
+    }
+    std::uint32_t sent = 0;
+    while (const std::uint32_t next = c.next_stream()) {
+      bench::do_not_optimize(c.write_data(next, body, true, out).written);
+      ++sent;
+    }
+    if (sent != Streams)
+      __builtin_trap();
+    (void)c.receive(window);
+    (void)c.write_control(out);
+  }
+}
+
+} // namespace
+
+BENCHMARK("http2: a request and its answer of 100 bytes, one at a time", n) {
+  answers_at_once<1>(n);
+}
+BENCHMARK("http2: a request and its answer of 100 bytes, of 8 at once", n) {
+  answers_at_once<8>(n);
+}
+BENCHMARK("http2: a request and its answer of 100 bytes, of 64 at once", n) {
+  answers_at_once<64>(n);
+}
+
 VTR_BENCH_MAIN

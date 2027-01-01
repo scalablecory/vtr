@@ -4,7 +4,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME http2 KIND portable DEPS http arena charconv field-coding
   SOURCES src/hpack.cpp src/connection.cpp src/connection_receive.cpp src/connection_pieces.cpp
-  src/connection_headers.cpp src/connection_send.cpp)
+  src/connection_headers.cpp src/connection_send.cpp src/connection_lines.cpp)
 vtr_test(NAME http2_hpack_test SOURCES tests/http2_hpack_test.cpp DEPS http2)
 if(TARGET http2_hpack_test)
   # The whole hpack-test-case corpus when it is installed (decision 0048), else the
@@ -29,7 +29,10 @@ vtr_test(NAME http2_pool_test SOURCES tests/http2_pool_test.cpp DEPS http2 execu
 vtr_test(NAME http2_told_test SOURCES tests/http2_told_test.cpp DEPS http2 executor simulation)
 vtr_test(NAME http2_bodies_test SOURCES tests/http2_bodies_test.cpp DEPS http2 executor simulation)
 vtr_test(NAME http2_streaming_test SOURCES tests/http2_streaming_test.cpp DEPS http2 executor simulation)
+vtr_test(NAME http2_held_test SOURCES tests/http2_held_test.cpp DEPS http2 executor simulation)
 vtr_test(NAME http2_ending_test SOURCES tests/http2_ending_test.cpp DEPS http2 executor simulation)
+vtr_test(NAME http2_last_words_test SOURCES tests/http2_last_words_test.cpp
+         DEPS http2 executor simulation)
 vtr_test(NAME http2_room_test SOURCES tests/http2_room_test.cpp DEPS http2 executor simulation)
 vtr_test(NAME http2_rooms_test SOURCES tests/http2_rooms_test.cpp
   DEPS http2 netstack executor simulation REFUSES_NTH)
@@ -70,6 +73,8 @@ vtr_test(NAME http2_window_test SOURCES tests/http2_window_test.cpp DEPS http2 e
 vtr_test(NAME http2_places_test SOURCES tests/http2_places_test.cpp DEPS http2 executor simulation)
 vtr_test(NAME http2_places_random_test SOURCES tests/http2_places_random_test.cpp
   DEPS http2 executor simulation)
+vtr_test(NAME http2_next_stream_test SOURCES tests/http2_next_stream_test.cpp
+  DEPS http2 simulation)
 vtr_test(NAME http2_edges_test SOURCES tests/http2_edges_test.cpp DEPS http2)
 vtr_fuzz(NAME http2_hpack_fuzz SOURCES fuzz/hpack_fuzz.cpp DEPS http2 CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/hpack_corpus)
 vtr_fuzz(NAME http2_connection_fuzz SOURCES fuzz/connection_fuzz.cpp DEPS http2 CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/connection_corpus)

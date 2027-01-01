@@ -4,6 +4,7 @@
 #pragma once
 
 #include "adapter_fixture.hpp"
+#include "holding_stream.hpp"
 #include <algorithm>
 #include <cstdint>
 #include <deque>
@@ -36,6 +37,7 @@ struct peer_stream {
   std::string length;             // the response's content-length, when it had one
   std::string fields;             // the response's other fields, each "name: value\n"
   std::string trailers;           // its trailer fields, each "name: value\n"
+  int frames = 0;                 // DATA frames received
   int heads = 0;                  // HEADERS frames (sections) received, trailers included
   bool ended_by_trailers = false; // END_STREAM came on the trailer section
 };
@@ -49,6 +51,7 @@ struct pump_state {
   int ended = 0;
   std::vector<std::uint32_t> last_numbers; // of each GOAWAY that came: its last stream
   bool closed = false;
+  bool keeps_shut = false; // set by a test: no window opens again
   void wake() {
     if (poke != nullptr)
       poke->request_cancel();
@@ -145,8 +148,10 @@ inline void take_events(pump_state& st) {
       if (r.ev.kind == http2::event_kind::headers)
         note_section(s, r.ev);
       if (r.ev.kind == http2::event_kind::data) {
+        ++s.frames;
         s.got.append(reinterpret_cast<const char*>(r.ev.data.data()), r.ev.data.size());
-        p.c.consume(s.id, r.ev.data.size());
+        if (!st.keeps_shut)
+          p.c.consume(s.id, r.ev.data.size());
       }
       if (r.ev.kind == http2::event_kind::reset || r.ev.kind == http2::event_kind::stream_error) {
         s.reset = true;
@@ -185,8 +190,8 @@ inline task<void> pump(pump_state& st, io::cancel_token stop) {
 
 // A served connection with the raw client on it (`st`, `p`), torn down before its members:
 // the pump and the server's tasks end in the destructor's body.
-template <class H, std::size_t ConnBuffer = 16384>
-struct stream_fixture : fixture_t<H, ConnBuffer> {
+template <class H, std::size_t ConnBuffer = 16384, std::size_t Responses = 6>
+struct stream_fixture : fixture_t<H, ConnBuffer, Responses> {
   stream_fixture() {
     this->h.ex = &this->ex;
     this->scfg.limits.max_body = 2 << 20;
@@ -198,9 +203,19 @@ struct stream_fixture : fixture_t<H, ConnBuffer> {
   io::cancel_source pump_stop;
   // The connection's arena memory when set before connect() (else the server's own).
   alloc::arena_memory* memory = nullptr;
+  // Set before connect(): the server writes to a holding_stream, which notes it in `layer`.
+  bool holds = false;
+  layer_log layer;
   // Serves a connection (with scfg as the test set it) and puts the raw client on it.
   raw_peer& connect() {
-    if (memory != nullptr) {
+    if (holds) {
+      layer.clock = &this->w;
+      auto [ours, server] = sim::legacy::make_stream_pair(this->b, this->stream_cfg);
+      this->ex.spawn(http2::serve_connection(holding_stream(std::move(server), layer), this->ex,
+                                             this->conn_pool, this->resp_pool, this->h, this->scfg,
+                                             this->sstats, this->stop.token()));
+      client.emplace(std::move(ours));
+    } else if (memory != nullptr) {
       auto [ours, server] = sim::legacy::make_stream_pair(this->b, this->stream_cfg);
       this->ex.spawn(http2::serve_connection(std::move(server), this->ex, this->conn_pool,
                                              this->resp_pool, this->h, this->scfg, this->sstats,

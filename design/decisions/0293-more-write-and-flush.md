@@ -175,12 +175,16 @@ notifications, where 1, 7 and 1 would do.
   nothing, `more` bytes neither. **While it owes the layer below a `more`, it suspends for
   nothing but that layer:** first it writes the rest, or an empty `write` if the bytes
   vanished. TCP has one caller and is in charge of what was given with `write`; its
-  caller's `more` it holds until that is redeemed.
+  caller's `more` it holds until that is redeemed. **A caller that is ready to run may be
+  one with bytes:** so HTTP/2 is dry when a round of what is ready brought it nothing. It
+  lets the ready tasks run once more as long as each round brings `more` bytes, 16 rounds
+  at most, and not when an end, a `write`, a `flush` or a control frame is to go. That is
+  no guess at what a caller will do: a round waits for no timer and no peer.
 
 | Layer | Callers | Dry when |
 |---|---|---|
 | HTTP/1.1 | pipelined requests, a streaming handler | no whole next request in the input (`next_request_complete`); a handler: item 13 |
-| HTTP/2 | streams | every whole frame received is handled, every ended handler and post taken, `next_stream()` is 0 and nobody woke it: just before `read_more` in `server_impl.hpp`. Bytes behind a closed window don't count |
+| HTTP/2 | streams | every whole frame received is handled, every ended handler and post taken, `next_stream()` is 0, nobody woke it, and a round of the ready tasks brought nothing: just before `read_more` in `server_impl.hpp`. Bytes behind a closed window don't count |
 | QUIC, HTTP/3 | streams | its turn finds no stream with bytes that the windows allow |
 | UDP socket | connections | no connection is ready, or 64 datagrams wait |
 | TCP connection | one, with several writes in a turn | the stack's `poll()` ends: whoever was ready in this pass has had their turn |
@@ -200,7 +204,8 @@ notifications, where 1, 7 and 1 would do.
   `write`. No timer. Today such bytes wait for the handler's next flush, however late.
 - **14. The bound under full load.** First bytes wait for what is ready in that turn, or
   until a unit is full; frames until N wait or the pass ends, at most 64 resumptions later
-  (`event_loop.hpp:24`). **A handler that computes without awaiting is not bounded.**
+  (`event_loop.hpp:24`). HTTP/2's `more` bytes wait for 16 such turns at most, and only
+  while each brings more. **A handler that computes without awaiting is not bounded.**
 - **15. The end of the stack's `poll()`** sends TCP's tails and then tells the card, which
   is also told at N frames and before "full" is returned. A connection with a tail given
   with `write` stands in a list, as one with blocked output does, until the tail has gone
@@ -299,7 +304,7 @@ simulated card, GCC and TLS, one run of each row, since its clock is simulated t
 | | Today | After it |
 |---|---|---|
 | a. `more` of all streams, 10 ms between their pieces | each stream's bytes stay in its own writer until its answer ends: the first of 8,000 bytes leaves in the last turn, in 6 segments | each turn's 400 bytes leave as it ends, in one segment with one DATA frame for each stream: about 21 segments, as with `write` |
-| b. `more` of all streams, each writing its next piece as soon as it had its turn, 8 streams and 64 | as a: each stream's bytes stay in its writer. 8 streams: 3 records, 6 segments. 64 streams with 64,000 bytes: 17 records, 49 segments. With `write`: 21 and 21, 22 and 60 | a record for each pass (472 bytes of 8 streams, 3,776 of 64), since a handler that is ready to run is no bytes (item 12), and no short segment while more passes of the same turn follow |
+| b. `more` of all streams, each writing its next piece as soon as it had its turn, 8 streams and 64 | as a: each stream's bytes stay in its writer. 8 streams: 3 records, 6 segments. 64 streams with 64,000 bytes: 17 records, 49 segments. With `write`: 21 and 21, 22 and 60 | the rounds of the ready handlers go together, 17 at most (item 12): 4 records and 8 segments for 8 streams, 18 and 49 for 64. `write` stays as it is |
 | c. A `flush` | takes the 250 bytes of its own stream, in a segment of 318; the 250 that each of the seven others holds stay | takes along what the others wrote in that turn ("giving packet providers with available data a ride on the same i/o"); of earlier turns nothing is held |
 | d. A stream that is quiet | keeps its 250 bytes for its whole pause, whatever the others send | nothing of it is held past its turn |
 | e. Where a record ends | five of six segments end inside one, so the client opens nothing of these until the next arrives | a record ends where a packet does, by the size that the layer below names |
@@ -312,6 +317,9 @@ a busy one fills packets. So an event stream that writes with the default no lon
 its lines back. The price is paid by an answer that waits between its writes, for a
 database say: its parts go in more frames and segments when nothing else is ready. Step 4
 counts that.
+
+The first table and "Today" are from before HTTP/2's part was built; the counts since, and
+why a byte waits for 16 rounds at most, are in `plan/adhoc/phase-16-http2-levels.md`.
 
 **Where the held bytes lie:** in each stream's own buffer, as today, and with rooms (0294)
 in the stream's list. The connection sees them there: it has a pointer to each stream's

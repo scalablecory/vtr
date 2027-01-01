@@ -136,8 +136,10 @@ void server_connection<Stream, Timers, Handler, Storage>::answer_ended() noexcep
       if (streams_out(c)) {
         // Its response went out through its writer (or is still going: fill_output's
         // response_done releases it); a failure before the head is answered here.
-        if (c.body.answer != 0 && out_.tailroom() < response_room + 64)
+        if (c.body.answer != 0 && out_.tailroom() < response_room + 64) {
+          left_ = true;
           continue; // after the flush
+        }
         std::exchange(c.run.task, {}).destroy();
         c.body.posted.reset();
         if (c.body.reset && !c.sent)
@@ -150,8 +152,10 @@ void server_connection<Stream, Timers, Handler, Storage>::answer_ended() noexcep
       }
     }
     if constexpr (!streaming) { // an awaited (or pulling) handler's response
-      if (out_.tailroom() < response_room + 64)
+      if (out_.tailroom() < response_room + 64) {
+        left_ = true;
         continue; // after the flush
+      }
       const std::coroutine_handle<> task = std::exchange(c.run.task, {});
       if constexpr (pulling) {
         if (c.body.status != 0) { // its body failed: answered by the failure's status
@@ -169,9 +173,13 @@ void server_connection<Stream, Timers, Handler, Storage>::answer_ended() noexcep
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 void server_connection<Stream, Timers, Handler, Storage>::stop_handlers() noexcept {
+  wake_.over = true;
   for (auto& c : ctx_) {
-    if constexpr (roomy) { // a flush and a finish wait for the loop, which has ended
+    if constexpr (roomy)
       c.body.rooms.abandon();
+    if constexpr (streamed) { // a flush and a finish wait for the loop, which has ended
+      if (c.body.out != nullptr)
+        c.body.out->failed_ = true;
       if (c.body.posting)
         took(c.body, true);
     }
@@ -182,9 +190,27 @@ void server_connection<Stream, Timers, Handler, Storage>::stop_handlers() noexce
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 void server_connection<Stream, Timers, Handler, Storage>::stop_streams() noexcept {
-  for (auto& c : ctx_)
-    if (c.run.task && !c.run.ended && streams_out(c))
+  const time::instant now = t_->now();
+  const bool due = told_.ends != time::instant{} && now >= told_.ends;
+  bool open = false;
+  for (auto& c : ctx_) {
+    if (c.id == 0 || !streams_out(c) || c.sent || c.run.orphaned)
+      continue;
+    if (c.run.task && !c.run.ended)
       c.run.stop->request_cancel();
+    if (due && (c.body.head_sent || c.answered)) { // else its time begins when its head goes
+      ++stats_->stop_timeouts;
+      abandon(c.id, error_code::cancel);
+    } else {
+      open = true;
+    }
+  }
+  if (!open)
+    told_.ends = {};
+  else if (due || told_.ends == time::instant{})
+    told_.ends = now + cfg_->write_timeout;
+  if (open && (next_request_until_ == time::instant{} || told_.ends < next_request_until_))
+    next_request_until_ = told_.ends; // wakes the loop
 }
 
 } // namespace vtr::http2

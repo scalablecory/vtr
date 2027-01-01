@@ -22,7 +22,8 @@ using client_t = http2::client<sim::legacy::stream, exec::executor>;
 
 // `ConnBuffer`: the size of the server's connection buffers (a frame of the default
 // SETTINGS_MAX_FRAME_SIZE fits the default; a smaller one takes long frames in pieces).
-template <class H, std::size_t ConnBuffer = 32768>
+// `Responses`: how many response buffers there are.
+template <class H, std::size_t ConnBuffer = 32768, std::size_t Responses = 6>
 struct fixture_t {
   explicit fixture_t(sim::legacy::stream_config sc = {}, std::uint64_t seed = 1)
       : w(seed), b(w), clock(w), ex(clock_ref(clock)), stream_cfg(sc) {
@@ -34,7 +35,7 @@ struct fixture_t {
   exec::executor ex;
   sim::legacy::stream_config stream_cfg;
   fixed_buffer_pool<ConnBuffer, 12> conn_pool;
-  fixed_buffer_pool<65536, 6> resp_pool;
+  fixed_buffer_pool<65536, Responses> resp_pool;
   fixed_buffer_pool<32768, 2> client_pool;
   http2::server_config scfg;
   http2::server_stats sstats;

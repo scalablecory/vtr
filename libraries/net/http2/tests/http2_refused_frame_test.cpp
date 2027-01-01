@@ -2,6 +2,7 @@
 // each step of a connection in turn: its handlers are stopped and awaited before it ends, the
 // connection is closed and counted, and serve_connection's own count goes back.
 #include "adapter_fixture.hpp"
+#include "holding_stream.hpp"
 #include <algorithm>
 #include <cstring>
 #include <optional>
@@ -129,6 +130,23 @@ struct framed_reads : sim::legacy::stream {
   const bool* short_of;
 };
 
+// A connection over a stream whose writes need a frame of their own, as TLS's: Clang gives the
+// connection's own steps none, so that nothing else of it could be refused.
+struct with_layer {
+  layer_log layer; // outlives the fixture, whose end the connection's last write belongs to
+};
+template <class H>
+struct framed_twin : with_layer, fixture_t<H> {
+  sim::legacy::stream serve() {
+    this->layer.clock = &this->w;
+    auto [client, server] = sim::legacy::make_stream_pair(this->b, this->stream_cfg);
+    this->ex.spawn(http2::serve_connection(holding_stream(std::move(server), this->layer), this->ex,
+                                           this->conn_pool, this->resp_pool, this->h, this->scfg,
+                                           this->sstats, this->stop.token()));
+    return std::move(client);
+  }
+};
+
 } // namespace
 
 TEST_CASE("h2 refused frame: a handler that goes on after a read was refused wakes nobody") {
@@ -156,7 +174,7 @@ TEST_CASE("h2 refused frame: a connection that gets none stops its handlers and 
   std::uint64_t ended = 0;
   for (std::size_t n = 1; more; ++n) {
     REQUIRE(n < 100u);
-    fixture_t<waits_h> f;
+    framed_twin<waits_h> f;
     f.h.ex = &f.ex;
     auto s = f.serve();
     raw_peer p(s, http2::role::client);
@@ -177,11 +195,11 @@ TEST_CASE("h2 refused frame: a connection that gets none stops its handlers and 
       ++ended;
     }
   }
-  CHECK(ended >= 1u); // GCC: a write's frame and a read's; Clang makes one of them
+  CHECK(ended >= 1u); // the write's frame; GCC has the connection's own too
 }
 
 TEST_CASE("h2 refused frame: the client hears of it before the handlers have ended") {
-  fixture_t<waits_h> f;
+  framed_twin<waits_h> f;
   f.h.ex = &f.ex;
   auto s = f.serve();
   raw_peer p(s, http2::role::client);
@@ -218,7 +236,7 @@ TEST_CASE("h2 refused frame: a goodbye that gets none closes the connection, cou
   std::uint64_t refused = 0;
   for (std::size_t n = 1; more; ++n) {
     REQUIRE(n < 100u);
-    fixture_t<waits_h> f;
+    framed_twin<waits_h> f;
     f.h.ex = &f.ex;
     f.scfg.idle_timeout = seconds(1);
     auto s = f.serve();
@@ -247,12 +265,13 @@ TEST_CASE("h2 refused frame: a handler's end without one is a reset, or a 503 be
     REQUIRE(f.run(send_soon(f.ex, p)));
     (void)f.run_until([] { return false; }, seconds(1));
     REQUIRE(f.h.refusal.has_value());
-    CHECK_EQ(f.h.refusal->refused(), 1u);
+    const std::uint64_t refused = f.h.refusal->refused();
     f.h.refusal.reset();
-#ifdef __clang__ // may make the end one with its caller, so that another frame is refused
+#ifdef __clang__ // may make the end one with its caller, so that another frame is refused, or none
     if (f.sstats.no_frame == 0)
       continue;
 #endif
+    CHECK_EQ(refused, 1u);
     CHECK_EQ(f.sstats.no_frame, 1u);
     CHECK_EQ(f.sstats.frame_refusals, 0u);
     REQUIRE(f.run(read_all(p)));
