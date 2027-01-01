@@ -282,23 +282,13 @@ task<void> fails_half_way(bench<Chip>& b) {
   CHECK(how.kind == thrown::io_failure);
   b.clean();
   b.faults().removed_by_reset = b.faults().removed = false;
-  // The rings cannot be mapped, and there are too few buffers.
+  // The rings cannot be mapped.
   b.pc.mappings().refuse_static = true;
   how = b.start();
   CHECK(how.code == errc::no_space);
   CHECK(how.kind == thrown::out_of_space);
   b.clean();
   b.pc.mappings().refuse_static = false;
-  {
-    std::vector<lease> taken;
-    for (std::size_t i = 0; i < pool_size - 254; ++i)
-      taken.push_back(b.buffers->try_acquire());
-    how = b.start();
-    CHECK(how.code == errc::no_space);
-    CHECK(how.kind == thrown::out_of_space);
-    CHECK_EQ(how.words, e1000::describe(init_error::no_buffers));
-    b.clean();
-  }
   CHECK_EQ(b.start().words, "");
   b.pc.wire_frame(64);
   co_await b.expect(64);

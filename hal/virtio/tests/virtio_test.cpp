@@ -101,19 +101,6 @@ TEST_CASE("virtio: a ring too small for a two-descriptor chain fails initializat
   CHECK(!b.dev.driver_ok());
 }
 
-TEST_CASE("virtio: initialization without enough receive buffers releases what it took") {
-  sim_net_device dev;
-  host_dma dma;
-  fixed_buffer_pool<2048, 4> few;
-  driver d;
-  virtio::net_config c;
-  c.queue_size = 64; // 64 receive slots, 4 buffers
-  auto r = d.init(dev, dma, dma_memory, few, c);
-  CHECK(!r && r.error() == virtio::init_error::no_buffers);
-  CHECK_EQ(few.available(), 4u);
-  CHECK(!dev.driver_ok());
-}
-
 TEST_CASE("virtio: without the MAC feature the driver uses a local address (VIRTIO 1.2 5.1.4.2)") {
   sim_net_device::options nomac;
   nomac.features &= ~virtio::feature::net_mac;

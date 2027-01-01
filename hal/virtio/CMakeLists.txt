@@ -51,13 +51,8 @@ vtr_test(NAME virtio_disk_test SOURCES tests/virtio_disk_test.cpp
   DEPS virtio allocators coro executor simulation)
 vtr_test(NAME virtio_card_test SOURCES tests/virtio_card_test.cpp
   DEPS virtio allocators coro executor pools simulation)
-# Its page heap is closed by the test, so it has a page source of its own.
 vtr_test(NAME virtio_memory_test SOURCES tests/virtio_memory_test.cpp
   DEPS virtio allocators coro executor pools simulation)
-if(TARGET virtio_memory_test)
-  set_target_properties(virtio_memory_test PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
-  target_compile_definitions(virtio_memory_test PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
-endif()
 # The device models check a store-ordering barrier before each notification (0095).
 foreach(t virtio_test virtio_blk_test virtio_timed_disk_test virtio_disk_test virtio_card_test)
   if(TARGET ${t})

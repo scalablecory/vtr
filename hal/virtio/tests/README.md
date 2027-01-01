@@ -77,8 +77,7 @@ bus that is given to a device before its reset. The shared block and packet cont
 start's failures one by one, each with no page and no buffer kept and the bus taken away;
 devices that are silent, give up with and without requests, are pulled out and put back,
 or whose interrupt line is broken; `find_medium`; and the flush that fails once after
-writes that may be lost. `tests/virtio_memory_test.cpp` (2 cases): a start without a page,
-and 2000 starts, refused ones among them, from a page heap that gets no more.
+writes that may be lost. `tests/virtio_memory_test.cpp` (2 cases): the page heap has back what a start took, also one that fails.
 
 ## Fuzz targets
 

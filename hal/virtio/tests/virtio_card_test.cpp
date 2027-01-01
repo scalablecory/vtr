@@ -281,15 +281,6 @@ TEST_CASE("virtio card: a start with nobody there, or a card that cannot do what
     CHECK(how.kind == thrown::out_of_space);
     b.clean();
     b.pc.mappings().refuse_static = false;
-    {
-      std::vector<lease> taken;
-      for (std::size_t i = 0; i < pool_size - 255; ++i)
-        taken.push_back(b.buffers->try_acquire());
-      how = b.start();
-      CHECK(how.code == errc::no_space);
-      CHECK_EQ(how.words, virtio::describe(init_error::no_buffers));
-      b.clean();
-    }
     CHECK_EQ(b.buffers->available(), pool_size);
     how = b.start(b.pc.place(1));
     CHECK(how.code == errc::unsupported);

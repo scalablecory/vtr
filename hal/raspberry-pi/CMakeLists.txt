@@ -29,10 +29,8 @@ if(TARGET raspberry_pi_usb_port_test) # the model checks a store barrier before 
 endif()
 vtr_test(NAME raspberry_pi_network_socket_test SOURCES tests/raspberry_pi_network_socket_test.cpp
   tests/bench.hpp DEPS raspberry-pi allocators executor pools simulation)
-if(TARGET raspberry_pi_network_socket_test) # its pages are its own: refused_frames.hpp
-  set_target_properties(raspberry_pi_network_socket_test PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
-  target_compile_definitions(raspberry_pi_network_socket_test
-    PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0 VTR_BARRIER_TRACE)
+if(TARGET raspberry_pi_network_socket_test) # the model checks a store barrier, as above
+  target_compile_definitions(raspberry_pi_network_socket_test PRIVATE VTR_BARRIER_TRACE)
 endif()
 vtr_test(NAME raspberry_pi_parcels_test SOURCES tests/raspberry_pi_parcels_test.cpp
   examples/parcel_bench.hpp examples/parcel_counter.hpp

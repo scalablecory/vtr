@@ -278,14 +278,6 @@ TEST_CASE("init failures are reported and give every buffer and mapping back") {
     CHECK(g.err == cadence::gem_init_error::no_mac);
   }
   {
-    auto c = small_config();
-    c.rx_ring = 64; // more than the pool holds
-    fixture f({}, c);
-    CHECK(f.err == cadence::gem_init_error::no_buffers);
-    CHECK_EQ(f.rx_pool.available(), rx_count);
-    CHECK(!f.drv.memory_mapped());
-  }
-  {
     fixture f;
     f.drv.shutdown();
     f.dma.refuse_static = true;

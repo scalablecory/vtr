@@ -226,10 +226,10 @@ throws. A full send queue is a value, `no_buffer_space`.
 - `raspberry_pi_usb_port_test`: 8 cases: a slow keyboard and a stick behind the hub, a
   dead line, nobody plugged in, the hub pulled out and back, a shutdown, no power, a
   controller that does not start.
-- `raspberry_pi_network_socket_test`: 17 cases: frames both ways beside a keyboard on one
+- `raspberry_pi_network_socket_test`: 16 cases: frames both ways beside a keyboard on one
   interrupt, a dead line, a start that breaks at each request, a socket that is reset, a
-  cable and a chip that are pulled, a send that is cut, a shutdown, a stop, no address, no
-  memory, and adapters with CDC-ECM.
+  cable and a chip that are pulled, a send that is cut, a shutdown, a stop, no address,
+  and adapters with CDC-ECM.
 - `kernel_guides_library_qemu` boots the library's example on QEMU's Raspberry Pi 3B: an
   address by DHCP and two web requests over a CDC-ECM adapter, typed on a keyboard on the
   same hub. QEMU has no LAN9514, so `own_chip` has met only its model.
