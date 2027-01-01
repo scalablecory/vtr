@@ -72,6 +72,7 @@ public:
         network(executor, bus, interrupts_, 0, guest_pages{&memory_}, &print_hyperv) {
     hyperv_console.clear();
     synic_.enable_source(hv::vmbus_source, 0x40);
+    interrupts_.asks_before_sleep();
     const auto mac = host.port.mac().bytes;
     std::copy(mac.begin(), mac.end(), port.mac.begin());
     hypervisor.add(port.device);
@@ -132,6 +133,8 @@ public:
     }
     return progress;
   }
+  // Before each sleep, as the image asks (asking_idle.hpp). If not, another pass comes first.
+  [[nodiscard]] bool may_sleep() noexcept { return interrupts_.before_sleep(); }
   [[nodiscard]] vtr::time::instant next_deadline() const noexcept {
     return std::min(bus.next_deadline(), loop.next_event());
   }
@@ -259,7 +262,7 @@ public:
   bool run_until(Done&& done, vtr::time::duration limit = vtr::time::seconds(600)) {
     const vtr::time::instant end = this->w.now() + limit;
     while (!done()) {
-      if (pass())
+      if (pass() || (link && !link->may_sleep()))
         continue;
       vtr::time::instant next = this->deadline();
       if (link)

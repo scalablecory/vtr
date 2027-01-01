@@ -34,7 +34,7 @@ vtr::task<void> boot_bus(hyperv_bus& on, hyperv_guest::boot& out, io::cancel_tok
 
 // Runs `work` on the bus and the adapter alone, before there is a stack.
 void run_before_stack(hyperv_bus& on, vtr::task<void> work) noexcept {
-  exec::run(detail::loop_executor(), std::move(work), on.core.idle, detail::interrupts(), on.bus,
+  exec::run(detail::loop_executor(), std::move(work), on.idle, detail::interrupts(), on.bus,
             on.interrupts, on.network.nic);
 }
 

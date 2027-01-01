@@ -97,7 +97,7 @@ void netvsc_further::attach() noexcept {
   go_ = gift_.go;
   late_ = owes_ = false;
   stage_ = stage::starting;
-  core_.interrupts->attach(channel_);
+  core_.interrupts->attach(channel_, channel_user::polls);
 }
 
 // Nothing new goes out. What came is read and given back, and what went out is waited for, until

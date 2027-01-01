@@ -14,7 +14,10 @@
 #include <type_traits>
 #include <utility>
 #include <vtr/exec/event_loop.hpp>
+#include <vtr/hyperv/asking_idle.hpp>
+#include <vtr/hyperv/timer.hpp>
 #include <vtr/hyperv/vmbus.hpp>
+#include <vtr/hyperv/vmbus_channel.hpp>
 #include <vtr/net/device.hpp>
 #include <vtr/platform/platform.hpp>
 #include <vtr/web_host/hyperv_adapter.hpp>
@@ -32,12 +35,13 @@ namespace hyperv_guest = web_host::hyperv_guest;
 struct hyperv_bus {
   using adapter_type = hyperv_guest::adapter<hyperv_guest::shared_pages>;
   hyperv_bus(hyperv_core& hypervisor, exec::executor& ex) noexcept
-      : core(hypervisor), interrupts(core.synic),
+      : core(hypervisor), interrupts(core.synic), idle(core.idle, interrupts),
         bus(ex, core.calls, core.synic, {}, {}, hyperv_guest::record_pages()),
         network(ex, bus, interrupts, core.vp, {}, &platform::print) {}
 
   hyperv_core& core;
   hyperv::vmbus_interrupts interrupts;
+  hyperv::asking_idle<hyperv::idle_source> idle; // every loop with the adapter sleeps through it
   hyperv::vmbus bus;
   adapter_type network;
 };
@@ -130,13 +134,12 @@ private:
                          io::cancel_source& stop) noexcept {
     hyperv_guest::link_watch<hyperv_guest::shared_pages, tell_machine<M>> watch{on.network, {&m}};
     if constexpr (Timed) {
-      auto idle = timed(on.core.idle);
+      auto idle = timed(on.idle);
       exec::run(m.ex, netvsc_task(m, on, std::move(serving), stop), idle, detail::interrupts(),
                 on.bus, on.interrupts, on.network.nic, on.network, m.stack, watch);
     } else {
-      exec::run(m.ex, netvsc_task(m, on, std::move(serving), stop), on.core.idle,
-                detail::interrupts(), on.bus, on.interrupts, on.network.nic, on.network, m.stack,
-                watch);
+      exec::run(m.ex, netvsc_task(m, on, std::move(serving), stop), on.idle, detail::interrupts(),
+                on.bus, on.interrupts, on.network.nic, on.network, m.stack, watch);
     }
   }
 

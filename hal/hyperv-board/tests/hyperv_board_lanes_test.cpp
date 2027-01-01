@@ -404,7 +404,8 @@ TEST_CASE("board lanes: a machine leaves the bus for the frames that a host keep
   pc at(3);
   shop it;
   std::string who;
-  at.office.loop.spawn([](pc& there, shop& to, std::string& out) -> task<void> {
+  char last = '-'; // who answered while the host kept what was sent
+  at.office.loop.spawn([](pc& there, shop& to, std::string& out, char& kept) -> task<void> {
     (void)co_await there.office.loop.sleep_for(10_s);
     out = co_await who_answers(there.guest, address_of(to), 12);
     there.board.adapter().hold_sends = true;
@@ -412,10 +413,13 @@ TEST_CASE("board lanes: a machine leaves the bus for the frames that a host keep
     for (const std::uint32_t lane : {1u, 2u})
       there.board.adapter().further(lane).mute = {hv::channel_message_type::gpadl_teardown};
     there.board.after(1_s, [&to] { to.closes = true; });
-    (void)co_await visit(there.guest, address_of(to), 1);
-  }(at, it, who));
+    // By a core whose channel is one of them. The first core's frames wait for the next network.
+    for (std::uint8_t i = 0; i < 20 && (kept == '-' || kept == '0'); ++i)
+      kept = co_await visit(there.guest, address_of(to), i);
+  }(at, it, who, last));
   open(at, it);
   CHECK_EQ(cores_of(std::exchange(who, {})), all_of(3));
+  CHECK(last == '1' || last == '2');
   CHECK_EQ(it.ended.load(), 3);
   CHECK(!at.board.vm().running());
   // The next program has a machine that joins again.

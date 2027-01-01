@@ -153,11 +153,16 @@
   the commit changes, 3 to 4 s for each: a sentence in the worker's file did not bring it
   forward twice. (The same.)
 - [ ] **B91.** The command that `check.py done` leaves to its reader (`conformance.py`) comes
-  with the build that it needs. (Rooms step 1 self-review, 2026-12-31.)
+  with the build that it needs, and `conformance.py` refuses a program older than its
+  sources: it said "passed" of an old `shop`. (Rooms step 1 and write levels 4
+  self-reviews, 2026-12-31.)
 - [ ] **B92.** `sim::search` says when few of its runs differ from each other (below one in
   ten, say), and what to put into a run's note. (The same.)
 - [ ] **B93.** `mutate.py` prints, beside a survivor, the callers of the function that it
   changed: the question is which of them no test came through. (The same.)
+- [ ] **B94.** `readme_image.py measure` takes a page with conflict markers in the lines that
+  it writes itself, and writes them anew: done by hand three times in one batch. (Write
+  levels 4 self-review, 2026-12-31.)
 
 Done:
 

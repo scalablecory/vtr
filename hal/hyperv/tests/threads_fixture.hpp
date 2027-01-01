@@ -1,7 +1,7 @@
 // The network driver with several channels, with a real thread for each core, on real time. The
-// thread that makes this is the first core, and the host too; each other core has its own loop,
-// executor, SynIC and frames. lanes_fixture.hpp plays the same cores on one thread, in an order
-// that the test chooses.
+// thread that makes this is the first core, and the host too, but for against_host(); each other
+// core has its own loop, executor, SynIC and frames. lanes_fixture.hpp plays the same cores on one
+// thread, in an order that the test chooses.
 // What the threads tell each other goes through the driver under test alone: a ring here is a
 // relaxed flag, which orders nothing, so that ThreadSanitizer sees what the driver leaves out. A
 // core sleeps until its ring or its next timer, so a ring that is missing is a core that sleeps
@@ -28,7 +28,9 @@
 
 namespace model {
 
-// How a core sleeps, and its clock.
+// How a core sleeps, and its clock. The flag is relaxed on purpose (above), which a real interrupt
+// is not: on a processor that reorders loads a core could wake, not see the packet that rang, and
+// sleep again. x86-64 does not.
 class bell {
 public:
   [[nodiscard]] static vtr::time::instant now() noexcept {
@@ -146,12 +148,16 @@ struct threads_fixture : bus_fixture<24, 40> {
     core_type(threads_fixture& of, std::uint32_t k) : world(&of), number(k), app{k} {
       synic.enable_source(hv::vmbus_source, 0x40);
       hyper.on_interrupt = [this] { sleep.ring(); };
+      interrupts.asks_before_sleep();
     }
     core_type(const core_type&) = delete;
     core_type& operator=(const core_type&) = delete;
 
     [[nodiscard]] vtr::time::instant now() const noexcept { return bell::now(); }
-    void wait(vtr::time::instant deadline) noexcept { sleep.wait(deadline); }
+    void wait(vtr::time::instant deadline) noexcept {
+      if (interrupts.before_sleep())
+        sleep.wait(deadline);
+    }
     // It computes for a while before it looks at a lane that was given, is asked for, or has
     // frames of its own to release.
     bool poll() noexcept {
@@ -215,31 +221,41 @@ struct threads_fixture : bus_fixture<24, 40> {
     bell sleep = {};
     std::atomic<std::uint64_t> signaled = 0; // by channel
     std::thread::id home = std::this_thread::get_id();
+    std::atomic<bool> host_apart = false; // it has a thread of its own (against_host)
 
     static constexpr std::uint32_t connections = 0x1000; // and the channel: vmbus_host's
     static constexpr std::uint64_t signal_event = 0x5d;
 
     std::uint64_t call(std::uint64_t control, std::uint64_t input, std::uint64_t output) noexcept {
-      if (std::this_thread::get_id() == home)
+      const bool apart = host_apart.load(std::memory_order_relaxed);
+      if (!apart && std::this_thread::get_id() == home)
         return world->host.call(control, input, output);
       const std::uint64_t channel = (input & 0xffff'ffff) - connections;
       if ((control & 0xffff) != signal_event || channel >= 64)
         vtr::panic("a core but the first said something to the host");
       signaled.fetch_or(std::uint64_t{1} << channel, std::memory_order_relaxed);
-      sleep.ring();
+      if (!apart)
+        sleep.ring();
       return 0;
+    }
+    // On the host's thread: what the cores told it.
+    bool hear() {
+      const std::uint64_t some = signaled.exchange(0, std::memory_order_relaxed);
+      for (std::uint32_t channel = 0; channel < 64; ++channel)
+        if ((some >> channel & 1) != 0)
+          (void)world->host.call(signal_event, connections + channel, 0);
+      return some != 0;
     }
     // Real time, but for the waits that were skipped.
     [[nodiscard]] vtr::time::instant now() const noexcept { return bell::now() + skipped; }
     bool poll() {
       world->loop.follow(now());
-      const std::uint64_t some = signaled.exchange(0, std::memory_order_relaxed);
-      for (std::uint32_t channel = 0; channel < 64; ++channel)
-        if ((some >> channel & 1) != 0)
-          (void)world->host.call(signal_event, connections + channel, 0);
-      return world->loop.poll() || some != 0;
+      const bool heard = hear();
+      return world->loop.poll() || heard;
     }
     void wait(vtr::time::instant deadline) noexcept {
+      if (!world->interrupts.before_sleep())
+        return;
       const vtr::time::instant until = std::min(deadline, world->loop.next_event());
       const vtr::time::instant before = now();
       if (skips && until > before && until != vtr::time::instant::max() && world->no_core_has_one())
@@ -277,6 +293,7 @@ struct threads_fixture : bus_fixture<24, 40> {
 
   threads_fixture() {
     bus.emplace(ex, first, synic, offers, gpadls);
+    interrupts.asks_before_sleep();
     host.add(port.device);
     hyper.on_interrupt = [this] { first.sleep.ring(); };
     for (std::uint32_t k = 1; k <= further_cores; ++k) {
@@ -313,6 +330,59 @@ struct threads_fixture : bus_fixture<24, 40> {
   void play(vtr::task<void> script) {
     loop.follow(first.now()); // the bus was reached in virtual time
     vtr::exec::run(ex, std::move(script), first, *bus, interrupts, adapter);
+  }
+  // The host has a thread of its own, and sends the first core `times` frames, each after the
+  // answer to the last. That core has no timer, so nothing but the host's interrupt ends its
+  // sleep: one that is missing is a sleep of 20 s, which panics. Between two calls of play().
+  struct crossings {
+    std::uint64_t asleep = 0, turned_back = 0;
+  };
+  crossings against_host(std::uint32_t times) {
+    std::atomic<bool> over = false;
+    first.host_apart = true;
+    std::thread outside([&] {
+      port.spread.only = 0;
+      const std::size_t before = port.sent_on.size();
+      for (std::uint32_t i = 0; i < times; ++i) {
+        for (std::uint32_t wait = i * 7 % 97; wait != 0; --wait)
+          __asm__ volatile("" ::: "memory");
+        port.arrive(frame_bytes(60));
+        const vtr::time::instant patience = bell::now() + vtr::time::seconds(20);
+        while (port.sent_on.size() < before + i + 1) {
+          (void)first.hear();
+          std::this_thread::yield();
+          if (bell::now() >= patience)
+            vtr::panic("the first core did not answer the host for 20 s");
+        }
+      }
+      port.spread.only.reset();
+      over.store(true, std::memory_order_relaxed);
+      first.sleep.ring();
+    });
+    crossings met;
+    // Its work before each sleep: longer after a sleep, shorter after a packet that came before
+    // one, so that it stays near where the two cross.
+    std::uint64_t work = 0;
+    while (!over.load(std::memory_order_relaxed)) {
+      bool any = interrupts.poll();
+      any |= nic->poll();
+      any |= app.serve(*nic);
+      if (any)
+        continue;
+      for (std::uint64_t left = work; left != 0; --left)
+        __asm__ volatile("" ::: "memory");
+      if (!interrupts.before_sleep()) {
+        ++met.turned_back;
+        work -= work / 8;
+        continue;
+      }
+      ++met.asleep;
+      work = std::min<std::uint64_t>(work + work / 8 + 1, 1 << 20);
+      first.sleep.wait(vtr::time::instant::max());
+    }
+    outside.join();
+    first.host_apart = false;
+    return met;
   }
   [[nodiscard]] bool no_core_has_one() const noexcept {
     return std::ranges::all_of(further, [](const hv::netvsc_further& lane) {

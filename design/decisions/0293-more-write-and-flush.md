@@ -330,7 +330,7 @@ writer, and both are on one core. What it lacks is a turn that takes them all.
 
 | Question | Measurement |
 |---|---|
-| Do fewer signals raise Hyper-V's packets a second, or does its switch charge for each packet? | signals and packets a second in batches of 1, 8 and 64, before step 10 |
+| Do fewer signals raise Hyper-V's packets a second, or does its switch charge for each packet? | not to be measured: a frame takes 0.2 to 0.8 signals already, and few can be joined (0292, "What stops the machine"), so step 10 has no signal of its own on Hyper-V |
 | N of item 15 | rate and P50 at 8, 32 and 64 frames, 1 and 128 connections |
 | What does a lone answer pay for leaving at the end of `poll()`, tail and telling? | The tail, step 3: nothing that showed on KVM and Hyper-V; not measured on Linux. The telling: the same measurement at step 6 |
 | Does Windows join RIO's deferred sends into full segments? | a capture of three small ones in one commit |

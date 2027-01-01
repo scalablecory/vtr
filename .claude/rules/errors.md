@@ -14,7 +14,8 @@ check.
 ## Classify first
 
 Every failure and outcome is classified by item 4's ordered test, the first that holds:
-a broken invariant panics (`VTR_ASSERT`); an outcome the caller's control flow handles,
+a broken invariant panics (`VTR_ASSERT`, but once behind a loop over a fixed array and not
+in it: Clang unrolls the loop, with a panic for each turn); an outcome the caller's control flow handles,
 input a peer can send at line rate, exhaustion (out of memory or a configured limit,
 answered at once: a refusal, a 503, `no_buffer_space`; never waited out, decision 0124)
 and cancellation are values; everything else throws one of the eight kinds. Where the choice is not

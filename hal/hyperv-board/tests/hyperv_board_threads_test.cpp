@@ -59,6 +59,7 @@ class threads_board : public hv::testing::lanes_board {
     seat(threads_board& on, std::size_t core) : of(&on), number(core) {
       processor.on_interrupt = [this] { ring(); };
       interrupts.enable_source(hv::vmbus_source, 0x40);
+      channels.asks_before_sleep();
     }
     void ring() noexcept { rung.store(true, std::memory_order_relaxed); }
     // Whether it has nothing to do before `time`.
@@ -105,6 +106,8 @@ public:
       return lane().poll() || any;
     }
     void wait(time::instant deadline) noexcept {
+      if (!seat_->channels.before_sleep())
+        return;
       const auto patience = std::chrono::steady_clock::now() + std::chrono::seconds(40);
       seat_->until.store(deadline.ns, std::memory_order_relaxed);
       seat_->asleep.store(true, std::memory_order_relaxed);
@@ -157,6 +160,8 @@ public:
     return any;
   }
   void wait(time::instant deadline) noexcept {
+    if (!vm().interrupts().before_sleep())
+      return;
     std::int64_t until = deadline.ns;
     bool quiet = true;
     for (std::size_t core = 1; core < ::cores; ++core) {

@@ -40,6 +40,7 @@ app_host::app_host(network& n, std::uint64_t seed)
               twin_pages{&pages}) {
   serial.clear();
   synic.enable_source(hv::vmbus_source, 0x40);
+  interrupts.asks_before_sleep();
   // Content the digest can tell apart from zeros or a shift.
   for (std::size_t i = 0; i < medium.stable.size(); ++i)
     medium.stable[i] = static_cast<std::byte>((i / 512 * 131) ^ (i * 7) ^ (i >> 8));
@@ -69,7 +70,8 @@ bool app_host::step() {
   progress |= st && net_adapter.poll(); // the image's loop at boot has the device alone
   progress |= watch.poll();
   progress |= pump_frames(port_model.sent, bridge_pool, port, port_failed);
-  return progress;
+  // The world may sleep after a pass that did nothing: asked here, as the image asks (hyperv.cpp).
+  return progress || !interrupts.before_sleep();
 }
 
 buffer_pool* app_host::pool(resource r) noexcept {

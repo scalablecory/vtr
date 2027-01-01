@@ -114,7 +114,9 @@ the lead's messages are lost with it. This file stays.
   at its first build, not at the closing gate: they print sizes. A changed CMake default
   is also checked by one configure without a preset, beside the plan's sentence for which
   builds get it. A hot-path cost is measured after the first item that adds to it, before
-  the design is fixed.
+  the design is fixed. A new member of a stream (`tcp`, `tls-stream`, `async-io`) runs
+  `check.py gate NAME --only sizes` at its first build: it finds the programs of other
+  components that print a connection's size.
 - **The component's whole set on linux-gcc** (`check.py test --component-set NAME`, a
   minute or two) runs after the first commit that changes what a library does, and after
   the last: it has the benchmarks and examples that no chosen test names.
@@ -213,7 +215,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   `~/.local/opt/qemu-11.1.4/bin`.
 - Nothing may show a window on the desktop. A browser runs through
   `tools/browser/browser.py` alone: Edge, headless, with a profile of its own.
-- Hyper-V: only when the brief allows it, and only through `tools/hyperv/hv_run.py`.
+- Hyper-V: only when the brief allows it, and only through `tools/hyperv/hv_run.py`. A
+  command that you hand to the lead to run is started once up to the point that only the
+  lead may pass, or your report names what it needs that you did not look at.
 - Skips expected here are in `tools/known_skips.json`; the gate's last line tells them
   from failures.
 

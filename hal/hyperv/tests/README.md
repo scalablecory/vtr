@@ -43,10 +43,16 @@ VMBus:
 - `hyperv_vmbus_growth_test`: offers and shared memory beyond the caller's slots, over three
   pages of the bus's own; no slots of the caller's at all; and no memory for more.
 - `hyperv_vmbus_channel_test`: 5000 packets there and back; signals, and those that are
-  refused, for a packet and for space; several waits for
-  space at once; completions that answer nothing; ids checked by an `io::op_table`; the
-  end of a channel seen from its own core and another; corrupt rings; the Dynamic Memory
-  handshake with the answers of QEMU and of Hyper-V.
+  refused, for a packet and for space; a host that waits for room while the guest waits to
+  read; several waits for space at once; completions that answer nothing; ids checked by
+  an `io::op_table`; the end of a channel seen from its own core and another; corrupt
+  rings; the Dynamic Memory handshake with the answers of QEMU and of Hyper-V.
+- `hyperv_vmbus_sleep_test`: when the host interrupts a core that polls its channels:
+  awake, asleep, and falling asleep, with each half of the host's write at every place
+  between the last look and the sleep; packets that nobody reads; two channels, and one
+  that goes; an idle source that asks; a promise that comes too late. And 40,000 packets
+  with a thread for the host, near the moment at which the core falls asleep: without the
+  fence between the unmasking and the look it loses one.
 
 NetVSC, on a virtual switch port (`netvsp_model.hpp`) of that host, which checks every
 message of the driver's and can behave as Hyper-V does by the guests' accounts, or as
@@ -61,7 +67,8 @@ OpenVMM:
   while it runs.
 - `hyperv_netvsc_data_test`: frames wherever they lie in memory and however they are
   packed; tags; a link that loses, repeats, reorders and damages; every slot, ring and
-  lease run out; keepalives, link changes and HALT; and a host that lies about each
+  lease run out; a core that sleeps with frames in the ring, until there is room for their
+  answers; keepalives, link changes and HALT; and a host that lies about each
   offset, length, count, id and channel, or changes a message after sending it.
 - `hyperv_netvsc_keepalive_test`: the driver's own keepalives: what puts one off and what
   does not; the answer in time, late, to another question, a failure or missing; no room
@@ -114,10 +121,11 @@ core:
   of fault, cores that stand still and ends at any moment, through four lives each.
 - `hyperv_netvsc_lanes_threads_test` (`threads_fixture.hpp`): a real thread for each of
   four cores, on real time, with rings that order nothing and a panic for a core that
-  nobody rings: frames both ways; a join beside a start; a stop beside cores that take
-  their lanes; a lane that breaks beside the first core's look or its stop; a channel
-  withdrawn while its core lets go of it; frames released beside the next start. On
-  `linux-tsan` a race fails it, a planted one too (`lanes_mutations.json`).
+  nobody rings: frames both ways; a host on a thread of its own that sends as the first
+  core falls asleep; a join beside a start; a stop beside cores that take their lanes; a
+  lane that breaks beside the first core's look or its stop; a channel withdrawn while its
+  core lets go of it; frames released beside the next start. On `linux-tsan` a race fails
+  it, a planted one too (`lanes_mutations.json`).
 
 StorVSC, on a SCSI controller with disks (`storvsp_model.hpp`) of that host, which checks
 every packet, reads and writes the guest's memory when it carries a command out, and
