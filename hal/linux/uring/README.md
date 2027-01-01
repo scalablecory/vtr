@@ -139,16 +139,26 @@ on its slot and sent by the next `poll()` or `wait()`.
 
 ### System calls
 
-`flush()` enters to submit. `poll()` enters to run deferred completions only when the
-kernel says some wait (`IORING_SETUP_TASKRUN_FLAG`: it sets `IORING_SQ_TASKRUN`, or
-`IORING_SQ_CQ_OVERFLOW`; `uring_test` "poll enters the kernel only when completions wait
-for it"). `wait()` enters to block. `ring::stats()` counts the entries, SQEs and CQEs; why
-each entry was made, a program built with `ring_counts.hpp` can say.
+`flush()` enters to submit. `wait()` enters to block, and the same entry submits what is
+queued. So the first `poll()` after a `wait()` that finds something new to submit leaves
+it: a loop with nothing else to do sleeps next, in one entry instead of two. When the loop
+goes round instead, the next `poll()` submits it; nothing waits longer than that one pass,
+in which the loop runs 64 tasks at most unless told otherwise. A ring that is only ever
+polled, because the loop sleeps in another source, submits in each `poll()`. `poll()` also
+enters to run deferred completions, only when the kernel says some wait
+(`IORING_SETUP_TASKRUN_FLAG`: it sets `IORING_SQ_TASKRUN`, or `IORING_SQ_CQ_OVERFLOW`;
+`uring_test` "poll enters the kernel only when completions wait for it"), and takes along
+what is new. `ring::stats()` counts the entries, SQEs and CQEs; why each entry was made, a
+program built with `ring_counts.hpp` can say.
 
-A stream's write with `io::more` or `io::write` waits for the next `poll()`, whose one
-entry takes what all connections wrote in the turn. One with `io::flush` calls `flush()`
-itself: eight connections that flush in one turn are eight entries, and eight that write
-are one (`uring_levels_test`).
+A stream's write with `io::more` or `io::write` goes with the others of the turn, those of
+all connections in one entry. One with `io::flush` calls `flush()` itself: eight
+connections that flush in one turn are eight entries, and eight that write are one
+(`uring_levels_test`).
+
+A loop that ends right after a `poll()` can leave a write on the ring that nobody awaits:
+`exec::drain` runs until the tasks have ended, and `ring::flush()` hands over what is left
+before the thread does something else for long.
 
 ### Failures of the ring
 
@@ -378,9 +388,9 @@ data waits for its reader, and a receive or send uses one ring slot while in fli
   until the notification (`uring_test` "a zero-copy send canceled while the peer does not
   read completes at once": completes within the cancel, lease kept, all back once the
   peer reads).
-- Batching: SQEs prepared during a loop pass go to the kernel in one `io_uring_enter`
-  (the ring flushes in `poll`/`wait`, when the SQ is full, or at a write with
-  `io::flush`); there is no other policy.
+- Batching: SQEs prepared during a loop pass go to the kernel in one `io_uring_enter`, the
+  one the loop sleeps in when it sleeps next ("System calls"), or earlier when the SQ is
+  full or at a write with `io::flush`; there is no other policy.
 - Cross-core wakeups use an eventfd `doorbell`, not `IORING_OP_MSG_RING`: any thread can
   ring an eventfd, while MSG_RING needs a ring of the sender's own. Measured 2026-12-09
   (raw-io_uring probe, two threads ping-ponging, 200,000 round trips, three runs, under
@@ -409,12 +419,13 @@ Every socket, the TAP devices and `block_file` pass `async-io`'s shared contract
 (stream, datagram, clock, socket and stream sources, listener, packet, segmentation,
 block) over loopback, a TAP in a namespace and files: `uring_test`, `uring_ipv6_test`,
 `uring_multishot_test`, `uring_tap_netns`, `uring_block_test`, `uring_exchange_test`.
-`uring_levels_test` counts the system calls of each write level, `uring_counts_test` holds
-the counts by reason against the ring's own, and `uring_descriptor_test` holds the
-descriptor-lifetime cases; the guide's three examples run against their outputs
-(`*_runs`), and `uring_footprint` is the footprint gate. Each test, with its case count,
-is in `tests/README.md`. Mutations: `tests/mutations.json`, each killed but those whose
-`why` says why they survive (`tests/README.md` lists them).
+`uring_levels_test` counts the system calls of each write level, `uring_counts_test` those
+of a loop's passes and sleeps, `uring_kernel_test` asks the kernel what a call returns
+that submits and sleeps, and `uring_descriptor_test` holds the descriptor-lifetime cases;
+the guide's three examples run against their outputs (`*_runs`), and `uring_footprint` is
+the footprint gate. Each test, with its case count, is in `tests/README.md`. Mutations:
+`tests/mutations.json`, each killed but those whose `why` says why they survive
+(`tests/README.md` lists them).
 
 ## Benchmarks
 

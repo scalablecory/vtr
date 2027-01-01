@@ -16,10 +16,20 @@ qemu-user).
   and gathered writes, with `io::end` and without; a flush takes other connections' writes
   along; one that the kernel has no room for goes with the next poll; the same on an
   exchange stream, whose flush of no bytes lets the write before it go.
-- `uring_counts_test` (4 cases), with a `ring.cpp` of its own that counts: a flush, the
-  loop's pass, the submission before a sleep, the sleep, a full queue, a close and a pass
-  for completions alone are told apart, each with the operations it gave the kernel, also
-  where they wrap round the queue's end; the sums are `ring::stats()`'s.
+- `uring_kernel_test` (5 cases), without `ring.cpp`: what `io_uring_enter` returns when it
+  submits and waits in one call, for each way in which `init` may set a ring up. The
+  number of operations that it took, also when the time ran out or a signal came; no wait
+  when it took fewer than it was told of; a wait ended by what completes as it is
+  submitted.
+- `uring_counts_test` (11 cases), with a `ring.cpp` of its own that counts: a flush, the
+  loop's pass, a sleep, a full queue, a close and a pass for completions alone are told
+  apart, each with the operations it gave the kernel, also where they wrap round the
+  queue's end; the sums are `ring::stats()`'s. After a sleep, one pass leaves what is new
+  to the next sleep and the pass after it submits; a ring that is only polled submits in
+  each poll; a `wait` that finds completions or whose time is over leaves nothing for a
+  second pass; a pass that enters for completions takes along what is new; a sleep that
+  the kernel has no room to submit for is short; one whose call took some gives the rest
+  first; a write behind two hundred ready tasks goes after one pass more.
 - `uring_descriptor_test` (8 cases): a stream closed with operations in flight keeps its
   descriptor until their terminal completions, the next socket never shut down by a stale
   linked shutdown; several receives on one socket each ended by close; at once with none;

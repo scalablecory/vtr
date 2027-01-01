@@ -130,10 +130,14 @@ public:
   // NODROP or one of the opcodes the operations use. Call once, before any operation.
   io::result<void> init(unsigned entries = 256, unsigned operations = default_operations) noexcept;
 
-  // blocking_event_source. poll() submits what is queued and reaps completions without
-  // blocking; it returns whether it reaped any CQE. wait() with nothing in flight and
-  // no deadline blocks until a signal: nothing else can end it, and returning would make
-  // the caller's loop spin.
+  // blocking_event_source. poll() reaps completions without blocking and returns whether it
+  // reaped any CQE. It submits what is queued, but for this: the first poll() after a wait()
+  // that finds something new leaves it, so that the next wait() submits it in the system call
+  // that it sleeps in; a poll() in its place submits it. So with a loop that sleeps here,
+  // nothing queued waits for more than one pass, and a ring that is only ever polled (another
+  // source sleeps) submits in each poll(). Who polls once after a wait() and then never comes
+  // back calls flush(). wait() with nothing in flight and no deadline blocks until a signal:
+  // nothing else can end it, and returning would make the caller's loop spin.
   bool poll() noexcept;
   void wait(time::instant deadline) noexcept;
 
@@ -215,6 +219,13 @@ private:
   bool reap() noexcept;
   int enter(unsigned to_submit, unsigned min_complete, unsigned flags, void* arg,
             std::size_t argsz) noexcept;
+  // What a call that submits returned: takes the operations that the kernel has off
+  // unsubmitted_. False when it has no room for the rest now.
+  bool taken(int r) noexcept;
+  // Whether completions wait that the kernel posts only when the thread enters.
+  [[nodiscard]] bool completions_wait() const noexcept;
+  // wait()'s system call, with what is not submitted yet.
+  void sleep(time::instant deadline) noexcept;
   void retry_cancels() noexcept;
   bool submit_cancel(table_type::slot& s) noexcept;
   // At `s`'s terminal completion: takes it off its descriptor's list, and closes the
@@ -248,7 +259,10 @@ private:
   unsigned unsubmitted_ = 0;      // SQEs published but not yet accepted by io_uring_enter
   unsigned pending_internal_ = 0; // in-flight cancel requests
   bool cancels_deferred_ = false; // some slot has cancel_wanted
-  enter_hook hook_ = nullptr;     // the test seam (set_enter_hook)
+  // The next poll() may leave what is not submitted for the sleep after it: set by wait(),
+  // and used up by the poll that does.
+  bool may_leave_ = false;
+  enter_hook hook_ = nullptr; // the test seam (set_enter_hook)
   void* hook_ctx_ = nullptr;
   std::uint32_t setup_flags_ = 0;
   std::uint32_t features_ = 0;
@@ -308,7 +322,8 @@ struct recv_ops : transfer_ops {
   static io::result<bool> submit(ring& r, table_type::slot& s, const int& fd) noexcept;
 };
 // Stream sends with a write mode. io::flush is ring::flush() once the send is queued: what the ring
-// holds is submitted before the call returns. io::more and io::write leave that to the next poll.
+// holds is submitted before the call returns. io::more and io::write leave that to poll()
+// and wait().
 // io::end sends the whole region (MSG_WAITALL) with IORING_OP_SHUTDOWN linked after it
 // (IOSQE_IO_LINK): a send that fails or comes up short cancels the shutdown, and the completion
 // reports the first failure.

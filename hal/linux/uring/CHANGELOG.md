@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: `wait()` submits what is queued in the system call that it sleeps in, and the
+  first `poll()` after a `wait()` leaves new operations for that; the next `poll()`
+  submits them. A program whose loop calls `poll()` and `wait()` changes nothing. One that
+  polls a ring by hand, once after a `wait()`, and then does something else for long calls
+  `flush()`. `ring_counts` has one reason fewer (`before`).
 - New: `vtr/uring/ring_counts.hpp`. A program that compiles `src/ring.cpp` itself with
   `VTR_URING_COUNTS` counts each `io_uring_enter` by its reason and the operations by
   kind. The library is built without it and has the same code as before.
