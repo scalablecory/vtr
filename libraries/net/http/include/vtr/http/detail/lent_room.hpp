@@ -69,7 +69,10 @@ public:
       vtr::raise<vtr::out_of_space>(vtr::errc::no_space);
     owner_ = ::new (block) owner{from_};
   }
-  // The room, which isn't empty, for one read; after reserve().
+  // Whether a read has the room. One whose task is gone may have it for good: there is no reading
+  // any more then.
+  [[nodiscard]] bool lent() const noexcept { return owner_ != nullptr && owner_->lent; }
+  // The room, which isn't empty, for one read; after reserve(), and not while it is lent().
   [[nodiscard]] vtr::lease lend() noexcept {
     VTR_ASSERT(owner_ != nullptr && !owner_->lent);
     owner_->lent = true;

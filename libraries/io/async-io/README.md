@@ -127,6 +127,8 @@ Every header is in `include/vtr/io/`; the library is header-only.
 - `testing/send_ring.hpp`: `io::send_ring`, one lease used as a ring of slices lent to
   outstanding writes, for that suite.
 - `testing/scripted_stream.hpp`: a byte-stream test double driven one operation at a time.
+- `testing/keeping_stream.hpp`: a stream that keeps the lease of an operation whose task
+  was destroyed, as io_uring does, until the test gives it back.
 - `testing/failing.hpp`: I/O objects whose every operation fails at once, to test that a
   retry loop suspends on failure (`failing_block_device` and `failing_packet_device`
   among them).

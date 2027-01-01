@@ -307,7 +307,7 @@ private:
   enum class body_buffered : std::uint8_t { incomplete, complete, more };
   // How a peer watch ended: still watching, the peer ended its stream, or a read failed.
   enum class peer_loss : std::uint8_t { none, eof, failed };
-  // The peer watch of one request (detail/server_head.hpp's watch_peer): one read of `in`'s
+  // The peer watch of one request (detail/server_watch.hpp's watch_peer): one read of `in`'s
   // spare room at a time, by either the watch or the request's body reader, never both.
   // `reader` is the request's body reader when it has one (a mixed request, or a pulling
   // request); the watch reads body bytes into `in` for it (not steals them), keeps
@@ -628,6 +628,7 @@ private:
 #include <vtr/http/detail/server_response.hpp>   // IWYU pragma: export
 #include <vtr/http/detail/server_rooms.hpp>      // IWYU pragma: export
 #include <vtr/http/detail/server_rooms_send.hpp> // IWYU pragma: export
+#include <vtr/http/detail/server_watch.hpp>      // IWYU pragma: export
 
 namespace vtr::http {
 

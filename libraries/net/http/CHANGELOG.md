@@ -10,6 +10,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   connection had it. The buffer goes back when the read has ended. The pools and the
   allocator of the frames have to outlive such reads, not only the connections.
   Usage guide unchanged: its programs let their servers end.
+- Fixed: a handler that destroyed a `body.read()` while it waited, and then read again or
+  returned, could have two reads write into one place, or the connection's watch resume
+  the read that was gone. The next read fails now, and that one connection ends.
+  Usage guide unchanged: none of its handlers gives up a read.
 
 - Changed behaviour: a text handler that throws after its head went out no longer resets
   the connection when the answer's framing shows the cut (chunks without a last one, fewer

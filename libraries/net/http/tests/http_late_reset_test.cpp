@@ -134,13 +134,14 @@ TEST_CASE("http late reset: a client that goes on sending, or takes nothing more
     wire_answer& s = f.send(both);
     REQUIRE(f.until([&] { return f.h.threw != instant{}; }));
     f.stops_reading();
-    for (int i = 0; sends && i < 30; ++i) {
-      f.also(s, std::string(500, '#'));
-      f.pass(milliseconds(50));
+    for (int ms = 0; f.connections() != 0 && ms < 3000; ++ms) {
+      if (sends && ms % 50 == 0)
+        f.also(s, std::string(500, '#'));
+      f.pass(milliseconds(1));
     }
-    REQUIRE(f.until([&] { return f.connections() == 0; }));
-    CHECK(f.now() - f.h.threw <= (sends ? milliseconds(1501) : f.cfg.linger));
-    CHECK(sends || f.now() - f.h.threw == f.cfg.linger);
+    REQUIRE(f.connections() == 0);
+    CHECK(f.now() - f.h.threw >= f.cfg.linger);
+    CHECK(f.now() - f.h.threw <= f.cfg.linger + milliseconds(1));
     CHECK_EQ(f.held(), 0u);
   }
 }
