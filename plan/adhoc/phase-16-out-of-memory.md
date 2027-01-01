@@ -10,11 +10,13 @@ goal."
 for that case, and a search for the old ways finds only what item 4 of the record keeps,
 each with its reason in a list here.
 
-- [ ] 1. **Sort.** Each place that names `no_buffer_space`, `bad_alloc`, `out_of_space`,
-      `try_acquire`, `frame_try_allocate`, `get_return_object_on_allocation_failure`, an
-      empty lease or a null block: memory, or something else (a full ring or card, a
-      configured limit, a full volume)? One table by component. A code that means both
-      today gets a second name for the other meaning.
+- [x] 1. **Sort.** [The table](phase-16-out-of-memory-table.md) says for each component
+      what means memory and goes, and what means something else (a full ring or card, a
+      configured limit, a full volume) and stays. `no_buffer_space` keeps the one meaning
+      "full"; memory has no code.
+  - [ ] The kernel's `ENOMEM` and Windows' `ERROR_COMMITMENT_LIMIT` become the same code as
+        a full queue (`ring.cpp`, `port.cpp`): to be told apart with step 3's row for the
+        systems below.
 - [ ] 2. **The bottom crashes.** Page source, page heap, pools, arena, general heap, frame
       allocation, and `operator new` in an image and in a hosted program. One message: what
       was asked for, how many bytes. A test for each source, in a program of its own that
