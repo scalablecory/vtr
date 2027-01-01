@@ -426,6 +426,7 @@ its `method` says otherwise. The whole test:
 #include <string_view>
 #include <vector>
 #include <vtr/arena/arena.hpp>
+#include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/http2/client.hpp>
 #include <vtr/http2/server.hpp>
@@ -457,10 +458,7 @@ struct bench {
   template <class Done>
   bool run_until(Done done) {
     while (!done()) {
-      bool moved = executor.fire_timers() > 0;
-      moved |= executor.run_ready(64) > 0;
-      moved |= world.poll();
-      if (moved)
+      if (vtr::exec::turn(executor, world) || done())
         continue;
       const vtr::time::instant next = std::min(executor.next_timer(), world.next_event());
       if (next == vtr::time::instant::max())

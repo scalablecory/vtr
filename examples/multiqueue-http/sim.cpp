@@ -17,6 +17,7 @@
 #include <optional>
 #include <string>
 #include <vector>
+#include <vtr/exec/event_loop.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
@@ -251,13 +252,13 @@ outcome run(std::uint64_t seed, int connections, sim::link_config link = {},
   auto run_until = [&](auto done, time::duration limit) {
     const time::instant end = n.w.now() + limit;
     while (!done()) {
-      bool progress = n.pass();
-      for (auto& c : g) {
-        progress |= c->ex->fire_timers() > 0;
-        progress |= c->ex->run_ready(64) > 0;
-        progress |= c->st->poll();
-      }
-      if (progress)
+      bool again = n.pass();
+      for (auto& c : g)
+        again |= exec::turn(*c->ex, *c->st);
+      again |= n.ex.has_ready();
+      for (auto& c : g)
+        again |= c->ex->has_ready(); // a core may have rung one that had its turn
+      if (again || done())
         continue;
       time::instant d = n.deadline();
       for (auto& c : g)

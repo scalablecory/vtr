@@ -6,6 +6,7 @@
 #include <utility>
 #include <vtr/core/failure.hpp>
 #include <vtr/core/panic.hpp>
+#include <vtr/exec/event_loop.hpp>
 #include <vtr/io/error.hpp>
 #include <vtr/net/testing/detail/network_state.hpp>
 #include <vtr/x509/der.hpp>
@@ -89,10 +90,7 @@ bool network_state::poll() noexcept {
   } else if (++turns == most_turns) {
     vtr::panic("made_up_network: the program goes round without waiting, so the time stands still");
   }
-  bool any = world.poll();
-  any |= server_loop.fire_timers() != 0;
-  any |= server_loop.run_ready(64) != 0;
-  return any;
+  return exec::turn(server_loop, world);
 }
 void network_state::wait(time::instant deadline) noexcept {
   if (!server_loop.has_ready())

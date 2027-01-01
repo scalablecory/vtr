@@ -183,6 +183,25 @@ Moved at 13b's close (2026-12-13, Claude under the delegation):
 - [x] `gpio::edge_latch::end(error)` ends a wait with a driver's error, and the pin stays
       armed. `rp1` needs no awaiter of its own any more.
 
+### When a program must look at a driver
+
+Every poll in `hal/` was read for one question (2026-12-31): does it wait for something
+that neither an interrupt nor a deadline tells? SDHCI and the GEM did, and have a
+`next_deadline()` now.
+
+- [ ] `exec::event_loop` and `exec::run` ask a source for `next_deadline()`, and the bus
+      controllers of `bcm2835`, `designware`, `rp1` and `sifive` name theirs `next_due()`,
+      which only simulated sources are asked for. So a time limit of theirs (a target that
+      holds the clock, a transfer that never ends, a poll without interrupts) is not seen
+      by a loop that sleeps, and nothing says so. No program here gives one to such a
+      loop: the demos turn their own, or wait for the interrupt alone. One name for both,
+      or a refusal to compile.
+- [ ] The register models of `dwc2` and `xhci` do everything at once, and their fixtures
+      sleep until the next timer, so a driver that waits for a register which nothing
+      announces is never late there. `sim_sdhci::hold_busy` and `sim_gem::stop_late` show
+      how: a wait that the model ends by the clock, under `exec::event_loop`. First the
+      list of the registers that each driver waits for.
+
 ### Portable buses and protocols
 
 - [ ] Generic PCIe enumeration on `virt` with root ports and bridges (with phase 9's

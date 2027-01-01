@@ -78,25 +78,30 @@ would not be looked at before the sleep. Each source in the tree was read for th
 
 | Sources | What `poll()` says, and what it puts off |
 | --- | --- |
-| `uring` | completions; new operations stay for `wait()`, which submits them, or for the next `poll()` |
+| `uring` | completions; new operations stay for `wait()`, which submits them, or for the next `poll()`; a descriptor that is closed submits them first (repaired) |
 | IOCP, RIO, I/O rings | completions; `wait()` passes its sources once more itself |
 | `netstack` | packets, timers, tasks resumed; what is left of a turn makes `next_deadline()` due at once |
 | `net-config`, `on_core`, `exec::program` | messages and doorbells; `wait()` asks each card and seat itself |
 | virtio (network, disk, card) | used buffers; asks for the interrupt, then looks at the ring again |
-| NVMe, e1000, GEM, the SD hosts | completions, and buffers written back; time-outs in `next_deadline()` |
+| NVMe, e1000, the BCM2835's SD host | completions, and buffers written back; time-outs in `next_deadline()` |
+| SDHCI, GEM | the same; they also wait for a busy card, and for a transmitter that stops, which no interrupt tells: now in `next_deadline()` (repaired) |
 | xHCI, DWC2 and what is on USB | events, transfers begun and ended |
 | Hyper-V: VMBus, NetVSC and its lanes, StorVSC, the clock | packets and messages; `before_sleep()` opens the channels and looks again |
-| bus and sound controllers (SPI, I2C, I2S, DMA) | what ended; time in `next_deadline()` |
+| bus and sound controllers (SPI, I2C, I2S, DMA, PWM, ADC) | what ended, each by an interrupt. Most name their time limits `next_due()`, which the loop does not ask for (`plan/phase-13f-peripheral-drivers.md`) |
 | `interrupt_source` | lines raised; the platform checks `pending()` with interrupts off |
 | `sim::world` | events that were due; `wait()` runs the next |
 
-None relied on the second pass. TLS, HTTP and the file systems are no sources: they run in
-tasks. As a trial, the loops over `sim::world` and the tests' own polled once more before
-every sleep that followed a task and stopped the program if that found anything. What it
-found was in the simulated Hyper-V machines: an interrupt that came between the poll and
-the sleep did not end the sleep, as it does on the real one. They ask the model for it
-now. A second trial, over `uring`, IOCP and RIO, found no sleep that lasted although there
-was work (`plan/adhoc/phase-16-enters.md`, "Row 1, built").
+Three had leaned on a pass more than they were promised. A frame for a TAP that was given
+in the last pass before the program closed it was lost. SDHCI and the GEM waited for a
+register, returned false and named no time: the second pass, which came at once, hid that
+for a short wait only. A loop of one's own takes the rule from `exec::turn`. TLS, HTTP and
+the file systems are no sources: they run in tasks. As a trial, the loops over
+`sim::world` and the tests' own polled once more before every sleep that followed a task
+and stopped the program if that found anything. What it found was in the simulated Hyper-V
+machines: an interrupt that came between the poll and the sleep did not end the sleep, as
+it does on the real one. They ask the model for it now. A second trial, over `uring`, IOCP
+and RIO, found no sleep that lasted although there was work
+(`plan/adhoc/phase-16-enters.md`, "Row 1, built").
 
 **Alternative.** `uring` could have asked to be polled last, or told the loop that it
 holds operations. Either would have been a second thing for a source to say, for one

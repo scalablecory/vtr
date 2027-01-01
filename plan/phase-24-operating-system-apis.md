@@ -115,6 +115,15 @@ the reason.
         (`log_linux_logger_test`).
       - [ ] What a line through a pipe costs is not measured: `log_linux_bench` has it,
         and wants a quiet machine.
+      - [ ] A Linux program that panics while its standard error is a full pipe that
+        nobody reads does not end: `vtr::panic` (`vtr/core/panic.hpp`) writes its text
+        with a call that waits for room. The process stands there with its connections
+        open, and whoever would start it again sees one that runs. Seen in
+        `hello_web_linux` (2026-12-31): its test for a stalled reader fills the pipe,
+        and the panic that followed never came out. The case to write: a child whose
+        standard error is such a pipe panics, and has ended within a second. Windows has
+        the same one ([phase 22](phase-22-windows.md), "hangs when it panics on a stuck
+        console").
       - Holds 2: lost lines are counted, and the log says how many.
       - Holds 3: waiting or not is one word, and any descriptor will do.
       - Holds 4: pipes, terminals, sockets and files, with colours where they belong.

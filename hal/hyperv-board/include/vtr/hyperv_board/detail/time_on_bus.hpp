@@ -132,13 +132,8 @@ public:
   [[nodiscard]] exec::executor& program_loop() noexcept { return program_loop_; }
   template <io::blocking_event_source Events>
   bool poll(Events& events) noexcept {
-    exec::executor& loop = vm_->loop();
-    bool any = loop.fire_timers() != 0;
-    any |= loop.run_ready(exec::loop_config{}.ready_budget) != 0;
-    any |= events.poll();
-    // What the adapter's poll has woken is ready by now: a processor that slept without this look
-    // would have its start or its end wait for the next interrupt.
-    return any || loop.has_ready();
+    // True also when the adapter's poll has only woken a task of this loop.
+    return exec::turn(vm_->loop(), events);
   }
   template <io::blocking_event_source Events>
   void wait(Events& events, time::instant deadline) noexcept {

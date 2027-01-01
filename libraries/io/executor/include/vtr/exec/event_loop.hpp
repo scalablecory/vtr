@@ -62,6 +62,23 @@ concept simulated_source = io::event_source<S> && requires(S& s, time::instant a
   { s.advance_to(at) } -> std::same_as<void>;
 };
 
+// One pass of the loop below, for a loop of your own (a test's over simulated time, or the one
+// of a source that holds an executor). True: go round again. False: it may sleep, once it has
+// asked whether it is done and when the next timer is due (see "Race-free idle").
+template <io::event_source... Sources>
+[[gnu::always_inline]] inline bool turn(executor& ex, const loop_config& cfg,
+                                        Sources&... sources) noexcept {
+  ex.fire_timers();
+  ex.run_ready(cfg.ready_budget);
+  bool progress = false; // a source's alone
+  ((progress |= sources.poll()), ...);
+  return progress || ex.has_ready();
+}
+template <io::event_source... Sources>
+bool turn(executor& ex, Sources&... sources) noexcept {
+  return turn(ex, loop_config{}, sources...);
+}
+
 // Runs until `done()` returns true. `Blocking` provides wait(); `Polled` are additional
 // non-blocking sources (protocol stacks, secondary devices).
 //
@@ -82,11 +99,7 @@ void event_loop(executor& ex, const loop_config& cfg, Done&& done, Blocking& blo
     if (done())
       return;
     ++ex.mutable_stats().loop_iterations;
-    ex.fire_timers();
-    ex.run_ready(cfg.ready_budget);
-    bool progress = blocking.poll(); // a source's alone: see "Race-free idle"
-    ((progress |= polled.poll()), ...);
-    if (progress || ex.has_ready())
+    if (turn(ex, cfg, blocking, polled...))
       continue;
     if (done())
       return;

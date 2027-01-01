@@ -390,6 +390,13 @@ Then code changes, two at a time, each with its gates and CHANGELOG:
         and no event, so five components keep their own copy of one subtle thing. A
         correctness item, not a speed one: one event in `sync`, the copies converted, its
         tests in `sync`.
+  - [ ] Test, fuzz and benchmark fixtures still have a loop of their own that takes "a
+        task ran" for progress: `git grep -E 'fire_timers\(\) *(> *0|\+)'` lists them.
+        They go round once more before each sleep, as `exec::event_loop` no longer does
+        (decision 0016, amendment), so a source that says too little passes there and
+        hangs in a program. Each takes `exec::turn`, with its expectations unchanged
+        unless the reason is written. Those of the simulated twins and of the examples are
+        done; of the drivers' that are left, `bcm2835_sdhost_test` first.
   - [ ] http2 and http3 repeat each other (WR-N15, M): the prefix integers, strings and
         Huffman code moved to `field-coding`, but `detail/fields.hpp`,
         `detail/server_impl.hpp` and `detail/server_stream.hpp` exist in both

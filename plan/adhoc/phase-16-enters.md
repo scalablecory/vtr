@@ -129,6 +129,20 @@ On KVM 18 image tests passed with that code, which panics in an image when it fi
 How many sleeps they had was not read, and the fault was not planted there. A cut of 2 ms
 was of no use: on a busy computer a completion is noticed 2 to 12 ms late.
 
+**What this trial can't see** (from a reader of the code, who found two sources and an end
+of the loop that it had passed over):
+
+- A poll that does work and returns false. The look before the sleep did the work, and the
+  count read the answer. SDHCI, which waits for a busy card, and the GEM, whose start is
+  lost while its transmitter stops, were of this kind. Both have a `next_deadline()` now.
+- What is left when the loop ends: no sleep comes after it. A TAP's last frame was lost
+  so; `close_fd` submits what was left.
+- The time between the last look and the sleep, and a fault that heals within 20 ms.
+- Slow registers: QEMU and the models do at once what a chip takes time for. And several
+  cores at once, on real hosts under load.
+- The row of `hello_web` proves little: no sleep there was whole, so none could have been
+  found wrong, and the fault was not planted.
+
 Not counted yet on the loop as it is: the calls for `me` and plaintext, and the passes for
 each sleep of an image.
 

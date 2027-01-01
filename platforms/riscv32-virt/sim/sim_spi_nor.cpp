@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 #include <vtr/coro/detached.hpp>
+#include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/sifive/spi.hpp>
 #include <vtr/sifive/testing/spi_model.hpp>
@@ -78,10 +79,7 @@ struct twin {
     bool ok = false;
     start_detached(flash_demo::run(device, pool, &print, ok), &hook);
     while (!hook.done) {
-      bool progress = ex.fire_timers() > 0;
-      progress |= ex.run_ready(16) > 0;
-      progress |= controller.poll();
-      if (progress)
+      if (exec::turn(ex, controller) || hook.done)
         continue;
       const time::instant next =
           std::min({block.next_due(), controller.next_due(), ex.next_timer()});

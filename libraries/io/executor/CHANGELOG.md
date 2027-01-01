@@ -10,6 +10,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   anything that another source could see, and have a `next_deadline()` for what it puts
   off (decision 0016, amendment).
   Usage guide unchanged: it writes no source of its own.
+- New: `turn`, one pass of `event_loop`, for a loop of your own: it says whether to go
+  round again, by the same rule.
+  Usage guide unchanged: its programs use the library's loops.
 - New: `core_use.hpp`, how long a core without an operating system was busy: `core_watch`
   is kept where the core goes to sleep, and `shared_core_watch` can be asked by the
   others. `net-config`'s `watched_board` keeps one for each core of a board.
