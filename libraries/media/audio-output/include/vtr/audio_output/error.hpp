@@ -49,4 +49,13 @@ constexpr vtr::errc to_errc(error why) noexcept {
   return vtr::errc::io_failure;
 }
 
+constexpr auto errors_of(error) noexcept {
+  return vtr::list_errors<error>("audio-output",
+                                 {{error::invalid_request, "invalid request"},
+                                  {error::invalid_state, "endpoint state conflict"},
+                                  {error::device_open_failed, "device open failed"},
+                                  {error::device_start_failed, "device start failed"},
+                                  {error::device_lost, "device lost"}});
+}
+
 } // namespace vtr::audio_output
