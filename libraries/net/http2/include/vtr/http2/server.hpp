@@ -941,6 +941,7 @@ vtr::task<void> serve(Listener& listener, Timers& timers, Spawner& sp, buffer_po
 #include <vtr/http2/detail/server_answer.hpp>   // IWYU pragma: export
 #include <vtr/http2/detail/server_dispatch.hpp> // IWYU pragma: export
 #include <vtr/http2/detail/server_impl.hpp>     // IWYU pragma: export
+#include <vtr/http2/detail/server_posts.hpp>    // IWYU pragma: export
 #include <vtr/http2/detail/server_rooms.hpp>    // IWYU pragma: export
 #include <vtr/http2/detail/server_serve.hpp>    // IWYU pragma: export
 #include <vtr/http2/detail/server_stream.hpp>   // IWYU pragma: export

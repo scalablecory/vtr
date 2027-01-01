@@ -132,8 +132,9 @@ Footprint gate: `http2_footprint`, `http2_only_footprint`, `http1_only_footprint
 - `include/vtr/http2/detail/server_tasks.hpp`: the handler kinds that run as tasks: their
   end, the loop's wake, and the answer for an ended one.
 - `include/vtr/http2/detail/server_stream.hpp`: pulled bodies: `body_reader`,
-  `response_stream`, and the loop's side (DATA stored for the reader, parked when it does
-  not fit, the writer's pieces taken and sent).
+  `response_stream`, and DATA stored for the reader, parked when it does not fit.
+- `include/vtr/http2/detail/server_posts.hpp`: how the loop takes a streamed response from
+  its writer: the head, the pieces, the end.
 - `include/vtr/http2/detail/server_rooms.hpp`: the rooms of a handler that takes them
   (`vtr/http/room.hpp`): `send_room`, the write of a slice, and the loop's side of both.
 - `include/vtr/http2/detail/fields.hpp`: the field checks applied to field sections
