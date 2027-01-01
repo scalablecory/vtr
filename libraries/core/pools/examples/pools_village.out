@@ -1,6 +1,7 @@
-letter 1: in the mailbox
-letter 2: in the mailbox
-letter 3: in the mailbox
-letter 4: no envelope
-again: in the mailbox
-refused so far: 1
+letter 1 is in the mailbox
+letter 2 is in the mailbox
+letter 3 is in the mailbox
+no envelope left: Anna reads a letter
+letter 4 is in the mailbox
+no envelope left: Anna reads a letter
+letter 5 is in the mailbox

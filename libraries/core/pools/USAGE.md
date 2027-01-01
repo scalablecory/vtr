@@ -2,8 +2,7 @@
 
 A program that sends and receives needs buffers all the time, one for each packet, and all
 of the same size. A pool lends you one, and it comes back by itself when you are done with
-it, wherever your program has carried it in the meantime. The pool knows how many are out,
-and it tells you when there are no more instead of throwing.
+it, wherever your program has carried it in the meantime. The pool knows how many are out.
 
 ## A first program
 
@@ -22,8 +21,6 @@ int main() {
 
   for (const std::string_view text : {"Dear Anna,", "Dear Ben,", "Dear Chris,"}) {
     vtr::lease letter = envelopes.try_acquire();
-    if (!letter)
-      return 1; // the computer has no more memory
     letter.append(text);
     mailbox.push_back(std::move(letter));
   }
@@ -75,24 +72,25 @@ say how many there are. The memory lies in the pool itself, so none is ever take
 static vtr::fixed_buffer_pool<200, 3> envelopes;
 std::deque<vtr::lease> mailbox;
 
-for (int letter = 1; letter <= 4; ++letter)
-  std::printf("letter %d: %s\n", letter,
-              write_letter(envelopes, mailbox, "Dear Anna,") ? "in the mailbox" : "no envelope");
-
-mailbox.pop_front(); // Anna reads one
-std::printf("again: %s\n",
-            write_letter(envelopes, mailbox, "Dear Anna,") ? "in the mailbox" : "no envelope");
-std::printf("refused so far: %d\n", static_cast<int>(envelopes.stats().acquire_failures));
+for (int letter = 1; letter <= 5; ++letter) {
+  if (envelopes.available() == 0) {
+    std::printf("no envelope left: Anna reads a letter\n");
+    mailbox.pop_front();
+  }
+  write_letter(envelopes, mailbox, "Dear Anna,");
+  std::printf("letter %d is in the mailbox\n", letter);
+}
 ```
 
 <!-- output: examples/pools_village.out -->
 ```text
-letter 1: in the mailbox
-letter 2: in the mailbox
-letter 3: in the mailbox
-letter 4: no envelope
-again: in the mailbox
-refused so far: 1
+letter 1 is in the mailbox
+letter 2 is in the mailbox
+letter 3 is in the mailbox
+no envelope left: Anna reads a letter
+letter 4 is in the mailbox
+no envelope left: Anna reads a letter
+letter 5 is in the mailbox
 ```
 
 It is `static` so that a large one does not lie on the stack. `write_letter` takes either
@@ -100,27 +98,25 @@ kind of pool, because each is a `vtr::buffer_pool`:
 
 <!-- example: examples/post.hpp#write -->
 ```cpp
-// Puts a letter into the mailbox. false: there is no envelope, or the text is too long.
+// Puts a letter into the mailbox. false: the text is too long for an envelope.
 inline bool write_letter(vtr::buffer_pool& envelopes, std::deque<vtr::lease>& mailbox,
                          std::string_view text) {
   if (text.size() > envelopes.buffer_size())
     return false;
   vtr::lease letter = envelopes.try_acquire();
-  if (!letter)
-    return false;
   letter.append(text);
   mailbox.push_back(std::move(letter));
   return true;
 }
 ```
 
-An empty pool is an answer and not an error, so nothing waits. Do not ask again in a loop:
-try when a buffer may have come back.
+A fourth envelope does not exist, and asking for it ends the program:
+`vtr panic: out of memory: buffer pool, 200 bytes`. So look at `available()` first
+wherever somebody else decides how many are out at once.
 
-An [arena](../arena/USAGE.md) can take its memory from the same pool, for many small things
-of all sizes. When you make one you say what happens once the pool is empty:
-`alloc::then_heap` goes on to the heap, and with `alloc::only` the limit holds for the arena
-too.
+An [arena](../arena/USAGE.md) can take its memory from the same pool, for many small
+things of all sizes. When you make one you say what happens once the pool is empty:
+`alloc::then_heap` goes on to the heap, and with `alloc::only` the program ends there too.
 
 ## Lend out objects
 
@@ -128,7 +124,7 @@ Is a pool the right place for your objects? The numbers are further down.
 
 - **Take an `object_pool`** when what comes back is lent again at once, where it is one
   and a half to five times as quick as `new`; when you want to know how many are alive; or
-  when there is no standard heap, or no exception wanted when memory runs out.
+  when there is no standard heap.
 - **Take [`vtr::gheap`](../gheap/USAGE.md)** when very many are alive and any of them may
   go next. With 100,000 alive it took 19 to 36 ns for objects of up to 200 bytes, where
   `new` took 19 to 55 and the pool 45 to 74. With 1000 alive the three are close for small
@@ -161,8 +157,7 @@ int main() {
 
   for (int second = 1; second <= 4; ++second) {
     if (second <= 2)
-      if (auto lit = rockets.acquire(second)) // an empty one: no more memory
-        sky.push_back(std::move(lit));
+      sky.push_back(rockets.acquire(second));
     for (auto& r : sky)
       r->height += 50 * r->number;
     std::erase_if(sky, [](const auto& r) { return r->height >= 150; });
@@ -227,8 +222,11 @@ buffer that comes back with `0xdd`, and the address too, so what you forgot to w
 garbage at once and not somebody's letter. The place of an object that is gone is
 overwritten in the same way.
 
-- **The pool is empty.** The lease is empty and `if (letter)` is false. If you do not
-  look, `append` ends the program: `vtr panic: assertion failed: n <= tailroom()`.
+- **The pool is empty, or the computer has no more memory.** The program ends, and its
+  last line names the pool and the bytes. You have nothing to check, and no letter is lost
+  in silence.
+- **The text is longer than the buffer.** `append` ends the program:
+  `vtr panic: assertion failed: n <= tailroom()`.
 - **The pool is gone before its buffers or objects.** The program ends with
   `vtr panic: assertion failed: stats_.live_bytes == 0`. C++ destroys what was made last
   first, so make the pool before all that borrows from it, as in each program here.
@@ -244,7 +242,8 @@ overwritten in the same way.
 
 ## Testing your program
 
-Give your code a very small pool, and it meets the empty one at once:
+Give your code a pool of one buffer. When your code keeps it by mistake, the next letter
+ends the test:
 
 <!-- example: examples/pools_post_test.cpp#test -->
 ```cpp
@@ -254,12 +253,13 @@ int main() {
 
   const bool too_long = write_letter(envelopes, mailbox, "Dear Anna, "); // 11 bytes
   const bool first = write_letter(envelopes, mailbox, "Dear Anna,");
-  const bool second = write_letter(envelopes, mailbox, "Dear Ben,");
   const auto bytes = mailbox.front().bytes();
   const std::string text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
 
-  std::printf("too long: %s, first: %s, second: %s\n", too_long ? "taken" : "refused",
-              first ? "taken" : "refused", second ? "taken" : "refused");
+  std::printf("too long: %s, as long as an envelope: %s\n", too_long ? "taken" : "refused",
+              first ? "taken" : "refused");
+  mailbox.clear();
+  write_letter(envelopes, mailbox, "Dear Ben,"); // in the one envelope, which is back
   mailbox.clear();
   std::printf("the text is right: %s, envelopes not back: %d\n",
               text == "Dear Anna," ? "yes" : "no", static_cast<int>(envelopes.in_use()));
@@ -268,7 +268,7 @@ int main() {
 
 <!-- output: examples/pools_post_test.out -->
 ```text
-too long: refused, first: taken, second: refused
+too long: refused, as long as an envelope: taken
 the text is right: yes, envelopes not back: 0
 ```
 

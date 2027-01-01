@@ -19,8 +19,7 @@ int main() {
 
   for (int second = 1; second <= 4; ++second) {
     if (second <= 2)
-      if (auto lit = rockets.acquire(second)) // an empty one: no more memory
-        sky.push_back(std::move(lit));
+      sky.push_back(rockets.acquire(second));
     for (auto& r : sky)
       r->height += 50 * r->number;
     std::erase_if(sky, [](const auto& r) { return r->height >= 150; });

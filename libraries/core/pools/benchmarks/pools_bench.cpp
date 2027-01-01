@@ -1,8 +1,8 @@
-// What callers pay for in pools: a transmit frame's life (acquire with headroom, fill the
-// payload, prepend the headers, hand the lease on, release), a lease moved through the
-// layers that pass it along, and asking an exhausted pool; a bare acquire and release on a
-// fixed and on a paged pool, a paged pool's growth and give-back, and an object pool's
-// acquire and release, also with many objects alive that go back in any order, beside `new`.
+// What callers pay for in pools: a transmit frame's life (acquire with headroom, fill the payload,
+// prepend the headers, hand the lease on, release), a lease moved through the layers that pass it
+// along; a bare acquire and release on a fixed and on a paged pool, a paged pool's growth and
+// give-back, and an object pool's acquire and release, also with many objects alive that go back in
+// any order, beside `new`.
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -120,17 +120,6 @@ BENCHMARK("pools: object_pool, any of 100,000 goes back", n) {
 }
 BENCHMARK("pools: new, any of 100,000 goes back", n) {
   churn<100'000>(n, [] { return std::make_unique<particle>(); });
-}
-
-BENCHMARK("pools: try_acquire on an exhausted pool", n) {
-  static vtr::fixed_buffer_pool<2048, 4> pool;
-  static vtr::lease held[4] = {pool.try_acquire(), pool.try_acquire(), pool.try_acquire(),
-                               pool.try_acquire()};
-  for (std::uint64_t i = 0; i < n; ++i) {
-    vtr::lease lent = pool.try_acquire();
-    vtr::bench::do_not_optimize(lent.empty());
-  }
-  vtr::bench::do_not_optimize(held);
 }
 
 VTR_BENCH_MAIN

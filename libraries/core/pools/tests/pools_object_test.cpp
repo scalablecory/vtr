@@ -1,5 +1,5 @@
 // object_pool: objects built in place in slots of a growing pool, owned by pool_ptr handles;
-// growth past a slab and give-back with one spare, a refusing allocator, a throwing
+// growth past a slab and give-back with one spare, an allocator with a limit, a throwing
 // constructor, and the panic of a pool destroyed with objects live.
 #include <cstddef>
 #include <cstdint>
@@ -7,6 +7,7 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
+#include <vtr/allocators/limited.hpp>
 #include <vtr/allocators/pages.hpp>
 #include <vtr/pools/object_pool.hpp>
 #include <vtr/testing/panics.hpp>
@@ -31,25 +32,7 @@ struct fragile {
   }
 };
 
-// An allocator over the hosted pages that refuses every run while `refuse` is set, and
-// counts the runs it holds.
-struct refusing {
-  bool* refuse;
-  std::size_t* held;
-  void* allocate(std::size_t bytes, std::size_t align) noexcept {
-    if (*refuse)
-      return nullptr;
-    void* p = vtr::alloc::pages::allocate(bytes, align);
-    if (p != nullptr)
-      ++*held;
-    return p;
-  }
-  void deallocate(void* p, std::size_t bytes, std::size_t align) noexcept {
-    --*held;
-    vtr::alloc::pages::deallocate(p, bytes, align);
-  }
-};
-static_assert(vtr::alloc::allocator<refusing>);
+using limit = vtr::alloc::limited<vtr::alloc::pages>;
 
 // A pool with static storage is constant-initialized: no initializer code.
 constinit vtr::object_pool<widget> static_objects;
@@ -113,26 +96,28 @@ TEST_CASE("pools: object slots are aligned for the type") {
     CHECK_EQ(reinterpret_cast<std::uintptr_t>(p) % 64, 0u);
 }
 
-TEST_CASE("pools: an object pool whose allocator refuses gives an empty handle") {
+TEST_CASE("pools: an object pool at its allocator's limit gives an empty handle") {
   int alive = 0;
-  bool refuse = true;
-  std::size_t held = 0;
+  limit memory(vtr::alloc::page_bytes);
   {
-    vtr::object_pool<widget, refusing> pool(refusing{&refuse, &held});
+    vtr::object_pool<widget, vtr::alloc::allocator_ref<limit>> pool{memory};
+    std::vector<vtr::pool_ptr<widget>> held;
+    for (std::uint32_t i = 0; i < pool.slots_per_slab(); ++i)
+      held.push_back(pool.acquire(&alive, 1));
+    const int before = alive;
     auto a = pool.acquire(&alive, 1);
     CHECK(!a);
     CHECK(a.get() == nullptr);
-    CHECK_EQ(alive, 0); // nothing constructed
+    CHECK_EQ(alive, before); // nothing constructed
     CHECK_EQ(pool.stats().acquire_failures, 1u);
     CHECK_EQ(pool.slabs().refusals, 1u);
-    refuse = false; // pages return: served again
-    auto b = pool.acquire(&alive, 2);
+    held.pop_back();
+    auto b = pool.acquire(&alive, 2); // in the place that is free again
     REQUIRE(b);
     CHECK_EQ(b->value, 2);
-    CHECK_EQ(held, 1u);
   }
   CHECK_EQ(alive, 0);
-  CHECK_EQ(held, 0u); // the destructor gave the slab back
+  CHECK_EQ(memory.left(), vtr::alloc::page_bytes); // the destructor gave the slab back
 }
 
 TEST_CASE("pools: a handle destroys its object and frees the slot") {

@@ -20,9 +20,9 @@
 //     one of the slab's buffers, and a release of a buffer not leased, panic.
 //   - Growth: the base pool's free list is the current slab's. When it is empty, the
 //     current slab (all leased) goes to the full list and a slab with free buffers becomes
-//     current, else a new one is taken from A. A refusal is an empty lease, counted in
-//     pool_stats::acquire_failures and slab_stats::refusals (decision 0113 item 1: running
-//     out is a value).
+//     current, else a new one is taken from A, which ends the program when it has no memory
+//     (decision 0295). An A with a limit (alloc::can_refuse) says no when that is reached: an
+//     empty lease, counted in pool_stats::acquire_failures and slab_stats::refusals.
 //   - The guest: a buffer of another slab that comes back while the current slab has none free
 //     goes on the base list, alone, and the next acquire takes it. So a pool that is in use
 //     in any order moves no slab from list to list for each buffer. Its slab counts it as
@@ -54,7 +54,7 @@ struct slab_stats {
   std::size_t slabs = 0;      // slabs held now
   std::size_t taken = 0;      // slabs taken from the allocator since construction
   std::size_t given_back = 0; // slabs given back to it
-  std::size_t refusals = 0;   // slab runs A refused, and records default_pool refused
+  std::size_t refusals = 0;   // slab runs that A's limit refused
 };
 
 namespace detail {
@@ -62,8 +62,8 @@ namespace detail {
 // the smallest buffers (paged_buffer_pool::slab_count), whatever the pool's stride: one size,
 // so default_pool's bucket is chosen at compile time.
 inline constexpr std::size_t slab_record_bytes = 48 + alloc::page_bytes / buffer_pool::alignment;
-// A slab's record from alloc::default_pool, or null; and its return (null: nothing). Out of
-// line: one copy for every paged pool in a program.
+// A slab's record from alloc::default_pool, and its return. Out of line: one copy for every
+// paged pool in a program.
 [[gnu::noinline]] inline void* take_slab_record() noexcept {
   return alloc::default_pool::allocate<slab_record_bytes, alloc::alignment>();
 }
@@ -100,7 +100,7 @@ public:
   // Buffers in one slab (1 for a buffer above large_stride).
   [[nodiscard]] std::uint32_t buffers_per_slab() const noexcept { return per_slab_; }
   [[nodiscard]] const slab_stats& slabs() const noexcept { return slabs_; }
-  // The allocator the pool takes from, for a test that switches a stateful one (to refuse).
+  // The allocator the pool takes from.
   [[nodiscard]] A& source() noexcept { return source_; }
   // Whether `address` is in one of the pool's buffers, leased or free: a walk of every
   // slab, for tests and assertions.
