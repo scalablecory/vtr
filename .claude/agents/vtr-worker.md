@@ -331,7 +331,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   end while they wait, and an answer that comes too late. So has a new call that waits for
   room or an acknowledgment, also in a proposal: which event wakes it, and can that event always still come? Where one of many
   waits in a shared loop, the table has a row for each state of the *others* (ready, with
-  input at the socket, with output on its way), and the first test has one of each.
+  input at the socket, with output on its way), and the first test has one of each. So has a
+  send that may be refused (who waits behind it?), and a mark on a shared object is tried
+  against each later event on it (a second flush, a cut write, a reset).
 - A proposal that is shortened keeps each open question, as a row under "What is not known".
   One that sets a limit works it out with the smallest thing that a program can ask for too
   (12 bytes from a buffer of 4 KiB); one that adds a writer to a stream lists all who write
