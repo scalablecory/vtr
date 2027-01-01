@@ -674,6 +674,10 @@ bool connection<Stream, Timers, Handler, Frames>::next_request_complete(
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 bool connection<Stream, Timers, Handler, Frames>::try_hold(vtr::lease& out) noexcept {
   if (held_.empty()) {
+    // The last buffer is the next answer's: held, it would cost that request a 503. (A
+    // growing pool with none at hand is asked for one, which then lies ready.)
+    if (resp_pool_->stats().cached_bytes == 0 && resp_pool_->try_acquire().empty()) [[unlikely]]
+      return false;
     held_ = std::move(out);
   } else if (held_.tailroom() >= out.size()) {
     std::memcpy(held_.append(out.size()).data(), out.bytes().data(), out.size());
@@ -754,12 +758,11 @@ vtr::task<void> connection<Stream, Timers, Handler, Frames>::finish(vtr::lease& 
                                                                     io::cancel_token stop) {
   // Nothing is held here: a response is held only when the next request is complete in
   // the buffer and the server is not stopping, and every way that request's handling ends
-  // sends it: its own response's send carries the held bytes in front, and an end with
-  // nothing of its own sent (an error without a buffer, a streamed response aborted or
-  // without a buffer before its head) goes through send_error, which sends them alone.
-  // Only a failed send leaves it, and the connection is lost then. (A send from here would
-  // add a send frame to the connection's merged frame under Clang, beyond the 16 KiB class
-  // the M1 composition provides.)
+  // sends it: before a streaming handler runs, while an awaited one waits, and else in front
+  // of its own response or of send_error's, which goes alone when there is no buffer for the
+  // error. Only a failed send leaves it, and the connection is lost then. (A send from here
+  // would add a send frame to the connection's merged frame under Clang, beyond the 16 KiB
+  // class the M1 composition provides.)
   held_ = {};
   if (abort_) {
     // A streaming handler threw after its head went out (decision 0096 item 19): a reset,

@@ -14,7 +14,6 @@
    "vtr::http::connection<>::run": 384,
    "vtr::http::connection<>::send": 448,
    "vtr::http::connection<>::send_error": 320,
-   "vtr::http::connection<>::send_held": 256,
    "vtr::http::connection<>::send_raw": 320,
    "vtr::http::connection<>::watch_peer": 448,
    "vtr::http::connection<>::pause_watch": 192
@@ -30,7 +29,6 @@
    "vtr::http::connection<>::run": 6976,
    "vtr::http::connection<>::send": 704,
    "vtr::http::connection<>::send_error": 832,
-   "vtr::http::connection<>::send_held": 768,
    "vtr::http::connection<>::send_raw": 768,
    "vtr::http::connection<>::watch_peer": 320,
    "vtr::http::connection<>::pause_watch": 192

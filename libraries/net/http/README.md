@@ -111,7 +111,9 @@ and the `async-io` concepts: no executor, TCP, `uring`, TLS or platform code.
   its own. It waits for no handler (decision 0293, item 12): when the next request's
   handler suspends, what is held is sent then, and before a streamed request's handler
   begins. When it can't be sent, that handler's stop is requested and the connection
-  closes after it, without another answer. Nothing is held while the server stops, and a
+  closes after it, without another answer. Without memory for that send the handler's stop
+  is requested too, and both answers leave when it ends. Nothing is held while the server
+  stops, nor a response in the pool's last buffer, which the next request needs, and a
   next request refused before its handler has its error answer behind what is held (a head
   the arena's memory refuses gets its 503 in the connection buffer when the response pool
   is empty).
@@ -498,8 +500,9 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
 - The server over simulated streams, by handler kind: buffered, awaited, pulling, mixed
   (19 cases of `http_mixed_test`) and streaming, bodies past one buffer (9 cases of
   `http_bodies_test`), bodies the client ends early (10 cases of `http_cut_test`), a ready
-  answer in front of a handler that waits (7 cases of `http_held_test`), `100 Continue` (2
-  cases of `http_expect_test`), arenas and budgets, handler failures and refused frames.
+  answer in front of a handler that waits (14 cases of `http_held_test`, one over random
+  pipelines), `100 Continue` (2 cases of `http_expect_test`), arenas and budgets, handler
+  failures and refused frames.
 - The client and `pipelined_client` over scripted streams and the simulator.
 - Coroutine frames against `tests/frames.json` and `tests/frames_awaited.json`.
 - Real peers: curl, Python and raw pipelining (`http_interop`), nginx and Python's

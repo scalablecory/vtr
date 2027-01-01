@@ -463,8 +463,17 @@ delays a lone answer isn't one.
         request's handler waits, and before a streamed one's begins. It waited as long as
         that handler, for good when that one waited for the client's reaction
         (`http_held_test`; `web_server_units_test`, "a ready answer doesn't wait"). When
-        there is no memory for the frame of that send, the answer waits as before and
-        leaves with the next one.
+        there is no memory for the frame of that send, the handler is asked to stop, and
+        both answers leave when it ends. Nothing for a server of buffered handlers;
+        `hello_web` on KVM, with two kinds of server, grew by 7,472 bytes of code.
+    - [ ] A pulling handler whose whole body is here already still counts as waiting: its
+          first `read()` ends the peer watch, which suspends, so the answer before it goes
+          in a send of its own. No watch while such a body is unread would mend it, but
+          then a handler that awaits something before it reads doesn't hear that its
+          client has gone. By reading; to be counted with the plaintext rows.
+    - [ ] Each pipelined request behind a held answer takes one frame more, also when its
+          handler never waits, unless its awaiter says so (`await_ready`). A route that
+          reads a body always counts as waiting. To be looked at with the plaintext rows.
   - [ ] A TCP retransmission that never left, for want of a buffer or of room at the card,
         counts as one of the twelve tries after which the connection ends (`retries_`).
   - [ ] With jumbo frames (8,960 bytes) a send ring of 16 KiB has no room for four full
@@ -874,7 +883,9 @@ place, and 4a comes first.**
   With rooms the handler doesn't write, so there the held answer can go in front of the
   first slices again.
 - When the held answer can't be sent, the handler's stop is requested, its end awaited,
-  and nothing is sent after it.
+  and nothing is sent after it. The same in the loop for every send: the handler may have
+  taken the request's buffer meanwhile (`detach`), so what follows a cut reads nothing of
+  `in` and drops nothing from it (`drop_request`).
 - A handler that ends without suspending keeps the batch, in both.
 
 **4. Copies.** What the program writes into the slice is no copy: a text's is.

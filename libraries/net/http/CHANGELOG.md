@@ -9,6 +9,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   soon as that handler suspends, and before a streamed request's handler begins (decision
   0293, item 12). Handlers that never wait still share one send. The hazard "A finished
   answer waits for a pipelined request's handler" is gone.
+- Fixed: a finished answer that waited for the next pipelined request's could have the
+  pool's last response buffer, and that request got 503. Such an answer goes at once.
 - Fixed: a streaming handler that sent its head and then read the body of a client that
   waits for `100 Continue` sent that line in the middle of its answer. It sends none then;
   the body is read when the client sends it.

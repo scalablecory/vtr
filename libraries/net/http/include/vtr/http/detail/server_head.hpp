@@ -397,13 +397,7 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::buffered_request(
         detail::end_reply(answer.more, answer.refund);
         if (!ok)
           co_return false;
-        // Keep pipelined bytes, drop this request's (a detached buffer left only them).
-        if (!answer.detached) {
-          const std::size_t rest = in.size() - body.consumed;
-          if (rest)
-            std::memmove(in.bytes().data(), in.bytes().data() + body.consumed, rest);
-          in.trim_back(static_cast<std::uint32_t>(body.consumed));
-        }
+        drop_request(in, answer, body.consumed);
         co_return answer.keep;
       }
     }
@@ -411,6 +405,17 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::buffered_request(
   if (error.status) // the request is done with `in`: it may carry the answer
     co_await send_error(error.status, error.why, &in);
   co_return false;
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+void connection<Stream, Timers, Handler, Frames>::drop_request(vtr::lease& in, const reply& r,
+                                                               std::size_t consumed) noexcept {
+  if (!r.keep || r.detached)
+    return;
+  const std::size_t rest = in.size() - consumed;
+  if (rest)
+    std::memmove(in.bytes().data(), in.bytes().data() + consumed, rest);
+  in.trim_back(static_cast<std::uint32_t>(consumed));
 }
 
 // Calls the buffered handler and builds what goes out: the head in front of the body, or
@@ -493,24 +498,29 @@ auto connection<Stream, Timers, Handler, Frames>::respond_awaited(vtr::lease& in
       watch.start_on_read = true;
       start_peer_watch(watch);
     }
+    vtr::task<void> call; // the handler's, when it is started before it is awaited
     if (!at_once && !held_.empty()) [[unlikely]] {
       // An earlier answer is held (decision 0293, item 12). It stays held, for one send with
       // this one, only if the handler ends without waiting. One that waits, perhaps for what
       // the client does with that answer, writes nothing to the stream itself, so the held one
       // can go meanwhile. (Nor does its body's reader write: try_hold's caller holds nothing
-      // for a request that waits for 100 Continue.) The tasks have names, so that their frames
-      // aren't a part of this one.
-      vtr::task<void> call = wait_for(answer);
-      call.handle().resume(); // to the handler's first suspension, or its end
+      // for a request that waits for 100 Continue.)
+      call = started(answer);
+      if (!call.valid()) // no frame to start it in: asked to end, as below
+        handler_stop.source().request_cancel();
+    }
+    if (call.valid()) [[unlikely]] {
       if (!call.done()) {
-        vtr::task<bool> leaving;
+        // No exception may leave this block: `call` runs, and refers to this frame.
         try {
-          leaving = send_held();
-        } catch (...) { // no frame: it leaves with this one's; `call` must not end here
-        }
-        if (leaving.valid())
+          auto leaving = send({}, io::write); // named, so its frame isn't a part of this one
+          held_cut = true;                    // until it has gone
           held_cut = !co_await std::move(leaving);
-        if (held_cut)
+        } catch (...) { // no frame for the send: it stays held; or the send threw
+        }
+        // Cut, or still held behind a handler that may wait for what the client does with it:
+        // the handler is asked to end. What is still held goes with its answer.
+        if (held_cut || !held_.empty())
           handler_stop.source().request_cancel();
       }
       co_await finished{call};
@@ -528,7 +538,7 @@ auto connection<Stream, Timers, Handler, Frames>::respond_awaited(vtr::lease& in
   if (watch.lost == peer_loss::failed)
     last_ = true;
   if (held_cut) // no answer may follow one that the client has a part of: the close
-    co_return reply{};
+    co_return reply::none(ds.detached);
   if constexpr (pulling) {
     if (unread(b)) {
       // What the handler left of the body is read and discarded, so the next request can be
@@ -558,17 +568,6 @@ auto connection<Stream, Timers, Handler, Frames>::respond_awaited(vtr::lease& in
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
-vtr::task<bool> connection<Stream, Timers, Handler, Frames>::send_held() {
-  bool went = false;
-  try {
-    went = co_await send({}, io::write);
-  } catch (...) {          // no frame for the send, or the stream threw
-    went = !held_.empty(); // still held: it leaves with the next answer
-  }
-  co_return went;
-}
-
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 vtr::task<bool> connection<Stream, Timers, Handler, Frames>::pulled_request(vtr::lease& in,
                                                                             std::size_t head_size,
                                                                             request_head& head,
@@ -595,12 +594,7 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::pulled_request(vtr:
       detail::end_reply(r.more, r.refund);
       if (!ok)
         co_return false;
-      if (!r.detached) {
-        const std::size_t rest = in.size() - b.consumed;
-        if (rest)
-          std::memmove(in.bytes().data(), in.bytes().data() + b.consumed, rest);
-        in.trim_back(static_cast<std::uint32_t>(b.consumed));
-      }
+      drop_request(in, r, b.consumed);
       co_return r.keep;
     }
   }
@@ -764,9 +758,10 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr:
   ++stats_->streamed;
   if constexpr (mixed) {
     // What is held for this request goes before its handler runs, which may wait for the
-    // client's next act, and which writes to the stream itself: two may not at once.
+    // client's next act, and which writes to the stream itself: two may not at once. (Without
+    // memory for that send the connection ends, as for any other answer's.)
     if (!held_.empty()) [[unlikely]] {
-      auto leaving = send_held(); // kept, so its frame isn't a part of this one
+      auto leaving = send({}, io::write); // named, so its frame isn't a part of this one
       const bool went = co_await std::move(leaving);
       if (!went)
         co_return false;

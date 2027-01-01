@@ -291,6 +291,12 @@ private:
     retained refund;
     response_more more;
     bool keep = false, detached = false;
+    // Nothing to send, and the connection ends; `taken` is whether the handler took the buffer.
+    static reply none(bool taken) noexcept {
+      reply r;
+      r.detached = taken;
+      return r;
+    }
     // The next piece to send, now the caller's; empty when all went.
     vtr::lease next() noexcept {
       if (!more.holds()) [[likely]]
@@ -371,6 +377,11 @@ private:
                ? std::span<const std::byte>(b.gathered, b.body_size)
                : std::span<const std::byte>(in.bytes().subspan(head_size, b.body_size));
   }
+  // After a request's answer `r`: drops the request's `consumed` bytes from `in` and moves the
+  // pipelined ones behind them to the front. Leaves `in` alone when the connection ends, which
+  // reads no more requests, and when the handler took the buffer: then `in` is another, with
+  // the pipelined bytes only.
+  static void drop_request(vtr::lease& in, const reply& r, std::size_t consumed) noexcept;
   reply respond(vtr::lease& in, std::size_t head_size, const request_head& head, const body_read& b,
                 io::cancel_token stop) noexcept;
   // As respond, for the awaited kind: the one place its handler is awaited. A pulling
@@ -398,14 +409,28 @@ private:
     }
     void await_resume() { started.handle().promise().rethrow_failure(); }
   };
-  // Sends what is held, alone. False when it couldn't: the client may have a part of it, and
-  // nothing may follow. Without memory for the send it stays held, and that is true. Throws
-  // nothing once it has its frame.
-  vtr::task<bool> send_held();
-  // A handler's answer as a task, which can be started before it is awaited (`finished`).
+  // A handler's answer as a task, for an awaiter that isn't one.
   template <class Answer>
   vtr::task<void> wait_for(Answer& answer) {
     co_await std::move(answer);
+  }
+  // Runs a handler to its first suspension or its end, before it is awaited (by `finished`):
+  // the task that it returned, or one that awaits `answer`, which must outlive it. Empty, with
+  // nothing run, when there is no memory for that one.
+  template <class Answer>
+  vtr::task<void> started(Answer& answer) noexcept {
+    vtr::task<void> call;
+    if constexpr (std::is_same_v<Answer, vtr::task<void>>) {
+      call = std::move(answer);
+    } else {
+      try {
+        call = wait_for(answer);
+      } catch (...) {
+        return call;
+      }
+    }
+    call.handle().resume();
+    return call;
   }
   // Starts the watch when its request has room and it is not already running; throws what
   // its frame allocation throws.
@@ -483,8 +508,8 @@ private:
   vtr::task<void> finish(vtr::lease& scratch, io::cancel_token stop);
   // Pipelined responses (decision 0052): a buffered response whose next request is
   // already complete in the connection buffer is held and leaves with the next one's
-  // (coalesced into the held response buffer while it has room). Every send passes what
-  // is held first.
+  // (coalesced into the held response buffer while it has room), unless it has the pool's
+  // last buffer, which that one needs. Every send passes what is held first.
   bool next_request_complete(std::span<const char> rest) const noexcept;
   bool try_hold(vtr::lease& out) noexcept;
 

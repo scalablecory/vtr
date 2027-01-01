@@ -464,6 +464,19 @@ TEST_CASE("http: a refusal of the arena's memory at each allocation site of a re
   }
 }
 
+// Takes every response buffer that is free when the first request has been served, as other
+// connections could.
+struct then_no_buffer : arena_handler {
+  buffer_pool* pool = nullptr;
+  std::vector<lease> taken;
+  void response_written() {
+    if (!taken.empty())
+      return;
+    for (lease l = pool->try_acquire(); !l.empty(); l = pool->try_acquire())
+      taken.push_back(std::move(l));
+  }
+};
+
 TEST_CASE("http: a pipelined head the arena's memory refuses, with the response pool empty, is "
           "answered 503 after the held response") {
   // The first request's response is held for the second (decision 0052), whose head copy
@@ -480,16 +493,13 @@ TEST_CASE("http: a pipelined head the arena's memory refuses, with the response 
     takes = memory.takes;
   }
   REQUIRE(takes > 0u);
-  fixture_t<arena_handler> f;
+  fixture_t<then_no_buffer> f;
+  f.h.pool = &f.resp_pool;
   test_memory memory;
   memory.fail_at = takes + 1; // the second request's head copy
-  std::vector<lease> taken;   // every response buffer but the one the first response takes
-  for (lease l = f.resp_pool.try_acquire(); !l.empty(); l = f.resp_pool.try_acquire())
-    taken.push_back(std::move(l));
-  REQUIRE(taken.size() == 8u);
-  taken.pop_back();
   std::string reply;
   REQUIRE(f.run(exchange_with(f, memory, request + request, &reply)));
+  CHECK_EQ(f.h.taken.size(), 7u); // all but the held one
   CHECK_EQ(f.stats.batched, 1u);
   CHECK_EQ(f.stats.arena_refusals, 1u);
   CHECK_EQ(count(reply, "HTTP/1.1 "), 2u);

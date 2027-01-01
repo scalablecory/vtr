@@ -92,12 +92,18 @@ What each test covers, the evidence behind the README's Verification.
   closes with no last chunk; a reset gets no answer, the handler's writes refused; a body
   ended whole, then closed, is answered as usual; a buffered handler's cut body is
   answered 400 without the handler. The pulling handler's case is `http_pulled_test`'s.
-- `tests/http_held_test.cpp` (`http_held_test`, 7 cases): an answer that is ready while
+- `tests/http_held_test.cpp` (`http_held_test`, 14 cases): an answer that is ready while
   the next request is there: it goes as soon as that one's handler waits (awaited,
   pulling, mixed, streamed), also when the handler waits for the client's reaction to it;
-  it shares a send with those of handlers that never wait; a handler that ends while it is
-  on its way, or throws, is answered behind it; when the client takes nothing, the handler
-  is stopped and nothing follows; each frame refused in its turn.
+  it shares a send with those of handlers that never wait; a handler that ends, throws or
+  reads its body while it is on its way is answered behind it, as are a HEAD, a last
+  request and a bad one; when the client takes nothing or the server stops, the handler is
+  stopped and nothing follows, also when it took the connection's buffer; an answer in the
+  last response buffer isn't held; each frame refused in its turn, where nobody waits for
+  the other; and random pipelines of all kinds, with clients that read late or too late
+  and a server that stops at any time. A held answer's send beside the watch's read over
+  TLS has no case here: it is one write beside one read, `full_duplex` of the stream
+  contract, which `tls-stream` and the TCP streams run.
 - `tests/http_expect_test.cpp` (`http_expect_test`, 2 cases): `100 Continue` goes ahead of
   an answer that is written and not sent, and never behind the answer's head.
 - `tests/http_levels_test.cpp` (`http_levels_test`, 3 cases): which writes of a streamed
