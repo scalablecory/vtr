@@ -62,8 +62,8 @@ its parts, or with FILTER the case, wherever it is.
 `--component-set A,B` every test those components add (their CMake files, read by
 tools/cmake_tests.py), only those the preset registers; neither takes FILTER. One list serves
 several presets: a TEST that only another preset has is left out and named at the end, with the
-presets that have it. A name that no preset has fails the run, with the nearest names, after the
-others ran; so does a list of which nothing is left. `build --lib A,B` builds
+presets that have it. With a name that no preset has nothing is built or run (exit 2), and the
+nearest names are given; a list of which nothing is left fails. `build --lib A,B` builds
 those components' libraries (`vtr_<name>`, what `probe.py --link` reads). `lint --changed`
 lints what the branch changed since main's merge base (or REV's), as `--base main`; its
 changed `.py` files must compile and import nothing unused, and the lines added to them
@@ -856,6 +856,28 @@ def sort_absent(presets, absent):
     return others, unknown
 
 
+def unknown_before(presets, text):
+    """The names of the list `text` that no preset has, before any of `presets` is configured or
+    built. None when the CMake files of one cannot be read: its run finds them."""
+    known = {n for p in presets for n in test_names(p)}
+    absent = [n for n in dict.fromkeys((text or '').split(','))
+              if n and n not in known and not parts_of(n, known)]
+    listed = every_listed_test() if absent else {}
+    if not absent or not all(listed.get(p) for p in presets):
+        return []
+    return [n for n in sort_absent(presets, absent)[1]
+            if not any(parts_of(n, tests) for tests in listed.values())]
+
+
+def refuse_unknown(presets, unknown):
+    """Says of each of `unknown` what may have been meant. The others don't run: they would end
+    in a failure all the same, minutes later."""
+    for name in unknown:
+        tell_unknown(presets, name)
+    print('[FAIL] nothing was run, as no preset runs such a test: %s' % ', '.join(unknown))
+    return DID_NOT_RUN
+
+
 def preset_names():
     """The names of the configure presets a build can use."""
     with open(os.path.join(ROOT, 'CMakePresets.json'), encoding='utf-8') as f:
@@ -1216,6 +1238,8 @@ def test_presets(args, presets):
     """`test -p A,B`: one line per preset, with all its output when it fails; two presets at a
     time (tools/preset_runs.py), each line as soon as those before it are out. A preset is asked
     only for the tests it registers; a TEST that none registers fails."""
+    if unknown := unknown_before(presets, args.test):
+        return refuse_unknown(presets, unknown)
     statuses, found = [], set()
     runs = (beside if preset_runs.side_by_side(args, presets) else in_turn)(args, presets)
     for preset, text, (status, ran, secs, failed, kept), _ in runs:
@@ -1275,7 +1299,7 @@ def test_preset(args, preset, several=None):
     if args.filter is not None and len(names) != 1:
         print('[FAIL] FILTER applies to one test binary; give one TEST with it')
         return 1
-    others, unknown = [], []
+    others = []
     if several is not None:
         absent = [n for n in names if n not in known]
         names = [n for n in names if n in known]
@@ -1288,6 +1312,8 @@ def test_preset(args, preset, several=None):
         names, absent = registered(preset, names, known)
         # A list serves several presets; one of which nothing is left has tested nothing.
         others, unknown = sort_absent([preset], absent) if names else ([], absent)
+        if names and unknown:
+            return refuse_unknown([preset], unknown)
         for name in unknown:
             tell_unknown([preset], name)
         if not names:
@@ -1302,13 +1328,7 @@ def test_preset(args, preset, several=None):
         print('[skip] not run, no test of %s: %s' % (preset, '; '.join(others)))
         if status == 0 and not (getattr(args, 'plan', False) or getattr(args, 'without', None)):
             print('%d of %d passed, %d not in this preset' % (
-                len(names), len(names) + len(others) + len(unknown), len(others)))
-    if unknown:
-        none = 'not run, no preset has such a test: %s' % ', '.join(unknown)
-        print('[FAIL] ' + none)
-        if failures.found:  # whose line comes after this one
-            failures.note(none)
-        return worst([status, 1])
+                len(names), len(names) + len(others), len(others)))
     return status
 
 

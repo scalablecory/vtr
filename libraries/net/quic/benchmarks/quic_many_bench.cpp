@@ -34,6 +34,7 @@
 #include <vtr/quic/endpoint.hpp>
 #include <vtr/quic/testing/fake_tls.hpp>
 #include <vtr/quic/testing/packets.hpp>
+#include <vtr/testing/cpu_aes.hpp>
 
 using namespace vtr;
 using namespace vtr::quic;
@@ -49,14 +50,7 @@ void need(bool held, const char* what) {
 }
 
 // As a server has them: without these the cipher is most of what is measured.
-crypto::cpu_features cpu() noexcept {
-#ifdef __x86_64__
-  return {.aes = __builtin_cpu_supports("aes") != 0,
-          .clmul = __builtin_cpu_supports("pclmul") != 0};
-#else
-  return {};
-#endif
-}
+crypto::cpu_features cpu() noexcept { return vtr::testing::cpu_aes<crypto::cpu_features>(); }
 
 struct hand_moved_clock {
   time::instant at{1'000'000'000};

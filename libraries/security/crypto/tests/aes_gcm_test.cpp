@@ -2,13 +2,13 @@
 // with forged tags), the Wycheproof AES-GCM set and SP 800-38D's reference GHASH, run on
 // every implementation the host has: the portable one always, AES-NI with PCLMULQDQ on
 // x86-64, the ARMv8 AES and PMULL instructions on AArch64 (qemu-user's -cpu max has them).
-#include "../fuzz/host_features.hpp"
 #include "vectors.hpp"
 #include <cstring>
 #include <random>
 #include <vector>
 #include <vtr/crypto/aes_gcm.hpp>
 #include <vtr/crypto/sha2.hpp>
+#include <vtr/testing/cpu_aes.hpp>
 #include <vtr/testing/own_stack.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -18,7 +18,7 @@ using crypto::detail::gcm_impl;
 
 namespace {
 
-crypto::cpu_features host() { return host_features(); }
+crypto::cpu_features host() { return vtr::testing::cpu_aes<crypto::cpu_features>(); }
 
 // The feature sets to run: portable, and the host's acceleration when it has one. A
 // build whose target guarantees the instructions has no portable path: one set.

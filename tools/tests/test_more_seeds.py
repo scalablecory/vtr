@@ -12,6 +12,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import build_at  # noqa: E402
 import check  # noqa: E402
 import linked  # noqa: E402
 import more_seeds  # noqa: E402
@@ -75,6 +76,30 @@ LINES = {n: TEST[:TEST.index(text)].count('\n') + 1 for n, text in {
     'plain': 'for (unsigned seed = 3', 'loses': 'for (unsigned long', 'helper': 'for (auto',
     'never': 'for (int seed = 1; seed < 3', 'steps': 'for (int seed = 1; seed < 9',
     'search': '(void)(sim::search', 'comment': '// for (', 'sum': 'CHECK(lost'}.items()}
+# A program with a search, which says what sim::search says with VTR_SEED. One seed never reaches
+# the sum that is asked for at its end.
+SEARCH = '''#include "../library/library.hpp"
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <unistd.h>
+int main(int argc, char**) {
+  if (argc > 1) return 0;
+  const int seed = std::getenv("VTR_SEEDS") ? BROKEN_AT : std::atoi(std::getenv("VTR_SEED"));
+  if (seed == BROKEN_AT) {
+    std::printf("seed %d breaks the rule \\\\"no seven\\\\"\\\\n  a story\\\\n", seed);
+    return 1;
+  }
+  if (seed == 8) {
+    std::printf("panic: eight\\\\nin the run of seed 8: VTR_SEED=8\\\\n");
+    std::fflush(stdout);
+    std::abort();
+  }
+  if (seed == 9) sleep(60);
+  std::printf("seed %d keeps every rule. No other was run\\\\ncheck failed: lost > 20\\\\n", seed);
+  return 1;
+}
+'''.replace('\\\\', '\\')
 NINJA = '''rule CC
   command = %s -std=c++23 -Wall -Wextra -Werror -c $in -o $out
 rule LINK
@@ -235,6 +260,102 @@ class MoreSeeds(unittest.TestCase):
             status, out = self.told('plain', '-p', preset)
             self.assertEqual((status, 'is not a preset whose programs run here' in out),
                              (2, True))
+
+    def compared(self, *args, here=100, there=100, source=SEARCH, preset='linux-gcc'):
+        """A test with a search, whose rule breaks at the seed `here`, and with the library of
+        the commit `old` at `there`. That commit's own test breaks at every seed."""
+        self.source.write_text(source)
+        old = self.root / 'a worktree'
+        shutil.rmtree(old, ignore_errors=True)
+        for folder, seed in ((self.root, here), (old, there)):
+            (folder / 'library').mkdir(parents=True, exist_ok=True)
+            (folder / 'library/library.hpp').write_text('#define BROKEN_AT %d\n' % seed)
+        (old / 'tests').mkdir()
+        (old / 'tests/a_test.cpp').write_text('int main() { __builtin_trap(); }')
+        for folder, deps in ((self.root, 'a b'), (old, 'a')):
+            (folder / 'CMakeLists.txt').write_text('vtr_test(NAME a_test DEPS %s)\n' % deps)
+        (self.build / 't/CMakeFiles/a_test.dir/a_test.cpp.o').unlink(missing_ok=True)
+
+        @contextlib.contextmanager
+        def worktree(rev, root):
+            self.assertEqual((rev, root), ('old', str(self.root)))
+            yield 'abcdef', str(old)
+
+        def in_worktree(_check, _sha, _preset, targets, out, tree):
+            self.assertEqual(Path(tree, 'CMakeLists.txt').read_text(),
+                             'vtr_test(NAME a_test DEPS a b)\n')
+            made = subprocess.run([CXX, '%s/tests/%s.cpp' % (tree, targets[0]), '-o',
+                                   '%s/%s' % (out, targets[0])], capture_output=True, text=True)
+            if made.returncode:
+                raise build_at.Failed('build at abcdef failed', None, made.stderr.splitlines())
+
+        with patch.object(build_at, 'worktree', worktree), \
+                patch.object(build_at, 'in_worktree', in_worktree):
+            return self.told('a_test', '--at', 'old', '-p', preset, *args)
+
+    def test_a_fault_that_another_commit_does_not_have_is_new(self):
+        status, out = self.compared('--seed', '7', here=7)
+        self.assertEqual((status, out), (0, '''    seed 7 here: breaks the rule "no seven"
+    seed 7 at old: keeps every rule
+[ok] more_seeds a_test: 1 of 1 seeds break a rule here, 0 at old
+'''))
+
+    def test_a_fault_that_another_commit_has_too_is_old(self):
+        status, out = self.compared('--seed', '6,7', here=7, there=7)
+        self.assertEqual((status, out.splitlines()[-3:]), (1, [
+            '    seed 7 here: breaks the rule "no seven"',
+            '    seed 7 at old: breaks the rule "no seven"',
+            '[FAIL] more_seeds a_test: 1 of 2 seeds break a rule here, 1 at old']))
+        self.assertIn('    seed 6 at old: keeps every rule\n', out)
+
+    def test_a_crash_and_a_hang_break_a_seed(self):
+        status, out = self.compared('--seed', '8,9', '--timeout', '2', here=0, there=0)
+        self.assertEqual(status, 1)
+        self.assertIn('    seed 8 at old: ends the program: panic: eight\n', out)
+        self.assertIn('    seed 9 at old: still ran after 2 s\n', out)
+
+    def test_a_sum_that_one_seed_cannot_reach_breaks_nothing(self):
+        # And seeds that a person's shell still asks for are not what is run.
+        with patch.dict(more_seeds.os.environ, VTR_SEEDS='1-9'):
+            self.assertEqual(self.compared('--seed', '5')[0], 0)
+
+    def test_what_no_search_tried_is_not_looked_at(self):
+        status, out = self.compared('--seed', '5', '--case', 'nosuch')
+        self.assertEqual((status, out), (2, 'more_seeds: not looked at: seed 5 here: no search '
+                                            'tried it: no output (exit 0)\n'))
+
+    def test_what_has_no_program_at_that_commit_is_not_looked_at(self):
+        self.assertEqual(self.compared('--seed', '5')[0], 0)
+        status, out = self.compared('--seed', '5', there=3,
+                                    source=SEARCH + 'static_assert(BROKEN_AT == 100);')
+        self.assertEqual((status, 'a_test with today\'s tests: build at abcdef failed\n' in out),
+                         (2, True))
+        self.assertIn('static assertion', out)
+        self.assertFalse((self.root / 'build/more_seeds/linux-gcc-a_test-at/a_test').exists())
+        status, out = self.compared('--seed', '5', source='broken')
+        self.assertEqual((status, 'a_test does not build' in out), (2, True))
+
+    def test_the_test_is_registered_there_as_it_is_today(self):
+        today = 'x()\nvtr_test(NAME a_test SOURCES a.cpp\n  DEPS a b)\nvtr_test(NAME a_test_2 b)\n'
+        new = 'vtr_test(NAME a_test SOURCES a.cpp\n  DEPS a b)'
+        for there, then in (('vtr_test(NAME a_test\n  DEPS a)\ny()\n', new + '\ny()\n'),
+                            ('vtr_test(NAME a_test_2 c)\n', 'vtr_test(NAME a_test_2 c)\n\n%s\n'
+                             % new)):
+            self.assertEqual(more_seeds.registered('a_test', today, there), then)
+        self.assertEqual(more_seeds.registered('by_a_loop', today, 'z()'), 'z()')
+
+    def test_a_comparison_needs_a_seed_and_a_preset_that_runs_here(self):
+        self.assertIn('kvm-x86_64 is not a preset whose programs run here',
+                      self.compared('--seed', '5', preset='kvm-x86_64')[1])
+        for args in (['a_test', '--at', 'old'], ['a_test', '--seed', '5'],
+                     ['a_test', '--at', 'old', '--seed', '5-9'],
+                     ['a_test', '--at', 'old', '--seed', '5', '--seeds', '3'],
+                     ['a_test', '--at', 'old', '--seed', '5', '--first', '0'],
+                     ['a_test', '--at', 'old', '--seed', '5', '--target', 'x']):
+            with self.subTest(args), contextlib.redirect_stderr(io.StringIO()) as err, \
+                    self.assertRaises(SystemExit):
+                more_seeds.main(args)
+            self.assertIn('error: ', err.getvalue())
 
     def test_a_link_that_fails_is_named(self):
         with patch.object(linked.Program, 'link', lambda *_: [CXX, 'nosuch.o']):

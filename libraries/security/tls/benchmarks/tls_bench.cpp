@@ -10,14 +10,10 @@
 #include <vector>
 #include <vtr/bench/bench.hpp>
 #include <vtr/random/entropy.hpp>
+#include <vtr/testing/cpu_aes.hpp>
 #include <vtr/tls/client.hpp>
 #include <vtr/tls/record.hpp>
 #include <vtr/tls/server.hpp>
-#if defined(__aarch64__) && defined(__linux__)
-#include <sys/auxv.h>
-#elif defined(__x86_64__)
-#include <cpuid.h>
-#endif
 
 using namespace vtr;
 using namespace vtr::tls;
@@ -39,22 +35,6 @@ std::array<std::byte, S::hash::digest_size> secret_for() {
 // size instead of 1000: the record size stays 16 KiB, only the count shrinks.
 std::uint64_t smoke_iterations(std::uint64_t n) {
   return bench::size<std::uint64_t>(n < 4 ? n : 4, n);
-}
-
-crypto::cpu_features host_aes() {
-#if defined(__x86_64__)
-  // CPUID itself: __builtin_cpu_supports needs the compiler's runtime library, which a
-  // Windows program does not link.
-  unsigned a = 0, b = 0, c = 0, d = 0;
-  const bool leaf = __get_cpuid(1, &a, &b, &c, &d) != 0, aes = leaf && (c & bit_AES) != 0,
-             clmul = leaf && (c & bit_PCLMUL) != 0 && (c & bit_SSSE3) != 0;
-#elif defined(__aarch64__) && defined(__linux__)
-  const unsigned long hw = getauxval(AT_HWCAP);
-  const bool aes = (hw & (1ul << 3)) != 0, clmul = (hw & (1ul << 4)) != 0; // AES, PMULL
-#else
-  const bool aes = false, clmul = false;
-#endif
-  return {.aes = aes, .clmul = clmul};
 }
 
 template <class S>
@@ -90,12 +70,12 @@ void open_loop(std::uint64_t n, crypto::cpu_features cpu = {}) {
 // not what the case names.
 template <class S>
 void seal_cpu(std::uint64_t n) {
-  if (const auto cpu = host_aes(); cpu.aes && cpu.clmul)
+  if (const auto cpu = vtr::testing::cpu_aes<crypto::cpu_features>(); cpu.aes && cpu.clmul)
     seal_loop<S>(n, cpu);
 }
 template <class S>
 void open_cpu(std::uint64_t n) {
-  if (const auto cpu = host_aes(); cpu.aes && cpu.clmul)
+  if (const auto cpu = vtr::testing::cpu_aes<crypto::cpu_features>(); cpu.aes && cpu.clmul)
     open_loop<S>(n, cpu);
 }
 
@@ -179,7 +159,7 @@ private:
             .certificates = chain_,
             .key = key_,
             .tickets = ticket_ref(tickets_),
-            .cpu = host_aes()};
+            .cpu = vtr::testing::cpu_aes<crypto::cpu_features>()};
   }
   client_config<offer, x509_authenticator<offer::schemes>> client_config_for(seeded_drbg& random) {
     return {.random = random.drbg,
@@ -187,7 +167,7 @@ private:
             .authenticator = authenticator_,
             .server_name = "server.test",
             .resume = session_ ? &*session_ : nullptr,
-            .cpu = host_aes()};
+            .cpu = vtr::testing::cpu_aes<crypto::cpu_features>()};
   }
 
   // Feeds `in` to an endpoint until it needs more. What it writes goes to `sent`, unless

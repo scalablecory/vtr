@@ -31,7 +31,7 @@ struct steady_rate {
   std::uint32_t seconds = 0; // how long a run at the rate has to be
 };
 
-// So many looks near the rate say how much the share moves (MORE_LOOKS in ../suite_check.py: change
+// So many looks near the rate say how much the share moves (MORE_LOOKS in ../check_rows.py: change
 // both). With fewer, chance does.
 inline constexpr std::size_t enough_looks = 8;
 // Then so many longer ones at most, for the rate (LONGER_LOOKS there).

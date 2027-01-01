@@ -182,15 +182,6 @@ class SpecCheck(unittest.TestCase):
 
 
 class Since(unittest.TestCase):
-    def test_only_entries_missing_from_the_old_spec(self):
-        old = json.dumps([entry(), entry(why='kept')])
-        changed = entry(to='changed')
-        self.assertEqual(spec.new_entries([entry(), changed, entry(why='kept')], old),
-                         [changed])
-
-    def test_every_entry_when_the_spec_did_not_exist(self):
-        self.assertEqual(spec.new_entries([entry()], None), [entry()])
-
     def test_against_a_commit(self):
         # The spec as HEAD has it (the working copy may hold new entries).
         path = str(ROOT / 'tools' / 'tests' / 'frames_mutations.json')

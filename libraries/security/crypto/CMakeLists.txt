@@ -166,14 +166,15 @@ if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND CMAKE_SYSTEM_PROCESSOR STREQUAL 
       LABELS "footprint;build-target:crypto_aes_gcm_guaranteed_test" TIMEOUT 60)
   endif()
 endif()
-vtr_fuzz(NAME crypto_aead_fuzz SOURCES fuzz/aead_fuzz.cpp DEPS crypto CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
+vtr_fuzz(NAME crypto_aead_fuzz SOURCES fuzz/aead_fuzz.cpp DEPS crypto testing
+  CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_fuzz(NAME crypto_verify_fuzz SOURCES fuzz/verify_fuzz.cpp DEPS crypto random
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus_verify)
 vtr_fuzz(NAME crypto_passphrase_fuzz SOURCES fuzz/passphrase_fuzz.cpp DEPS crypto
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus_passphrase)
 vtr_fuzz(NAME crypto_password_fuzz SOURCES fuzz/password_fuzz.cpp DEPS crypto
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus_password)
-vtr_benchmark(NAME crypto_bench SOURCES benchmarks/crypto_bench.cpp DEPS crypto random)
+vtr_benchmark(NAME crypto_bench SOURCES benchmarks/crypto_bench.cpp DEPS crypto random testing)
 vtr_example(NAME crypto_first SOURCES examples/crypto_first.cpp DEPS crypto
   OUTPUT examples/crypto_first.out DRIVER examples/crypto_first.py FOOTPRINT crypto)
 vtr_example(NAME crypto_webhook SOURCES examples/crypto_webhook.cpp DEPS crypto

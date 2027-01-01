@@ -186,12 +186,13 @@ class Select(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn('FILTER applies to one TEST', out)
 
-    def test_the_known_names_run_and_a_missing_one_fails_at_the_end(self):
-        status, out, ran, _ = self.run_cmd(test='gone_test,tcp_test,no_test,x_test')
-        self.assertEqual(status, 1)
-        self.assertEqual(ran, ['tcp_test', 'x_test'])
-        self.assertEqual(out.splitlines()[-1], '[FAIL] not run, no preset has such a test: '
-                                               'gone_test, no_test')
+    def test_with_an_unknown_name_in_the_list_nothing_runs(self):
+        for presets in ('linux-gcc', 'linux-gcc,kvm'):
+            status, out, ran, _ = self.run_cmd(test='gone_test,tcp_test,no_test,x_test',
+                                               preset=presets)
+            self.assertEqual((status, ran), (2, []), out)
+            self.assertEqual(out.splitlines()[-1], '[FAIL] nothing was run, as no preset runs '
+                                                   'such a test: gone_test, no_test')
         status, out, ran, _ = self.run_cmd(test='gone_test')
         self.assertEqual((status, ran), (1, []))
 
