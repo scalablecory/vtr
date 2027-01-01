@@ -195,14 +195,16 @@
   is refused with its line; before, it said "rewritten" and left the markers. (Write
   levels 4 self-review, 2026-12-31.)
 - [x] **B96.** A test that ended with 0 and did not judge everything is no pass
-  (`known_skips.NOT_WHOLE`, `tools/tests/test_not_whole.py` with a real ctest): a skip below
-  ctest, whose lines have the number of the test before them; a script's `SKIP: why`; a
-  Python test's `OK (skipped=1)`; a test that a CMake file disabled, which ctest ends with 0
-  and nobody chooses any more; and a name that ctest doesn't have. `run.py` and the history
-  of runs now see a case that skipped inside a passing program, by ctest's JUnit file. Over
-  the 17,744 kept logs of passed runs, 36 change, all rightly: 7 of `load_server_cpu_test`,
-  29 of 14 disabled tests. `check.py test --repeat` goes on after a skip and counts
-  passed, skipped and failed runs. (Shares' tests self-review, 2026-12-31.)
+  (`known_skips.NOT_WHOLE`, `tools/tests/test_not_whole.py` with a real ctest): a skip
+  below ctest, whose lines have the number of the test before them; a script's
+  `SKIP: why`; a Python test's `OK (skipped=1)`; a test that a CMake file disabled, which
+  ctest ends with 0 and nobody chooses any more (the five on linux-gcc have a twin that
+  runs their program in a network namespace, and who names one is told which); and a name
+  that ctest doesn't have. `run.py` and the history of runs now see a case that skipped
+  inside a passing program, by ctest's JUnit file. Over the 17,744 kept logs of passed
+  runs, 36 change, all rightly: 7 of `load_server_cpu_test`, 29 of 14 disabled tests.
+  `check.py test --repeat` goes on after a skip and counts passed, skipped and failed
+  runs. (Shares' tests self-review, 2026-12-31.)
 
 Done:
 

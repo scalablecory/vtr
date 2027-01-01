@@ -802,7 +802,10 @@ def nearest(name, names):
 def tell_unknown(presets, name):
     """Prints that none of `presets` has a test `name`, and what may have been meant."""
     if is_disabled(presets, name):
-        print('[FAIL] %s is disabled in its CMake file: ctest never runs it' % name)
+        by = dict.fromkeys(n for p in presets for n, (_, props) in ctest_infos(
+            p, test_names(p)).items() if 'build-target:' + name in props.get('LABELS', ()))
+        print('[FAIL] %s is disabled in its CMake file: ctest never runs it%s' % (
+            name, '; its program is run by ' + ', '.join(by) if by else ''))
         return
     names = list(dict.fromkeys(n for p in presets for n in test_names(p)))
     close = nearest(name, names)

@@ -82,8 +82,12 @@ class RealCtest(unittest.TestCase):
             self.assertEqual(sorted(left), sorted(TESTS))  # they have no label
             self.assertEqual(check.sort_absent(['p'], ['off']), ([], ['off']))
             check.tell_unknown(['p'], 'off')
-        self.assertEqual(said.getvalue(),
-                         '[FAIL] off is disabled in its CMake file: ctest never runs it\n')
+            with open(self.dir / 'CTestTestfile.cmake', 'a') as f:
+                f.write('set_tests_properties(whole PROPERTIES LABELS "a;build-target:off")\n')
+            check.tell_unknown(['p'], 'off')
+        line = '[FAIL] off is disabled in its CMake file: ctest never runs it'
+        self.assertEqual(said.getvalue().splitlines(),
+                         [line, line + '; its program is run by whole'])
         data = json.loads(self.ctest('--show-only=json-v1'))
         tests = fingerprint.Tests(str(self.dir), 'p', frozenset(), None, data=data)
         self.assertEqual(sorted(tests.names()), sorted(TESTS))
