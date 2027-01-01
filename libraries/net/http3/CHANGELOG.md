@@ -13,6 +13,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   client could send no more on that connection. The client is told to stop sending
   (STOP_SENDING), and what has arrived, or still does, is dropped.
   Usage guide unchanged: it says already that an upload does not hold the stream.
+- Fixed: a send that the socket never ended held the server's end for good.
+  `server_config::last_words` bounds that too, and takes the datagram back.
+  Usage guide unchanged: its server ends with its client.
 - Fixed: `write()` and `flush()` said true when the client's malformed body had ended the
   stream under them, and its octets with it. They say false, and the client hears of the
   reset at once.

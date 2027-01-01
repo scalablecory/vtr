@@ -319,9 +319,9 @@ What each test checks is in `tests/README.md`.
   handler still has its request, in each way, with the client's reset and the handler's.
 - `http3_unread_body_test` (3 cases, the same bench): who never reads a body gives its
   stream back, in each way, also over a line that loses packets.
-- `http3_cut_test` (7 cases, the same bench): `server_config::cut` before, at and after
-  the stop, and that no client holds the server's end: one that comes, one that answers
-  late, a socket that takes nothing.
+- `http3_cut_test` (9 cases, the same bench): `server_config::cut` before, at and after
+  the stop, and that nobody holds the server's end: a client that comes, one that answers
+  late, a socket that takes nothing or never ends a send.
 - `http3_late_status_test` (3 cases, the same bench): a status that changes after the
   first write, a write of nothing that sends the head, and each piece of memory that a
   streamed answer asks for refused in turn.

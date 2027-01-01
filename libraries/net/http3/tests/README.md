@@ -165,6 +165,9 @@ alone wakes it), the twin with no deadline open after ten seconds; a request who
   the stop, and served when the server serves again. A server without clients that gets a
   datagram of garbage, or refuses a client, serves on and answers the next one.
 - `http3_cut_test`: the cut at, before and after the stop, and again with the next serve.
+  A send that the socket never ends, begun before the stop, at it, before the end or at
+  it, holds neither the cut nor `drain_timeout` longer than `last_words`, to the
+  nanosecond; a cut after `drain_timeout` gives no more time.
   The end holds though a client comes each second from the stop on and in the moment of
   the cut (all refused), though one acknowledged a packet 24 s late before the stop, which
   makes its closing period over 20 s (closed by the cut, or by itself before), and though
