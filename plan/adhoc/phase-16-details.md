@@ -586,6 +586,8 @@ delays a lone answer isn't one.
               today: the driver's are bound and not connected.
         - [x] A probe that the socket refuses holds up no flush (`http3_flushed_test`),
               and both sides go on over a real link of 1,400 (`quic_small_link_test`).
+        - [ ] Seed 140 of `http3_unread_body_test`'s lossy case (it runs 40): the
+              handshake never completes, in each of its settings. Nobody looked why.
       - [x] 45 datagrams of each MiB sent again in the image were the counting program's
             fault: its client's socket held 8 waiting datagrams and dropped the others.
             With `hold_datagrams` at both ends nothing is lost.

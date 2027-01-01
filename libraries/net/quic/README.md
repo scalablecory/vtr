@@ -105,7 +105,8 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   double's keys into an established client or server (key updates included), also into a
   server whose datagrams are larger ones (`larger_datagrams`).
 - `fuzz/on_demand_fuzz.cpp`: `quic_on_demand_fuzz`, the same packets and writes for a
-  connection with 0 to 4 rings and for one with fixed storage, which must stay alike.
+  connection with 0 to 4 rings and for one with fixed storage, which must stay alike, also
+  with `larger_datagrams`.
 - `src/connection.cpp`: connection setup, receiving (packets, frames, TLS) and the
   events.
 - `src/streams.cpp`: a stream's slot, opening, writing, reading and ending a stream.
