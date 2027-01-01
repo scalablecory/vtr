@@ -60,6 +60,8 @@ vtr_test(NAME web_filter_served_test SOURCES tests/web_filter_served_test.cpp
 vtr_test(NAME web_arena_test SOURCES tests/web_arena_test.cpp DEPS web)
 vtr_test(NAME web_serve_test SOURCES tests/web_serve_test.cpp DEPS web executor simulation)
 vtr_test(NAME web_events_test SOURCES tests/web_events_test.cpp DEPS web executor simulation)
+vtr_test(NAME web_events_linux_test SOURCES tests/web_events_linux_test.cpp
+  DEPS web uring executor pools)
 # The same kind of table served by http2's server (one table for every version).
 # web_version_refused.cpp's case 0 (it compiles) is built here too, so it has a compile
 # command with http2's headers (clang-tidy reads it) and is held to -Werror.

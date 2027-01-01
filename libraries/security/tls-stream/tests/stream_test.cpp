@@ -163,6 +163,9 @@ TEST_CASE("tls stream contract: operations on a closed end throw state_conflict 
 TEST_CASE("tls stream contract: misuse throws, the lease back in its pool") {
   CHECK(contract_case("misuse_throws"));
 }
+TEST_CASE("tls stream contract: a write whose token was requested before it sends nothing") {
+  CHECK(contract_case("precanceled_write"));
+}
 TEST_CASE("tls stream contract: over a transport that splits and partly accepts writes") {
   const sim::stream_config rough{.max_chunk = 700, .partial_write = 0.3};
   for (const char* name : io::testing::stream_case_names)

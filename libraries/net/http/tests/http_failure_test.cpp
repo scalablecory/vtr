@@ -104,6 +104,12 @@ struct streaming_thrower {
       (void)co_await out.flush();
       vtr::raise<vtr::protocol_failure>(vtr::errc::protocol_violation);
     }
+    if (head.target == "/gives-up") {
+      (void)co_await out.write("partial ");
+      (void)co_await out.flush();
+      out.abort();
+      co_return;
+    }
     (void)co_await out.write("ok");
   }
   void on_failure(const http::request_head& head, const std::exception* what) noexcept {
@@ -470,14 +476,16 @@ TEST_CASE("http boundary: a streamed failure answer that forwards a body is repl
   CHECK_EQ(f.h.budget.used, 0u);
 }
 
-TEST_CASE("http boundary: a close-delimited HTTP/1.0 body cut by a throw ends in a reset, so it "
-          "never looks whole") {
-  fixture_t<streaming_thrower> f;
-  transcript seen;
-  REQUIRE(f.run(converse(f, "GET /late HTTP/1.0\r\n\r\n", &seen)));
-  CHECK_EQ(count(seen.bytes, "partial "), 1u);
-  CHECK(!seen.eof);
-  CHECK(seen.error == io::error::connection_reset);
+TEST_CASE("http boundary: a close-delimited HTTP/1.0 body cut by a throw or by abort() ends in a "
+          "reset, so it never looks whole") {
+  for (const char* target : {"/late", "/gives-up"}) {
+    fixture_t<streaming_thrower> f;
+    transcript seen;
+    REQUIRE(f.run(converse(f, "GET " + std::string(target) + " HTTP/1.0\r\n\r\n", &seen)));
+    CHECK_EQ(count(seen.bytes, "partial "), 1u);
+    CHECK(!seen.eof);
+    CHECK(seen.error == io::error::connection_reset);
+  }
 }
 
 TEST_CASE("http boundary: a stream without abort() is closed after a throw past the head, with "

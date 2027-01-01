@@ -134,11 +134,13 @@ int main(int argc, char** argv) {
   char text[16];
   text[io::format(*addr, text)] = 0;
   lh::say("ready %s port %u\n", text, static_cast<unsigned>(listener->local_endpoint().port()));
-  io::cancel_source stop;
+  io::cancel_source stop, cut;
+  a.http_cfg.cut = cut.token();
   exec::run(ex, main_task(ex, ring, a, stop), ring);
-  // Spawned tasks (connections, the signal watcher) end on the stop; the ring must not
-  // resume them after the executor is gone.
+  // Spawned tasks (connections, the signal watcher) end on the stop, those whose client takes
+  // no answer on the cut; the ring must not resume them after the executor is gone.
   stop.request_cancel();
+  exec::executor::deadline last_answers(ex, cut, ex.now() + lh::last_answers);
   exec::drain(ex, ring);
   a.counters(web_app::report::to_sink{lh::to_stderr, nullptr});
   return 0;

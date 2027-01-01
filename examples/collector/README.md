@@ -99,7 +99,7 @@ handler outcomes are problems too.
 |---|---|---|---|
 | `GET /health` | none | 200 `application/json` `{"status":"ok"}` | 503 with `Retry-After` from the start of the stop ("not ready") |
 | `POST /v1/readings` | device | 202 Accepted, no body | 400 malformed JSON or bad member, 401, 403, 413 body over the server's limit, 415 not `application/json` or `<type>/<x>+json`, 422 `reading::check()` refused |
-| `POST /v1/readings/batch` | device | 204 No Content | 400 or 422 on a line (problem detail names the line), 401, 403, 413 a line longer than `max_batch_line`, 415 not `application/x-ndjson`, 507 no memory for the line buffer |
+| `POST /v1/readings/batch` | device | 204 No Content | 400 or 422 on a line (problem detail names the line), 401, 403, 413 a line longer than `max_batch_line`, 415 not `application/x-ndjson`, 503 the service stops before all of it has come, 507 no memory for the line buffer |
 | `GET /v1/devices/{id}/readings?from=&to=` | user, operator | 200 `application/json` array of readings | 400 missing or non-numeric query, 400 `from > to`, 404 unknown device, 401, 403 |
 | `GET /v1/devices/{id}/export?from=&to=` | user, operator | 200 `application/x-ndjson` stream of readings | 400 missing or non-numeric query, 400 `from > to`, 404 unknown device before the first write, 401, 403 |
 | `GET /v1/devices/{id}/feed` | user, operator | 200 `text/event-stream` (events route; HEAD gets the head alone) | 400 bad capture, 404 unknown device before the head, 401, 403, 405 with `Allow: GET, HEAD` for other methods |

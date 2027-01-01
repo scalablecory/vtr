@@ -30,8 +30,9 @@ struct body_bytes {
 // arrives, read through `co_await body.read()`. Each read gives the next borrowed piece,
 // an empty piece at the end of the body (or at once when the request has none), or a
 // value error; an error ends the body for good, and the server answers it with its own
-// status, whatever the handler wrote. The reader is made by the router for the request
-// and must outlive the handler's reads.
+// status, whatever the handler wrote. `canceled` is the server's stop, and the one error that the
+// handler answers itself: what it returns or writes after it is sent (a 503, say). The reader is
+// made by the router for the request and must outlive the handler's reads.
 class body_reader {
 public:
   using for_one_core = void; // it reads from the connection

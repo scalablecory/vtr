@@ -3,9 +3,11 @@
 The table that the code was written from
 (`libraries/net/http2/include/vtr/http2/detail/server_posts.hpp` and the files beside it),
 accepted by the lead on 2026-12-31 after a fresh reader's eight findings. The decision is
-[0293](../../design/decisions/0293-more-write-and-flush.md), items 1, 2, 12, 13, 14 and
-17. A true `flush` (items 3 and 4) is step 7: here a handler's `flush` says that the
-connection's loop has the bytes.
+[0293](../../design/decisions/0293-more-write-and-flush.md), items 1, 2, 12, 13, 14
+and 17. Since then a handler's `flush` that says true has sent the bytes ("A flush doesn't
+lie" below). It still goes through the connection's loop. Whether a flush can do without
+the wait (items 3 and 4) was step 7, whose design is at the end: it isn't built (the lead,
+2026-12-31).
 
 ## The design
 
@@ -35,9 +37,9 @@ connection's loop has the bytes.
    serves the connection; a head that goes after the stop starts it anew, so a response
    has at least that long, and the streams that had not begun can prolong it once each:
    streams open at the stop times `write_timeout` at most. A refusal's page counts as a
-   response here. The loop's end refuses all posts, also one made later. HTTP/1.1 has the
-   same rule with its `linger`, for its server stops a handler only after the last answers
-   had their time.
+   response here. The loop's end refuses all posts, also one made later. HTTP/1.1 gets the
+   same rule and the same time for handlers with rooms (phase-16-details.md, "The stop,
+   one rule").
 
 ## States and events
 
@@ -71,6 +73,23 @@ without a body, in the same states without bytes. R: reset.
 With rooms (0294) the same states hold for the slices of the stream's list. The room that
 text began goes back when the loop takes its bytes.
 
+## A flush doesn't lie
+
+The loop's `io::write` gives the bytes to the layer below, which may keep them until its
+turn ends; the handler can go on in the same turn and compute for long. On the native
+stack this is so for one that runs behind the loop in the same row of ready tasks
+(`http2_rooms_test`, "on the native TCP stack a flush"). So the connection notes where the
+bytes below are:
+
+| | On the wire | Kept | Flushing: a write with `io::flush` is under way |
+|---|---|---|---|
+| a write with `io::more` or `io::write` begins | Kept | Kept | can't be: one write at a time |
+| a write with `io::flush` begins | Flushing | Flushing | can't be |
+| it completes | | | On the wire; all who wait go on |
+| a flush, its bytes not taken | the write that has them is `io::flush`; it waits for that | the same | the next write is; the same |
+| a flush, nothing of its own left | true at once | an empty `io::flush`; it waits for that | waits for the one under way |
+| the loop ends | false | false | false, all who wait too |
+
 ## Who waits for whom
 
 | Waits | For | At most | What wakes it |
@@ -78,6 +97,7 @@ text began goes back when the loop takes its bytes.
 | the loop's read | the client, or `wake()` | its own times | the first setting of the state, which is looked at before the next read |
 | the loop's write | the layer below | `write_timeout` | TLS and TCP complete an `io::more` themselves |
 | a handler in a post | the loop's turn with the piece before it sent | `write_timeout` | the loop taking it; the loop's end |
+| a handler in a flush, its bytes taken | a write with `io::flush` to complete | `write_timeout` | that write; the loop's end |
 | a handler in line | the post before it | the same, anew with each piece that the loop takes | the loop taking that; who leaves the line, destroyed too, calls the next |
 | TLS's held bytes, and the loop's own | the loop's next write | 16 rounds | what is owed, before every other wait |
 | the loop, in a round | the tasks that are ready | one turn of each | the executor; it is in the same queue |
@@ -154,3 +174,155 @@ Instructions for each small answer, `next_stream()` by a look at every stream be
 by the lines after: 3,124 and 3,153 for one stream alone, 3,091 and 3,045 for 8, 4,993 and
 4,055 for 64. A served answer as a whole costs 86 less alone. The 29 more of one stream
 alone were accepted by the lead.
+
+## Step 7: a flush without an await
+
+A proposal of the worker's, read from the code on 2026-12-31. Nothing of it was built or
+measured. The lead accepted its advice the same day, and the record says so.
+
+**The question.** A handler writes a slice with `io::flush` and then computes for long:
+
+```cpp
+out.write(buf.slice(0, n), io::flush);   // today: leaves when the handler next waits
+compute();
+
+out.write(buf.slice(0, n));              // today: has left when the flush returns
+co_await out.flush();
+compute();
+```
+
+Shall the first form send before `write` returns?
+
+**The advice: no code.** `co_await out.flush()` does it, and the guides of `http2` and
+`web` say so. The first form could keep its promise only sometimes, and its `bool` could
+not say when. What is worth building is the other half of step 8: over HTTP/3 the awaited
+flush does not send either ("What HTTP/3 lacks").
+
+### Who could send when the loop isn't running
+
+The caller itself, on the handler's stack: take the stream's marks, write its frames into
+the output buffer, and start a write that nobody awaits. What that meets depends on where
+the loop stands at that moment:
+
+| The loop | What the flush finds | Could it send |
+|---|---|---|
+| waits for the client (`read_more`) | no output buffer, for it went back to the pool | yes, with a buffer and a frame, either of which may be refused |
+| is in a round (`another_round`) | perhaps frames of other streams, already encoded | yes, all of them: HPACK's state fixes their order |
+| **is below us on the stack:** a handler's first run starts inside `on_event`, at its request's HEADERS | the loop amid its input; it writes later in the same turn | only if the loop then expects a write that it didn't start, at each place where it writes |
+| waits for its own write to end | the output buffer is gone with that write | **no** |
+| waits for room or for parked DATA | as in the first row | yes |
+| is over | nothing | no, and the write says false |
+
+The third row is the common one, not the odd one: a handler that sends a first line and
+then computes does both in its first run.
+
+### And below the loop
+
+| Layer | A write with `io::flush` that nobody awaits | When an earlier write is under way |
+|---|---|---|
+| TLS | `ensure_pump()` seals and writes at once, on the caller's stack | the pump waits for the transport: the bytes lie unsealed until that write has ended |
+| our TCP | segments go out inside the call, as far as the windows and the 16 KiB ring let them | a write waits only for room in the ring; what makes room is an ACK, read by `poll()` |
+| io_uring | submitted inside the call | "a flush behind another write goes when that one was taken": by the completion, which only the ring's poll reads |
+| RIO | handed over inside the call | goes too while one of the stream's places is free (`sends`, 2 by default, 4 at most) |
+
+So a second flush in one computation stays where it is on io_uring, and on RIO from the
+third on. Nothing can change that without polling the ring from inside a handler. The
+loop's own write is the same case: of a page whose first buffer is on its way, no flush
+passes before the handler waits.
+
+### States and events
+
+What the code would have to hold, were it built: who sends, for each connection.
+
+| Event | Nobody sends | The loop sends | A flush sends |
+|---|---|---|---|
+| a flush | it starts | marked; goes in the loop's next write. **The promise is broken, silently** | the same |
+| the loop wants to write | it writes | - | it must wait for an operation that isn't its own: a new wait, in each of its writes |
+| the write ends | - | as today | the output buffer goes back, the loop is woken, `write_timeout`'s timer ends |
+| it ends short, or fails | - | as today | a part is left, or the connection is broken: the loop has to go on with that |
+| the client resets the stream | nothing | nothing | the frames go all the same, before the RST_STREAM |
+| the stop | as today | as today | counted into the one `write_timeout` after it |
+| the loop ends | - | - | it waits for the operation, which holds the buffer (0119) |
+| memory is refused | marked; the loop sends it | the same | the same |
+
+Seven cells are new. The last column is a second writer, which our TCP answers with a
+panic when two writes meet, and which 0294 turned down for HTTP/1.1.
+
+### Priority and windows
+
+- **Priority.** Only the caller's stream could be framed; frames of others that are
+  encoded already go first. Item 6 allows passing the rest. But a handler of low urgency
+  that flushes before each step then goes before urgent ones that are ready, each time.
+- **Windows.** What the client's window holds back stays, in both forms. A WINDOW_UPDATE
+  is read by the loop, so during a computation no window opens: a page over 65,535 bytes
+  may stop there, whatever its level.
+
+### What it would cost who never flushes
+
+- **In the connection:** a mark for who sends, its operation and that operation's timer.
+  Not sized.
+- **In the loop:** a branch before each write, for every program that streams.
+- **In the image:** the level is a value at run time, so every program with rooms would
+  link the sender, used or not. The nearest thing that was measured, "A flush doesn't
+  lie", is 2,288 bytes in `hello_web_hyperv`, and `event_writer::flush()` as a function of
+  its own was 2,672.
+- **On the stack:** HTTP/2, TLS, TCP and the card's driver below the handler's own
+  frames, in images with small stacks.
+
+### What the awaited form lacks
+
+- **It is later** by what stands in front: the tasks that are ready have their turn, the
+  ring or the stack is polled once, then the loop writes. If one of those tasks computes
+  for 10 ms, so long does the flush wait. Sending inside the call would pass it. But such
+  a task holds back every connection of the core, and a flush mends that for one.
+- **A plain function can't await.** A compressor that calls back with its progress has no
+  other form. But our own rule (`.claude/rules/code.md`) has what computes for longer than
+  half a millisecond cut into steps with a wait between them, and at each wait what was
+  written goes by itself, with any level.
+- **Nobody asked.** A search of `examples/`, `platforms/` and `showcases/` finds one
+  handler that flushes its response (`examples/hello-web/qns/qns.cpp`, its head), and it
+  awaits. The sketch of 0294 with `io::flush` computes nothing afterwards: its bytes go
+  as its handler returns.
+
+### The other versions
+
+- **HTTP/1.1, text:** `co_await out.write(text, io::flush)` and `flush()` write to the
+  stream from the handler's own coroutine, so they have it already.
+- **HTTP/1.1, slices (0294):** the connection's coroutine sends, and it runs when the
+  handler suspends. It would need the same second sender. The table is smaller, for there
+  are no other streams and the connection always waits for the handler at that moment; but
+  held answers go first, and a small answer would lose its `Content-Length` and its one
+  send. The awaited flush is enough there too.
+- **HTTP/3:** the driver would have to make packets from inside a handler, which can lie
+  below it on the stack, past its turns and its congestion window.
+
+### What HTTP/3 lacks
+
+`response_stream::flush()` of `http3` sends the head if it hasn't gone, and returns
+without giving the driver a turn. So `co_await out.flush(); compute();` sends nothing
+before the computation, and says true. The guides of `http3` and `web` admit it ("Neither
+`out.flush()` nor `io::flush` beside a write makes that sooner"), but item 3 promises
+more, and the other two versions keep it. The repair needs no sender in the handler: the
+flush waits until the driver has had this connection's turn. Three ways to end are to be
+settled in step 8: the datagram pool is empty, the congestion window or the pacer holds
+packets back (true, as with a shut window), and the connection ends (false).
+
+### What was written instead
+
+- **Item 3, a sentence:** "At an HTTP response the promise is the awaited `flush()`'s,
+  and that of an awaited write with `io::flush`. A slice's `write` doesn't wait, so with
+  `io::flush` it goes before what is only `more`, at the handler's next wait."
+- **Step 7's row:** closed without the change. What is left of it is item 13 for
+  HTTP/1.1, which rooms bring.
+- **Step 8's row:** "the awaited flush waits for the driver's turn" in place of "inline
+  flush".
+- **The guides:** `http2`'s and `web`'s show the awaited flush before a long computation.
+  `http`'s says it of text, and gets the same for slices when it has rooms.
+
+### What is not known
+
+| Question | What would show it |
+|---|---|
+| What the awaited flush costs in instructions and system calls beside the write alone | a row of `http2_stream_bench`, and the events' count of `io_uring_enter` |
+| How late it is on a busy core | a handler that flushes behind 64 that are ready, by time and place in the queue |
+| Whether a real program computes without a wait behind a flush and can't be cut into steps | one that somebody brings; then this section is the start, and its third and fourth rows are the work |

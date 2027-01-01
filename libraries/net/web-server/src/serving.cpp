@@ -82,6 +82,7 @@ serving::serving(const web::limits& most, const web::times& waits, alloc::arena_
   config.head_timeout = waits.head;
   config.body_timeout = waits.body;
   config.write_timeout = waits.sending;
+  config.cut = cut.token();
 }
 
 visit::visit(serving& of) noexcept : asking(of), hard(of.cut.token()) {

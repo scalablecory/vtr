@@ -28,8 +28,10 @@
 //   io::write it passes them on, with io::flush they go to the wire now, and io::end beside
 //   a level ends the output after them (an empty write with it is a shutdown alone).
 // - Cancellation is a request. A write not yet started completes `canceled` with nothing
-//   sent; one in progress completes when the stream has let go of its bytes, sent whole
-//   (a success) or failed with the output not resumable (the writes after it fail too).
+//   sent, and one whose token was requested before the call always does, whatever its mode: one
+//   without bytes neither flushes nor ends the output. One in progress completes when the
+//   stream has let go of its bytes, sent whole (a success) or failed with the output not
+//   resumable (the writes after it fail too).
 //
 // Every operation:
 // - An issued operation is awaited until it completes. Destroying its awaiter while it is

@@ -104,17 +104,29 @@ What each test covers, the evidence behind the README's Verification.
   and a server that stops at any time. A held answer's send beside the watch's read over
   TLS has no case here: it is one write beside one read, `full_duplex` of the stream
   contract, which `tls-stream` and the TCP streams run.
+- `tests/http_stop_test.cpp` (`http_stop_test`, 28 cases): what a stopped server still
+  sends, by every kind of handler: a last word with each level, a send that the stop finds
+  under way, an answer held for the next one, a body that is not all there (answered,
+  finished, asked for twice, thrown over, not begun, partly there; left without a word: a
+  503, or a cut answer when a part has gone), an answer whose body is being discarded;
+  what a head after the stop says; for how long, with a client that reads slowly or
+  nothing, a writer without an end and one that is late, a send without a frame; how long
+  the connection stays; and `server_config::cut` during a send, before one, while the
+  connection lingers and while it waits for a request.
 - `tests/http_expect_test.cpp` (`http_expect_test`, 2 cases): `100 Continue` goes ahead of
   an answer that is written and not sent, and never behind the answer's head.
-- `tests/http_levels_test.cpp` (`http_levels_test`, 3 cases): which writes of a streamed
+- `tests/http_levels_test.cpp` (`http_levels_test`, 5 cases): which writes of a streamed
   response wait for more of it, and how `io::write` and `io::flush` reach the stream; a
+  flush with nothing buffered makes an empty send behind each kind of write, none behind a
+  flush, and harms nothing behind the response's end; a
   whole answer goes with `io::write`, one that closes the connection too, and so does a
   head longer than its room with no body behind it (GET and HEAD).
 - `tests/http_room_test.cpp` (`http_room_test`, 21 cases, one of them in a Debug build
   only): a room, its slices and the list of what was written, without a server: the order,
   what stops the program, who holds a buffer and until when, refused memory, who waits in
   line, and random writers beside a plain string. Served, rooms are `http2`'s
-  (`http2_rooms_test`), by the suite in `vtr/http/testing/rooms.hpp`.
+  (`http2_rooms_test`, `http2_rooms_ends_test`), by the suites in
+  `vtr/http/testing/rooms.hpp` and `vtr/http/testing/room_ends.hpp`.
 - `tests/http_bodies_test.cpp` (`http_bodies_test`, 9 cases): bodies and responses past
   one buffer: a 60 KiB Content-Length body (and a request pipelined after it) and a 60 KiB
   chunked one with its trailer to a buffered handler, a 100 KiB buffered response, its

@@ -79,7 +79,10 @@ What each test covers, the evidence behind the README's Verification.
   refused before a byte, alone and in a batch; a route failing after its first event reset
   with the table's error handler not called (a route runs only once the head went out); a
   route naming the request's head given it, before or after its state; only a table with
-  one a mixed handler (12 cases); over HTTP/2 in `web_h2_test`.
+  one a mixed handler (12 cases); over HTTP/2 in `web_h2_test`. When an event leaves, and
+  in how many packets, is in `web-server`'s `web_server_units_test`.
+- `web_events_linux_test`: one event to a hundred HTTP/1.1 listeners over io_uring leaves
+  in fewer than 10 system calls, and each listener hears it (1 case).
 - `web_bind_test`: each binding, query defaults and refusals (control bytes and a parameter
   sent twice included), `takes_any_bytes`, the arena's rewind (a rejected route's run
   given back before the request ends, a handler's own mark and rewind), results, response

@@ -231,11 +231,13 @@ int main(int argc, char** argv) {
 #else
   lh::say("ready port %u\n", static_cast<unsigned>(opt.port));
 #endif
-  io::cancel_source stop;
+  io::cancel_source stop, cut;
+  a.http_cfg.cut = cut.token();
   exec::run(ex, main_task(ex, ring, st, *tap, a, stop), ring, st);
-  // Spawned tasks (connections, the receive loop) end on the stop; the ring and the TAP
-  // must not resume them after the executor is gone.
+  // Spawned tasks (connections, the receive loop) end on the stop, those whose client takes no
+  // answer on the cut; the ring and the TAP must not resume them after the executor is gone.
   stop.request_cancel();
+  exec::executor::deadline last_answers(ex, cut, ex.now() + lh::last_answers);
   exec::drain(ex, ring, st);
   a.counters(web_app::report::to_sink{lh::to_stderr, nullptr});
   return 0;

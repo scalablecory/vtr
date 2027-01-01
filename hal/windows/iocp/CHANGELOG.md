@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A write of no bytes that doesn't end the output completes in the call, without Windows:
+  what went before it is with Windows already.
+Usage guide unchanged: none of its programs writes nothing.
 - A failure to open, bind or set up a socket carries Windows' own number, as `detail()` in
   the domain "Windows" (`windows_code`). `code()` and `what()` are as they were.
 Usage guide unchanged: a program that asks for the number has it from the failure.

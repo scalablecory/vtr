@@ -113,6 +113,10 @@ inline vtr::task<void> watch_signals(vtr::uring::ring& r, vtr::io::cancel_source
   }
 }
 
+// How long the process waits at its end for clients that don't take their answers
+// (http::server_config::cut).
+inline constexpr vtr::time::duration last_answers = vtr::time::seconds(5);
+
 // The process's root generator, keyed from getrandom(2); every secret and seed in the
 // composition (stack key, DHCP and mDNS generators) is drawn from it. Exits on failure.
 inline vtr::random::generator& root_rng() {

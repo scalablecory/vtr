@@ -40,6 +40,50 @@ struct server_connection<Stream, Timers, Handler, Storage>::post_place {
 };
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+struct server_connection<Stream, Timers, Handler, Storage>::wire_wait {
+  explicit wire_wait(told_slots& of) noexcept : told(&of), next(of.flushers) { of.flushers = this; }
+  wire_wait(const wire_wait&) = delete;
+  wire_wait& operator=(const wire_wait&) = delete;
+  ~wire_wait() {
+    if (reached)
+      return;
+    wire_wait** at = &told->flushers;
+    while (*at != this)
+      at = &(*at)->next;
+    *at = next;
+  }
+  // A write with io::flush has completed: all go on, and none is in the list any more.
+  static void call(told_slots& of) noexcept {
+    for (wire_wait* each = std::exchange(of.flushers, nullptr); each != nullptr;) {
+      wire_wait* const after = each->next; // before the call
+      each->reached = true;
+      each->waits.request_cancel();
+      each = after;
+    }
+  }
+
+  told_slots* told;
+  wire_wait* next;
+  io::cancel_source waits;
+  bool reached = false;
+};
+
+// Whose bytes are in a write under way with io::flush needs no other: nothing is added to a write
+// that has begun, so what the loop took by now is in it or before it.
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+vtr::task<bool> server_connection<Stream, Timers, Handler, Storage>::reach_the_wire() {
+  if (wake_.over)
+    co_return false;
+  if (told_.below != told_slots::place::flushing) {
+    to_the_wire();
+    wake();
+  }
+  wire_wait place(told_);
+  co_await io::pause_until(*t_, t_->now() + cfg_->write_timeout, place.waits.token());
+  co_return place.reached;
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 void server_connection<Stream, Timers, Handler, Storage>::took(pulled_state& q,
                                                                bool refused) noexcept {
   q.posting = false;

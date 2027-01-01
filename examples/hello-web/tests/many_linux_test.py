@@ -12,7 +12,9 @@ tests/many_app.cpp over loopback in an unprivileged network namespace. In order:
    DESCRIPTORS - KEPT connections, and a burst of BURST more, which is more than it has
    descriptors left for, is told 503 at once, each of them, with every held one still open;
 4. once those close, a request is served again;
-5. with a limit that leaves room for no connection, the process ends with 2 and says so.
+5. with a limit that leaves room for no connection, the process ends with 2 and says so;
+6. a client that sends requests and reads no answer holds the end after SIGTERM for
+   LAST_ANSWERS, and not for the server's write_timeout.
 
 usage: many_linux_test.py BINARY
 """
@@ -36,6 +38,7 @@ HELD = 3000  # over the 2048 entries of the ring's completion queue (uring::ring
 KEPT = 64 + 64 + 2
 DESCRIPTORS = 300
 BURST = 400
+LAST_ANSWERS = 5.0  # seconds; web/app.hpp's, at the end of its run
 PORT = 8080
 SERVING = 'serving on http://127.0.0.1:%d/' % PORT
 REQUEST = b'GET / HTTP/1.1\r\nHost: vtr\r\n\r\n'
@@ -213,10 +216,30 @@ def check_no_room(binary):
     return None
 
 
+def check_nobody_reads(proc, held):
+    """Step 6, `held` being the list that the caller closes."""
+    deaf = socket.create_connection(('127.0.0.1', PORT), timeout=1.0)
+    held.append(deaf)
+    try:
+        while True:  # until the answers fill both ends, and the server reads no more
+            deaf.sendall(REQUEST * 100)
+    except TimeoutError:
+        pass
+    began = time.monotonic()
+    problem = ended(proc)
+    took = time.monotonic() - began
+    if problem is None and not LAST_ANSWERS - 1 < took < LAST_ANSWERS + 2:
+        problem = 'the end took %.1f s with a client that reads nothing' % took
+    if problem is None:
+        print('many_linux: a client that reads nothing holds the end for %.1f s' % took)
+    return problem
+
+
 def check(binary):
-    """Steps 1 to 5; the first problem, or None."""
+    """Steps 1 to 6; the first problem, or None."""
     for before, steps in ((None, check_unlimited),
-                          (limited(DESCRIPTORS), check_out_of_descriptors)):
+                          (limited(DESCRIPTORS), check_out_of_descriptors),
+                          (None, check_nobody_reads)):
         held = []
         proc = start(binary, before)
         try:

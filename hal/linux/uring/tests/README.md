@@ -4,18 +4,19 @@ What each test shows, in more detail than the README's Verification. All of them
 rings, so they are registered only where io_uring works (`VTR_URING_RUNS`: not under
 qemu-user).
 
-- `uring_test` (60 cases): the stream, datagram, clock and socket source contracts over
+- `uring_test` (61 cases): the stream, datagram, clock and socket source contracts over
   loopback; the write levels' contract, less a held `io::more`;
   abandonment; operations in flight growing the table past a chunk, and one that cannot
   get memory failing at once; deferred submissions neither reaped inside `flush` nor
   retried in a spin; cancels sent later when the submission queue is full; shutdown writes
   that need two SQEs, to a reset peer, and abandoned; zero-copy sends, abandoned and
   canceled; a persistent submission error panicking with its message.
-- `uring_levels_test` (4 cases): eight connections that write in one turn share one system
+- `uring_levels_test` (5 cases): eight connections that write in one turn share one system
   call, and with `io::flush` each has its own before the write returns, for plain, owned
   and gathered writes, with `io::end` and without; a flush takes other connections' writes
   along; one that the kernel has no room for goes with the next poll; the same on an
-  exchange stream, whose flush of no bytes lets the write before it go.
+  exchange stream, whose flush of no bytes lets the write before it go; one of no bytes on
+  a plain stream ends in the call, without a system call.
 - `uring_kernel_test` (5 cases), without `ring.cpp`: what `io_uring_enter` returns when it
   submits and waits in one call, for each way in which `init` may set a ring up. The
   number of operations that it took, also when the time ran out or a signal came; no wait

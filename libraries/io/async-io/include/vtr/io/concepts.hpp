@@ -98,7 +98,10 @@ concept awaiter_of = requires(A& a) {
 //  read(lease): appends received bytes to the lease's spare region (commit()s them);
 //    status is the number of bytes read, 0 meaning the peer finished sending (EOF).
 //  write(lease, token = {}, mode = io::write): sends the lease's active region; status is
-//    bytes accepted, which may be less than the region (callers loop, see write_all).
+//    bytes accepted, which may be less than the region (callers loop, see write_all). One whose
+//    token was requested before it began is `canceled`: it sends nothing, however much room there
+//    is, and without bytes it neither flushes nor ends the output. What must still go after a
+//    stop has a token of its own. So with write_owned and write_gather.
 //  shutdown_write(): no more writes; the peer reads EOF after the data already written.
 //    Repeating it does nothing.
 //  close(): releases the stream; pending operations end (they throw, below).

@@ -133,20 +133,27 @@ std::optional<crypto::hmac_drbg> drbg(random::getrandom_source& src) {
   return std::move(*d);
 }
 
-// SIGTERM or SIGINT: stop serving, end the open connections and report (serve's last line).
-volatile std::sig_atomic_t terminate_requested = 0;
-extern "C" void on_terminate(int) { terminate_requested = 1; }
+// SIGTERM or SIGINT: stop serving, end the open connections and report (serve's last line). A
+// second one ends those that still send.
+volatile std::sig_atomic_t terminate_requested = 0; // how often, 2 at most
+extern "C" void on_terminate(int) { terminate_requested = terminate_requested == 0 ? 1 : 2; }
 
-// Serves until `connections` have been handshaken or refused, or a SIGTERM, then stops.
+// Serves until `connections` have been handshaken or refused, or a SIGTERM, then stops. Who still
+// reads an answer then has the server's own limits for it, until a second signal asks for `cut`
+// (HTTP/1.1's; an HTTP/2 connection keeps its limits).
 task<void> serve_for(uring::legacy::tcp_listener& l, exec::executor& ex,
                      https_app::server_context& ctx, io::cancel_source& stop,
-                     std::uint64_t connections) {
+                     io::cancel_source& cut, std::uint64_t connections) {
+  ctx.http.cut = cut.token();
   ex.spawn(https_app::serve(l, ex, ex, server_slots, ctx, stop.token(), h2_ptr));
   while ((ctx.handshakes + ctx.handshake_failures + ctx.refused < connections ||
           server_slots.in_use() != 0) &&
          terminate_requested == 0)
     (void)co_await io::pause_until(ex, ex.now() + time::milliseconds(20), {});
   stop.request_cancel();
+  while (server_slots.in_use() != 0 && terminate_requested != 2)
+    (void)co_await io::pause_until(ex, ex.now() + time::milliseconds(20), {});
+  cut.request_cancel();
 }
 
 task<void> self_test(uring::ring& ring, exec::executor& ex, io::ipv4_endpoint server,
@@ -283,9 +290,9 @@ int run_serve(uring::ring& ring, exec::executor& ex, int argc, char** argv) {
   (void)std::signal(SIGINT, on_terminate);
   std::printf("%u\n", static_cast<unsigned>(l->local_endpoint().port()));
   std::fflush(stdout);
-  io::cancel_source stop;
+  io::cancel_source stop, cut;
   const auto n = static_cast<std::uint64_t>(std::atoi(option(argc, argv, "--connections", "1")));
-  exec::run(ex, serve_for(*l, ex, ctx, stop, n), ring);
+  exec::run(ex, serve_for(*l, ex, ctx, stop, cut, n), ring);
   exec::drain(ex, ring);
   // The exit status is 1 when any TLS handshake failed or any connection ended with a TLS
   // alert other than close_notify (sent or received): what the interop tests check.

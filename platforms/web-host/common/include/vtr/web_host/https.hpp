@@ -455,7 +455,7 @@ private:
   template <class Stream, class Timers>
   static vtr::task<void> reject_plain(std::allocator_arg_t, Frames&, Stream&& in, Timers& t,
                                       vtr::lease&& reply_in, const http::server_config& cfg,
-                                      http::server_stats& st, io::cancel_token stop);
+                                      http::server_stats& st);
   template <class Stream, class Timers, class Handler>
   static vtr::task<void> run_plain(std::allocator_arg_t, Frames& f, Stream&& in, Timers& t,
                                    buffer_pool& cp, buffer_pool& rp, Handler& h,

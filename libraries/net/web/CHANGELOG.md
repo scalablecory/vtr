@@ -4,6 +4,17 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Changed behaviour: an event of an events route, and the stream's head, leave behind the
+  other handlers that are ready (`io::write`), not each by itself. When one change wakes
+  100 listeners on connections of their own, the server on Linux sends their events with 4
+  system calls over HTTP/1.1, and 1 over HTTPS; it took 102 and 100. An event to one
+  listener leaves in the same moment as before. `event_writer::flush()` is new: what was
+  sent goes now, for a handler that computes for long afterwards.
+- Fixed: `web::serve` refused to compile with a state object that only events routes take
+  (`binds_state` said that no handler does).
+- Changed behaviour, over HTTP/1.1: a `web::body_reader&` handler whose read is
+  `canceled`, by the server's stop, answers itself; what it returns after that is sent.
+Usage guide unchanged: none of its handlers reads a body in pieces.
 - `page.hpp`: `web::page`, a page made from pieces of HTML with members of a struct in
   braces. Each value is escaped by the place where it stands, and where no text is safe it
   does not compile. New hazards: "A page (`page.hpp`) escapes for the browser, not for the

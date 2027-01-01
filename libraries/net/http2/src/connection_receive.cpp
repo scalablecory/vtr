@@ -481,6 +481,7 @@ event connection::on_priority_update(const frame_header& h, std::span<const std:
   if (!s)
     return fail(error_code::protocol_error);
   s->state = stream_state::idle_prioritized;
+  ++only_prioritized_;
   s->prio = parse_priority(v);
   return {};
 }
