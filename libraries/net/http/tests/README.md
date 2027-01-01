@@ -179,11 +179,13 @@ which the stream's destruction right after repeats.
 - `tests/interop_test.py` (`http_interop`): `tests/http_hello_server.cpp` on io_uring
   sockets against curl (chunked upload, connection reuse, HEAD), Python `http.client` and
   raw pipelining. The M1 web-app tests repeat this over the native stack on TAP and QEMU,
-  and check Date per composition. `http_interop_exchange` and
-  `http_pipeline_interop_exchange` run the same and the pipelined client's test against
-  `tests/http_hello_exchange_server.cpp`: the server unchanged on
-  `uring::tcp_exchange_stream` (decision 0054) through `io::stream_as_byte_stream`
-  (`tests/http_exchange_listener.hpp`), which `http_uring_bench` uses too.
+  and check Date per composition. `http_stream_interop` runs it against
+  `tests/http_stream_hello_server.cpp`, whose handler streams its text.
+  `http_interop_exchange` and `http_pipeline_interop_exchange` run the same and the
+  pipelined client's test against `tests/http_hello_exchange_server.cpp`: the server
+  unchanged on `uring::tcp_exchange_stream` (decision 0054) through
+  `io::stream_as_byte_stream` (`tests/http_exchange_listener.hpp`), which
+  `http_uring_bench` uses too.
 
 ## The usage guide's examples
 

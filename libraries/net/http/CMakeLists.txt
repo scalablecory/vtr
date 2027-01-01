@@ -104,6 +104,16 @@ if(TARGET http_hello AND VTR_BUILD_TESTS AND VTR_URING_RUNS)
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py $<TARGET_FILE:http_hello>)
   set_tests_properties(http_interop PROPERTIES TIMEOUT 60 LABELS "build-target:http_hello")
 endif()
+# The same answers from a streaming handler that writes text: what a program without rooms
+# pays for its stream is measured on it.
+vtr_example(NAME http_stream_hello SOURCES tests/http_stream_hello_server.cpp
+  DEPS http uring executor pools)
+if(TARGET http_stream_hello AND VTR_BUILD_TESTS AND VTR_URING_RUNS)
+  add_test(NAME http_stream_interop COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py $<TARGET_FILE:http_stream_hello>)
+  set_tests_properties(http_stream_interop PROPERTIES TIMEOUT 60
+    LABELS "build-target:http_stream_hello")
+endif()
 # The same server on uring::tcp_exchange_stream (decision 0054) through
 # io::stream_as_byte_stream; the interop tests run against it too.
 vtr_example(NAME http_hello_exchange
