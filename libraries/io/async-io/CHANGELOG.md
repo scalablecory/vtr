@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: `write_all_gather` on a stream without `write_gather` gives every range but the
+  last with `io::more`, not `io::write`: a chunk of HTTP/1.1 over TLS is one record, not
+  three. After an error nothing more may be written to the stream.
+  Usage guide unchanged: it doesn't show the call.
 - Changed: `send_ring.hpp` is `testing/send_ring.hpp`, beside the stream's contract suite,
   its one user. Who writes a response into the server's own buffer takes a room
   (`vtr/http/room.hpp`, decision 0294).

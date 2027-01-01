@@ -70,8 +70,10 @@ public:
     if (!continued_) {
       continued_ = true;
       // 100-continue only once the handler wants the body, and only if the client is
-      // still waiting for it (nothing beyond the head has arrived).
-      if (head_->expect_continue && in_->size() == h_) {
+      // still waiting for it (nothing beyond the head has arrived). Never behind the final
+      // head, where its line would be a part of the answer's body: the body is waited for.
+      const bool answered = out_ != nullptr && out_->head_sent_;
+      if (head_->expect_continue && in_->size() == h_ && !answered) {
         if (!co_await c_->send_raw("HTTP/1.1 100 Continue\r\n\r\n")) {
           note_peer_loss(peer_loss::failed);
           co_return fail(io::error::connection_reset, 0, "");

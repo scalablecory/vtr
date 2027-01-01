@@ -49,14 +49,15 @@ an `io::abortable_stream`. Then:
 
 ## tls_stream_levels_test
 
-`tests/tls_stream_levels_test.cpp` (11 cases), the client's writes counted at its
+`tests/tls_stream_levels_test.cpp` (12 cases), the client's writes counted at its
 simulated transport, which can be made busy: what is given with `io::more` leaves in one
-record with the write after it; a flush reaches the transport when TLS itself holds
-nothing, also after a wait for a busy one; a full buffer of `io::more` is sealed and
-passed on as `io::more`, which an empty write redeems below; a write larger than the
-buffer completes; `io::end` and `shutdown_write()` let go of what waits; a new key, ours
-or an answer to the peer's, leaves it waiting; an alert goes at once; a promise doesn't
-hold back the write before it; a write canceled before it took a byte changes nothing.
+record with the write after it, and so does a table of pieces (`io::write_all_gather`); a
+flush reaches the transport when TLS itself holds nothing, also after a wait for a busy
+one; a full buffer of `io::more` is sealed and passed on as `io::more`, which an empty
+write redeems below; a write larger than the buffer completes; `io::end` and
+`shutdown_write()` let go of what waits; a new key, ours or an answer to the peer's,
+leaves it waiting; an alert goes at once; a promise doesn't hold back the write before it;
+a write canceled before it took a byte changes nothing.
 
 ## tls_stream_refused_test
 

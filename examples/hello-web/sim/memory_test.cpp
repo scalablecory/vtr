@@ -217,13 +217,14 @@ served serve(std::string_view request, std::size_t count, std::string_view statu
 // What one request of the route takes: the difference between a connection carrying one
 // copy and one carrying five, divided by four, so the connection's own costs drop out.
 struct per_request {
-  std::uint64_t pages = 0;  // arena pages
-  std::uint64_t runs = 0;   // heap runs (an allocation larger than a page)
-  std::uint64_t frames = 0; // the connection's coroutine frames
-  std::uint64_t other = 0;  // the rest from the pool's buckets
-  bool balanced = false;    // every allocation and page given back by the connection's end
-  bool exact = false;       // the differences divide evenly
-  std::size_t peak = 0;     // the most one arena used (bytes)
+  std::uint64_t pages = 0;       // arena pages
+  std::uint64_t runs = 0;        // heap runs (an allocation larger than a page)
+  std::uint64_t frames = 0;      // the connection's coroutine frames
+  std::uint64_t other = 0;       // the rest from the pool's buckets
+  std::uint64_t frames_left = 0; // what the connection's frames don't divide evenly by
+  bool balanced = false;         // every allocation and page given back by the connection's end
+  bool exact = false;            // the differences divide evenly
+  std::size_t peak = 0;          // the most one arena used (bytes)
   bool answered = false;
 };
 
@@ -244,7 +245,8 @@ per_request measure(std::string_view name, std::string_view request, std::string
   r.runs = runs / more;
   r.frames = frames / more;
   r.other = other / more;
-  r.exact = pages % more == 0 && runs % more == 0 && frames % more == 0 && other % more == 0;
+  r.frames_left = frames % more;
+  r.exact = pages % more == 0 && runs % more == 0 && other % more == 0;
   r.balanced = one.pool.bucketed + one.pool.large == one.pool.frees &&
                many.pool.bucketed + many.pool.large == many.pool.frees && one.pages_back &&
                many.pages_back;
@@ -267,12 +269,13 @@ constexpr std::string_view item_post = "POST /items HTTP/1.1\r\nHost: vtr\r\n"
 TEST_CASE("hello-web memory: a plain handler's request takes its arena's pages, the router's "
           "frame and the connection's") {
   // The arena's pages and runs, the router's pull_body frame (with its body reader's elided
-  // into it), and the connection's frames under optimized Clang: one for a request without
-  // a body (the peer watch), five for the POST (its body's two stream reads, and the peer
-  // watch started, restarted after each read and once more for the pipelined request that
-  // follows it in the measure's five-request connection); the head, its field entries and
-  // what the handler writes are in the arena: each route's peak, in bytes, is the last
-  // column (the same on every 64-bit build).
+  // into it), and the connection's frames under optimized Clang: two for a request without
+  // a body (the peer watch, and the handler's task behind a held answer, which each of the
+  // four requests that are counted here has in front of it), six for the POST (also its body's
+  // two stream reads, and the peer watch restarted after each). The last POST waits for its
+  // body's reader to end the watch, so the held answer goes first, a frame of its own. The
+  // head, its field entries and what the handler writes are in the arena: each route's peak,
+  // in bytes, is the last column (the same on every 64-bit build).
   for (const auto& [name, request, status, pages, runs, peak] :
        {std::tuple{"GET /", "GET / HTTP/1.1\r\nHost: vtr\r\n\r\n", "HTTP/1.1 200 ", 1u, 0u, 64u},
         std::tuple{"GET /items/1", "GET /items/1 HTTP/1.1\r\nHost: vtr\r\n\r\n", "HTTP/1.1 200 ",
@@ -295,7 +298,8 @@ TEST_CASE("hello-web memory: a plain handler's request takes its arena's pages, 
     CHECK_EQ(r.runs, std::uint64_t{runs});
     if (elides) {
       CHECK_EQ(r.other, 1u);
-      CHECK_EQ(r.frames, post ? 5u : 1u);
+      CHECK_EQ(r.frames, post ? 6u : 2u);
+      CHECK_EQ(r.frames_left, post ? 1u : 0u);
     } else { // GCC keeps the body reader's frame (read_whole) out of pull_body's
       CHECK(r.other >= 1u && r.other <= (post ? 2u : 1u));
       CHECK(r.frames >= (post ? 2u : 1u));

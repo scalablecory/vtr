@@ -151,10 +151,9 @@ TEST_CASE("http: a held awaited response goes out before the close of a streamed
   }
 }
 
-TEST_CASE("http: a held awaited response goes out before the close of a streamed request "
-          "that finds no response buffer") {
-  // The held response has the last response buffer: the streamed request behind it gets
-  // none, so its response fails before its head; the held one still goes, then the close.
+TEST_CASE("http: an awaited response leaves the last buffer to the streamed request behind it") {
+  // The response has the last response buffer, so it isn't held, and goes before the handler
+  // behind it runs, which then has that buffer for its own answer.
   mfixture f;
   std::vector<lease> taken; // every response buffer but one
   for (lease l = f.resp_pool.try_acquire(); !l.empty(); l = f.resp_pool.try_acquire())
@@ -164,11 +163,11 @@ TEST_CASE("http: a held awaited response goes out before the close of a streamed
   std::string reply;
   REQUIRE(f.run(exchange(
       f, "GET /a HTTP/1.1\r\nHost: a\r\n\r\nGET /s/now HTTP/1.1\r\nHost: a\r\n\r\n", &reply)));
-  CHECK_EQ(f.stats.batched, 1u);
+  CHECK_EQ(f.stats.batched, 0u);
   CHECK_EQ(f.h.streamed_calls, 1);
-  CHECK_EQ(count(reply, "HTTP/1.1 "), 1u);
-  CHECK(reply.starts_with("HTTP/1.1 200 OK\r\n"));
-  CHECK(reply.ends_with("awaited /a"));
+  CHECK_EQ(count(reply, "HTTP/1.1 200 OK\r\n"), 2u);
+  CHECK(reply.find("awaited /a") < reply.find("streamed"));
+  CHECK(reply.find("streamed") != std::string::npos);
 }
 
 TEST_CASE("http: a streamed status outside 200 to 599 left unfinished is answered 500") {

@@ -459,12 +459,31 @@ delays a lone answer isn't one.
         `web/router.hpp`: `out.flush()`), which over HTTP/1.1 on io_uring is a system call
         for each listener of a broadcast, and HTTP/3's answers (`http3/src/response.cpp`),
         where QUIC does the same for `io::write` today. `io::write` serves each of them.
-  - [ ] Step 4a, after HTTP/2's part of step 4 and before M6 closes: a finished pipelined
-        answer over HTTP/1.1 waits behind the next request's handler, a second behind one
-        that sleeps for a second, 30 s for each call behind one that asks PostgreSQL (its
-        own limit), and for good behind one that waits for the client's reaction to that
-        answer (0293's step list has the way out; `web_server_units_test`, "a ready answer
-        waits", holds today's time).
+  - [x] Step 4a: a finished pipelined answer over HTTP/1.1 goes as soon as the next
+        request's handler waits, and before a streamed one's begins. It waited as long as
+        that handler, for good when that one waited for the client's reaction
+        (`http_held_test`; `web_server_units_test`, "a ready answer doesn't wait"). When
+        there is no memory for the frame of that send, the handler is asked to stop, and
+        the answer leaves when it ends, with a 503 in the place of the handler's.
+        `hello_web` on KVM, with two kinds of server, grew by 8,752 bytes of code: 3,011
+        in `respond_awaited`, 1,762 for `wait_for`, 1,686 for a send with a frame of its
+        own, 1,464 in `stream_request`. A server of buffered handlers alone has none of
+        these.
+    - [ ] Over native TCP a pipelined request still gets 503 when the answer before it has
+          the response pool's last buffer: the buffer comes back with the client's
+          acknowledgment (`write_owned`), and the next request asks for one at once. By
+          reading. A copying write for that one answer would mend it, in a second kind of
+          send for every server; or the next request waits for a buffer, which decision
+          0124 rules out. To be tried on a `net::machine` with a pool of one.
+    - [ ] A pulling handler whose whole body is here already still counts as waiting: its
+          first `read()` ends the peer watch, which suspends, so the answer before it goes
+          in a send of its own. No watch while such a body is unread would mend it, but
+          then a handler that awaits something before it reads doesn't hear that its
+          client has gone. By reading; to be counted with the plaintext rows.
+    - [ ] Each pipelined request behind a held answer takes one frame more, also when its
+          handler never waits, unless the handler returns a `vtr::task` or its awaiter
+          says that it is ready (`await_ready`). A route that reads a body always counts
+          as waiting. To be looked at with the plaintext rows.
   - [ ] A TCP retransmission that never left, for want of a buffer or of room at the card,
         counts as one of the twelve tries after which the connection ends (`retries_`).
   - [ ] With jumbo frames (8,960 bytes) a send ring of 16 KiB has no room for four full
@@ -510,13 +529,15 @@ delays a lone answer isn't one.
         stream. A small answer keeps its Content-Length and its one send. Its first commit
         moves the cases for a response's ends (`http2_rooms_ends_test`) into a suite that
         every version runs. The design, not built: "Rooms over HTTP/1.1" below.
-    - [ ] Found while it was designed, in the code and not run: a text handler that sends
-          its head and then reads the body of a client that waits for `100 Continue` sends
-          that line in the middle of its answer (`server_body.hpp:74` asks only whether
-          the body has begun). Reproduce it first.
-    - [ ] The same, on a stream without `write_gather` (TLS): `io::write_all_gather` gives
-          each range but the last with `io::write`, not `io::more`, so a chunk's size
-          line, its bytes and its CRLF may each become a record. Count the records first.
+    - [x] Repaired: a text handler that sent its head and then read the body of a client
+          that waits for `100 Continue` sent that line in the middle of its answer
+          (`http_expect_test`). By reading: HTTP/3 answers 100 at the request's head and
+          hasn't the fault, and HTTP/2's server sends no 100 at all.
+    - [ ] A client that waits for `100 Continue` over HTTP/2 waits until its own patience
+          ends (curl's is a second). Read in the code, not run.
+    - [x] Repaired: on a stream without `write_gather` (TLS), `io::write_all_gather` gave
+          each range but the last with `io::write`, so a chunk was three records. It is
+          one (`tls_stream_levels_test`, "a table of pieces").
   - [ ] Step 3, HTTP/3. From here one handler works the same over all three.
   - [ ] Step 4, the packet's numbers (`next_packets()` too, which 0293's step 4 does not
         build, and `fill()`), counting what all
@@ -761,10 +782,11 @@ cancels that, as `http2` does (`server_tasks.hpp:72`).
   write after the call isn't waited for: each flush notes the count of bytes written at
   its call.
 - **A handler that computes for long after `write(slice, io::flush)`** keeps the core, and
-  the slice waits for it. `co_await out.flush()` before the computing sends it. HTTP/2 is
-  the same until 0293's step 7. The other way, to send inside `write`, would run the
-  sender inside the handler, and would cost the sketch its Content-Length and its one
-  send.
+  the slice waits for it. `co_await out.flush()` before the computing sends it, and the
+  guide says so: that one sends now. HTTP/2 is the same until 0293's step 7, whose row
+  names this case for both versions. To send inside every `write` would run the sender
+  inside the handler, and would cost the sketch its Content-Length and its one send; so
+  step 7 has to find a way for `io::flush` alone.
 - **The guide, for someone whose first slice comes last:** "The client reads your slices
   in the order in which you write them. If what comes first is ready last, keep the others
   in your hand and write them behind it; the example of a file does this in a few lines
@@ -791,7 +813,7 @@ list and the wait there is no suspension, so no wake is lost.
 | Handler throws | 500, or `failure_response` | the same if no head has gone, else the connection is cut | the send ends first, then as left | |
 | `abort()` | list dropped, connection cut | the same | the send ends first | |
 | A send fails | | | list closed: writes say false, flushes false, rooms empty; then the handler's end is waited for | connection ends |
-| The server's stop | the handler has `out.stop()` | not heard | not heard, below | not heard |
+| The server's stop | the handler has `out.stop()` | what is left has `linger`, below | the same: the send under way ends with it | the same |
 | The connection's frame is destroyed | can't be | the handler's frame first, then the list | the same; the slices under the send stay, below | the list |
 
 - **A send has at most a buffer's worth of the body,** and `io::more` when the rest of the
@@ -800,9 +822,11 @@ list and the wait there is no suspension, so no wake is lost.
   was asked, or `io::write`. For this `room_list::due_` becomes the level that was asked
   (`more`: not due), one state instead of a second flag; HTTP/2 asks the same question.
 - **The stop.** Today each send hears the server's stop, so a slow client's text is cut by
-  it. With rooms no send does: 0294 promises that a handler's last word arrives. A client
-  that reads nothing then holds a shutdown for one `write_timeout`, once, since the first
-  send that fails ends the rest. Text stays as it is.
+  it. With rooms it cuts none at once: 0294 promises that a handler's last word arrives.
+  But a server's end has a time of its own: `web-server` gives `http` as its stop the
+  token that it asks for when `last_answers` (5 s) is over. So from the stop on, all that
+  is left of the response together has the config's `linger` (1 s), not a `write_timeout`
+  for each buffer. Text stays as it is.
 - **A send whose frame is destroyed** must not free the slices that the system still
   reads. A gather's lease holds only its table, so here that lease has a release function
   that lets go of the slices in it, as `phase-16-copies.md` has it for HTTP/2.
@@ -817,10 +841,11 @@ list and the wait there is no suspension, so no wake is lost.
 | `body.read()` that owes `100 Continue` | that send; the list's end | one `write_timeout` | one reader | as today |
 | The connection, idle | a write, a flush, the handler's end; each posts | as long as the handler takes | | its sleep needs none |
 | The connection, a send | the stream | `write_timeout` | | an output buffer: drops the list first, then 503 from the input's buffer, as `send_error` does today; after the head, cut |
+| A server's end, with a limit of its own | the sends that are left; `linger` from the stop on, all together | `last_answers` and one `linger`, in `web-server`. A second stop is the same token and changes nothing | | arming the deadline needs none |
 
-No wait has a time of its own beside the send's, so there is one place that says that a
-client is too slow. Every wait for the list has a send under way or a connection that is
-about to send: a flush, a full list and the handler's end each make it due.
+No other wait has a time of its own beside the send's, so there is one place that says
+that a client is too slow. Every wait for the list has a send under way or a connection
+that is about to send: a flush, a full list and the handler's end each make it due.
 
 **2. The ends.** "Short": the handler ended without suspending, so all is known. "Long":
 the connection has had control before.
@@ -860,11 +885,17 @@ place, and 4a comes first.**
   slices. Between a held answer and this one there is no other question: the held one goes
   in front of whatever is sent first, in the same send when it fits, as `send()` does
   today.
-- **4a first,** since it repairs a hang that any program has today, needs neither wake nor
-  list, and is step 1 of the loop above. Rooms then add steps 2 and 3. If it is late, this
-  step builds that part and 4a uses it for the other handlers. Either way it is one piece
-  of code. `coro` may need nothing new for it: `http` already starts a task and awaits it
-  later, for its peer watch (`connection::finished`, `server.hpp:393`).
+- **4a is built** (`respond_awaited`, `server_head.hpp`), and is step 1 of the loop
+  above; rooms add steps 2 and 3 to it. `coro` needed nothing new: the task is started as
+  the peer watch is, and awaited later (`connection::finished`).
+- **In front of a streamed request the held answer goes before the handler begins,** since
+  a text handler writes to the stream itself. That is one send more than the design had.
+  With rooms the handler doesn't write, so there the held answer can go in front of the
+  first slices again.
+- When the held answer can't be sent, the handler's stop is requested, its end awaited,
+  and nothing is sent after it. The same in the loop for every send: the handler may have
+  taken the request's buffer meanwhile (`detach`), so what follows a cut reads nothing of
+  `in` and drops nothing from it (`drop_request`).
 - A handler that ends without suspending keeps the batch, in both.
 
 **4. Copies.** What the program writes into the slice is no copy: a text's is.
@@ -931,9 +962,12 @@ answer behind each. Text is the slow and plain way here, and it exists already.
 go wrong. Changes: the pass is the connection and not a second task; a slice written with
 `flush` goes at the handler's next suspension, and only the awaited `flush()` before that;
 a flush over HTTP/1.1 waits until the stream has the bytes, which is more than HTTP/2's;
-its sends don't hear the stop. The record says so since this design.
+the stop doesn't cut its sends at once, and gives them `linger` together. The record says
+so, but for that `linger`, which comes with the code.
 
-**The order of the build.** After 0293's step 4 in `http2` and step 4a.
+**The order of the build.** After 0293's step 4 in `http2`. Step 4a is built. **A fresh
+reader gets this design before build 3,** since the loop is the new mechanism, and the
+code after build 4.
 
 1. The suite of ends, moved, run by HTTP/2; `http_stream_hello`, and its numbers.
 2. `room_list`: the level that was asked, and flushes that wait for their own count.
@@ -942,7 +976,7 @@ its sends don't hear the stop. The record says so since this design.
    unchanged, on the simulated stream, io_uring, native TCP and TLS. Frames, footprint and
    the +0 table here, not at the end.
 4. `Expect`, HEAD, HTTP/1.0, the lengths, the ends of the table; the random test.
-5. **A fresh reader, with these tables,** before mutants and documents.
+5. **The fresh reader again, now with the code,** before mutants and documents.
 6. The border's measurement; guides; `room.hpp`'s "over HTTP/2 only for now".
 
 **What is not known.**

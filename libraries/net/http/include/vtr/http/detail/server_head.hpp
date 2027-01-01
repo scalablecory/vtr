@@ -397,13 +397,7 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::buffered_request(
         detail::end_reply(answer.more, answer.refund);
         if (!ok)
           co_return false;
-        // Keep pipelined bytes, drop this request's (a detached buffer left only them).
-        if (!answer.detached) {
-          const std::size_t rest = in.size() - body.consumed;
-          if (rest)
-            std::memmove(in.bytes().data(), in.bytes().data() + body.consumed, rest);
-          in.trim_back(static_cast<std::uint32_t>(body.consumed));
-        }
+        drop_request(in, answer, body.consumed);
         co_return answer.keep;
       }
     }
@@ -411,6 +405,17 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::buffered_request(
   if (error.status) // the request is done with `in`: it may carry the answer
     co_await send_error(error.status, error.why, &in);
   co_return false;
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+void connection<Stream, Timers, Handler, Frames>::drop_request(vtr::lease& in, const reply& r,
+                                                               std::size_t consumed) noexcept {
+  if (!r.keep || r.detached)
+    return;
+  const std::size_t rest = in.size() - consumed;
+  if (rest)
+    std::memmove(in.bytes().data(), in.bytes().data() + consumed, rest);
+  in.trim_back(static_cast<std::uint32_t>(consumed));
 }
 
 // Calls the buffered handler and builds what goes out: the head in front of the body, or
@@ -465,6 +470,9 @@ auto connection<Stream, Timers, Handler, Frames>::respond_awaited(vtr::lease& in
   }
   const bool is_head = to_head_, keep_alive = head.keep_alive;
   bool threw = false;
+  // What was held could not be sent: the client has a part of it at most, or, without memory
+  // for the send, nothing yet.
+  bool held_cut = false, held_back = false;
   // The handler's stop: the server's, or the peer's drop while the handler waits. The
   // request is watched, body or not (watch_peer reads into `in`'s spare room; a failed
   // read no longer takes the buffer away, so a body the handler borrows stays valid).
@@ -493,7 +501,34 @@ auto connection<Stream, Timers, Handler, Frames>::respond_awaited(vtr::lease& in
       watch.start_on_read = true;
       start_peer_watch(watch);
     }
-    co_await std::move(answer);
+    vtr::task<void> call; // the handler's, when it is started before it is awaited
+    if (!at_once && !held_.empty()) [[unlikely]] {
+      // An earlier answer is held (decision 0293, item 12). It stays held, for one send with
+      // this one, only if the handler ends without waiting. One that waits, perhaps for what
+      // the client does with that answer, writes nothing to the stream itself, so the held one
+      // can go meanwhile. (Nor does its body's reader write: try_hold's caller holds nothing
+      // for a request that waits for 100 Continue.)
+      call = started(answer); // empty, without a frame for it: the held one goes first then
+      if (!call.valid() || !call.done()) {
+        // No exception may leave this block: `call` runs, and refers to this frame.
+        try {
+          auto leaving = send_held();
+          held_cut = true; // until it has gone
+          held_cut = !co_await std::move(leaving);
+        } catch (...) { // no frame for the send: it stays held; or the send threw
+        }
+        // Cut, or still held behind a handler that may wait for what the client does with it:
+        // the handler is asked to end.
+        held_back = !held_.empty();
+        if (held_cut || held_back)
+          handler_stop.source().request_cancel();
+      }
+    }
+    if (call.valid()) [[unlikely]] {
+      co_await finished{call};
+    } else {
+      co_await std::move(answer);
+    }
   } catch (const std::exception& e) {
     threw = handler_failed(head, &e, rs, out);
   } catch (...) {
@@ -504,6 +539,10 @@ auto connection<Stream, Timers, Handler, Frames>::respond_awaited(vtr::lease& in
     co_await pause_watch(watch);
   if (watch.lost == peer_loss::failed)
     last_ = true;
+  // No answer may follow one that the client has a part of: the close. And what a handler left
+  // that was stopped for want of memory, its client still there, may be half an answer: 503.
+  if (held_cut || held_back)
+    co_return reply::none(ds.detached, held_back);
   if constexpr (pulling) {
     if (unread(b)) {
       // What the handler left of the body is read and discarded, so the next request can be
@@ -559,12 +598,7 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::pulled_request(vtr:
       detail::end_reply(r.more, r.refund);
       if (!ok)
         co_return false;
-      if (!r.detached) {
-        const std::size_t rest = in.size() - b.consumed;
-        if (rest)
-          std::memmove(in.bytes().data(), in.bytes().data() + b.consumed, rest);
-        in.trim_back(static_cast<std::uint32_t>(b.consumed));
-      }
+      drop_request(in, r, b.consumed);
       co_return r.keep;
     }
   }
@@ -726,6 +760,17 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr:
                                                                             io::cancel_token stop) {
   ++stats_->requests;
   ++stats_->streamed;
+  if constexpr (mixed) {
+    // What is held for this request goes before its handler runs, which may wait for the
+    // client's next act, and which writes to the stream itself: two may not at once. (Without
+    // memory for that send the connection ends, as for any other answer's.)
+    if (!held_.empty()) [[unlikely]] {
+      auto leaving = send_held();
+      const bool went = co_await std::move(leaving);
+      if (!went)
+        co_return false;
+    }
+  }
   body_reader body(this, &in, head_size, &head, t_->now() + cfg_->body_timeout, stop);
   // `head`, and what the handler allocates from body.arena(), are in arena_ until this
   // request ends.
@@ -824,14 +869,10 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr:
       in.trim_back(static_cast<std::uint32_t>(used));
       co_return true;
     }
-    // Nothing of the response went out (abort(), or no buffer for its head): a response
-    // held for this request still answers the ones before it, and leaves before the close
-    // (send_error without a status). Once the head went, the held one went in front of it.
-    if (out.head_sent_ || held_.empty())
-      co_return false;
+    co_return false;
   }
   // The connection closes: `in` may carry the answer when the response pool is empty (what
-  // the handler buffered, or a held response, has the last response buffer).
+  // the handler buffered has the last response buffer).
   co_await send_error(error.status, error.why, &in); // one call site (see `failure`)
   co_return false;
 }
