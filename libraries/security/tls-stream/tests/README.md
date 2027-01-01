@@ -62,6 +62,13 @@ write redeems below; a write larger than the buffer completes; `io::end` and
 leaves it waiting; an alert goes at once; a promise doesn't hold back the write before it;
 a write canceled before it took a byte changes nothing.
 
+## tls_stream_abandoned_test
+
+Two cases over a stream that keeps the lease of a read whose task was destroyed: the
+server's state and keys are wiped at once, the pages are nobody else's and can be written
+until that lease goes, and they are there again after it; without such a read, or after one
+that was canceled, they go at once.
+
 ## tls_stream_refused_test
 
 Two cases: a handshake, a message each way and the shutdown, once for each frame that they

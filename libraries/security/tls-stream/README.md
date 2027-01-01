@@ -53,6 +53,16 @@ The first checks what the example links against its dependencies; the second tha
 plaintext HTTP client and server (`hosted_http_client`) link no TLS: no state machine,
 record layer, adapter or X.509 code, so no TLS per-connection state either.
 
+## Files
+
+- `include/vtr/tls_stream/stream.hpp`: the stream, its state and the pump's hook.
+- `include/vtr/tls_stream/input_owner.hpp`: `input_owner`, who owns `in` while the system
+  still has a read that nobody waits for.
+- `include/vtr/tls_stream/stream_pages.hpp`: `stream_pages`, a connection in one block of
+  pages, wiped when it goes.
+- `include/vtr/tls_stream/detail/stream_state.hpp`: the state's bodies (part of
+  `stream.hpp`).
+
 ## Ownership, cancellation, allocation
 
 No heap. The caller owns the connection, its configuration and the buffers, and they
@@ -62,6 +72,12 @@ something to send; it refers to the state until its transport write completes, s
 `close()` the caller awaits `quiesce()` before the state goes (the destructor panics
 otherwise). Received records are opened in place in `in` and copied into the read's
 lease; nothing is borrowed across a call.
+
+The system may have a read of the transport when the state goes: its reader's task was
+destroyed while it waited. `in` then has to stay until that read has ended, which an
+`input_owner` beside it tells (`stream_buffers::owner`). `stream_pages` does that for a
+connection in a block of pages: keys and plaintext are wiped when the connection goes,
+`in` when the read has ended, and then the pages go back.
 
 Cancellation: a read's token cancels its transport read (the stream stays usable, as the
 contract requires). A write's token, while the write waits for the transport, cancels the
@@ -153,8 +169,9 @@ pool (a borrowed view is not touched after the throw); the values are its outcom
 ## Known hazards
 
 - **A transport read abandoned** (its read's awaiter destroyed while waiting, not
-  canceled) may still write into `in`: later reads throw `io_failure`, and the
-  buffers must outlive the transport's completion as the async-io rules require.
+  canceled) may still write into `in`: later reads throw `io_failure`, and without a
+  `stream_buffers::owner` who holds `in` has to keep it until the transport has ended the
+  read, which nothing tells.
 - **close() without a shutdown ends like an abort**: the peer sees the transport end
   without close_notify. The HTTP server shuts down first unless it aborts.
 - **A promise that nobody keeps stands for good.** What was written with `io::more` waits
@@ -187,6 +204,8 @@ inside the first read or write (the composition runs `handshake()` and bounds it
   record, over a transport that splits records).
 - `tls_stream_levels_test` (12 cases): what `io::more` holds back from the transport, what
   lets go of it, below TLS too, and what doesn't: a new key, a canceled write.
+- `tls_stream_abandoned_test` (2 cases): a stream that goes while the system has a read of
+  its transport; what is wiped then, and when its pages go back.
 - `tls_stream_refused_test`: each frame of a connection's life refused in its turn; that
   connection fails, without a panic or an endless wait.
 - `hello_web_delivery`, `hello_web_events_h2_twin`, `hello_web_events_twin`

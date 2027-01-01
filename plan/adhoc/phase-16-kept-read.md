@@ -17,6 +17,12 @@ then chose the small version that is described here.
       (`read_through_writes`, in both suites): the simulated streams, native TCP,
       `uring::tcp_stream` and `tcp_exchange_stream`, IOCP, RIO, TLS and the two UARTs. None
       of them had a fault there.
+- [x] TLS's own `in` has an owner too: the pages of a connection of `tls::connect` and of
+      `web::https`, and the slot of `web-host`'s server, go back when the system's last
+      read has ended, and are wiped (`tls_stream_abandoned_test`, and a case each in
+      `tls_connect_memory_test` and `web_server_last_word_test`).
+  - [ ] `web-host`'s slot has no test of it: a handler there has to give up a read of a
+        body over TLS and its connection to end. Nor is that slot wiped, then or today.
 - [ ] A connection that is destroyed while it *writes* can leave the system with memory
       that is somebody else's: what a handler gave to `write_borrowed` or `write_gather`,
       and the slices of a handler with rooms on a stream without `write_gather`
@@ -103,8 +109,10 @@ allocation, but that block is elided under Clang.)
   more: it is the same case.
 - Where nobody looks into the buffer meanwhile, the read takes the whole lease, as the
   idle read does: a buffered body, and the linger.
-- `tls-stream` lends its own `in` to the transport too. There it is said and asserted: who
-  destroys the state before `quiesce()` has ended gets a panic.
+- `tls-stream` lends its own `in` to the transport too, with an owner beside it
+  (`input_owner`) in all three places that hold a connection in memory of their own. What
+  it *sends* is not owned so: who destroys the state before `quiesce()` has ended gets a
+  panic.
 - **Test:** a stream that keeps the lease after its awaiter was destroyed, as io_uring
   does, under each way to read; the pool's one buffer isn't there until it gives it back.
 

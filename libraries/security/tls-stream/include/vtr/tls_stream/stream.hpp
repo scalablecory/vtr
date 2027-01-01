@@ -45,20 +45,19 @@
 // part of a record may have gone, so the stream's output ends (close it). One whose token was
 // requested before it began takes nothing, and the output goes on.
 //
-// Reading. read() returns application data from the records received, as much as the
-// lease's spare room takes (the rest stays for the next read). 0 (EOF) means the peer's
-// close_notify arrived. A KeyUpdate or alert the connection answers while reading goes out
-// through the pump. A read canceled by its token returns canceled with its lease and the
-// stream usable; destroying a read's awaiter while it waits on the transport abandons the
-// transport read (the transport may still write into `in`), so later reads throw
-// io_failure. A read may have to wait for room in `out` (the transport has not taken what the
-// connection must send first, such as the answers to a peer's KeyUpdates while that peer does
-// not read). It reads the transport meanwhile, and that read is what a cancellation ends: the
-// output goes on. Only when there is nothing to read, since `in` is full, the transport's input
-// has ended or failed, or an earlier read was abandoned, does a cancellation end the output, as a
-// waiting write's does. What came before such an end is read first. So does that of a
-// handshake that waits for room, and of a failed one that waits for its alert to go out,
-// which then throws the failure.
+// Reading. read() returns application data from the records received, as much as the lease's spare
+// room takes (the rest stays for the next read). 0 (EOF) means the peer's close_notify arrived. A
+// KeyUpdate or alert the connection answers while reading goes out through the pump. A read
+// canceled by its token returns canceled with its lease and the stream usable; destroying a read's
+// awaiter while it waits on the transport abandons the transport read (the transport may still
+// write into `in`, which then has to outlive the state: stream_buffers::owner), so later reads
+// throw io_failure. A read may have to wait for room in `out` (the transport has not taken what the
+// connection must send first, such as the answers to a peer's KeyUpdates while that peer does not
+// read). It reads the transport meanwhile, and that read is what a cancellation ends: the output
+// goes on. Only when there is nothing to read, since `in` is full, the transport's input has ended
+// or failed, or an earlier read was abandoned, does a cancellation end the output, as a waiting
+// write's does. What came before such an end is read first. So does that of a handshake that waits
+// for room, and of a failed one that waits for its alert to go out, which then throws the failure.
 //
 // Errors (decision 0096; the README's "### Errors" has the guarantees). Values: a read's
 // byte count, 0 at close_notify (item 4.2); a write's bytes accepted; `canceled` for an
@@ -136,6 +135,7 @@
 #include <vtr/tls/alert.hpp>
 #include <vtr/tls/connection.hpp>
 #include <vtr/tls/record.hpp>
+#include <vtr/tls_stream/input_owner.hpp>
 
 namespace vtr::tls {
 
@@ -148,11 +148,14 @@ concept stream_connection = requires(C& c, std::span<std::byte> b, std::span<con
   { c.connected() } -> std::convertible_to<bool>;
 };
 
-// The caller's three buffers (the file comment gives their sizes).
+// The caller's three buffers (the file comment gives their sizes), and who owns `in` while a read
+// of the transport writes into it: without an owner `in` has to outlive each such read itself,
+// an abandoned one too.
 struct stream_buffers {
   std::span<std::byte> in;
   std::span<std::byte> out;
   std::span<std::byte> plain;
+  input_owner* owner = nullptr;
 };
 
 // The pump's hook that observes nothing (the file comment, "The pump's hook").
@@ -389,7 +392,7 @@ public:
   stream_state(Conn& connection, Inner inner, stream_buffers buffers,
                Frames& frames = vtr::default_frames) noexcept
       : conn_(&connection), inner_(std::move(inner)), in_(buffers.in), q_(buffers.out),
-        plain_(buffers.plain), frames_(frames) {
+        plain_(buffers.plain), owner_(buffers.owner), frames_(frames) {
     VTR_ASSERT(in_.size() >= max_record);
     VTR_ASSERT(q_.size() >= min_out);
     VTR_ASSERT(!plain_.empty());
@@ -533,6 +536,11 @@ private:
   [[nodiscard]] bool owes_level() const noexcept {
     return !shutdown_wanted_ && (flush_wanted_ || (transport_waits_ && !more_follows_));
   }
+  // The rest of `in`, for one read of the transport.
+  [[nodiscard]] vtr::lease rest_of_in() noexcept {
+    const std::span<std::byte> room = in_.subspan(in_len_);
+    return owner_ != nullptr ? owner_->lend(room) : vtr::lease::borrow(room);
+  }
   // What the transport is told of `out`'s bytes.
   [[nodiscard]] io::write_mode level_below() const noexcept;
   void fill_queue() noexcept;
@@ -541,6 +549,7 @@ private:
   Conn* conn_;
   Inner inner_;
   std::span<std::byte> in_, q_, plain_;
+  input_owner* owner_; // of `in`, or null
   [[no_unique_address]] vtr::alloc::held_allocator<Frames> frames_;
   static constexpr bool hooked = !std::same_as<Hook, no_pump_hook>;
   [[no_unique_address]] Hook hook_{}; // told by fill_queue and the pump (the file comment)

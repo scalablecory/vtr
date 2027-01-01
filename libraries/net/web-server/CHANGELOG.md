@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Fixed: with `web::https` the pages of a connection went back at once, though the system
+  might still write into them after a handler had given up a read of the body. They go back
+  when that read has ended.
+Usage guide unchanged: no call changed.
 - Fixed: the server's end took the time away in which a finished answer arrives before the
   reset that cuts the next one (HTTP/1.0 without a length), so its client lost both. It
   took the time behind the last answer away too, when that request had come together with

@@ -25,14 +25,6 @@
  },
  {
   "file": "libraries/security/tls-connect/include/vtr/tls/detail/secure_block.hpp",
-  "from": "    crypto::wipe({reinterpret_cast<std::byte*>(one), sizeof(secure_block)});",
-  "to": "    if (false)\n      crypto::wipe({reinterpret_cast<std::byte*>(one), sizeof(secure_block)});",
-  "test": "tls_connect_memory_test",
-  "filter": "leaves nothing",
-  "why": "what was sent and heard stays in memory that others get"
- },
- {
-  "file": "libraries/security/tls-connect/include/vtr/tls/detail/secure_block.hpp",
   "from": "      return connect_error::unknown_authority;",
   "to": "      return connect_error::bad_certificate;",
   "test": "tls_connect_test",
@@ -128,5 +120,6 @@
  {"file": "libraries/security/tls-connect/include/vtr/tls/detail/secure_block.hpp", "from": "                 .cpu = cpu},", "to": "                 .cpu = (void(cpu), crypto::cpu_features{})},", "test": "tls_connect_test", "filter": "hear from the network what the processor has", "why": "the ciphers never hear what the processor has, and run in portable code"},
  {"file": "libraries/security/tls-connect/include/vtr/tls/detail/connect_steps.hpp", "from": "    return net.crypto_features();", "to": "    return (void)net, crypto::cpu_features{};", "test": "tls_connect_test", "filter": "hear from the network what the processor has", "why": "the network is not asked, and AES runs in portable code"},
  {"file": "libraries/security/tls-connect/include/vtr/tls/detail/connect_steps.hpp", "from": "options.alpn, processor_of(net));", "to": "options.alpn, crypto::cpu_features{});", "test": "web_client_made_up_test", "filter": "asks the network what the processor has", "why": "web::client over https runs portable AES"},
- {"file": "libraries/security/tls-connect/include/vtr/tls/detail/connect_steps.hpp", "from": "std::move(stream), name, options.alpn, processor_of(net));", "to": "std::move(stream), name, options.alpn, crypto::cpu_features{});", "test": "dns_over_tls_test", "filter": "ask the network below", "why": "dns::over_tls runs portable AES"}
+ {"file": "libraries/security/tls-connect/include/vtr/tls/detail/connect_steps.hpp", "from": "std::move(stream), name, options.alpn, processor_of(net));", "to": "std::move(stream), name, options.alpn, crypto::cpu_features{});", "test": "dns_over_tls_test", "filter": "ask the network below", "why": "dns::over_tls runs portable AES"},
+ {"file": "libraries/security/tls-connect/include/vtr/tls/detail/secure_block.hpp", "from": ".plain = plain_, .owner = &owner}) {}", "to": ".plain = plain_, .owner = nullptr}) {}", "test": "tls_connect_memory_test", "filter": "is given up keeps its pages", "why": "the pages of a connection go while the system may write into them"}
 ]

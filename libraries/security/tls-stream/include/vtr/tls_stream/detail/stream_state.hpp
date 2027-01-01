@@ -336,7 +336,7 @@ auto stream_state<Conn, Inner, Frames, Hook>::fill_input(io::cancel_token token,
   }
   if (!in_ended_) {
     reading_ = true;
-    auto c = co_await transport_read(vtr::lease::borrow(in_.subspan(in_len_)), token);
+    auto c = co_await transport_read(rest_of_in(), token);
     reading_ = false;
     if (!c.status) {
       if (!for_room)

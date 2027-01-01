@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- New: `stream_buffers::owner`, an `input_owner` that tells when no read of the transport
+  has `in` any more, and `stream_pages`, a connection in a block of pages that goes only
+  then. A read whose task was destroyed may still write there. Without an owner nothing
+  changes.
+Usage guide unchanged: its programs keep their buffers until the loop has ended.
+
 - Fixed: canceling a read cut what was being written, when the read had to answer a
   KeyUpdate behind a large write that the peer had not taken. The output goes on now,
   unless `in` is full, the transport's input has ended or failed, or an earlier read was

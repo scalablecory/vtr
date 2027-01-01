@@ -282,9 +282,9 @@ vtr::task<void> https_server<Listener, Frames, Reports, Versions, Provider>::run
     }
     sl.conn.emplace(self.tls_cfg_, sl.storage);
     // `in` moves into the slot before the first suspension (https.hpp's run_* comment).
-    auto& state =
-        sl.state.emplace(*sl.conn, std::move(in),
-                         tls::stream_buffers{.in = sl.in, .out = sl.out, .plain = sl.plain}, f);
+    auto& state = sl.state.emplace(
+        *sl.conn, std::move(in),
+        tls::stream_buffers{.in = sl.in, .out = sl.out, .plain = sl.plain, .owner = &sl}, f);
     if constexpr (followed) {
       shake.conn.follow_tls(state);
       // The deadline below's, read the same way a moment before it.

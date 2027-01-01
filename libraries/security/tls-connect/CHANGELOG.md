@@ -6,6 +6,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - Experimental: `tls::connect`, a secure connection to a server by its name, and
   `tls::over`, the same over a connection that is open already (decision 0261).
+- Fixed: a connection whose task was destroyed while it read gave its pages back at once,
+  though the system might still write into them. They go back when that read has ended.
+  Usage guide unchanged: no call changed.
 - New: what the system distrusts is refused, a server's own certificate included
   (`connect_error::distrusted`), and the system is asked for an authority when its list
   has none that helps: none of that name, an expired one, one with another key, or one
