@@ -71,7 +71,14 @@ vtr_test(NAME quic_turns_together_test SOURCES tests/quic_turns_test.cpp
   DEPS quic executor simulation)
 vtr_test(NAME quic_together_test SOURCES tests/quic_together_test.cpp
   DEPS quic executor simulation)
+# Connections that wait for a round of the ready tasks, over each kind of socket (hall.hpp).
+foreach(kind IN ITEMS rounds rounds_together rounds_plain)
+  vtr_test(NAME quic_${kind}_test SOURCES tests/quic_rounds_test.cpp
+    DEPS quic executor simulation)
+endforeach()
 if(TARGET quic_together_test)
+  target_compile_definitions(quic_rounds_together_test PRIVATE TURNS_TOGETHER=1)
+  target_compile_definitions(quic_rounds_plain_test PRIVATE TURNS_WITHOUT_BACKLOG=1)
   target_compile_definitions(quic_turns_together_test PRIVATE TURNS_TOGETHER=1)
   target_compile_definitions(quic_together_test PRIVATE TURNS_TOGETHER=1)
 endif()

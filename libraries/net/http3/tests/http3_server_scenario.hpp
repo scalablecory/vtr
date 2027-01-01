@@ -8,6 +8,7 @@
 #include <array>
 #include <cstddef>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -199,11 +200,11 @@ template <class Handler, class Frames = alloc::default_pool, std::size_t Slots =
 struct scenario {
   explicit scenario(Handler& handler, sim::datagram_config dc = {.latency = time::milliseconds(5)},
                     std::uint64_t seed = 1, h3::server_config cfg = {}, turn_log* watch = nullptr,
-                    no_room* full = nullptr)
+                    no_room* full = nullptr, std::span<quic::closed_connection> records = {})
       : fx(dc, seed), config(cfg), srv(std::make_unique<server_side<Slots>>()),
         ep(quic::endpoint_config{.connection = fx.qcfg(),
                                  .tls = {srv.get(), &server_side<Slots>::make}},
-           srv->slots),
+           srv->slots, records),
         ss(*socket_t::bind(fx.net, fx.server_ep)), cs(*socket_t::bind(fx.net, fx.client_ep)),
         server(ss, fx.ex, fx.datagrams, fx.responses, handler, fx.memory, config, stats, dstats,
                frames),

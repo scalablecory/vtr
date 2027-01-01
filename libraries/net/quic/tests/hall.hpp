@@ -3,7 +3,12 @@
 //
 // With TURNS_TOGETHER (a definition of the test's target) its socket is one whose sends cost less
 // together, so that the driver has several on their way, whose ends a test chooses (held_send).
+// With TURNS_WITHOUT_BACKLOG it cannot hand out what waits, as an image's or Windows'.
 #pragma once
+
+#ifndef TURNS_WITHOUT_BACKLOG
+#define TURNS_WITHOUT_BACKLOG 0
+#endif
 
 #ifndef TURNS_TOGETHER
 #define TURNS_TOGETHER 0
@@ -131,10 +136,12 @@ struct failing_socket {
     (void)co_await on.real.send_to(std::move(out), to);
   }
   unsigned looks = 0; // of receive_waiting
+#if !TURNS_WITHOUT_BACKLOG
   std::size_t receive_waiting(std::span<io::waiting_datagram<endpoint_type>> into) noexcept {
     ++looks;
     return real.receive_waiting(into);
   }
+#endif
   void set_ttl(std::uint8_t) {}
   [[nodiscard]] io::ipv4_endpoint local_endpoint() const noexcept { return real.local_endpoint(); }
 };
@@ -198,6 +205,8 @@ struct turn_log {
   std::vector<const connection*> turns;
   std::vector<const connection*> told, missed_some; // by `sent` and `missed`
   std::function<void()> on_told;                    // at each `sent`
+  unsigned all_ended = 0;                           // calls of all_sent
+  void all_sent() noexcept { ++all_ended; }
   void sent(connection& c) noexcept {
     told.push_back(&c);
     if (on_told)

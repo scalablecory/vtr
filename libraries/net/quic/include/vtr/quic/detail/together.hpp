@@ -11,12 +11,18 @@
 //  --------------------------------|-----------------------------------------------------------
 //  the socket had no room          | the connection keeps its turn, and the driver holds on for
 //                                  | 1 to 16 ms, as after one send; its later datagrams may
-//                                  | have gone, which QUIC takes as a loss on the way
+//                                  | have gone, which QUIC takes as a loss on the way. The first
+//                                  | refusal comes when up to 16 are made, not one: all of them
+//                                  | count against the congestion window, and before a client has
+//                                  | proved its address against three times what it sent
 //  it was refused for good         | `missed`, as after one send
-//  the connection is gone, or its  | nothing: the seat doesn't name this turn, or the slot has
-//  slot has a new client           | another connection or none
-//  the driver waits for it         | the driver goes on: all places were taken, the connection
-//                                  | has its turn, the pool was empty, or serve ends
+//  the connection is gone, or its  | the seat doesn't name this turn, or the slot has another
+//  slot has a new client           | connection or none: nobody is told of it. When it was the
+//                                  | last of all, the handler hears that (`all_sent`)
+//  the driver waits for it         | the driver goes on: all places were taken, the pool was
+//                                  | empty, or serve ends
+//  its connection's turn came      | the connection is ready again (seat::again), and the
+//  meanwhile                       | driver's wait ends
 //  the stop takes it back          | as without room, and serve ends with the last answer: a
 //                                  | socket that never ends a send holds it no longer. Who
 //                                  | stops a server for having said all asks sends_pending()
@@ -68,9 +74,14 @@ public:
 
   [[nodiscard]] bool any() const noexcept { return by_.on_the_way_ != 0; }
   [[nodiscard]] bool full() const noexcept { return by_.on_the_way_ == most; }
-  // Whether datagrams of its last turn are on their way.
-  [[nodiscard]] static bool has(connection& c) noexcept {
-    return endpoint::seat_of(c).sending != 0;
+  // Whether datagrams of its last turn are on their way: then it has no other turn now, and is
+  // ready again with the answer to the last of them. The driver goes on with who is ready.
+  [[nodiscard]] static bool puts_off(connection& c) noexcept {
+    detail::seat& seat = endpoint::seat_of(c);
+    if (seat.sending == 0)
+      return false;
+    seat.again = true;
+    return true;
   }
 
   // Waits until one more has ended. There is one: with none the driver would come back here for
@@ -247,13 +258,19 @@ private:
     const bool known = there(number);
     const turn t = std::exchange(turns_[number], {});
     (t.held ? was_held : went) = true;
+    bool has_turn = t.held;
     if (known) {
-      endpoint::seat_of(*t.of).sending = 0;
-      if (t.held) [[unlikely]]
+      detail::seat& seat = endpoint::seat_of(*t.of);
+      seat.sending = 0;
+      has_turn |= std::exchange(seat.again, false);
+      if (has_turn)
         ep_.ready(*t.of); // before `sent`, which may ask whether anybody has more to send
       tell(*t.of, t.missed);
+    } else if (!any()) {
+      if constexpr (requires { handler_.all_sent(); })
+        handler_.all_sent();
     }
-    if (t.held) [[unlikely]]
+    if (has_turn)
       by_.end_wait(); // which was to last until a timer
   }
 

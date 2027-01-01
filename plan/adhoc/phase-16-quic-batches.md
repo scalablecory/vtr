@@ -160,7 +160,7 @@ HTTP/3. A raw QUIC stream's `more` stays its caller's promise (item 16).
 | the round brings nothing | it goes |
 | 16 rounds | it goes |
 | an acknowledgment or a credit is due, or a probe | it goes, with them |
-| a datagram comes from the client | it is read after the round; the kept one goes first |
+| a datagram comes from this client or another | it is read before the round begins, and its connection has its turn |
 | the window or the congestion window shuts | what fits went already; the rest waits for the window and not for a round |
 | the stream is reset, or the connection ends | its bytes are taken out, as before a packet is made: nothing is made yet |
 | the server's stop | no round after it: it goes |
@@ -269,6 +269,26 @@ Three things differ from the tables above:
   13.2.2), and only where the client's own window doesn't end in it.
 - **16 rounds** are counted from the last time that all went, as HTTP/2 counts them. So
   streams that always have more have one datagram in 16 rounds that isn't full.
+
+**Who goes next.** The driver suspends for a round only when everybody waits and nothing
+has come:
+
+| A connection is | Another is ready | A datagram waits | Nothing |
+|---|---|---|---|
+| ready | by turns | its turn first, then at most 64 turns until the next look | its turn |
+| waiting for a round | the other's turn first | it is read first; after 16 in a row the tasks run once anyway, which is its round | the round, then its turn |
+| waiting for its own datagrams to go | the other's turn first | it is read first | the driver waits for a datagram; the last answer ends that wait |
+| without a buffer, while sends hold them | the same for all | it stays at the socket | the first answer gives a buffer back |
+
+Before each round the socket is asked once whether something has come (`recvmmsg` on
+Linux). Windows' and the image's sockets can't be asked; there the wait for a datagram,
+ended at once, is the round.
+
+Callgrind's run had 97 receives a round after step 1 and 75 before. They were no canceled
+ones. Under callgrind the old server needed longer than 0.1 ms between two looks, so 23 to
+25 of its 32 datagrams came by `recvmmsg`, which the count of receives doesn't show. At
+full speed both have 97: the server's 32 with a datagram and one without, and the 32
+clients'.
 
 Left as it is: a client whose window is smaller than the answer (8 KiB) gets one small
 datagram at the end of each window; no credit would be there for more.

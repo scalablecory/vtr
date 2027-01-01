@@ -244,7 +244,19 @@ public:
   // ones where they are, but for one whose timer is due.
   [[nodiscard]] connection* next_turn(instant now, bool due_only = false) noexcept;
   void settle(connection& which) noexcept;
-  [[nodiscard]] bool any_ready() const noexcept { return !ready_.empty(); }
+  // Whether any has a turn coming, those of after_round() too.
+  [[nodiscard]] bool any_ready() const noexcept { return !ready_.empty() || only_gathering(); }
+  // The connection waits for what the ready tasks write: it stands beside the line until they have
+  // run once (round_over). Its own datagram or timer gives it a turn before that, ready() none.
+  void after_round(connection& which) noexcept;
+  void round_over() noexcept {
+    while (!after_round_.empty())
+      ready_.push_back(*after_round_.pop_front());
+  }
+  // Nobody is ready but those.
+  [[nodiscard]] bool only_gathering() const noexcept {
+    return ready_.empty() && !after_round_.empty();
+  }
   // When the first timer that settle() set is due.
   [[nodiscard]] instant next_timeout() const noexcept { return timers_.next(); }
 
@@ -357,6 +369,7 @@ private:
   std::array<std::size_t, 4> counts_{}; // connections on each
   std::size_t live_ = 0;                // those with seat::live
   ready_list ready_;
+  ready_list after_round_; // a connection is in one of the two at most
   bool takes_clients_ = true;
   bool first_ = false;                     // the next ready one goes before a due one (ready_first)
   bool due_next_ = false;                  // the last turn was a ready one's: a due one is next

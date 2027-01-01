@@ -163,7 +163,9 @@ alone wakes it), the twin with no deadline open after ten seconds; a request who
   acknowledgment that comes before a later idle deadline; and serve returning in the
   moment of the last connection's close, which its client hears; a client refused after
   the stop, and served when the server serves again. A server without clients that gets a
-  datagram of garbage, or refuses a client, serves on and answers the next one.
+  datagram of garbage, or refuses a client, serves on and answers the next one. Over a
+  socket with several sends on their way, one that is stuck for 3 s and whose client's
+  slot has had another since: the stop ends with that send.
 - `http3_cut_test`: the cut at, before and after the stop, and again with the next serve.
   A send that the socket never ends, begun before the stop, at it, before the end or at
   it, holds neither the cut nor `drain_timeout` longer than `last_words`, to the
@@ -196,7 +198,7 @@ alone wakes it), the twin with no deadline open after ten seconds; a request who
   it; full datagrams don't wait, and the end of QUIC's buffer waits for the rest of a long
   response; at the stop nothing waits. And 40 random worlds, half of them over a line that
   loses packets, with every level mixed: every octet arrives, and once the handlers rest
-  nothing is held back. Another 6,000 seeds found nothing.
+  nothing is held back. The seeds 1 to 6,000 passed once over each kind of socket.
 - `http3_server_scenario.hpp`: the bench the server tests share (the simulator's network,
   a server with its QUIC slots, the test client, metered heaps).
 

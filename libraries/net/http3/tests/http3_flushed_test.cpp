@@ -314,7 +314,7 @@ TEST_CASE("http3 flush: true says that the socket has taken a datagram with the 
 TEST_CASE("http3 flush: bytes in a datagram that the socket hasn't taken yet are not sent") {
   teller handler{.way = how::behind, .stays = time::seconds(1)};
   quiet at(handler);
-  CHECK(!at.heard(time::milliseconds(10))); // less than QUIC waits before it sends again
+  CHECK(!at.heard(time::milliseconds(300)));
   REQUIRE(at.sc.ss.held != nullptr);
   at.sc.ss.held.resume();
   REQUIRE(at.heard(time::duration{}));
@@ -565,8 +565,11 @@ TEST_CASE("http3 flush: the answer comes with the turn that sent the bytes, howe
   }));
   CHECK(handler.answers[0].said == true);
   // The other one filled the turn, and the next had begun when the flush was resumed. Where no send
-  // is waited for alone it cannot: a turn ends before it runs again.
-  CHECK(handler.chatted > (several_sends ? 0u : 64u));
+  // is waited for alone it runs between two turns only: it wrote once for each of the two.
+  if (several_sends)
+    CHECK_EQ(handler.chatted, 2u);
+  else
+    CHECK(handler.chatted > 64u);
   CHECK_EQ(handler.answers[0].turns, 2u);
   CHECK(handler.answers[0].datagrams <= 65u);
 }

@@ -86,15 +86,9 @@ vtr::task<void> driver<Socket, Timers, Frames>::serve(endpoint& ep, Handler& han
   bool held = false;  // there was no buffer to send with: only due timers have turns
   time::duration hold = time::milliseconds(1);
   using sends_type = typename std::conditional_t<sends_together, together<Handler>, one_by_one>;
-  [[maybe_unused]] sends_type sends = [&] {
-    if constexpr (sends_together)
-      return sends_type(*this, ep, handler, stop);
-    else
-      return one_by_one{};
-  }();
+  [[maybe_unused]] sends_type sends(*this, ep, handler, stop);
   constexpr bool rounds =
       io::gives_rounds<Timers> && requires(connection& c) { handler.gathers(c); };
-  [[maybe_unused]] std::uint8_t round = 1; // of the ready tasks: 1 to 255, and again
   while (!stop.requested()) {
     if constexpr (sends_together) {
       sends.rethrow();
@@ -114,21 +108,8 @@ vtr::task<void> driver<Socket, Timers, Frames>::serve(endpoint& ep, Handler& han
     connection* const conn = turns < turns_between_looks ? ep.next_turn(now, held) : nullptr;
     if (conn != nullptr) {
       if constexpr (sends_together) {
-        if (sends.has(*conn)) { // its last turn is not over: it waits in line, where it may end
-          ep.ready(*conn);
-          co_await typename sends_type::one_ended{sends};
+        if (sends.puts_off(*conn))
           continue;
-        }
-      }
-      if constexpr (rounds) {
-        std::uint8_t& waits = endpoint::seat_of(*conn).waits_round;
-        if (waits == round) { // the others' turns, one round, and then its own
-          ep.ready(*conn);
-          co_await timers_->yield();
-          round = round == 255 ? std::uint8_t{1} : static_cast<std::uint8_t>(round + 1);
-          continue;
-        }
-        waits = 0;
       }
       ++turns;
       if (!take_turn(handler, *conn, now))
@@ -168,11 +149,9 @@ vtr::task<void> driver<Socket, Timers, Frames>::serve(endpoint& ep, Handler& han
       }
       if (sent != send_end::all)
         ep.ready(*conn); // before `sent`, which may ask whether anybody has more to send
-      if constexpr (rounds)
-        if (handler.gathers(*conn)) {
-          endpoint::seat_of(*conn).waits_round = round;
-          ep.ready(*conn);
-        }
+      else if constexpr (rounds)
+        if (handler.gathers(*conn))
+          ep.after_round(*conn);
       if constexpr (sends_together) {
         if (sent == send_end::held)
           held = true;
@@ -192,6 +171,19 @@ vtr::task<void> driver<Socket, Timers, Frames>::serve(endpoint& ep, Handler& han
       ep.settle(*conn);
       continue;
     }
+    // Nobody can have a turn now, so what came is read. When nothing did, those that gather have
+    // their round of the ready tasks: here where the socket can be asked, else in the wait below.
+    if constexpr (sends_together)
+      if (sends.any() && !can_receive()) { // those on their way give their buffers back
+        co_await typename sends_type::one_ended{sends};
+        continue;
+      }
+    if constexpr (rounds && keeps_backlog)
+      if (ep.only_gathering() && nothing_came()) {
+        co_await timers_->yield();
+        ep.round_over();
+        continue;
+      }
     // With turns left to give, only what the socket has already.
     time::instant at = !held && (all_ || ep.any_ready()) ? now : ep.next_timeout();
     turns = 0;
@@ -201,7 +193,14 @@ vtr::task<void> driver<Socket, Timers, Frames>::serve(endpoint& ep, Handler& han
     }
     woken_ = false; // whom it was for is ready, and `at` knows
     vtr::lease in;
-    const wait_result r = co_await waiting(*this, at, in, stop);
+    wait_result r = wait_result::timeout;
+    {
+      waiting wait(*this, at, in, stop);
+      r = co_await wait;
+      if constexpr (rounds)
+        if (wait.waited())
+          ep.round_over(); // the ready tasks have run
+    }
     if (r == wait_result::dropped)
       continue; // no connection saw it, and there is still no buffer
     held = false;
@@ -239,6 +238,22 @@ bool driver<Socket, Timers, Frames>::take_turn(Handler& handler, connection& c, 
   ++stats_->turns; // the idle timeout: its closed event
   handler(c);
   return false;
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Frames>
+bool driver<Socket, Timers, Frames>::can_receive() noexcept {
+  if (reserve_.empty())
+    reserve_ = pool_->try_acquire();
+  return !pool_->try_acquire().empty();
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Frames>
+bool driver<Socket, Timers, Frames>::nothing_came() noexcept
+  requires keeps_backlog
+{
+  if (backlog_.empty())
+    backlog_.take(*sock_, pool_->buffer_size(), *stats_);
+  return backlog_.empty();
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Frames>
@@ -344,6 +359,8 @@ public:
       receive_.~receive_type();
   }
 
+  // Whether its end was not known at once.
+  [[nodiscard]] bool waited() const noexcept { return on_ != what::nothing; }
   bool await_ready() {
     return on_ == what::nothing ||
            (on_ == what::time ? pause_.await_ready() : receive_.await_ready());

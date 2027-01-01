@@ -126,6 +126,7 @@ struct server<Socket, Timers, Handler, Frames>::turn {
       self->packets_sent(c);
     self->end_if_drained();
   }
+  void all_sent() noexcept { self->end_if_drained(); }
 };
 
 // The same, for serve with a watch: the watch reads the connection after its turn, and one with
@@ -167,6 +168,7 @@ struct server<Socket, Timers, Handler, Frames>::watched_turn {
       self->packets_sent(c);
     self->end_if_drained();
   }
+  void all_sent() noexcept { self->end_if_drained(); }
 };
 
 // The awaiter a handler's task ends in: the request is released, the task's frame (this
@@ -449,8 +451,9 @@ void server<Socket, Timers, Handler, Frames>::end_drained(quic::connection& c) n
 
 // While draining, once every connection has ended and each has been told (none has a turn to come),
 // the driver stops. It waits for no closing period: RFC 9000 10.2 lets an end that closes its
-// socket leave that early. While a datagram is on its way to the socket it goes on: the stop would
-// take that back, and the turn that it belongs to asks again.
+// socket leave that early. While a datagram is on its way to the socket it goes on, for the stop
+// would take that back: the last one's answer asks again, by `sent`, or by `all_sent` when its
+// connection has gone.
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 void server<Socket, Timers, Handler, Frames>::end_if_drained() noexcept {
   if (draining_ && ep_->live() == 0 && !ep_->any_ready() && !driver_.sends_pending()) [[unlikely]]

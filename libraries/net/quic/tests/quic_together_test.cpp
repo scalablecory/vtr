@@ -215,6 +215,64 @@ TEST_CASE("quic together: who finds no buffer takes the one that a send gives ba
   CHECK_EQ(h.stats.no_buffer, 0u);
 }
 
+TEST_CASE("quic together: what comes while no buffer is left but those of the sends is read when "
+          "one has ended, and not thrown away") {
+  hall h(6);
+  h.begin();
+  held_sends& sends = h.server_socket->sends;
+  sends.holding = true;
+  for (std::size_t i = 0; i < 4; ++i) {
+    hall::write_to(*h.guests[i]);
+    h.serving->wake(h.guests[i]->server);
+  }
+  h.run(a_moment);
+  REQUIRE(sends.held.size() == 4);
+  // The pool has another user, which takes the others behind a turn that sends nothing.
+  std::vector<vtr::lease> taken;
+  h.log.on_told = [&] {
+    for (vtr::lease next; !(next = h.pool.try_acquire()).empty();)
+      taken.push_back(std::move(next));
+  };
+  h.serving->wake(h.guests[4]->server);
+  h.run(a_moment);
+  h.log.on_told = {};
+  REQUIRE(taken.size() == 3);
+  h.log.turns.clear();
+  guest& late = *h.guests[5];
+  h.say(late);
+  h.run(a_moment);
+  CHECK_EQ(h.log.of(late.server), 0u);
+  sends.end(0);
+  h.run(a_moment);
+  CHECK_EQ(h.log.of(late.server), 1u);
+  CHECK_EQ(h.stats.no_buffer, 0u);
+}
+
+TEST_CASE("quic together: a turn that ends with the last buffer on its way loses nothing that "
+          "comes") {
+  fixed_buffer_pool<2048, 12> few;
+  hall h(2, true);
+  h.serving.emplace(*h.server_socket, h.ex, few, h.stats, h.frames);
+  h.begin();
+  connection& c = h.guests[0]->server;
+  const auto id = c.open_stream(stream_kind::uni);
+  REQUIRE(id.has_value());
+  const std::vector<std::byte> bytes(80 * 1100); // more than a turn has datagrams
+  held_sends& sends = h.server_socket->sends;
+  sends.holding = true;
+  REQUIRE(c.write(*id, bytes, io::flush) != 0);
+  h.serving->wake(c);
+  h.run(a_moment);
+  REQUIRE(!sends.held.empty());
+  h.say(*h.guests[1]);
+  for (int i = 0; i < 400 && !sends.held.empty(); ++i) {
+    sends.end(0);
+    h.run(a_moment);
+  }
+  CHECK_EQ(h.log.of(h.guests[1]->server), 1u);
+  CHECK_EQ(h.stats.no_buffer, 0u);
+}
+
 TEST_CASE(
     "quic together: a server that has nothing on its way holds no buffer for it, and has made "
     "no place before it needed one") {
@@ -262,11 +320,15 @@ TEST_CASE("quic together: the answer for a connection that has gone, or whose sl
     (void)h.ep->receive(std::span(d).first(size), to_path(h.client_at), h.world.now(), reply);
     REQUIRE(again.state() == conn_state::handshaking);
     h.sends.end(0, why);
-    h.sends.end(0, why);
     CHECK(h.log.told.empty());
-    CHECK(h.log.missed_some.empty());
-    h.sends.end(0);
+    CHECK_EQ(h.log.all_ended, 0u);
+    h.sends.end(1);
     CHECK(h.log.told == addresses{&h.guests[2]->server});
+    CHECK_EQ(h.log.all_ended, 0u);
+    h.sends.end(0, why); // the last of all, and nobody's
+    CHECK_EQ(h.log.told.size(), 1u);
+    CHECK(h.log.missed_some.empty());
+    CHECK_EQ(h.log.all_ended, 1u);
     CHECK(h.ep->consistent());
     h.stop.request_cancel();
     h.run(time::milliseconds(20));

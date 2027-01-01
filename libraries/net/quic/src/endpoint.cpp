@@ -195,6 +195,15 @@ void endpoint::ready_first(connection& c) noexcept {
   first_ = true;
 }
 
+void endpoint::after_round(connection& c) noexcept {
+  detail::seat& s = c.seat_;
+  if (!may_turn(s))
+    return;
+  if (s.detail::ready_hook::linked())
+    ready_list::erase(s);
+  after_round_.push_back(s);
+}
+
 void endpoint::ready_all() noexcept {
   for (place_list& l : places_)
     l.for_each([this](detail::seat& s) { ready(*s.of); });

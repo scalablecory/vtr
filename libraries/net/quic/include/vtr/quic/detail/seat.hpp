@@ -70,8 +70,9 @@ struct seat : time::timer_node, place_hook, ready_hook {
   // The driver's: 1 and the number of the turn whose datagrams are on their way to the socket, 0
   // without one (detail/together.hpp).
   std::uint8_t sending = 0;
-  // The driver's: the round of the ready tasks (serve's count) that it waits for, 0 without one.
-  std::uint8_t waits_round = 0;
+  // The driver's: its next turn came while those datagrams were on their way, so it is ready again
+  // with the answer to the last of them.
+  bool again = false;
 };
 
 } // namespace vtr::quic::detail

@@ -154,10 +154,14 @@ public:
   // `missed(connection&) noexcept` is told just before when the socket did not take one of these
   // datagrams: what was in it counts as lost, and goes again. In both, endpoint::any_ready says
   // whether any connection, this one too, has more to send now. With Timers that run the tasks too
-  // (io::gives_rounds), one with `gathers(connection&) noexcept` is asked after the turn's
-  // datagrams whether the connection waits for a round: then it has its next turn when all tasks
-  // that are ready now have had one, behind the other connections' turns. It is asked each time,
-  // and bounds their number. A handler without them pays nothing.
+  // (io::gives_rounds), one with `gathers(connection&) noexcept` is asked after a turn that sent
+  // all there was whether the connection waits for a round: then it has its next turn when all
+  // tasks that are ready have had one. It is asked each time, and bounds their number. The driver
+  // lets them run only when no other connection has a turn to come and no datagram waits at the
+  // socket; a datagram or a timer of the connection's own ends its wait too. Over a socket with
+  // several sends on their way, one with `all_sent() noexcept` is told when the last of all has
+  // its answer and its connection has gone, so that `sent` tells nobody. A handler without them
+  // pays nothing.
   template <class Handler>
   vtr::task<void> serve(endpoint& ep, Handler& handler, io::cancel_token stop);
 
@@ -187,6 +191,12 @@ private:
   // A server connection's handler and its due timers. False: the idle timeout closed it.
   template <class Handler>
   bool take_turn(Handler& handler, connection& c, time::instant now);
+  // Whether the next wait has a buffer to receive into besides the reserve.
+  bool can_receive() noexcept;
+  // Whether no datagram waits, here or at the socket, which is looked at.
+  static constexpr bool keeps_backlog = io::waiting_datagram_socket<Socket>;
+  bool nothing_came() noexcept
+    requires keeps_backlog;
   // `buffer` with these octets instead of its own, or an empty lease when they do not fit.
   static vtr::lease refilled(vtr::lease buffer, std::span<const std::byte> with) noexcept;
   // The connection's next datagram, in a buffer of its own, and where it goes. An empty lease:
@@ -214,7 +224,9 @@ private:
   static constexpr bool sends_together = io::together_datagram_socket<Socket>;
   template <class Handler>
   class together;
-  struct one_by_one {};
+  struct one_by_one {
+    explicit constexpr one_by_one(const auto&...) noexcept {}
+  };
   // What a receive brought: into `in`, or counted.
   wait_result received(io::completion<io::datagram_info<endpoint_type>> got, bool dropping,
                        vtr::lease& in) noexcept;
@@ -240,7 +252,6 @@ private:
   vtr::lease reserve_;
   endpoint_type source_{};
   // What serve took from the socket and has not looked at yet.
-  static constexpr bool keeps_backlog = io::waiting_datagram_socket<Socket>;
   [[no_unique_address]] typename detail::backlog_of<Socket>::type backlog_;
   // Datagrams on their way over a socket that takes several; written by `together` alone.
   [[no_unique_address]] std::conditional_t<sends_together, std::uint8_t, one_by_one> on_the_way_{};
