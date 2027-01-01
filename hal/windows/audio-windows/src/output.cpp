@@ -377,6 +377,8 @@ struct output::impl {
           (static_cast<std::uint64_t>(count) * 1'000'000'000ULL) / requested.sample_rate);
       if (callback_elapsed > block_budget)
         deadline_misses.fetch_add(1, std::memory_order_relaxed);
+      calls.fetch_add(1, std::memory_order_relaxed);
+      frames.fetch_add(count, std::memory_order_relaxed);
       if (FAILED(renderer->ReleaseBuffer(count, 0))) {
         note_lost();
         bool stopping_now = false;
@@ -390,8 +392,6 @@ struct output::impl {
           running = false;
         return;
       }
-      calls.fetch_add(1, std::memory_order_relaxed);
-      frames.fetch_add(count, std::memory_order_relaxed);
     }
   }
   void stop_device() {
