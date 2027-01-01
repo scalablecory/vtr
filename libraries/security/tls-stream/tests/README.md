@@ -84,14 +84,6 @@ pause, at the second one and at the connection's end, are zeros when they are ta
 record under way, and after a handshake message whose connection failed in the same
 delivery.
 
-## tls_stream_refused_test
-
-Two cases: a handshake, a message each way and the shutdown, once for each frame that they
-ask of the default pool, with that frame refused. Both ends come to their end each time,
-and the one whose frame it was is told `out_of_space` (`no_space`). In the second the
-client first writes 50,000 bytes with `io::more` into a pipe that holds 20,000: nothing
-promised below is left open by a broken stream, and a write that fails took nothing.
-
 ## tls_record_test (tls)
 
 `tls/alert.hpp`'s domain: every alert's `to_errc`, the kind `raise_alert` throws with

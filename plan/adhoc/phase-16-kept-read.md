@@ -77,9 +77,8 @@ then chose the small version that is described here.
         16 KiB for its first bytes until `times::silence`.
   - [x] `hello_web` is 144 bytes of .text larger on kvm-x86_64 and none on qemu-aarch64:
         the page heap's free, which no longer walks its free runs at each empty chunk.
-  - [ ] `web_server_memory_test` turns the quiet time off: its clients wait for seconds
-        while memory is short, and a connection that then finds none for its small room
-        ends the program, as decision 0295 says. The test goes with that decision's batch.
+  - [x] The web server's test of a server without memory is gone (decision 0295): nothing
+        turns the quiet time off for it any more.
 - [ ] Then HTTP/2's connection, 81 KB for each, the largest of all: one decoding room for
       each core, and places for streams as they come ("HTTP/2's connection").
 - [ ] HTTP/2, only once its three conditions have an answer ("HTTP/2, not with this").

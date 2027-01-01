@@ -255,12 +255,8 @@ TEST_CASE("quic turns: a crowd that finds no buffer is kept, and served when the
   bool scarce = true;
   c.in.log.on_turn = [&](connection& which) {
     work(which);
-    while (scarce) {
-      vtr::lease next = c.in.pool.try_acquire();
-      if (next.empty())
-        break;
-      taken.push_back(std::move(next));
-    }
+    while (scarce && c.in.pool.can_lend())
+      taken.push_back(c.in.pool.try_acquire());
   };
   const unsigned before = c.in.server_socket->receives;
   c.in.run(time::milliseconds(20));
@@ -294,8 +290,8 @@ void ends_while_it_waits(sim::trial& t) {
   for (int life = 0; life < 4; ++life) {
     in.server_socket->failures = dice.chance(0.3) ? static_cast<int>(dice.below(5)) : 0;
     if (dice.chance(0.25))
-      for (vtr::lease next; !(next = in.pool.try_acquire()).empty();)
-        hoard.push_back(std::move(next));
+      while (in.pool.can_lend())
+        hoard.push_back(in.pool.try_acquire());
     const by_hand one = serve_by_hand(in);
     for (std::uint64_t i = dice.below(6); i > 0; --i) {
       ask(*in.guests[dice.below(in.guests.size())]);
@@ -721,12 +717,8 @@ TEST_CASE("quic turns: connections that found no buffer send when there is one a
   std::vector<vtr::lease> taken;
   bool scarce = true;
   h.log.on_turn = [&](connection&) {
-    while (scarce) {
-      vtr::lease next = h.pool.try_acquire();
-      if (next.empty())
-        break;
-      taken.push_back(std::move(next));
-    }
+    while (scarce && h.pool.can_lend())
+      taken.push_back(h.pool.try_acquire());
   };
   const auto sent = [&](std::size_t i) { return h.guests[i]->server.statistics().datagrams_sent; };
   const std::uint64_t before3 = sent(3), before4 = sent(4);

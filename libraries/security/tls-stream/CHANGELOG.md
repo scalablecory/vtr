@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Changed: without memory for a frame the program ends (decision 0295); no operation
+  throws `out_of_space` for it.
+Usage guide unchanged: it says nothing of memory that runs out.
 - New: `resting_pages` and `stream_state::rest()`: a connection whose large buffers go
   back to the system while nobody sends anything, for a server with very many of them. A
   stream with other buffers has no such call and no byte more.

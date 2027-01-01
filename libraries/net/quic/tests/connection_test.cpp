@@ -327,7 +327,6 @@ TEST_CASE("quic streams: a pool without a larger ring leaves a stream its own") 
   none.net.ccfg->send_rings = &dry;
   REQUIRE(none.net.handshake());
   CHECK(none.send(100'000) != 0);
-  CHECK(dry.stats().acquire_failures > 0);
 }
 
 TEST_CASE("quic streams: a connection that is reset gives the lent rings back, and goes on in "

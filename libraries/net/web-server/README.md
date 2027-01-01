@@ -148,8 +148,8 @@ default pool and pages; a request takes a response buffer of 4 KiB and an arena,
 them back. A body lies in memory whole before its handler, or a route that takes none,
 sees it: 99.6 KiB for one of 64 KiB whose last byte does not come, for `times::body`. An
 answer that nobody reads is held whole for `times::sending`, which begins again with each
-piece that is taken. When there is no memory a request gets 503 at once, or its connection
-is closed; a 500, when it was the handler that got none.
+piece that is taken. Without memory the program ends (decision 0295), and so it does when
+a handler throws a `std::bad_alloc`.
 
 With `web::h2` a connection that speaks HTTP/2 holds about 110 KiB, most of it 100 places
 for requests, and each request 8 KiB, its body and its handler's frame. A request that its
@@ -162,8 +162,7 @@ at a time (by the sizes of its parts). While its handshake lasts it takes 165 Ki
 (measured as resident memory of 1,000 at once, Linux; 168 KiB of 5,000), and what holds
 secrets is wiped at the end of that. Of the free places 32 stay, and a quarter of those in
 use; the others go back when further clients come, four with each, so a server to which
-nobody comes any more keeps them. A client for whom there is no memory is refused at once,
-and comes over TCP; at the end a line says so. `limits` count the connections and requests
+nobody comes any more keeps them. `limits` count the connections and requests
 of all versions together, but no connection in its closing period, unless there are more
 of those than the limit. Who has not proven that it receives at its address (a round trip)
 gives its place to a client over TCP when the limit is reached, and is told so. With 256
@@ -178,9 +177,7 @@ Where strangers come, `limits::connections` bounds what all of them can take tog
 
 With `web::https` each connection has 72 KiB of pages more, for its keys and records,
 wiped when it ends; after `times::quiet` 64 of them go back, wiped, until something comes.
-One of HTTP/2 keeps them. Without memory
-for a frame of its sender the program ends, or that connection never does: `partial`, a
-defect of `tls-stream` (TSM-1 in `plan/reviews/2026-12-26-tls-stream-out-of-memory.md`).
+One of HTTP/2 keeps them.
 
 With `web::from_files` both files are read into 64 KiB of pages, which are wiped and given
 back before the server serves; the certificates (12 KiB) and the key lie in `serve`'s
@@ -256,7 +253,7 @@ of the two, with the number of open connections, the limit that is reached and w
 it: the network's `why_full(io::error, std::span<char>)`.
 
 With `web::h3` also `state_conflict` for a UDP port that is taken or not allowed, after a
-line that says so, `out_of_space` when there is no memory for its places, and on more than
+line that says so, and on more than
 one core of a machine without an operating system `invalid_argument` with
 `cores_error::h3_port_too_high` for a port from 49152 on, also after a line.
 
@@ -394,9 +391,8 @@ page that asks for the password takes another 5,344 from the pool while it is an
 
 - TLS 1.2.
 - Over HTTP/3 the program's `answer_refusal` for a head that is too large (431), for a
-  body that is too large for a route that takes it whole (413), for a request that did not
-  arrive in time (408), and for one without memory for its head or body (503): these come
-  without a body.
+  body that is too large for a route that takes it whole (413), and for a request that did
+  not arrive in time (408): these come without a body.
 - Without https, `Upgrade: h2c`: such a request is answered in HTTP/1.1, as RFC 9113 3.1
   wants. A client of HTTP/2 that is one connection too many gets its refusal in HTTP/1.1.
 - Over HTTP/2, more than 100 requests at once on one connection: the client is told so,
@@ -452,14 +448,11 @@ page that asks for the password takes another 5,344 from the pool while it is an
   a time, a request that begins like it, `Upgrade: h2c`, clients that say nothing or stop
   in the middle of the beginning, that go or take requests back, and the end with these,
   an idle connection and a slow page.
-- `web_server_h2_bounds_test` (16 cases): clients of HTTP/2 whose head, settings or body
+- `web_server_h2_bounds_test` (15 cases): clients of HTTP/2 whose head, settings or body
   comes slowly, also beside an event stream, that let no answer go, ask nothing more, or
   take requests back whose handlers go on; one that takes back 100 requests and asks 100
   others in one write, and one with a slow line, a large answer and half a head, both
-  answered; HEAD without memory; a handler that fails, told.
-- `web_server_h2_memory_test` (3 cases): each block of a connection of HTTP/2 refused in
-  turn, with a page, a slow handler and an event stream; refused while two handlers run,
-  one stream is reset and the other one goes on.
+  answered; a handler that fails, told.
 - `web_server_h3_test` (14 cases): the same pages over HTTP/3 and the field that tells of
   it over TCP, with and without `web::h2`; a long page in larger datagrams, and in none
   where the program or the system says no; refusals, a password, the limits on requests
@@ -480,12 +473,9 @@ page that asks for the password takes another 5,344 from the pool while it is an
   GCC and under sanitizers), each answered again after a minute; forged first datagrams,
   which also close, beside a client over TCP and one over HTTP/3, at a limit and without
   one; and a client that gives its place away, who is told so.
-  `web_server_h3_places_test` (9 cases): the places come and go with the clients; the
-  limit, 256 unproven ones, each block refused in turn, and memory that runs out and comes
-  back; how many handshakes end for a client that proved its address: none where that
-  cannot help, and one for want of memory.
-  `web_server_h3_memory_test` (4 cases): each block refused in turn, also while one that
-  would give its place away has it, and on two cores.
+  `web_server_h3_places_test` (5 cases): the places come and go with the clients; the
+  limit and 256 unproven ones; no handshake ends for a client that proved its address
+  where that cannot help.
   `web_server_h3_system_test` (3 cases): the sockets of Linux and Windows, on several
   cores too.
 - `web_server_given_test` (15 cases): an authority's certificate: a client that believes
@@ -535,9 +525,6 @@ page that asks for the password takes another 5,344 from the pool while it is an
   `answer_refusal` that nobody would call, and `web::at` with a text that is no address
   and port or beside `web::port` or `web::from_everywhere` do not compile. Mutations:
   `tests/mutations.json`.
-- `web_server_memory_test` (7 cases): each block that a plain request of each kind takes,
-  refused in turn, then all from there on, and so for a stranger, for the page's form and
-  for a name; no page for a buffer or for a secure connection; no memory to begin.
 - `web_server_system_test` (4 cases): the system's sockets and files, with `web-client`,
   over http and https; four servers in threads that start at once with one file; that
   https uses the processor's instructions, by its CPU time beside portable code.

@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: without memory the program ends (decision 0295). A client, a spare ID or a
+  place for a send that finds none is no longer refused, kept for later or done without. A
+  datagram pool that doesn't grow is asked before it is empty, and is waited for as
+  before.
+Usage guide unchanged: its pools grow.
 - Changed: the end of a long write that filled its send buffer waits for a full packet
   while acknowledgments are due, also when that write was a flush; bytes whose flush was
   taken whole never wait. It went in a small packet each time before: 300,000 bytes from a

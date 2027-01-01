@@ -33,7 +33,9 @@ each with its reason in a list here.
         writes without a front or sends no reply (`tight()`, `try_hold`, `busy_reply`). In
         `http3`, `wake(s)` in `run_ended` has no test without a refused head: needed?
   - [ ] `quic` and `tls-stream`: held turns, the reserve buffer, a datagram sent without a
-        place, retries after a refused buffer;
+        place, retries after a refused buffer. `quic`'s driver asks a datagram pool
+        `can_lend()` first, so that one which doesn't grow is waited for; its tests of
+        that are still there and go with it. `tls-stream`'s `lose_output` has no test now;
   - [ ] the network stack and its clients (`netstack`, `net-config`, `dns`, `mdns`, `dhcp`,
         `ntp`), as far as memory is meant and not a full card;
   - [ ] the systems below (`uring`, `iocp`, `rio`, `ioring`, the drivers), the executor and
@@ -58,7 +60,8 @@ frames, `gheap` with `gheap-linux`, `gheap-windows` and `malloc-shim`, `uri`, `w
 `coro` and `failure_note`), and the three rooms of a fixed size that a peer could fill:
 http's look at the next request, the drain of an abandoned response, and the heads that
 come before an answer, in both clients and in `web-client`. Of the six servers' parts:
-`http`, `http2` and `http3`, with `end_on_bad_alloc(what)` in each `handler_failed`.
+`http`, `http2` and `http3`, with `end_on_bad_alloc(what)` in each `handler_failed`,
+`web-server`, `tls-stream` and `quic`.
 
 Left (the numbers are those of the brief's list, not an order):
 
@@ -76,9 +79,7 @@ Left (the numbers are those of the brief's list, not an order):
    last change (59,184 bytes, 68 blocks).
    `dhcp_manners`, `dhcp6_manners` and `dns_trouble` are guide programs that show a pool
    running out: that part goes.
-5. `web-server`, `tls-stream`, `quic`: their survival tests are red now. In the same turn:
-   - `new_or_crash.hpp` in the web server's guide;
-   - last of all `arena_stats::refusals`, `test_memory`'s faults, `refuse_nth.hpp`,
+5. Last of all `arena_stats::refusals`, `test_memory`'s faults, `refuse_nth.hpp`,
      `refused_frames.hpp`, `refusing_pages.hpp`, `frame_try_allocate` and the refusals of
      `counting_frames`.
 6. Texts: decisions 0113 (item 11), 0205, 0096 and 0251 as far as `core` goes; the limits

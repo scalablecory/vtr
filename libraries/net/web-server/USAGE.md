@@ -20,6 +20,7 @@ A lamp that can be asked and switched:
 #include "porch.hpp"
 
 #include <print>
+#include <vtr/allocators/new_or_crash.hpp> // `new` without memory ends the program
 #include <vtr/net/system_network.hpp>
 #include <vtr/web/serve.hpp>
 
@@ -1006,7 +1007,6 @@ Before it serves, `web::serve` throws, with a text for people as you saw above:
 - `vtr::io_failure`: the key's file cannot be read or written, or there are no random
   numbers for a key. Also from `net::run`, on a Linux system that forbids io_uring. The
   password's file fails in the same ways: `web::password_error` has the reasons.
-- `vtr::out_of_space`: there is not even memory to begin.
 
 Once it serves, a client that is slow, silent or sends nonsense loses its own connection,
 and the server goes on. When a handler throws, its client gets a 500 without the reason,
@@ -1014,9 +1014,8 @@ and you get a line with it: `GET /porch failed: the lamp does not answer`. There
 such line a second, which counts those that it stands for. `web::tells{...}` takes these
 lines in place of the console.
 
-When memory runs out a request gets a 503, or its connection is closed, and nobody waits.
-Over https that is not yet so: a machine whose memory is full can end the program, or
-leave a connection that never ends. `web::limits` keeps clients from filling it.
+When memory runs out the program ends, with a line that says how much was asked for.
+`web::limits` keeps clients from filling it.
 
 **The end.** Ctrl-C, or `kill` on Linux, lets nobody new in, answers the requests that are
 open, for up to five seconds, and closes the rest. A second Ctrl-C ends the program at
@@ -1075,7 +1074,5 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 
 - "A certificate is read once" breaks 4: every new one, each 60 days or so, takes a
   restart. Wanted: the server looks at the files again by itself.
-- "Without memory for a frame of its sender the program ends," breaks 2: over https a full
-  machine can end the server. Wanted: that connection is closed, as over http.
 - "News from one core to the event streams of the others." breaks 4: a page that waits for
   news hears those of its own core alone. Wanted: a signal that all cores hear.

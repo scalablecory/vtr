@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Changed: without memory the program ends (decision 0295), also when a handler throws a
+  `std::bad_alloc`: no 503, no closed connection, and no `out_of_space` from `serve`. The
+  guide's first program includes `vtr/allocators/new_or_crash.hpp`.
 - `web::h3` sends long answers in datagrams of 1,444 bytes where the path to the client
   takes them and the network's socket never cuts one into fragments
   (`io::whole_datagram_socket`: Linux and Windows). `web::h3_in_small_datagrams`, in its
