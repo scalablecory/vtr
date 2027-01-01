@@ -484,6 +484,26 @@ delays a lone answer isn't one.
           handler never waits, unless the handler returns a `vtr::task` or its awaiter
           says that it is ready (`await_ready`). A route that reads a body always counts
           as waiting. To be looked at with the plaintext rows.
+    - [ ] Win back the 8,752 bytes that this step added to `hello_web` on KVM (10,240 in
+          `.text` on `qemu-aarch64`, its symbols 8,340). The image has two kinds of server,
+          TCP and TLS, and each has its own copy of every row; bytes for both together,
+          `footprint.py diff --symbols hello_web -p kvm-x86_64,qemu-aarch64` at ea6be9bd2
+          against 2c91e1a00:
+
+          | Symbol | KVM | aarch64 |
+          |---|---|---|
+          | `respond_awaited`, resume | 3,011 | 2,400 |
+          | `wait_for`, all three parts | 1,762 | 1,976 |
+          | `send` with a frame of its own (destroy), `send_held` | 1,686 | 1,604 |
+          | `stream_request`, resume | 1,464 | 1,512 |
+          | `try_hold` | 364 | 384 |
+
+          Places to look, none tried: `wait_for` needs only the answer and the frames'
+          memory, so as a free function over these two both kinds could have one; the
+          router's awaiters could give out their task, and need no `wait_for`; the awaited
+          and the streamed path could share one place that sends what is held. `send` itself
+          depends on the stream and the timers. 316 bytes of each `stream_request` are the
+          release of a coroutine frame, written out in place.
   - [ ] A TCP retransmission that never left, for want of a buffer or of room at the card,
         counts as one of the twelve tries after which the connection ends (`retries_`).
   - [ ] With jumbo frames (8,960 bytes) a send ring of 16 KiB has no room for four full
