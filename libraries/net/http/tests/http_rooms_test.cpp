@@ -137,6 +137,14 @@ struct wire_site {
       put(out, buf, "half", io::flush);
       co_await pause(milliseconds(1));
       throw std::runtime_error("midway");
+    } else if (path == "/brimful") { // two long slices fill a send to its last byte
+      const std::size_t half = pool->buffer_size() / 2;
+      auto first = co_await out.send_room(), second = co_await out.send_room();
+      put(out, first, std::string(half, 'x'), io::more);
+      put(out, second, std::string(half, 'y'), io::more);
+      second.consume(1); // a gap: neighbors become one slice
+      put(out, second, "tail", io::more);
+      co_await pause(milliseconds(50));
     } else if (path == "/slow-tail") { // flushed, a last part behind it
       auto buf = co_await out.send_room();
       put(out, buf, std::string(2000, 's'), io::more);
@@ -291,6 +299,16 @@ TEST_CASE(
     f.pass(milliseconds(1));
     CHECK_EQ(f.held(), 0u);
   }
+}
+
+TEST_CASE("http rooms: what a full send leaves in the list goes while the handler still waits") {
+  site f(ends::options{});
+  wire_answer& s = f.ask("/brimful");
+  REQUIRE(f.until([&] { return !s.got.empty(); }));
+  f.pass(milliseconds(5));
+  CHECK_EQ(f.h.returned, 0);
+  CHECK(s.got.ends_with("yytail"));
+  CHECK_EQ(writes_of(s), 2u);
 }
 
 TEST_CASE("http rooms: a declared length is kept, and one that is not met closes the connection") {

@@ -53,6 +53,10 @@ vtr_test(NAME http_rooms_test SOURCES tests/http_rooms_test.cpp
   DEPS http executor simulation REFUSES_NTH)
 vtr_test(NAME http_rooms_random_test SOURCES tests/http_rooms_random_test.cpp
   DEPS http executor simulation REFUSES_NTH)
+vtr_test(NAME http_rooms_streams_test SOURCES tests/http_rooms_streams_test.cpp
+  DEPS http netstack executor simulation)
+vtr_test(NAME http_rooms_linux_test SOURCES tests/http_rooms_linux_test.cpp
+  DEPS http uring executor)
 vtr_test(NAME http_rooms_ends_test SOURCES tests/http_rooms_ends_test.cpp
   DEPS http executor simulation REFUSES_NTH)
 vtr_test(NAME http_prepared_test SOURCES tests/http_prepared_test.cpp DEPS http)
