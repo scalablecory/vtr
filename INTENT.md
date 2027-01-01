@@ -43,10 +43,8 @@ processing, color processing and a GPSDO, which is what those libraries are for.
 - **Arenas, pools and heaps are balanced,** each used where it is the right one: an arena
   for what dies together, such as one request's data; a pool for things of one size that
   are reused constantly, such as coroutines and I/O buffers; a heap for the rest.
-- **A failed allocation means the system is already in a bad place.** The system is
-  configured so that it does not happen, by limiting the work that is let in. Little
-  effort goes into surviving it: even a 503 may need memory and fail to send. What matters
-  is that the failure is predictable and can be diagnosed.
+- **Then the system crashes** (decision 0295 has the owner's words). It is configured so
+  that this does not happen, by limiting the work that is let in.
 
 ## Limits
 

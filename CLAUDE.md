@@ -85,10 +85,15 @@ Each says what checks it; "not checked" means only review does.
   memory comes from the in-tree page heap and pools over the page source (decision 0113;
   the heap is a base feature), or the general heap where decision 0205 item 6 puts it;
   coroutine frames support caller-provided or bounded storage.
+- **Out of memory is a crash** (the owner, 2027-01-01; decision 0295): "The system should
+  crash when it runs out of memory", with nothing beyond an attempt to log it. What hands
+  out memory panics when it has none. No value, throw, retry, wait, 503 or fallback for
+  it, and no test that something survives it. Older code that handles it is to be removed
+  (`plan/adhoc/phase-16-out-of-memory.md`), never extended or copied. Not checked yet.
 - **Errors** (decision 0096): exceptions and RTTI are on in every build, through the
   toolchain's runtime when hosted and the in-tree one in an image. A failure throws a
-  `vtr/core/failure.hpp` kind; outcomes, input a peer sends at line rate, exhaustion
-  (answered at once, never waited out: decision 0124) and cancellation stay values;
+  `vtr/core/failure.hpp` kind; outcomes, input a peer sends at line rate, a configured
+  limit or full queue (answered at once, never waited out) and cancellation stay values;
   contract violations panic; interrupt
   handlers, completion callbacks and the executor loop are `noexcept` (how:
   `.claude/rules/errors.md`). Code written before the kinds landed returns failures as

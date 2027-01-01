@@ -57,8 +57,13 @@ its marker and hanging indent.
 - A plan line that an agent proposes says so, and a decision record's Context names the
   origin of each default and each "wanted": the owner's words with their date, or an
   agent's list. Check a default against `INTENT.md` before it is written down.
-- A direction that outlives its task also goes into `INTENT.md`, by the rules in
-  `.claude/skills/anti-monkeys-paw/intent-file.md`.
+- One home for each direction, where its full text and the owner's words stand: a decision
+  record if it has one, else `plan/rules.md` (on memory and limits `plan/rules-memory.md`),
+  or `INTENT.md` for what the project is to be. Any other place gets at most a pointer that
+  doesn't repeat what the rule says ("memory: decision 0295"), so that a change is made
+  once. `CLAUDE.md` alone may state it again, in a sentence or two, because every session
+  reads it. A text that says the opposite is deleted or corrected, not annotated.
+- `INTENT.md` follows `.claude/skills/anti-monkeys-paw/intent-file.md`.
 
 ## When work lands
 
