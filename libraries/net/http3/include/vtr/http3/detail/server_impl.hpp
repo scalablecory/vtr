@@ -238,6 +238,7 @@ template <io::datagram_socket Socket, io::timer_service Timers, class Handler, c
 void server<Socket, Timers, Handler, Frames>::end_serve() noexcept {
   stop_reg_.unregister(); // (fired already, unless the driver stopped otherwise)
   cut_reg_.unregister();
+  end_.reset(); // it would stop the next serve
   sessions_.for_each([this](session& s) { leave(s); });
   draining_ = false; // the timer may still run
   ep_ = nullptr;
@@ -309,8 +310,20 @@ void server<Socket, Timers, Handler, Frames>::stop_requested(io::cancel_registra
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 void server<Socket, Timers, Handler, Frames>::cut_requested(io::cancel_registration* r) noexcept {
   server& self = *static_cast<stop_alarm*>(r)->self;
-  self.drain_until_ = self.timers_->now();
+  const time::instant now = self.timers_->now();
+  if (now >= self.drain_until_)
+    return; // over already, and its last words with it
+  self.drain_until_ = now;
+  self.bound_end();
   self.wake_all();
+}
+
+// The driver stops last_words after the drain's end, whatever it waits for: a deadline of its own,
+// since the other timer is set at the end of a turn, and a send that the socket doesn't end lets
+// nobody have one. The driver's stop takes that datagram back.
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
+void server<Socket, Timers, Handler, Frames>::bound_end() noexcept {
+  end_.emplace(*timers_, drive_, drain_until_ + server_config::last_words);
 }
 
 // Every connection gets its GOAWAY at its next turn (the wake turns every open slot, and
@@ -326,6 +339,7 @@ void server<Socket, Timers, Handler, Frames>::begin_drain() noexcept {
     drive_.request_cancel();
     return;
   }
+  bound_end();
   wake_all();
 }
 
@@ -597,8 +611,8 @@ void server<Socket, Timers, Handler, Frames>::set_alarm(session& s, time::instan
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 void server<Socket, Timers, Handler, Frames>::arm_timer() noexcept {
   time::instant at = alarms_.next();
-  if (draining_) [[unlikely]]
-    at = std::min(at, drain_over_ ? drain_until_ + server_config::last_words : drain_until_);
+  if (draining_ && !drain_over_) [[unlikely]]
+    at = std::min(at, drain_until_);
   if (at == time::instant::max())
     return;
   const bool running = timer_.has_value() && !timer_source_.requested();
@@ -621,10 +635,6 @@ void server<Socket, Timers, Handler, Frames>::timer_fired(io::cancel_registratio
   const time::instant now = self.timers_->now();
   if (self.draining_) [[unlikely]] {
     const bool past = now >= self.drain_until_;
-    // The last words had their time; or nobody is left, whose turn would set the timer anew.
-    if ((self.drain_over_ && now >= self.drain_until_ + server_config::last_words) ||
-        self.ep_->in_use() == 0)
-      return void(self.drive_.request_cancel());
     if (past != self.drain_over_ || self.alarms_.empty()) {
       self.drain_over_ = past;
       return self.wake_all(); // also those still in their handshake, which have no alarm

@@ -125,8 +125,17 @@ server_connection::stream_record* server_connection::add(quic::stream_id id) noe
 }
 
 void server_connection::remove(stream_record* s) noexcept {
+  if (!closed_)
+    refuse_rest(*s, error_code::request_cancelled);
   abandon_reading(*s);
   free_record(s);
+}
+
+void server_connection::refuse_rest(stream_record& s, error_code e) noexcept {
+  if (s.fin_read || s.stopped)
+    return;
+  (void)quic_->stop_sending(s.id, code(e));
+  s.stopped = true;
 }
 
 void server_connection::abandon_reading(stream_record& s) noexcept {
@@ -300,6 +309,7 @@ void server_connection::drop_claimed(stream_record& s) noexcept {
   const bool sent = s.at == stream_record::phase::answered && s.out.empty() && s.out_fin;
   if (!sent)
     (void)quic_->reset_stream(s.id, code(error_code::request_cancelled));
+  refuse_rest(s, error_code::request_cancelled);
   abandon_reading(s); // kept for the caller, its input no longer read
   s.out.release();
   s.out_fin = false;

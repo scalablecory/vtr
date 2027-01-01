@@ -8,8 +8,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   SETTINGS_MAX_FIELD_SECTION_SIZE, which a client may set to 100 octets; more than 64
   fields; no memory) was answered while it still ran, and its request was freed under it.
   The client has its answer now when the handler has returned.
-- Fixed: a response that was given up before the request's body was read to its end kept
-  one of the client's streams for good: it is told to stop sending (STOP_SENDING).
+- Fixed: a request whose body was not read to its end (a 403, `abort()`, a throw, a client
+  that cancelled) could keep one of the client's streams for good, and after eight the
+  client could send no more on that connection. The client is told to stop sending
+  (STOP_SENDING), and what has arrived, or still does, is dropped.
+  Usage guide unchanged: it says already that an upload does not hold the stream.
+- Fixed: a send that the socket never ended held the server's end for good.
+  `server_config::last_words` bounds that too, and takes the datagram back.
+  Usage guide unchanged: its server ends with its client.
 - Fixed: `write()` and `flush()` said true when the client's malformed body had ended the
   stream under them, and its octets with it. They say false, and the client hears of the
   reset at once.

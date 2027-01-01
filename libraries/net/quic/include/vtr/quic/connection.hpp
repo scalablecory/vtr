@@ -252,6 +252,8 @@ public:
   read(stream_id id, std::span<std::byte> out, bool& fin) noexcept;
   [[nodiscard]] std::expected<void, stream_error> reset_stream(stream_id id,
                                                                std::uint64_t code) noexcept;
+  // The caller wants no more of the stream: the peer is asked to stop, and what had arrived
+  // whole is dropped. Else what still arrives is the caller's to read: the stream ends by that.
   [[nodiscard]] std::expected<void, stream_error> stop_sending(stream_id id,
                                                                std::uint64_t code) noexcept;
   // Bytes the stream can take now. With rings on demand, if there is one for them.

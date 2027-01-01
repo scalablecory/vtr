@@ -165,6 +165,9 @@ alone wakes it), the twin with no deadline open after ten seconds; a request who
   the stop, and served when the server serves again. A server without clients that gets a
   datagram of garbage, or refuses a client, serves on and answers the next one.
 - `http3_cut_test`: the cut at, before and after the stop, and again with the next serve.
+  A send that the socket never ends, begun before the stop, at it, before the end or at
+  it, holds neither the cut nor `drain_timeout` longer than `last_words`, to the
+  nanosecond; a cut after `drain_timeout` gives no more time.
   The end holds though a client comes each second from the stop on and in the moment of
   the cut (all refused), though one acknowledged a packet 24 s late before the stop, which
   makes its closing period over 20 s (closed by the cut, or by itself before), and though
@@ -176,6 +179,12 @@ alone wakes it), the twin with no deadline open after ten seconds; a request who
   the client has its 503 or 500; the client's reset reaches the handler's stop; `abort()`
   is a reset; with an unread body the client gets its stream back. Under AddressSanitizer
   a freed request is seen.
+- `http3_unread_body_test`: a handler that never reads its body (1 octet, one that arrives
+  whole, a full window, three windows) and answers 403, aborts or throws, at once or
+  later, or whose client cancels: 20 requests of a client that may have eight streams all
+  end, and QUIC holds none of them. A client with more to send is told at once to stop.
+  Over a line that loses a fifth of its packets too: there the STOP_SENDING is lost, or
+  finds a client that has nothing more to send.
 - `http3_flush_lost_test`: a body of a wrong length ends the stream before and during a
   write and a flush: none says true, the client hears of it at once; a flush behind
   `finish()`, with and without trailers, waits for the end.
