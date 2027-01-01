@@ -810,12 +810,6 @@ connection<Stream, Timers, Handler, Frames>::error_response(std::uint16_t status
   return out;
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
-vtr::task<void> connection<Stream, Timers, Handler, Frames>::wait_until(time::instant until,
-                                                                        io::cancel_token ends) {
-  co_await io::pause_until(*t_, until, ends);
-}
-
 // Graceful close: FIN, then discard input until EOF or the linger time, so unread input
 // does not turn the close into a reset. The connection's own buffer is reused for the
 // discarding: a lingering connection holding a second one emptied the pool under churn
@@ -857,24 +851,22 @@ vtr::task<void> connection<Stream, Timers, Handler, Frames>::finish(vtr::lease& 
     scratch = conn_pool_->try_acquire();
   if (scratch.empty())
     scratch = resp_pool_->try_acquire();
-  read_phase linger = phase(until, ends);
   auto r = read_result::data;
-  while (!scratch.empty() && t_->now() < until && !ends.requested()) {
-    scratch.clear();
-    r = co_await read_more(scratch, linger, ends);
-    if (r != read_result::data)
-      break;
-  }
-  if constexpr (streaming || mixed) {
-    if (resets) {
-      if (r == read_result::eof) { // it has sent all, and may still read
-        auto waiting = wait_until(until, ends);
-        co_await std::move(waiting);
-      }
-      co_return; // the destructor's
+  { // the phase ends before the wait below begins, which has its room in the frame then
+    read_phase linger = phase(until, ends);
+    while (!scratch.empty() && t_->now() < until && !ends.requested()) {
+      scratch.clear();
+      r = co_await read_more(scratch, linger, ends);
+      if (r != read_result::data)
+        break;
     }
   }
-  s_->close();
+  if constexpr (streaming || mixed) {
+    if (resets && r == read_result::eof) // it has sent all, and may still read
+      co_await io::pause_until(*t_, until, ends);
+  }
+  if (!resets) // else the destructor's
+    s_->close();
 }
 
 } // namespace vtr::http

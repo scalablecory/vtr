@@ -7,7 +7,7 @@
    "vtr::http::connection<>::body_reader::drain": 256,
    "vtr::http::connection<>::body_reader::read": 384,
    "vtr::http::connection<>::buffered_request": 576,
-   "vtr::http::connection<>::finish": 384,
+   "vtr::http::connection<>::finish": 576,
    "vtr::http::connection<>::one_request": 640,
    "vtr::http::connection<>::read_body": 704,
    "vtr::http::connection<>::read_head": 448,
@@ -25,8 +25,7 @@
    "vtr::http::connection<>::send_error": 320,
    "vtr::http::connection<>::send_gather": 448,
    "vtr::http::connection<>::send_raw": 320,
-   "vtr::http::connection<>::stream_request": 1280,
-   "vtr::http::connection<>::wait_until": 320
+   "vtr::http::connection<>::stream_request": 1280
   },
   "Clang-RelWithDebInfo-async": {
    "vtr::http::connection<>::body_reader::drain": 1216,
@@ -50,8 +49,7 @@
    "vtr::http::connection<>::send_error": 832,
    "vtr::http::connection<>::send_gather": 1088,
    "vtr::http::connection<>::send_raw": 768,
-   "vtr::http::connection<>::stream_request": 4288,
-   "vtr::http::connection<>::wait_until": 320
+   "vtr::http::connection<>::stream_request": 4288
   }
  }
 }

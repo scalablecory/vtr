@@ -565,9 +565,6 @@ private:
   vtr::task<void> send_error(std::uint16_t status, const char* why, vtr::lease* fallback = nullptr);
   vtr::lease error_response(std::uint16_t status, const char* why, vtr::lease* fallback) noexcept;
   vtr::task<void> finish(vtr::lease& scratch, io::cancel_token stop);
-  // Waits until then, or until `ends`. Out of line, as send_held(): a rare wait at a connection's
-  // end is no part of every connection's frame. Throws what its frame allocation throws.
-  [[gnu::noinline]] vtr::task<void> wait_until(time::instant until, io::cancel_token ends);
   // Pipelined responses (decision 0052): a buffered response whose next request is
   // already complete in the connection buffer is held and leaves with the next one's
   // (coalesced into the held response buffer while it has room), unless it has the pool's
