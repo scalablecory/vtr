@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: the UDP sockets have `never_fragment()` (`io::whole_datagram_socket`), and
+  `uring::never_fragment(fd)` is the same for others' descriptors.
+  Usage guide unchanged: who looks for larger datagrams asks for it, and no program of the
+  guide does.
 - The UDP sockets say that several sends at once cost less (`io::together_datagram_socket`):
   the ring's next poll hands all of them to the kernel in one call.
   Usage guide unchanged: its programs send one datagram at a time.

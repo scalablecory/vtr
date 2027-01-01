@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `io::whole_datagram_socket` (`whole_datagrams.hpp`), a datagram socket with
+  `never_fragment()`: each datagram then goes whole or not at all. The datagram suite has
+  the case `never_fragment` for those that have it.
+  Usage guide unchanged: a protocol that looks for larger datagrams asks for it.
 - Added: `io::gives_rounds` (`rounds.hpp`), timers that let the tasks that are ready run
   once: http2's concept, which http3 and quic ask for now too.
   Usage guide unchanged: a server asks for it, no handler does.

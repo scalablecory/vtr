@@ -4,7 +4,7 @@ What each test shows, in more detail than the README's Verification. All of them
 rings, so they are registered only where io_uring works (`VTR_URING_RUNS`: not under
 qemu-user).
 
-- `uring_test` (64 cases): the stream, datagram, clock and socket source contracts over
+- `uring_test` (65 cases): the stream, datagram, clock and socket source contracts over
   loopback; the write levels' contract, less a held `io::more`;
   abandonment, also of datagrams that the kernel has not seen yet, whose buffers stay with
   the ring; operations in flight growing the table past a chunk, and one that cannot
@@ -46,7 +46,11 @@ qemu-user).
   rearming it; a full queue's descriptors (`limit`, and one for the overflow it closes)
   keeping EMFILE from the request, and one fewer letting it end it; a second accept
   panicking.
-- `uring_ipv6_test` (24 cases): the stream, datagram, socket source and stream source
+- `uring_never_fragment_test` (1 case): over a loopback of 1,400 octets in a network of
+  its own, the kernel cuts a large datagram before `never_fragment` and refuses one of an
+  octet too many after it, over IPv4, IPv6 and IPv4 through a dual-stack socket. It is
+  skipped where a process may not have such a network.
+- `uring_ipv6_test` (25 cases): the stream, datagram, socket source and stream source
   contracts over ::1 and over IPv4 through dual-stack sockets; IPv4 peers seen mapped, the
   port taken in both families, IPv4 still through them with `net.ipv6.bindv6only` set.
 - `uring_reuse_port_test` (4 cases): two UDP sockets on one port only when both have

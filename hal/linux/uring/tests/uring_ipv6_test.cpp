@@ -270,6 +270,9 @@ TEST_CASE("uring-ipv6: UDP datagram contract: what waits is handed out at once, 
 TEST_CASE("uring-ipv6: UDP datagram contract: several sends at once each answer for themselves") {
   CHECK(udp6_case(family::v6, "sends_together"));
 }
+TEST_CASE("uring-ipv6: UDP datagram contract: a socket that never fragments goes on as before") {
+  CHECK(udp6_case(family::v6, "never_fragment"));
+}
 TEST_CASE("uring-ipv6: UDP over IPv4 through dual-stack sockets passes the datagram contract") {
   datagram6_fixture fixture(family::mapped);
   auto r = io::testing::run_datagram_contract(fixture);

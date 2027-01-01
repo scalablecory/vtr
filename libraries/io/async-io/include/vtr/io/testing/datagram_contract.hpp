@@ -31,6 +31,7 @@
 #include <vtr/io/sends_together.hpp>
 #include <vtr/io/testing/report.hpp>
 #include <vtr/io/waiting.hpp>
+#include <vtr/io/whole_datagrams.hpp>
 
 namespace vtr::io::testing {
 
@@ -298,14 +299,33 @@ vtr::task<void> sends_together(F& fixture, report& rep) {
   co_return;
 }
 
+// After never_fragment() a socket goes on as before, with datagrams that every link takes, in both
+// directions. That a larger one is refused is for each implementation's own test, which has a
+// link of a known size.
+template <class F>
+vtr::task<void> never_fragment(F& fixture, report& rep) {
+  if constexpr (whole_datagram_socket<typename F::socket_type>) {
+    auto [a, b] = co_await fixture.open_pair();
+    VTR_CONTRACT(rep, a.never_fragment());
+    VTR_CONTRACT(rep, a.never_fragment()); // once more changes nothing
+    co_await send_sized(fixture, rep, a, b.local_endpoint(), 1200, {});
+    auto there = co_await b.receive_from(fixture.buffer());
+    VTR_CONTRACT(rep, there.status && there.status->size == 1200 && !there.status->truncated);
+    co_await send_sized(fixture, rep, b, a.local_endpoint(), 7, {});
+    auto back = co_await a.receive_from(fixture.buffer());
+    VTR_CONTRACT(rep, back.status && back.status->size == 7);
+  }
+  co_return;
+}
+
 } // namespace datagram_cases
 
 // The cases by name, for a test file that gives each its own test case
 // (run_datagram_case) or runs them all in order (run_datagram_contract).
 inline constexpr const char* datagram_case_names[] = {
-    "roundtrip",           "boundaries",      "truncation",
-    "cancel_receive",      "bind_in_use",     "closed_socket_throws",
-    "icmp_error_is_value", "waiting_at_once", "sends_together"};
+    "roundtrip",      "boundaries",           "truncation",          "cancel_receive",
+    "bind_in_use",    "closed_socket_throws", "icmp_error_is_value", "waiting_at_once",
+    "sends_together", "never_fragment"};
 
 template <class F>
 report run_datagram_case(F& f, std::string_view name) {
@@ -324,6 +344,7 @@ report run_datagram_case(F& f, std::string_view name) {
       {"icmp_error_is_value", &icmp_error_is_value<F>},
       {"waiting_at_once", &waiting_at_once<F>},
       {"sends_together", &sends_together<F>},
+      {"never_fragment", &never_fragment<F>},
   };
   static_assert(std::size(cases) == std::size(datagram_case_names));
   report r;
