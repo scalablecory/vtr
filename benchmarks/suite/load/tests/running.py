@@ -1,6 +1,7 @@
 """The load tool and its plain server as the tests here start them, and how they read its words."""
 import contextlib
 import ctypes
+import functools
 import os
 import platform
 import re
@@ -8,6 +9,8 @@ import resource
 import struct
 import subprocess
 import sys
+import threading
+import time
 import unittest
 
 PROGRAMS = {}  # 'load' and 'server': their paths
@@ -62,8 +65,10 @@ def command(port, *args, scheme='http'):
 
 
 def load(port, *args, scheme='http'):
-    return subprocess.run(command(port, *args, scheme=scheme), capture_output=True, text=True,
+    done = subprocess.run(command(port, *args, scheme=scheme), capture_output=True, text=True,
                           timeout=30, check=False)
+    CROWD.words += [done.stdout, done.stderr]
+    return done
 
 
 def found(pattern, text):
@@ -154,7 +159,74 @@ def alone():
     subprocess.run(['ip', 'link', 'set', 'lo', 'up'], check=True)
 
 
+class Crowd:
+    """Whether other programs kept this test, or the load tool, from the processors since begin():
+    a thread here wants one a hundred times a second, and the tool says it itself."""
+    # Seconds. The longest wait was 3 to 5 ms on a quiet computer, and 15 to 85 beside two builds
+    # of the whole tree, where the machines' cases all passed.
+    HELD_UP = 0.1
+    # What the tool says of itself or of its server.
+    TOLD = re.compile('tood in line|something held it up')
+
+    def __init__(self):
+        self.longest, self.words, self.asks = 0, [], None
+
+    def begin(self):
+        self.longest, self.words = 0, []
+        if self.asks is None:
+            self.asks = threading.Thread(target=self.ask, daemon=True)
+            self.asks.start()
+
+    def ask(self):
+        while True:
+            due = time.monotonic() + 0.01
+            time.sleep(0.01)
+            self.longest = max(self.longest, time.monotonic() - due)
+
+    def why(self):
+        """Why nothing can be judged now, or None."""
+        if self.longest >= self.HELD_UP:
+            what = 'this test waited %d ms for one' % (1000 * self.longest)
+        elif any(map(self.TOLD.search, self.words)):
+            what = 'the load tool says so'
+        else:
+            return None
+        return 'the computer is busy: other programs have its processors (%s; the load is %.1f)' % (
+            what, os.getloadavg()[0])
+
+
+CROWD = Crowd()
+
+
+def judged(test):
+    """A case that only a computer with time for it can fail. Its checks are made on a busy one
+    too; when one fails there, or the tool does not end in time, the case is skipped, and main()
+    says so."""
+    @functools.wraps(test)
+    def run(*args):
+        try:
+            test(*args)
+        except (AssertionError, subprocess.TimeoutExpired) as failure:
+            why = CROWD.why()
+            if why is None:
+                raise
+            print(failure)
+            raise unittest.SkipTest(why) from failure
+    return run
+
+
+def ended(result):
+    """The exit status for what unittest gives. A skip is told in the words that check.py knows
+    (tools/known_skips.json), for which it is no pass."""
+    for case, why in result.skipped:
+        print('SKIPPED: %s\nSKIP: %s' % (case.id(), why), flush=True)
+    if result.skipped:
+        # Below ctest, which begins each line with a number, check.py looks for this one.
+        print('%d cases, %d skipped' % (result.testsRun, len(result.skipped)), flush=True)
+    return 0 if result.testsRun and result.wasSuccessful() else 1
+
+
 def main():
     """Runs the caller's cases: TEST.py LOAD PLAIN_SERVER [unittest's words]."""
     PROGRAMS['load'], PROGRAMS['server'] = sys.argv[1:3]
-    unittest.main(argv=sys.argv[:1] + sys.argv[3:])
+    sys.exit(ended(unittest.main(argv=sys.argv[:1] + sys.argv[3:], exit=False).result))
