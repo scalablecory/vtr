@@ -292,7 +292,7 @@ What each test checks is in `tests/README.md`.
   refused client does not end a server that has no client.
 - `http3_server_cut_test` (6 cases, the same bench): an upload that the server's end or
   the time cuts, and what its handler then says or does not say.
-- `http3_flushed_test` (14 cases, the same bench): what the socket has when a flush says
+- `http3_flushed_test` (15 cases, the same bench): what the socket has when a flush says
   true, and what holds one up or ends it.
 - `http3_frame_fuzz`, `http3_server_fuzz`: the frame reader, and a client's streams into
   the server connection.

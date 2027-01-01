@@ -116,6 +116,8 @@ enum class how : std::uint8_t {
   behind,     // write, and flush() only when a datagram with it is being sent
   long_after, // write, and flush() a millisecond later
   twice,      // write, flush(), and a second flush(), which is the one that is told
+  again,      // write, flush(), write, and a second flush(), which is the one that is told
+  head_too,   // write and flush(), the head with them, which has gone before in the others
   no_memory,  // write, and flush() without memory for its frame; then one with it
   last_word,  // at the server's stop, write and flush()
 };
@@ -129,7 +131,8 @@ struct teller {
       const std::size_t mine = all.running++;
       if (all.running == all.together)
         all.complete.request_cancel();
-      CHECK(co_await out.flush()); // the head
+      if (all.way != how::head_too)
+        CHECK(co_await out.flush()); // the head
       co_await io::pause_until(*all.ex, all.ex->now() + time::seconds(60), all.complete.token());
       if (all.way == how::last_word)
         co_await io::pause_until(*all.ex, all.ex->now() + time::seconds(60), out.stop());
@@ -150,8 +153,10 @@ struct teller {
       }
       if (all.way == how::long_after)
         co_await io::pause_until(*all.ex, all.ex->now() + time::milliseconds(1), {});
-      if (all.way == how::twice)
+      if (all.way == how::twice || all.way == how::again)
         CHECK(co_await out.flush());
+      if (all.way == how::again)
+        CHECK(co_await out.write(std::string_view(text)));
       if (all.way == how::no_memory) {
         bool refused = false;
         try {
@@ -306,6 +311,20 @@ TEST_CASE("http3 flush: bytes beyond the congestion window wait for the client's
   CHECK(at.arrived());
 }
 
+// With the head in it, QUIC's ring for the stream is as long as the client's first credit: one turn
+// sends the whole ring, and the rest waits in the server until the client acknowledges some of it.
+TEST_CASE("http3 flush: bytes that wait for room in QUIC are not sent, though QUIC has sent all it "
+          "has") {
+  teller handler{.way = how::head_too, .size = 20'000};
+  quiet at(handler);
+  REQUIRE(at.heard());
+  const told& got = handler.answers[0];
+  CHECK(got.said == true);
+  CHECK(got.bytes > handler.size);
+  CHECK(got.took() >= quiet::round_trip);
+  CHECK(at.arrived());
+}
+
 TEST_CASE("http3 flush: a client that reads on lets a flush go on, for longer than one "
           "write_timeout") {
   teller handler{.size = 30'000};
@@ -362,7 +381,7 @@ TEST_CASE("http3 flush: a datagram that the socket refuses is not sent: the flus
 }
 
 TEST_CASE("http3 flush: what was refused once doesn't hold up a later flush for good") {
-  teller handler{.way = how::twice, .stays = time::seconds(1)};
+  teller handler{.way = how::again, .stays = time::seconds(1)};
   quiet at(handler);
   at.sc.ss.refuses = 1;
   REQUIRE(at.heard());
