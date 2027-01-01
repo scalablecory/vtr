@@ -116,6 +116,9 @@ What each test covers, the evidence behind the README's Verification.
 - `tests/http_ending_test.cpp` (`http_ending_test`, 5 cases): the same end without a
   connection: what the close does for every combination of the last send, a request that
   was waited for, a cut answer and the stop; and until when sends go on.
+- `tests/http_rooms_ends_test.cpp` (`http_rooms_ends_test`, 29 cases): the suite
+  `vtr/http/testing/room_ends.hpp` over HTTP/1.1 (`tests/rooms_twin.hpp`), for a streaming
+  handler and for a mixed one.
 - `tests/http_expect_test.cpp` (`http_expect_test`, 2 cases): `100 Continue` goes ahead of
   an answer that is written and not sent, and never behind the answer's head.
 - `tests/http_levels_test.cpp` (`http_levels_test`, 5 cases): which writes of a streamed

@@ -60,9 +60,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Added: `http::room` and `http::slice` (`room.hpp`, decision 0294). A streaming handler
   whose `stream` takes `http::room_stream auto& out` asks its response for a buffer
   (`co_await out.send_room()`), fills parts of it in any order, and writes them in the
-  order that the body has. Over HTTP/2 only: for HTTP/1.1 it has a second `stream` that
-  takes `http::plain_stream auto& out`, and without one its server does not compile and
-  says so. A handler that takes any `auto& out` is served as before.
+  order that the body has. Over HTTP/1.1 and HTTP/2; for HTTP/3 it has a second `stream`
+  that takes `http::plain_stream auto& out`, and without one its server does not compile
+  and says so. A handler that takes any `auto& out` is served as before, and costs as much.
   Usage guide unchanged: `http2`'s has rooms, since only its responses give them.
 - Changed behaviour: a server ends no connection for the number of its requests, unless it
   is told to: `server_config::max_requests_per_connection` is `http::no_limit`, and was

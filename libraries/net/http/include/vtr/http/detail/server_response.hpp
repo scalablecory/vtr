@@ -83,11 +83,21 @@ public:
     ++trailer_count_;
     return true;
   }
-  // Rooms (room.hpp) are HTTP/2's for now: a handler of several versions has a stream() for each.
+  // For http::room_stream: whether this response gives rooms (room_response does). Who asks
+  // without having said that the handler takes them would hear "no" in silence, so the question
+  // doesn't compile then. Mirrored in http2's detail/server_stream.hpp: change both.
+  static consteval bool gives_rooms() noexcept {
+    static_assert(
+        roomy || requires { Handler::takes_rooms; },
+        "http::room_stream asked of a response whose handler doesn't say that it takes "
+        "rooms: let the other stream() take `http::plain_stream auto& out`, or say "
+        "`static constexpr bool takes_rooms = true;` in the handler (vtr/http/room.hpp)");
+    return roomy;
+  }
   template <bool Given = false>
   room send_room() {
-    static_assert(Given, "send_room(): HTTP/1.1 gives no rooms yet: call it in a stream() that "
-                         "takes `http::room_stream auto& out`, and write text in another");
+    static_assert(Given, "send_room(): the handler's stream() says that it takes rooms: "
+                         "`http::room_stream auto& out` (vtr/http/room.hpp)");
     return {};
   }
   vtr::task<bool> write(std::string_view s) {

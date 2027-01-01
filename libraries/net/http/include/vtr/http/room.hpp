@@ -15,7 +15,8 @@
 // same time. A response without a body (HEAD, 204, 304) takes a buffer's worth, sends its head,
 // and then gives empty rooms, so a page without an end finds one.
 //
-// Who has rooms: a streaming handler whose signature asks for them, over HTTP/2 only for now.
+// Who has rooms: a streaming handler whose signature asks for them, over HTTP/1.1 and HTTP/2, and
+// not over HTTP/3 yet.
 //
 //   vtr::task<void> stream(const http::request_head& request, auto& body,
 //                          http::room_stream auto& out);  // this one has them
@@ -275,6 +276,8 @@ public:
   // Whether send_room() need not wait.
   [[nodiscard]] bool has_room() const noexcept { return for_room_ == nullptr && !full(); }
   [[nodiscard]] bool full() const noexcept { return held_ >= most_held; }
+  // Buffers on their way: with a piece in here, or taken and not yet let go.
+  [[nodiscard]] std::uint32_t held() const noexcept { return held_; }
   // How many buffers were sent so far, modulo 2^32: who waits in line sees that the client reads.
   [[nodiscard]] std::uint32_t sent() const noexcept { return sent_; }
 

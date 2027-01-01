@@ -176,7 +176,7 @@ struct queue_listener {
 };
 static_assert(io::stream_listener<queue_listener>);
 
-std::size_t count(const std::string& s, std::string_view what) {
+[[maybe_unused]] std::size_t count(const std::string& s, std::string_view what) {
   std::size_t n = 0;
   for (auto p = s.find(what); p != std::string::npos; p = s.find(what, p + 1))
     ++n;

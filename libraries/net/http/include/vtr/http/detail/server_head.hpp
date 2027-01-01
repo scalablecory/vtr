@@ -765,7 +765,7 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr:
                                                                             io::cancel_token stop) {
   ++stats_->requests;
   ++stats_->streamed;
-  if constexpr (mixed) {
+  if constexpr (mixed && !roomy) { // (with rooms the connection sends, what is held first)
     // What is held for this request goes before its handler runs, which may wait for the
     // client's next act, and which writes to the stream itself: two may not at once. (Without
     // memory for that send the connection ends, as for any other answer's.)
@@ -779,7 +779,7 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr:
   body_reader body(this, &in, head_size, &head, t_->now() + cfg_->body_timeout, stop);
   // `head`, and what the handler allocates from body.arena(), are in arena_ until this
   // request ends.
-  response_stream out(this, to_head_, head.version_minor == 0);
+  streamed_response out(this, to_head_, head.version_minor == 0);
   body.out_ = &out; // a failed body gives the response up (body_reader::fail)
   out.keep_ = head.keep_alive && !last_;
   // The one place the handler is awaited, so the one catch (decision 0096 item 19). The
@@ -788,7 +788,12 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr:
   try {
     if constexpr (mixed)
       start_watch(in, body);
-    co_await detail::call_stream(*h_, head, body, out, *s_);
+    if constexpr (roomy) {
+      if (auto serving = serve_rooms(head, body, out); serving.valid())
+        co_await std::move(serving);
+    } else {
+      co_await detail::call_stream(*h_, head, body, out, *s_);
+    }
   } catch (const std::exception& e) {
     threw = true;
     if constexpr (answers_failures)
@@ -817,6 +822,9 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr:
   // A take_arena() still waiting for the body's end lapses: its target may be gone, and
   // the rest of the body is drained below with the arena still the connection's.
   body.take_into_ = nullptr;
+  if constexpr (roomy)
+    if (torn(out, threw))
+      co_return false;
   if (threw) {
     if (out.head_sent_) { // its status cannot change: reset the stream (finish())
       ending_.cut_short();
@@ -843,6 +851,11 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr:
     ++(out.invalid_status_ ? stats_->invalid_status : stats_->oversized_heads);
     error = {500, out.invalid_status_ ? "invalid response status" : "response head too large"};
   } else {
+    if constexpr (roomy) {
+      if (auto rest = rest_before_drain(out, body, threw); rest.valid())
+        co_await std::move(rest);
+      keep = !out.failed_;
+    }
     if (!body.error_ && !body.done()) {
       // The handler stopped reading early: the rest of the body is read and discarded so
       // the next request can be found, unless the client still waits for 100 Continue (then
@@ -863,11 +876,19 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr:
       }
     }
   }
+  if constexpr (roomy) {
+    if (!error.status) {
+      if (auto rest = rest_after_drain(out, threw, keep); rest.valid())
+        co_await std::move(rest);
+      keep &= !out.failed_;
+    }
+    note_refusal(out, threw, error);
+  }
   if (!error.status) {
     if (!keep)
       out.keep_ = false; // said in the head when it has not gone out yet
     if (!out.finished_)
-      keep &= co_await out.finish();
+      keep &= co_await out.response_stream::finish(); // (with rooms: an answer to a throw)
     keep &= out.keep();
     if (keep) {
       body.compact(); // only the pipelined rest remains behind the head and trailers

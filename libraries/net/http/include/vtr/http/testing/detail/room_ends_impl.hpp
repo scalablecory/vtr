@@ -665,7 +665,7 @@ void refused_wait_kept_quiet(io::testing::report& results) {
   VTR_ROOM_ENDS(f.until([&] { return s.ended; }));
   VTR_ROOM_ENDS(f.h.caught);
   VTR_ROOM_ENDS(s.status == 503);
-  VTR_ROOM_ENDS(s.got.empty());
+  VTR_ROOM_ENDS(!s.got.contains("twelve bytes")); // at most the 503's own text
   f.pass(time::milliseconds(1));
   VTR_ROOM_ENDS(f.held() == 0);
 }

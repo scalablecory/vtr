@@ -185,6 +185,10 @@ public:
   class read_phase;      // one deadline for every read of a phase
   class body_reader;     // the request body a streaming handler pulls
   class response_stream; // the response a streaming handler writes
+  class room_response;   // the same with rooms (room.hpp, detail/server_rooms.hpp)
+  // Whether the handler takes rooms, and what it writes to.
+  static constexpr bool roomy = room_handler<Handler, body_reader>;
+  using streamed_response = std::conditional_t<roomy, room_response, response_stream>;
 
 private:
   class send_limit; // how long one send may take (detail/server_response.hpp)
@@ -192,12 +196,9 @@ private:
   enum class read_result : std::uint8_t { data, eof, timeout, failed };
 
   static constexpr bool has_stream =
-      requires(Handler& h, const request_head& hd, body_reader& b, response_stream& w) {
+      requires(Handler& h, const request_head& hd, body_reader& b, streamed_response& w) {
         { h.stream(hd, b, w) } -> std::same_as<vtr::task<void>>;
       };
-  static_assert(!room_handler<Handler, body_reader> || has_stream,
-                "this handler's stream() wants a response with rooms, which HTTP/1.1 doesn't give "
-                "yet: write one beside it that takes `http::plain_stream auto& out` (room.hpp)");
   // Awaited, and streaming for the requests `streams(head)` claims (mixed_handler).
   static constexpr bool mixed = has_stream && mixed_handler<Handler> &&
                                 requires(Handler& h, const request& rq, response& rs) {
@@ -458,6 +459,23 @@ private:
                      io::cancel_token stop) noexcept;
   vtr::task<bool> stream_request(vtr::lease& in, std::size_t head_size, request_head& head,
                                  io::cancel_token stop);
+  // stream_request's steps for a handler with rooms (detail/server_rooms_send.hpp). A task that
+  // is empty has nothing to do, or its frame was refused, which fails the answer.
+  // The handler, as a task that tells the connection of its end.
+  vtr::task<void> run_with_rooms(const request_head& head, body_reader& body, room_response& out);
+  // Starts it, and sends what it writes until it ends.
+  vtr::task<void> serve_rooms(const request_head& head, body_reader& body,
+                              room_response& out) noexcept;
+  // Whether nothing more can come of its answer: the connection closes, and ending_ knows how.
+  bool torn(const room_response& out, bool threw) noexcept;
+  // Ends the answer and sends the rest of it: before the rest of the request is read, when a part
+  // was asked to go or has gone; else after it.
+  vtr::task<void> rest_of(room_response& out) noexcept;
+  vtr::task<void> rest_before_drain(room_response& out, const body_reader& body,
+                                    bool threw) noexcept;
+  vtr::task<void> rest_after_drain(room_response& out, bool threw, bool keep) noexcept;
+  // The answer in its place, when its memory was refused or its head can't be sent.
+  void note_refusal(const room_response& out, bool threw, failure& error) noexcept;
   // A mixed handler's streamed request (decision 0117 item 6): its stop is the server's or
   // the peer's drop; the request is watched for that drop (watch_peer, reading into `in`'s
   // spare room) while the handler streams, sharing the reads with its body reader. Set by
@@ -553,9 +571,11 @@ private:
 
 } // namespace vtr::http
 
-#include <vtr/http/detail/server_body.hpp>     // IWYU pragma: export
-#include <vtr/http/detail/server_head.hpp>     // IWYU pragma: export
-#include <vtr/http/detail/server_response.hpp> // IWYU pragma: export
+#include <vtr/http/detail/server_body.hpp>       // IWYU pragma: export
+#include <vtr/http/detail/server_head.hpp>       // IWYU pragma: export
+#include <vtr/http/detail/server_response.hpp>   // IWYU pragma: export
+#include <vtr/http/detail/server_rooms.hpp>      // IWYU pragma: export
+#include <vtr/http/detail/server_rooms_send.hpp> // IWYU pragma: export
 
 namespace vtr::http {
 
