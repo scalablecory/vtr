@@ -181,6 +181,11 @@
   so its help says it now and a test holds it. New is that a conflict outside those lines
   is refused with its line; before, it said "rewritten" and left the markers. (Write
   levels 4 self-review, 2026-12-31.)
+- [ ] **B96.** `check.outcome()` looks for a skip by the pattern of `known_skips.CASE`, with
+  the number that ctest puts before each line: it looks for `^SKIPPED: ` alone, so a skip
+  below ctest counts as a pass unless the test ends with its own line of counts. And `check.py
+  test --repeat` goes on after a skip and counts passed, skipped and failed runs. (Shares'
+  tests self-review, 2026-12-31.)
 
 Done:
 
