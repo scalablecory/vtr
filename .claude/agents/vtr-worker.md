@@ -771,6 +771,12 @@ On the Windows PC (`uname -r` says `microsoft`):
   there. For something lost or late it is a sweep (sizes, delays, when the peer reads):
   the value that fails is kept, with its neighbors. One number guessed from the repair's
   reason was green on the old code three times of four.
+- **A refusal, a stop or a fault is armed before the thing under test is made** (from the
+  request's arrival on), not in the handler's first line: what is made before stays unseen.
+- **A promise about every stream** ("two buffers are enough", "no send has a frame") is
+  written after the same case ran over the simulated, the native and the TLS one.
+- **Code that changes who owns, frees or ends something** runs its component's set on
+  linux-asan before the report.
 - **Who changes what a client gets** at an error greps the tests of the components above
   for the old answer, silence included.
 - Every behaviour you add or fix has a named test that fails without it, shown with
