@@ -15,14 +15,13 @@ vtr_test(NAME coro_start_test SOURCES tests/coro_start_test.cpp DEPS coro)
 vtr_test(NAME coro_lifetime_test SOURCES tests/coro_lifetime_test.cpp DEPS coro)
 vtr_test(NAME coro_exception_test SOURCES tests/coro_exception_test.cpp DEPS coro)
 vtr_test(NAME coro_elide_test SOURCES tests/coro_elide_test.cpp DEPS coro)
-vtr_test(NAME coro_refused_test SOURCES tests/coro_refused_test.cpp DEPS coro)
-if(TARGET coro_refused_test)
-  # It brings a page source that refuses, in place of the build's, and the default pool has
+vtr_test(NAME coro_out_of_memory_test SOURCES tests/coro_out_of_memory_test.cpp DEPS coro)
+if(TARGET coro_out_of_memory_test)
+  # It brings a page source of one chunk, in place of the build's, and the default pool has
   # to use that one under the sanitizers as well.
-  set_target_properties(coro_refused_test PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
-  target_compile_definitions(coro_refused_test PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
+  set_target_properties(coro_out_of_memory_test PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
+  target_compile_definitions(coro_out_of_memory_test PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
 endif()
-vtr_test(NAME coro_refuse_nth_test SOURCES tests/coro_refuse_nth_test.cpp DEPS coro REFUSES_NTH)
 # Something that is no allocator, named for a coroutine's frame, must not compile, and the
 # message says what it lacks (tests/coro_frames_refused.cpp; case 0, allocators, compiles).
 # The include directories and definitions are coro_test's, in a response file.
@@ -72,8 +71,6 @@ vtr_example(NAME coro_give_up SOURCES examples/coro_give_up.cpp examples/event_l
   OUTPUT examples/coro_give_up.out)
 vtr_example(NAME coro_page_test SOURCES examples/coro_page_test.cpp DEPS coro
   OUTPUT examples/coro_page_test.out)
-vtr_example(NAME coro_refusals SOURCES examples/coro_refusals.cpp DEPS coro
-  OUTPUT examples/coro_refusals.out)
 
 # What a program without throw-trace's capture pays for the async frame header, as
 # linux-gcc and linux-clang build it: the frames of the detached starter and of when_all's

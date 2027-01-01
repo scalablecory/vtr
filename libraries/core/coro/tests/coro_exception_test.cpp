@@ -126,8 +126,8 @@ vtr::task<void> awaits_int(vtr::task<int> t, int* out) { *out = co_await std::mo
 
 } // namespace
 
-TEST_CASE("coro: a frame its allocator refuses throws out_of_space from the call, before the "
-          "body runs, and the next call is served") {
+TEST_CASE("coro: a frame past its allocator's limit throws out_of_space from the call, before "
+          "the body runs, and the next call is served") {
   vtr::testing::counting_frames frames;
   frames.refusals = 1;
   bool ran = false;

@@ -133,27 +133,12 @@ public:
     for (const task<T>& each : tasks_)
       if (!each.valid() || each.done())
         vtr::panic("when_all: a task in the row is empty, or has run already");
-    // Until all are made each task refers to its own. A frame that is refused leaves the
-    // tasks as they came.
-    struct undo {
-      std::span<task<T>> made;
-      ~undo() {
-        for (task<T>& each : made)
-          std::exchange(each.handle().promise().continuation, std::noop_coroutine()).destroy();
-      }
-    } noted{};
     for (std::size_t i = 0; i < tasks_.size(); ++i) {
-      const row_note note = note_end<T>(front..., sink_of(i));
-      tasks_[i].handle().promise().continuation = note.frame;
-      noted.made = tasks_.first(i + 1);
-    }
-    noted.made = {};
-    for (task<T>& each : tasks_) {
-      const auto note =
-          row_note::handle_type::from_address(each.handle().promise().continuation.address());
+      const row_note::handle_type note = note_end<T>(front..., sink_of(i)).frame;
+      tasks_[i].handle().promise().continuation = note;
       note.promise().join = link();
-      note.promise().work = each.release();
-      each = task<T>(task<T>::handle_type::from_address(note.address()));
+      note.promise().work = tasks_[i].release();
+      tasks_[i] = task<T>(task<T>::handle_type::from_address(note.address()));
     }
   }
   when_all_row(const when_all_row&) = delete;
@@ -227,8 +212,7 @@ inline constexpr auto returns_nothing = [](std::size_t) { return keep_only{}; };
 // variable then ends the program, and one that is awaited there breaks it unsaid.
 // Destroying the coroutine that awaits destroys those that have not ended, the last one first;
 // none of them may do it.
-// Throws: the first exception a task let escape, once all have finished; out_of_space when a
-// frame around a task is refused: then no task has run, and all are still in the span.
+// Throws: the first exception a task let escape, once all have finished.
 template <std::size_t N>
 detail::when_all_row<void> when_all(std::span<task<void>, N> tasks) {
   return detail::when_all_row<void>(tasks, detail::returns_nothing);
@@ -282,8 +266,8 @@ public:
   }
 
 private:
-  // Where the i-th result goes. All room is there before any task has run, so that no result is
-  // lost for want of memory.
+  // Where the i-th result goes. All room is there before any task has run, so that an
+  // allocator that throws loses no result.
   auto sinks() {
     results_.reserve(tasks_.size());
     return [this](std::size_t i) { return place_in_row<T>{&places_[i]}; };
@@ -315,8 +299,8 @@ private:
 } // namespace detail
 
 // The same with the tasks given away, and with what each returned, in their order.
-// Throws: as with a span, and what the vector's allocator throws when the results find no
-// room: then no task has run either. In both cases all of them are gone.
+// Throws: as with a span, and what the vector's allocator throws: then no task has run, and
+// all of them are gone.
 template <class T, class A>
 detail::when_all_vector<T, A> when_all(std::vector<task<T>, A> tasks) {
   return detail::when_all_vector<T, A>(std::move(tasks));

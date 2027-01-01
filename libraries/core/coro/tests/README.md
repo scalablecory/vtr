@@ -27,35 +27,32 @@ its Benchmarks section no longer shows. The mutations are in `mutations.json`
   looks at its task's variable and assigns to it, as the task is assigned over and as the
   variable goes; and a result aligned to 64 bytes, given by a task that waits for another,
   thrown past, and never made.
-- `coro_when_all_range_test.cpp` (22 cases): `when_all` of a vector, with results in every
+- `coro_when_all_range_test.cpp` (19 cases): `when_all` of a vector, with results in every
   order of ending; tasks that end at once, none, and a thousand; two failures, of which
-  the first in time is thrown; each frame refused in turn, and the room for the results;
-  the parent destroyed with every set of the tasks ended before, one task that ends
-  another as it goes, and a result that would; a permit given by value, for which another
-  task of the vector waits, and that has gone itself when the parent goes on; results from
-  the memory that the tasks' vector uses; a span, whose places are empty afterwards, whose
-  tasks can still be run when a frame is refused, and in whose place of an ended task
-  another may lie; the walk from inside a task to the parent; and the panics: a task that
-  is empty or has ended, one given up or moved away in the wait, and a second await.
-- `coro_when_all_results_test.cpp` (6 cases): `when_all` of a number, nothing and a parcel
+  the first in time is thrown; an allocator that throws for the results' room; the parent
+  destroyed with every set of the tasks ended before, one task that ends another as it
+  goes, and a result that would; a permit given by value, for which another task of the
+  vector waits, and that has gone itself when the parent goes on; results from the memory
+  that the tasks' vector uses; a span, whose places are empty afterwards, and in whose
+  place of an ended task another may lie; the walk from inside a task to the parent; and
+  the panics: a task that is empty or has ended, one given up or moved away in the wait,
+  and a second await.
+- `coro_when_all_results_test.cpp` (5 cases): `when_all` of a number, nothing and a parcel
   that can only be moved, ended in each of the six orders; tasks that do not wait; two
   failures beside a result, of which the first is thrown and the result destroyed; the
-  parent destroyed with every set of the three ended before; each of the seven frames
-  refused in turn, and then no task has run; and the frames from the allocator that the
-  call names, with results and without.
+  parent destroyed with every set of the three ended before; and the frames from the
+  allocator that the call names, with results and without.
 - `coro_exception_test.cpp`: a throw crossing eight awaits to the caller's catch (every
   frame unwound, the exception released), a destroyed task releasing its stored exception,
   `when_all` waiting for every child and rethrowing the first, one destroyed while it
   keeps a child's exception, which is released, a detached task's exception given to its
-  hook before `on_done`, the panic naming the task and the type, and a refused frame
-  throwing `out_of_space` before the body runs (through `testing/counting_frames.hpp`'s
-  refusals).
-- `coro_refused_test.cpp`: with a page source of its own that gives one chunk, the default
-  pool emptied but for one block: a `when_all` of three tasks whose second wrapper frame
-  is refused throws, runs no child and frees the first wrapper and all three tasks (each
-  block size in turn, as a wrapper's size is the compiler's); a `callback` whose table is
-  full and cannot grow throws and asks nobody, and works again with memory; and a detached
-  start whose starter's frame is refused says so, frees the task and calls no hook.
+  hook before `on_done`, the panic naming the task and the type, and a frame past its
+  allocator's limit throwing `out_of_space` before the body runs (through
+  `testing/counting_frames.hpp`).
+- `coro_out_of_memory_test.cpp` (4 cases): with a page source of its own that gives one
+  chunk, what coro takes from the default pool until the chunk is used up: coroutines that
+  wait, detached starts and `when_all` of tasks whose own frames lie elsewhere, and the
+  table behind `callback`. Each ends the program with "out of memory: page heap".
 - `coro_callback_test.cpp` (14 cases): an answer within `begin` and after it, without a
   value, one that can only be moved, and one whose constructor throws; a failure, with its
   kind; a second call; the undo when the coroutine is destroyed, none after an answer, and
@@ -63,16 +60,12 @@ its Benchmarks section no longer shows. The mutations are in `mutations.json`
   it does not reach; a `begin` that throws; 200 waits at once; no allocation; one kept
   in a variable, which cannot be awaited there; 40 static tasks that wait when the program
   ends; and what is no `begin`.
-- `coro_start_test.cpp` (8 cases): a task started and gone; the handler as a call that
+- `coro_start_test.cpp` (9 cases): a task started and gone; the handler as a call that
   takes the exception and one that takes the pointer; the panics without one; the frame
-  around the task refused, and in the place that an object names for its coroutines;
-  `fixed_frames` at its limits of number, size and alignment, with every frame of a
-  program in it, and gone too early.
-- `coro_refuse_nth_test.cpp`: `vtr/allocators/testing/refuse_nth.hpp`, which the pool asks
-  in a test built with `REFUSES_NTH`: a task's own frame (its call throws), the detached
-  starter's (the spawn says no) and each child's (the hook is told) refused in turn; a
-  request by a run-time size, by a compile-time one and for a large block counted alike;
-  one refusal, or every later one; and none after the object ended.
+  around the task in the place that an object names for its coroutines, and the program's
+  end when it has no room; `fixed_frames` full and used again, its end at one frame too
+  many, too large or too strictly aligned, with every frame of a program in it, and gone
+  too early.
 - `coro_frames_refused.cpp` (`coro_frames_refused_0` to `_11`, compile only): a type that
   lacks `deallocate`, as an arena does, after `std::allocator_arg` in a free and in a
   member coroutine and from `coroutine_frame_allocator()`; an `allocate` without the

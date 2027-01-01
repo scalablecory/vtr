@@ -1,5 +1,4 @@
-// An order whose coroutines live in memory of the program's own: it bounds what they take,
-// and too little room is a failure that the program hears of.
+// An order whose coroutines live in memory of the program's own.
 #include "event_loop.hpp"
 
 #include <cstdio>
@@ -26,16 +25,6 @@ struct shop {
     std::printf("%d ms: %d.%02d euros\n", loop.now, total / 100, total % 100);
   }
 };
-
-void run_order(auto& shop) {
-  const auto off = [](const std::exception& e) { std::printf("the order is off: %s\n", e.what()); };
-  try {
-    vtr::start(shop, shop.order(), off);
-  } catch (const vtr::out_of_space& e) { // no room for the order itself
-    off(e);
-  }
-  shop.loop.run();
-}
 // guide: end
 
 } // namespace
@@ -44,13 +33,11 @@ int main() {
   const auto before = vtr::alloc::default_pool::stats().allocations;
   event_loop loop;
   // guide: main
-  shop<vtr::fixed_frames<3, 512>> roomy{loop}; // the start, the order, and the price it waits for
-  run_order(roomy);
-
-  shop<vtr::fixed_frames<3, 32>> cramped{loop};
-  run_order(cramped);
+  shop<vtr::fixed_frames<3, 512>> corner{loop}; // the start, the order, and the price it waits for
+  vtr::start(corner, corner.order());
+  loop.run();
   // guide: end
-  std::printf("every frame fits in 512 bytes: %s\n", roomy.frames.largest() <= 512 ? "yes" : "no");
+  std::printf("every frame fits in 512 bytes: %s\n", corner.frames.largest() <= 512 ? "yes" : "no");
   std::printf(
       "allocations outside: %llu\n",
       static_cast<unsigned long long>(vtr::alloc::default_pool::stats().allocations - before));
