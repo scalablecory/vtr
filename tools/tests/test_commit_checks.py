@@ -19,7 +19,7 @@ commit_checks = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(commit_checks)
 
 EVERY = ['plan', 'docs', 'indexes', 'decisions', 'py_lint', 'check-spec', 'mutants', 'usage',
-         'lines', 'deps', 'boards', 'tool-tests']
+         'lines', 'deps', 'release', 'boards', 'tool-tests']
 # Stands for each check: prints its arguments and `note`, and fails when the file `fail` names it.
 SCRIPT = '''import os, sys
 print('ran', *sys.argv)
@@ -51,6 +51,7 @@ class CommitChecks(unittest.TestCase):
                   'README.md', 'tools/README.md', 'tools/a.py', 'tools/a_mutations.json',
                   'cmake/registry.json', 'libraries/a.hpp', 'libraries/a_mutations.json',
                   'libraries/a/USAGE.md', 'libraries/a/examples/a.out', 'libraries/a/README.md',
+                  'libraries/a/include/vtr/a/a.hpp', 'libraries/a/tests/a.hpp',
                   'platforms/support/a.json', 'tools/check-deps/rules.json'):
             self.write(f, 'one\n')
         self.commit()
@@ -100,8 +101,11 @@ class CommitChecks(unittest.TestCase):
                 ('tools/check-deps/rules.json', ['check-spec', 'deps', 'tool-tests']),
                 ('cmake/registry.json',
                  ['check-spec', 'usage', 'deps', 'boards', 'tool-tests']),
-                ('tools/plan.py', [c for c in EVERY if c not in ('deps', 'boards')]),
+                ('tools/plan.py', [c for c in EVERY if c not in ('deps', 'release', 'boards')]),
                 ('libraries/a.hpp', ['check-spec', 'mutants', 'deps', 'boards']),
+                ('libraries/a/include/vtr/a/a.hpp',
+                 ['check-spec', 'mutants', 'deps', 'release', 'boards']),
+                ('libraries/a/tests/a.hpp', ['check-spec', 'mutants', 'deps', 'boards']),
                 ('libraries/a/README.md', []),
                 ('platforms/support/a.json', ['check-spec', 'boards']),
                 ('libraries/a_mutations.json', ['check-spec', 'mutants', 'boards']),

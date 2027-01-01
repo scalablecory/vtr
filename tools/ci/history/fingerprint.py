@@ -130,6 +130,8 @@ class Tests:
                         commands = check.ctest_file_commands(self.build_dir)
                     command = commands.get(t['name'], [])
                 props = {p['name']: p['value'] for p in t.get('properties', [])}
+                if props.get('DISABLED'):  # ctest never runs it
+                    continue
                 self.info[t['name']] = (command, props, definer_of(t, nodes, gfiles, root))
         elif data is None:
             # No tree: the tests its CMake files would register, with their labels, so that

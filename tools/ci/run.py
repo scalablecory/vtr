@@ -93,10 +93,13 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import build_turn  # noqa: E402
+import known_skips  # noqa: E402
 from ci import cost, dependents, scope, stale, tidy_contracts  # noqa: E402
 from mutate import held  # noqa: E402
 
@@ -316,9 +319,22 @@ class Ledger:
 
 def run_cmd(cmd, log, timeout, cwd=ROOT, env=None):
     """Runs cmd, appending its output to log. Returns (status, timed_out). The whole
-    process group is stopped at the timeout."""
+    process group is stopped at the timeout. A build of a preset waits for another one's in
+    the same directory first, in this time; without a turn it counts as timed out."""
     if timeout <= 0:
         return None, True
+    if cmd[:3] == ['cmake', '--build', '--preset']:
+        began = time.monotonic()
+        with build_turn.turn(os.path.join(ROOT, 'build', cmd[3]),
+                             min(timeout, build_turn.BOUND)) as late:
+            if late:
+                print('[FAIL] build %s: %s' % (cmd[3], late), flush=True)
+                return None, True
+            return run_now(cmd, log, timeout - (time.monotonic() - began), cwd, env)
+    return run_now(cmd, log, timeout, cwd, env)
+
+
+def run_now(cmd, log, timeout, cwd, env):
     with open(log, 'a') as out:
         out.write('$ %s\n' % ' '.join(cmd))
         out.flush()
@@ -689,9 +705,13 @@ def run_ctest(preset):
 def run_selected(preset, tests, select):
     """The exit status of one ctest run of `select`, whose `tests` ctest listed."""
     record_history(lambda record: record.begin(ROOT, preset))
-    rc, out = ctest_streamed(['ctest', '--preset', preset] + ctest_jobs() +
-                             ['--no-tests=error'] + select)
-    record_history(lambda record: record.from_ctest_output(ROOT, preset, out))
+    with tempfile.TemporaryDirectory() as d:
+        junit = os.path.join(d, 'junit.xml')  # which alone tells of the cases that skipped
+        rc, out = ctest_streamed(['ctest', '--preset', preset] + ctest_jobs() + [
+            '--no-tests=error', '--output-junit', junit] + known_skips.JUNIT_OUTPUT + select)
+        record_history(lambda record: record.from_junit(ROOT, preset, junit)
+                       if os.path.exists(junit) else
+                       record.from_ctest_output(ROOT, preset, out))
     if rc == 0:
         return 0
     failed = failed_tests(out)
@@ -793,7 +813,8 @@ def stage_preset(preset, select, dl, dry, must_run=False, only=None, tag=None):
     stop = time.strftime('%H:%M:%S', time.localtime(time.time() + dl.left() - 5))
     record_history(lambda record: record.begin(ROOT, preset))
     run_cmd(['ctest', '--preset', preset] + ctest_jobs() +
-            ['--tests-from-file', lst, '--stop-time', stop, '--output-junit', junit],
+            ['--tests-from-file', lst, '--stop-time', stop, '--output-junit', junit] +
+            known_skips.JUNIT_OUTPUT,
             log, dl.left() + 30)
     passed, failed, skipped, left = 0, [], [], []
     seen, timed_out = set(), set()
@@ -805,10 +826,11 @@ def stage_preset(preset, select, dl, dry, must_run=False, only=None, tag=None):
         name = c.get('name')
         seen.add(name)
         status = c.get('status')
-        if status == 'run' and c.find('failure') is None:
+        whole = status == 'run' and c.find('failure') is None
+        if whole and not known_skips.junit_skipped(c):
             passed += 1
             ledger.record(name, fps[name])
-        elif status in ('notrun', 'disabled') or c.find('skipped') is not None:
+        elif whole or status in ('notrun', 'disabled') or c.find('skipped') is not None:
             skipped.append(name)
             ledger.record(name, fps[name], 'skipped')
         else:

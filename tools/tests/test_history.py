@@ -305,6 +305,19 @@ class RecordTest(TempStore):
         self.assertEqual({r['name']: (r['outcome'], r['source']) for r in self.rows()},
                          {'a_test': ('passed', 'run.py'), 'b_test': ('failed', 'run.py')})
 
+    def test_run_py_s_ctest_records_the_cases_that_skipped(self):
+        run = run_py()
+
+        def ctest(cmd):
+            Path(cmd[cmd.index('--output-junit') + 1]).write_text(
+                '<testsuite><testcase name="a_test" time="0.5" status="run"><system-out>'
+                '2 test(s), 0 failed, 1 skipped</system-out></testcase></testsuite>')
+            return 0, '  1/1 Test  #1: a_test .....   Passed    0.50 sec\n'
+        with patch.object(run, 'ctest_streamed', ctest), patch.object(run, 'ROOT', self.tree):
+            self.assertEqual(run.run_selected('linux-gcc', [], []), 0)
+        self.assertEqual([(r['name'], r['outcome']) for r in self.rows()],
+                         [('a_test', 'skipped')])
+
     def test_mutate_s_book_gives_each_verdict_with_its_proof(self):
         from mutate import apply, verdicts
         tree = apply.Tree(str(ROOT), os.path.join(self.tmp.name, 'save'))

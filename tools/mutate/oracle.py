@@ -7,6 +7,7 @@ import sys
 import time
 
 from . import apply
+from . import callers
 from . import contain
 from . import skipping
 from . import verdicts
@@ -137,6 +138,11 @@ def mutate(m, preset, tree, timeout=None, index=None, quiet=False, times=None, l
         why += ' (the limit, %d s, is %d times its baseline\'s %.1f s, at least %d s; ' \
                '--timeout S sets it)' % (seconds, SCALE, base, FLOOR)
     verdict = report(verdict, why, label, m, quiet)
+    if verdict == 'survived':
+        original, _ = apply.original_of(m, tree.root)  # it is back in its place
+        for line in callers.told(m, tree.root, apply.entry_path(m, tree.root)[0],
+                                 original.decode()) if original else ():
+            print('    ' + line)
     out = got[0]
     if verdict in verdicts.FAILED:
         if not m.get('cmd'):

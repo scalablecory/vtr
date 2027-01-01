@@ -474,6 +474,39 @@ class Exemplars(unittest.TestCase):
             json.loads(check_release.RATCHET.read_text())), [])
 
 
+class OfACommit(unittest.TestCase):
+    """--of FILE...: the components of the public headers that a commit changes."""
+
+    @staticmethod
+    def component_of(path):
+        parts = path.split('/')
+        return None if 'gone' in parts else (parts[2], '/'.join(parts[:3]))
+
+    def test_only_the_components_of_public_headers(self):
+        self.assertEqual(check_release.with_public_headers([
+            'libraries/core/b/include/vtr/b/x.hpp', 'libraries/core/b/include/vtr/b/y.h',
+            'libraries/core/a/include/vtr/a.hpp', 'libraries/core/c/src/c.hpp',
+            'libraries/core/d/include/vtr/d.md', 'libraries/core/gone/include/vtr/g.hpp',
+            'examples/demos/e/include/e.hpp'], self.component_of), ['a', 'b'])
+
+    def run_it(self, *files):
+        import gate
+        with mock.patch.object(sys, 'argv', ['check_release.py', 'no/linux-gcc', '--of', *files]), \
+                mock.patch.object(gate, 'component_of', lambda f, root: self.component_of(f)), \
+                contextlib.redirect_stdout(io.StringIO()) as said:
+            check_release.main()
+        return said.getvalue()
+
+    def test_without_a_configured_tree_it_says_what_was_not_checked(self):
+        self.assertEqual(self.run_it('libraries/core/b/include/b.hpp',
+                                     'libraries/core/a/include/a.hpp'),
+                         '[note] not checked, since no/linux-gcc is not configured: '
+                         'tools/check.py gate a,b --only release\n')
+
+    def test_no_component_is_not_every_component(self):
+        self.assertIn('no component has one', self.run_it('libraries/core/gone/include/g.hpp'))
+
+
 class RatchetFile(unittest.TestCase):
     def test_known_names_do_not_resolve_through_the_ratchet_itself(self):
         known = json.loads(check_release.RATCHET.read_text())['known']
