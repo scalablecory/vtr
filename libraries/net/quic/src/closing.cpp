@@ -59,15 +59,6 @@ bool connection::ping() noexcept {
   return true;
 }
 
-void connection::on_close_frame(const frame& f, instant now) noexcept {
-  close_ = close_info{};
-  close_.local = false;
-  close_.app = f.type == frame_type::connection_close_app;
-  close_.code = f.error_code;
-  close_.frame = f.frame_kind;
-  enter_draining(now);
-}
-
 void connection::enter_draining(instant now) noexcept {
   enter(conn_state::draining);
   close_pending_ = false;

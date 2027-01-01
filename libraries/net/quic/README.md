@@ -105,9 +105,9 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   double's keys into an established client or server (key updates included).
 - `fuzz/on_demand_fuzz.cpp`: `quic_on_demand_fuzz`, the same packets and writes for a
   connection with 0 to 4 rings and for one with fixed storage, which must stay alike.
-- `src/connection.cpp`: connection setup, receiving (packets, frames, TLS), opening streams
-  and the events.
-- `src/streams.cpp`: a stream's slot, writing, reading and ending a stream.
+- `src/connection.cpp`: connection setup, receiving (packets, frames, TLS) and the
+  events.
+- `src/streams.cpp`: a stream's slot, opening, writing, reading and ending a stream.
 - `src/on_demand.cpp`: the rings and the handshake's buffer from pools, and back.
 - `src/connection_ids.cpp`: the IDs issued by both sides, and their retirement.
 - `src/paths.cpp`: the network paths, their validation, and a move to another address.

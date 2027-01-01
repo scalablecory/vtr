@@ -264,7 +264,7 @@
   "filter": "idle timeout"
  },
  {
-  "file": "libraries/net/quic/src/connection.cpp",
+  "file": "libraries/net/quic/src/streams.cpp",
   "from": "    if (at != limit) {",
   "to": "      if (true) {",
   "test": "quic_connection_test",
@@ -1202,7 +1202,7 @@
  {"from": "        on_packet_lost(l, rec); // and nothing of the path's load (9000 14.4)\n        continue;", "to": "        on_packet_lost(l, rec); // and nothing of the path's load (9000 14.4)", "filter": "lost probes say nothing of congestion", "why": "a lost probe halves the congestion window", "file": "libraries/net/quic/src/send.cpp", "test": "quic_larger_datagrams_test"},
  {"from": "      (void)mem_.larger->calls_.lost(*this, old);", "to": "      (void)0;", "filter": "whose record had to make room", "why": "a connection that forgot its probe never sends another", "file": "libraries/net/quic/src/records.cpp", "test": "quic_larger_datagrams_test"},
  {"from": "  if (mem_.larger != nullptr)\n    mem_.larger->calls_.new_host(*this);\n  cc_.reset", "to": "  cc_.reset", "filter": "another host is searched anew", "why": "a new host is sent what the first one took", "file": "libraries/net/quic/src/paths.cpp", "test": "quic_larger_datagrams_test"},
- {"from": "    mem_.larger->now_ = {};", "to": "    (void)0;", "filter": "the next connection in its memory", "why": "a place's next connection has what the last one knew", "file": "libraries/net/quic/src/connection.cpp", "test": "quic_larger_datagrams_test"},
+ {"from": "    mem_.larger->calls_.begin(*mem_.larger);", "to": "    (void)0;", "filter": "the next connection in its memory", "why": "a place's next connection has what the last one knew", "file": "libraries/net/quic/src/connection.cpp", "test": "quic_larger_datagrams_test"},
  {"file": "libraries/net/quic/src/shared_packets.cpp", "from": ">= (least + 1) * packet &&", "to": ">= (least + 1) && packet != 0 &&", "test": "quic_shared_packets_test", "filter": "when nothing is on its way", "why": "a tail stays with nothing on its way, so nothing brings a turn"},
  {"file": "libraries/net/quic/src/connection.cpp", "from": "      s.was_blocked = s.cut = false;", "to": "      s.was_blocked = false;", "test": "quic_shared_packets_test", "filter": "has heard of room and adds", "why": "a writer that hears of room and adds nothing leaves its tail behind"},
  {"file": "libraries/net/quic/src/shared_packets.cpp", "from": "  return s.cut && s.tx.end - s.tx.base >=", "to": "  return s.tx.end - s.tx.base >=", "test": "quic_shared_packets_test", "filter": "a flushed tail of a full buffer stays until", "why": "bytes whose writer has no more stay, and no one brings more"},

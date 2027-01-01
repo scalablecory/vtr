@@ -280,9 +280,17 @@ refused, by the size of the link alone. False, or no such member: no probe at al
 **What a program pays that does not want it:** one pointer in `connection_memory` (8 bytes
 for each connection) and the tests of it. The state, some 56 bytes, lies in the memory of
 who asks, and with it the table of the functions, as `connection_pools` does it: who never
-names it links none of them. Images, estimated and not measured: 100 to 200 bytes without
-it, 800 to 1,100 with it (`due`, `probe`, `acked`, `lost`, `gone`, `new_path`, the
-window's `set_datagram`). Its counters are in the same state.
+names it links none of them. Its counters are in the same state. Measured on x86-64: 407
+bytes of `hello_web`, which does not ask for it (a null test at ten places, with a call
+behind most; 100 to 200 had been estimated), and 1,060 more for who does, which makes
+1,467. The whole step is 798 bytes of `hello_web`: with the 407 the tail rule's 231 and
+the repair's 160. An image without HTTP/3 has the same bytes as before.
+
+The 407 are code in an image that doesn't ask, against pay-for-use. The lead accepted them
+(2027-01-01): a connection that is a template on the option would have none, and isn't
+worth it. They end for the images with HTTP/3 when netstack has `never_fragment()` and the
+images ask. Then `hello_web` is counted again, and if an image with HTTP/3 remains that
+can't ask, this is decided again.
 
 **What needs others' files:** netstack's `never_fragment` (an image gains nothing before
 it), and passing it on in net-config. `next_datagram` needs no change: the buffer that it

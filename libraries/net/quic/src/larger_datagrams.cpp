@@ -19,8 +19,14 @@ constexpr std::size_t app = level_count - 1;          // the only level that is 
 static_assert(static_cast<std::size_t>(level::application) == app);
 } // namespace
 
-constinit const larger_datagrams::calls larger_datagrams::ours{
-    .next = &next, .sent = &sent, .acked = &acked, .lost = &lost, .new_host = &new_host};
+constinit const larger_datagrams::calls larger_datagrams::ours{.begin = &begin,
+                                                               .next = &next,
+                                                               .sent = &sent,
+                                                               .acked = &acked,
+                                                               .lost = &lost,
+                                                               .new_host = &new_host};
+
+void larger_datagrams::begin(larger_datagrams& larger) noexcept { larger.now_ = {}; }
 
 // RFC 8899 3: the congestion window stays as many bytes as it was.
 void larger_datagrams::use(connection& c, std::size_t octets) noexcept {

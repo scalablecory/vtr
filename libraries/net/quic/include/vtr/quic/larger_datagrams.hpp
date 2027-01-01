@@ -62,6 +62,7 @@ private:
 
   // What a connection does for this, called through the object alone.
   struct calls {
+    void (*begin)(larger_datagrams&) noexcept; // a new connection has it: nothing is known yet
     // The size of a probe to send now, or 0. Lowers `limit` for a packet that has to arrive.
     std::size_t (*next)(connection&, std::size_t room, std::size_t& limit) noexcept;
     void (*sent)(connection&, std::size_t octets) noexcept; // a datagram; 0: none came of it
@@ -72,6 +73,7 @@ private:
   };
   static const calls ours;
 
+  static void begin(larger_datagrams& larger) noexcept;
   static std::size_t next(connection& c, std::size_t room, std::size_t& limit) noexcept;
   static void sent(connection& c, std::size_t octets) noexcept;
   static void acked(connection& c, const detail::sent_packet& packet) noexcept;

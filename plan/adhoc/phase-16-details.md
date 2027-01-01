@@ -570,6 +570,10 @@ delays a lone answer isn't one.
         - [ ] An image sends none yet: netstack's UDP sockets need `never_fragment()`
               (DF, refused by the link's own size alone), and net-config passes it on.
         - [ ] web-host's own `web::h3`, which hello-web has, does not ask for them.
+        - [ ] `hello_web` has 407 bytes of code for larger datagrams and doesn't ask for
+              them, against pay-for-use. When the two items above are done: count it
+              again, and if an image with HTTP/3 remains that can't ask, decide again
+              ([the page](phase-16-quic-batches.md), "What a program pays").
         - [x] A long answer that waits for room in its send ring goes in full datagrams
               where acknowledgments come one by one, not in 1,444 and 956 by turns: 221
               for 300,000 bytes and not 263 (`quic_shared_packets_test`; [the
