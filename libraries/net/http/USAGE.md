@@ -472,6 +472,13 @@ A client that sends its next request before it has the answer to the last one (p
 gets the answers in order. Those that are ready at once share a send; when the next
 handler waits for a database, what is ready leaves before it.
 
+A server with tens of thousands of clients, most of them quiet, gives its handler a member
+`vtr::time::duration quiet_after() const noexcept { return vtr::http::default_quiet; }`.
+A connection that nobody asks anything for that time (a second) then gives its 16 KiB
+buffer back and waits with 256 bytes. It takes a buffer for the next request. The
+program panics when there is none: let that pool grow, or give it a buffer for each
+connection that `max_connections` lets in.
+
 A test of the first program's handler, on simulated time, shows four of the rows and a
 success:
 

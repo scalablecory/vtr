@@ -197,25 +197,25 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   bump's compare-and-swap then fails. The links are plain words read and written
   through `atomic_ref`, so installing a chunk writes none of them. Pointers are 64 bits.
 - **4. Wholly free chunks go back**: a chunk whose free-page count reaches its total is
-  given back to the provider when the heap already holds another wholly free chunk
-  (C3). Giving it back takes every order's stack with one exchange (0040 item 5's
-  take-all), pushes back the runs of other chunks, and releases the chunk; a pop racing
-  with it finds its stack empty and takes fresh pages (a transient overdraw, never a
-  corruption). Provider calls (take and give back) are serialized by a spin lock held
-  only for the call, never in an interrupt handler or across a `co_await`; with
-  `VTR_ALLOC_MAX_CPUS` 1 it is `local` and compiles to nothing.
-  Built (step (b)): deallocate lowers the chunk's count before it pushes the run, and the
-  free that brings it to zero tries the give-back. The give-back holds the lock for its
-  take-all and walk as well as the call (two give-backs at once would each find part of
-  a chunk and miss it); pops and pushes stay lock-free beside it. It counts the chunk's
-  pages in the stacks it took: all of them there means no caller holds one and no pop
-  is about to (a pop that won its compare-and-swap holds its run; one that lost reads
-  only a link). The spare is checked the same way at each give-back, and replaced when
-  it is in use again. The current chunk is never given back nor made the spare; when it
-  retires (its tail recycled) it is tried. A pop that read a head before the take may
-  read a link in a chunk given back, then fails on the tag: the source must leave such a
-  chunk readable, which the identity-mapped platforms do, and the hosted source does by
-  releasing a chunk's pages (`MADV_DONTNEED`) and keeping it mapped for reuse.
+  given back to the provider when the heap already holds another wholly free chunk (C3).
+  Giving it back takes every order's stack with one exchange (0040 item 5's take-all),
+  pushes back the runs of other chunks, and releases the chunk; a pop racing with it finds
+  its stack empty and takes fresh pages (a transient overdraw, never a corruption).
+  Provider calls (take and give back) are serialized by a spin lock held only for the
+  call, never in an interrupt handler or across a `co_await`; with `VTR_ALLOC_MAX_CPUS` 1
+  it is `local` and compiles to nothing. Built (step (b)): deallocate lowers the chunk's
+  count before it pushes the run, and the free that brings it to zero pushes under the
+  lock and tries the give-back. The give-back holds the lock for its take-all and walk as
+  well as the call (two give-backs at once would each find part of a chunk and miss it);
+  pops and pushes stay lock-free beside it. It counts the chunk's pages in the stacks it
+  took: all of them there means no caller holds one and no pop is about to (a pop that won
+  its compare-and-swap holds its run; one that lost reads only a link). The spare is known
+  by its count, and replaced without a walk when it is in use again. The current chunk is
+  never given back nor made the spare; when it retires (its tail recycled) it is tried. A
+  pop that read a head before the take may read a link in a chunk given back, then fails
+  on the tag: the source must leave such a chunk readable, which the identity-mapped
+  platforms do, and the hosted source does by releasing a chunk's pages (`MADV_DONTNEED`)
+  and keeping it mapped for reuse.
 - **5. The page source is a link-time hook**: `pages.hpp` declares the two functions the
   system page heap takes chunks from and gives them back to; the platform defines them
   over its provider (as it defines `vtr_cpu_index()`), `allocators-hosted` defines them
@@ -858,6 +858,39 @@ packages held no page source at all.
 The alternative: a public target that each program links, with a linker message that names
 it. It keeps the system out of `allocators`' link line, and costs every user a line that
 nobody can guess.
+
+## Amendment (auto-accepted, 2027-01-01): free runs give their memory back when hosted
+
+Item 4 gives a chunk back when all of it is free. A server with 2,000 quiet connections
+over https gave 64 KiB of each back to the page heap, and the process had as much memory
+as before: each connection's 8 KiB that stay hold their chunk.
+
+- When hosted, free runs of 16 KiB and more are **warm or cold**. A cold one has no memory
+  until somebody writes to it. An allocation takes a warm one first. When more than 64 of
+  a size are warm (at most 4 MiB of them, and 4 of any size), and a quarter more, the free
+  that made them so cools what is over, neighbors in one call.
+- **By count, with no clock:** a steady load asks the system for nothing, and a quiet
+  program needs no timer to give back.
+- No lock is held during the call. The warm stack is taken whole, as by item 4's
+  give-back, so no other core can pop a run on its way back; it finds fewer free runs in
+  that moment.
+- **The source has a third function**, `cool_system_pages`, in hosted builds alone. Linux
+  takes `MADV_DONTNEED`. Windows takes `MEM_RESET` and `VirtualUnlock`, which leave the
+  pages committed: `MEM_DECOMMIT` costs less in all, but its later commit can be refused
+  and would be a call before each use.
+- An image compiles nothing of it: nobody else there could use the memory. Cutting a
+  larger free run for smaller requests, which is what helps an image, is 13i's item.
+- A source over huge pages that were asked for on purpose (`provider_chunks` over
+  `hugetlb_provider`) has no such function, and its chunks stay whole.
+- **Item 4's walk is left out** unless a chunk can go back: not when the one that became
+  free is the spare or the current one, nor when the spare is in use and it takes its
+  place. One client that came and went beside 10,000 free runs paid 194 us each time, and
+  two by turns could do the same.
+
+Resident memory on Linux after the pause, 2,000 connections that came at once, KiB for
+each: http 8.2 (11.7 before quiet connections gave anything back), https 20.5 (31.5). The
+alternative was smaller chunks: more system calls for every program, and a header page for
+each.
 
 ## Consequences
 

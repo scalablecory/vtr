@@ -76,6 +76,8 @@ public:
   {
     return router_->unix_time();
   }
+  // When a connection that nobody asks anything gives its buffers back (http::resting_handler).
+  [[nodiscard]] time::duration quiet_after() const noexcept { return of_->all->quiet; }
   // http's call when an answer is written whole, or given up.
   void response_written() noexcept { of_->answered(); }
 

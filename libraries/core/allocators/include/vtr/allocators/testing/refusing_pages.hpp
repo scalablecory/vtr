@@ -30,5 +30,6 @@ void* take_system_chunks(std::size_t bytes, std::size_t align) noexcept {
 void give_system_chunks(void* chunks, std::size_t) noexcept {
   ::operator delete(chunks, testing::chunk_alignment);
 }
+void cool_system_pages(void*, std::size_t) noexcept {}
 
 } // namespace vtr::alloc

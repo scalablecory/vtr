@@ -291,7 +291,7 @@ auto guarded_with(const std::tuple<Option...>& options) noexcept {
 // not say that this is good enough.
 template <class Network, class... Arg>
 consteval bool password_in_the_open() noexcept {
-  const auto unsaid = []<class T>() {
+  [[maybe_unused]] const auto unsaid = []<class T>() { // (GCC warns where there is no Arg)
     if constexpr (guards<T>)
       return !T::in_the_open;
     else

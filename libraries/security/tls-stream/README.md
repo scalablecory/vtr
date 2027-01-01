@@ -60,6 +60,8 @@ record layer, adapter or X.509 code, so no TLS per-connection state either.
   still has a read that nobody waits for.
 - `include/vtr/tls_stream/stream_pages.hpp`: `stream_pages`, a connection in one block of
   pages, wiped when it goes.
+- `include/vtr/tls_stream/resting_pages.hpp`: `resting_pages`, the same for a server with
+  very many connections: the large buffers go back while nobody sends anything.
 - `include/vtr/tls_stream/detail/stream_state.hpp`: the state's bodies (part of
   `stream.hpp`).
 
@@ -78,6 +80,18 @@ destroyed while it waited. `in` then has to stay until that read has ended, whic
 `input_owner` beside it tells (`stream_buffers::owner`). `stream_pages` does that for a
 connection in a block of pages: keys and plaintext are wiped when the connection goes,
 `in` when the read has ended, and then the pages go back.
+
+**A stream can rest** when its buffers are in `resting_pages`: 64 KiB of its 72 go back,
+wiped, at `rest()`, and the next bytes that come take them again. Whoever reads the stream
+decides when it is quiet, ends its read, and calls it; `can_rest()` says before whether
+that would cut anything: output that the peer hasn't taken, a record or a handshake
+message that has begun, text that nobody has read (memory: decision 0295). What is written
+to a stream that rests goes out in records of some 60 bytes; from the next bytes that come
+on they are large again. Of the large buffers `in` and `out` are wiped as far as they were
+used, so that no page gets memory for it, and the two with text and messages whole; what a
+transport read that failed left in `in` stays there, records that nobody has opened. At
+the connection's end all is wiped at once but an `in` that the system may still write
+into.
 
 Cancellation: a read's token cancels its transport read (the stream stays usable, as the
 contract requires). A write's token, while the write waits for the transport, cancels the
@@ -206,6 +220,9 @@ inside the first read or write (the composition runs `handshake()` and bounds it
   lets go of it, below TLS too, and what doesn't: a new key, a canceled write.
 - `tls_stream_abandoned_test` (2 cases): a stream that goes while the system has a read of
   its transport; what is wiped then, and when its pages go back.
+- `tls_stream_resting_test` (13 cases): when a stream gives its large buffers back, and
+  what keeps them; the next record of any size in any pieces, a KeyUpdate, what is written
+  meanwhile, and its end; that nothing is left in them, nor in the small ones at the end.
 - `tls_stream_refused_test`: each frame of a connection's life refused in its turn; that
   connection fails, without a panic or an endless wait.
 - `hello_web_delivery`, `hello_web_events_h2_twin`, `hello_web_events_twin`
