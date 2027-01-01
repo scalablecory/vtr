@@ -72,20 +72,20 @@ pointers are cleared at the handler's end, before anything is awaited.**
 
 ## Who owns the buffer
 
-The read writes into the spare room of `in`, whose front is the request. Today it only
-borrows that room, and so does the body's reader. The rule for a stream says that who
-destroys a waiting awaiter abandons the operation, and that the system may write until it
-has ended. When a connection's task is destroyed in that moment (a scope that goes), `in`
-is back in its pool first: **the kernel can write into a buffer that another connection
-has.** Kept reads would open that to each quiet connection, for its whole life.
+The read writes into the spare room of `in`, whose front is the request. The rule for a
+stream says that who destroys a waiting awaiter abandons the operation, and that the
+system may write until it has ended. If the read only borrowed that room, `in` would be
+back in its pool when a connection's task is destroyed in that moment (a scope that goes):
+**the kernel could write into a buffer that another connection has.**
 
 **Settled by ownership** (`http`'s `detail/lent_room.hpp`). The read's lease has an owner
 in a small block of its own, from the allocator of the connection's frames. When the
 connection goes while the read is under way, `in` goes to the owner, and both go back when
 the system gives the lease back. The block is taken at the first read beside a handler and
-serves all later ones; a refusal is a refused frame's. (At the end of the block for the
-requests' frames it would have cost no allocation, but that block is elided under Clang
-and isn't there for a handler that never waits.)
+serves all later ones: one of 56 bytes for each connection whose handler waits (or pulls a
+body), none for one that only has handlers that are ready at once. A refusal is a refused
+frame's. (At the end of the block for the requests' frames it would have cost no
+allocation, but that block is elided under Clang.)
 
 - A throw that leaves `run()` with the read under way (a refused frame) needs nothing
   more: it is the same case.
@@ -122,16 +122,15 @@ today. When it leaves one byte, the next request takes two reads.
 | The task is destroyed | the owner keeps the buffer | the same | the same |
 
 **A time limit.** The watch has none, rightly. Each way to wait for the read once the
-answer has gone sets one. **Two readers:** `read_head` takes the read's result when there
+answer has gone sets one. **Two readers:** `read_in` takes the read's result when there
 is one and begins one of its own only else, and the body's reader ends it first.
 
 **The server stops, over TLS.** A TLS read that has to answer a KeyUpdate and finds no
-room behind a large answer waits for that answer to go. Canceling it cancels the write
-below it, and the client gets half the answer. That is so today: at the end of a handler
-with an earlier answer still on its way, and at the stop or the idle limit of a quiet
-connection. So it isn't the order in `http` that has to change: a canceled read must leave
-the output as it is, as the stream contract says. **Test:** a shut window, one KeyUpdate
-that asks for one, a large answer, a canceled read; the answer arrives whole.
+room behind a large answer waits for that answer to go. `http` cancels such a read at the
+end of a handler, at the stop and at the idle limit, and the answer must arrive whole. So
+it reads the transport while it waits, and the cancellation ends that read and not the
+write (`tls_stream_test`, "a canceled read that waited for room in `out` leaves the output
+whole"). The open item above is where it can't.
 
 **`web-server`** has a wrapper that would be wrong with a kept read. Its `awaited_read`
 asks when a read *begins* whether a request is under way: if none is, the server's end
