@@ -32,9 +32,9 @@ got its answer late is no fault, and one that never got it is: the load tool wai
 the end, as long as answers come (load/README.md). What is there from an earlier run of the same
 folder stays in the table, until it is tried again.
 
-The servers run beside each other, each before databases of its own (folders check-SERVER in the
-one of database.py, made once). What a server is known not to have (suite.py, SERVERS) is no cell,
-and stands below the table with its reason. A cell of shares has two more words than "ok"
+The servers run beside each other, each before databases of its own (folders check-SERVER in the one
+of database.py, made once). What a server is known not to have (suite_servers.py) is no cell, and
+stands below the table with its reason. A cell of shares has two more words than "ok"
 (share_cell.py): "1 of 3" when the server is full with the first, and "open" when its share moves so
 much that no such run tells anything. For an open cell of a program the page has the command that
 asks it again, in another folder.

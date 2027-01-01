@@ -36,10 +36,8 @@ It ends with 0 when all rows have a number, with 1 when one has none, and with 2
 begin.
 """
 import argparse
-import collections
 import concurrent.futures
 import contextlib
-import dataclasses
 import hashlib
 import json
 import math
@@ -66,6 +64,13 @@ import readable  # noqa: E402
 import suite_page  # noqa: E402
 import suite_rows  # noqa: E402
 import warming  # noqa: E402
+from measured import AsMachine, Division, Measured, one_of_each_core  # noqa: E402
+from quiet import PATIENCE, wait_for_quiet  # noqa: E402
+from suite_notes import (  # noqa: E402
+    Cannot, about, collector_of, digest, ended_or_wrong, keep_json, last_line, load_failed,
+    read_json, remove)
+from suite_servers import (  # noqa: E402
+    MACHINES, PLAIN, SERVERS, Server, names_of, not_there, program_of, settings_in, take_machine)
 
 TREE = 'build/' + programs_of.SHIPPED  # of vtr's shop too: one tree for both
 LOAD = TREE + '/vtr/load/load'
@@ -74,55 +79,9 @@ SHORT_WARM_UP = 3  # seconds before each row, for its connections; the load tool
 FULL_SECONDS, RATE_SECONDS = 12, 7
 SESSION = 30e-6  # seconds to write one into the fresh database
 CONNECTIONS = 64
-PLAIN = {'arguments': ['--connections', '20'], 'environment': {}}  # as conformance.Shop starts one
-QUIET = 0.25  # processors' worth of other programs that may compute
-PATIENCE = 120  # seconds to wait for that
 ROOM = 5_000_000_000  # bytes on the disk
 MEMORY = 3_000_000_000
 MACHINE_OF_DATABASES = 'the machine of the databases'  # in suite.json when they have one
-
-
-class Cannot(Exception):
-    """The text is for a person."""
-
-
-class Server:
-    """`speaks` has the ways of asking.WAYS, `lacks` the scenarios whose call it has not got yet,
-    and `ours` that vtr's own build makes it. `most` has the processors that a way takes, {way:
-    processors}: on more the server starts without it. `machine` makes the start of a server that
-    is a machine of its own (on_hyperv.py), and `waits` has why it is not asked a way that it does
-    speak. The programs are in programs.py."""
-
-    def __init__(self, speaks, lacks=(), ours=False, most=(), machine=None, waits=()):
-        self.speaks, self.lacks, self.ours, self.most = speaks, lacks, ours, dict(most)
-        self.machine, self.waits = machine, dict(waits)
-
-    def speaks_on(self, processors):
-        return tuple(way for way in self.speaks
-                     if way not in self.most or processors <= self.most[way])
-
-
-SERVERS = {
-    'vtr': Server(tuple(suite_page.WAYS), ours=True),
-    'tokio': Server(tuple(suite_page.WAYS)),
-    'aspnet': Server(tuple(suite_page.WAYS)),
-}
-MACHINES = ('hyperv', 'machine')  # those that take_machine() adds
-
-
-def not_there(name, row, way, processors):
-    """Why the server, on so many processors, cannot be asked for a row this way; empty: it can."""
-    its, title, spoken = SERVERS[name], suite_page.TITLES[name], suite_page.WAYS[way]
-    if way in its.waits:
-        return its.waits[way]
-    if way not in its.speaks:
-        return "%s's shop does not speak %s yet" % (title, spoken)
-    if way not in its.speaks_on(processors):
-        return "%s's shop speaks %s on %d processor%s at most so far, and has %d here" % (
-            title, spoken, its.most[way], 's' * (its.most[way] > 1), processors)
-    if row.scenario in its.lacks:
-        return "%s's shop has no /%s yet" % (title, row.scenario)
-    return ''
 
 
 def take_windows():
@@ -131,328 +90,9 @@ def take_windows():
     LOAD = on_windows.LOAD
 
 
-def take_machine(command=None):
-    """vtr's shop as a machine of its own is a server too, by its name, which this returns: on
-    Hyper-V, or `command` in WSL starts it, for a trial of all but Hyper-V."""
-    name = MACHINES[1 if command else 0]
-    SERVERS[name] = Server(
-        SERVERS['vtr'].speaks, ours=True,
-        waits={'h3': 'Windows reaches a machine in WSL by TCP alone'} if command else {},
-        machine=lambda: on_hyperv.Here(command) if command else on_hyperv.HyperV(on_hyperv.IMAGE))
-    return name
-
-
-def program_of(name, scenario, windows):
-    """What serves a scenario (programs.py). A machine has one image for all."""
-    if not SERVERS[name].machine:
-        return programs_of.of_row(name, scenario, windows=windows)
-    return dataclasses.replace(programs_of.of_row('vtr', scenario), name=name,
-                               program=on_hyperv.IMAGE)
-
-
-def core_of(processor):
-    name = '/sys/devices/system/cpu/cpu%d/topology/thread_siblings_list' % processor
-    try:
-        with open(name, encoding='ascii') as f:
-            return f.read().strip()
-    except OSError:
-        return str(processor)
-
-
-def one_of_each_core(allowed, core=core_of):
-    first = {}
-    for processor in sorted(allowed):
-        first.setdefault(core(processor), processor)
-    return list(first.values())
-
-
-class Division:
-    """Which processors the server, the load tool and the databases have, on cores of their own."""
-
-    def __init__(self, text, there):
-        """`text` is as 2/2/4, or None for a quarter, a quarter and half of what is there."""
-        if text is None:
-            if len(there) < 4:
-                raise Cannot('this shell may use %d cores, and it takes 4: one for the server, one '
-                             'for the load tool and two for the databases' % len(there))
-            quarter = len(there) // 4
-            text = '%d/%d/%d' % (quarter, quarter, len(there) - 2 * quarter)
-        parts = text.split('/')
-        if len(parts) != 3 or not all(part.isdecimal() and int(part) > 0 for part in parts):
-            raise Cannot('--division takes three numbers of processors, as 2/2/4: of the server, '
-                         'the load tool and the databases')
-        server, tool, stores = map(int, parts)
-        if server + tool + stores > len(there):
-            raise Cannot('--division %s takes %d cores, and this shell may use %d' % (
-                text, server + tool + stores, len(there)))
-        self.server = there[:server]
-        self.tool = there[server:server + tool]
-        self.databases = there[len(there) - stores:]
-
-    def text(self):
-        many = len(self.server)
-        return ('Processors: the server on %s, the load tool on %s, %s %s. A server '
-                'on %d of them says nothing of one on more.' % (
-                    *(','.join(map(str, each)) for each in (self.server, self.tool)),
-                    'left for the machine of the databases:' if place.of() else 'the databases on',
-                    ','.join(map(str, self.databases)), many))
-
-
-class Apart(database.Databases):
-    """The databases in WSL, on processors of their own."""
-
-    def __init__(self, given, cold, more):
-        super().__init__(more, cold)
-        self.given = given
-
-    def start(self):
-        before = os.sched_getaffinity(0)
-        os.sched_setaffinity(0, self.given)
-        try:
-            super().start()
-        finally:
-            os.sched_setaffinity(0, before)
-
-
-class Measured(conformance.Shop):
-    """A server as it is measured: it calls the databases themselves, which log nothing. The base
-    has relays between them, for its cases, so its constructor is not for this. `more` are settings
-    of PostgreSQL beside the suite's own."""
-
-    def __init__(self, command, way, division, cold, more):  # noqa: super().__init__ is left out
-        self.on_windows, self.processors_there = command[0].endswith('.exe'), division.server
-        self.data = (place.here(more, cold) if place.of(self.on_windows) else
-                     Apart(division.databases, cold, more))
-        self.command, self.way, self.server = command, way, None
-        self.port, self.safe_port, self.clear_port = (database.free_port() for _ in range(3))
-        self.certificate = os.path.join(self.data.sockets, 'server.pem')
-        self.home = os.path.join(self.data.sockets, 'home')
-
-    def start(self):
-        self.look_at_databases()
-        super().start()
-        self.look_at_settings()
-
-    def words(self):
-        """The last lines of the server and of memcached, and those of PostgreSQL that tell a
-        failure. They are gone when it stops."""
-        out = []
-        for file in (os.path.join(self.data.sockets, 'server.log'), *self.data.logs()):
-            signs = ('ERROR:', 'FATAL:', 'PANIC:') if file.endswith('postgres.log') else ('',)
-            with contextlib.suppress(FileNotFoundError), \
-                    open(file, encoding='utf-8', errors='replace') as f:
-                out += collections.deque(
-                    (line for line in f if any(sign in line for sign in signs)), 200)
-        return ''.join(out)
-
-    def look_at_settings(self):
-        """Asks PostgreSQL itself. Raises database.Missing when it runs as for conformance.py, which
-        has it log each statement."""
-        its = self.data.sql('select name from (values %s) its (name, value)'
-                            ' where current_setting(name) = value' % ', '.join(
-                                "('%s', '%s')" % each for each in conformance.OF_THE_CASES.items()))
-        if its:
-            raise database.Missing('PostgreSQL has settings of the contract\'s cases, and is not to'
-                                   ' be measured with them: ' + ', '.join(its.split()))
-
-    @staticmethod
-    def look_at_databases():
-        """Before each start: what conformance.py does to their machine's network is no part of a
-        measurement. Raises database.Missing."""
-        if its := place.of():
-            its.refuse_faults()
-
-    def address(self, way):
-        """What the load tool is told to ask it this way."""
-        if self.on_windows:
-            return on_windows.address(self, way)
-        safe = ['https://127.0.0.1:%d' % self.safe_port, '--trust', self.certificate]
-        return {'http1': ['http://127.0.0.1:%d' % self.port], 'https': safe,
-                'h2c': ['http://127.0.0.1:%d' % self.clear_port, '--http2'],
-                'h2': [*safe, '--http2'], 'h3': [*safe, '--http3']}[way]
-
-
-class AsMachine(Measured):
-    """vtr's shop as a machine of its own, asked from Windows. `machine` is its start."""
-
-    def __init__(self, machine, division, cold, more):
-        place.of(machine.elsewhere)  # or it says what is missing
-        super().__init__(['no command'], 'http1', division, cold, more)
-        self.machine = machine
-
-    def start(self):
-        self.look_at_databases()
-        self.data.start()
-        self.look_at_settings()
-        key = self.key_file()
-        self.certify(key)
-        with open(os.path.join(self.data.sockets, 'server.log'), 'wb') as log:
-            self.server = on_hyperv.Machine(
-                self.machine, {'--certificate': self.certificate, '--key': key},
-                [*self.data.for_a_server(), *self.settings], len(self.processors_there), log)
-
-    def address(self, way):
-        return [*on_windows.words_to_ask(
-            *(self.server.address(name) for name in ('--listen', '--listen-h2c', '--listen-tls')),
-            self.certificate, way), '--elsewhere',  # its address is not the computer's
-                *(['--h3-to-machine'] if way == 'h3' else [])]
-
-    def stop(self):
-        if self.server:
-            self.server.kill()
-            self.server.wait()
-            self.server = None
-        super().stop()
-
-
-def digest(name):
-    with open(name, 'rb') as f:
-        return hashlib.file_digest(f, 'sha256').hexdigest()
-
-
-def keep_json(name, value):
-    """In one step, so that a file that is there is whole."""
-    with open(name + '.new', 'w', encoding='utf-8') as f:
-        json.dump(value, f, indent=1)
-    os.replace(name + '.new', name)
-
-
-def read_json(name):
-    """None: it is not there."""
-    try:
-        with open(name, encoding='utf-8') as f:
-            return json.load(f)
-    except FileNotFoundError:
-        return None
-    except ValueError as why:
-        raise Cannot('%s is damaged: %s' % (name, why)) from None
-
-
-def remove(*names):
-    for name in names:
-        with contextlib.suppress(FileNotFoundError):
-            os.remove(name)
-
-
-def last_line(name):
-    with open(name, encoding='utf-8', errors='replace') as f:
-        return (f.read().strip().splitlines() or ['it said nothing'])[-1]
-
-
 def not_built(program):
     """Why a program of vtr's own build is not of the sources that are there; empty: it is."""
     return built.not_built(program, ROOT)
-
-
-def ticks():
-    """What all processors computed so far, in ticks: all but idle and waiting for a disk."""
-    with open('/proc/stat', encoding='ascii') as f:
-        words = f.readline().split()
-    return sum(map(int, words[1:4])) + sum(map(int, words[6:9]))
-
-
-def of_programs():
-    """Of each program its name and what it computed so far."""
-    out = {}
-    for pid in filter(str.isdigit, os.listdir('/proc')):
-        with contextlib.suppress(OSError, ValueError, IndexError):
-            with open('/proc/%s/stat' % pid, encoding='utf-8', errors='replace') as f:
-                name, _, rest = f.read().partition('(')[2].rpartition(')')
-            words = rest.split()
-            out[int(pid)] = name, int(words[11]) + int(words[12])
-    return out
-
-
-def others(seconds=1.0):
-    """How many processors' worth other programs compute now, and the names of the busiest."""
-    before, theirs = ticks(), of_programs()
-    time.sleep(seconds)
-    after, now = ticks(), of_programs()
-    whole = os.sysconf('SC_CLK_TCK') * seconds
-    used = sorted(((ran - theirs[pid][1], name) for pid, (name, ran) in now.items()
-                   if pid in theirs and pid != os.getpid()), reverse=True)
-    return (after - before) / whole, list(dict.fromkeys(
-        name for ran, name in used[:3] if ran > 0.05 * whole))
-
-
-def wait_for_quiet(patience=PATIENCE, look=others):
-    """What other programs still compute after that time; empty: hardly anything."""
-    end = time.monotonic() + patience
-    while True:
-        busy, names = look()
-        if busy <= QUIET:
-            return ''
-        told = '%.1f processors of other programs (%s)' % (
-            busy, ', '.join(names) or 'not seen which')
-        if time.monotonic() >= end:
-            return told
-        print('waiting for a quiet computer:', told, flush=True)
-        time.sleep(5)
-
-
-def load_failed(file):
-    """Why the numbers of a load are no measurement of the server; empty: they are, or the load
-    says itself why it has none."""
-    load = file['loads'][0]
-    # First, since requests get lost for want of these connections.
-    if why := suite_page.compare.not_all_open(load) or ended_or_wrong(load):
-        return why
-    if load['failed']:
-        return 'the load tool found: ' + ('; '.join(load['doubts']) or 'a failure')
-    return suite_page.compare.nothing_answered(load)
-
-
-def ended_or_wrong(load):
-    """What a piece of a warm-up may not be either. One way may answer nothing in it: a cold server
-    is slow, and its number is on no page."""
-    if load.get('ended'):
-        return 'it ended: ' + load['ended']
-    wrong = sum(run['went_wrong'] for run in load['runs'])
-    return '%d requests went wrong' % wrong if wrong else ''
-
-
-def collector_of(program, processors):
-    """Which garbage collector .NET uses for it, by the file beside the program. Empty for others,
-    which have none. On one processor .NET leaves the collector for servers out."""
-    told = read_json(os.path.splitext(program)[0] + '.runtimeconfig.json')
-    if told is None:
-        return ''
-    config = told['runtimeOptions'].get('configProperties', {})
-    collector = 'the garbage collector for workstations'
-    if config.get('System.GC.Server'):
-        collector = 'the garbage collector for servers' if processors > 1 else (
-            'set to the garbage collector for servers, in whose place .NET takes the one for '
-            'workstations on one processor')
-    return collector
-
-
-def about(noted, known):
-    """The lines on a server: `noted` is what the folder has of the program that was measured,
-    `known` what judged.json says of it (README.md of load/, "Who says that it is fair")."""
-    if noted['collector']:
-        yield noted['collector']
-    yield 'started with ' + (' '.join([*('%s=%s' % each for each in noted['environment'].items()),
-                                       *noted['arguments']]) or 'no settings of ours')
-    if noted.get('note'):
-        yield noted['note']
-    same = known.get('sources') == noted['sources']
-    settings = known.get('settings', 'nobody has noted its other settings')
-    yield settings if same or not known else (
-        'its other settings were noted for sources that have changed since: ' + settings)
-    judged = known.get('judged')
-    if noted['ours']:
-        yield "written by vtr's own authors, who made this page too"
-    if not judged:
-        yield 'NOT JUDGED: nobody has said yet that it is a fair implementation'
-    elif not same:
-        yield 'NOT JUDGED as it is here: its sources have changed since %s judged it on %s' % (
-            judged['by'], judged['on'])
-    else:
-        # Of vtr its libraries belong to it too, and `sources` does not see them.
-        at = ', at the commit %s' % judged['commit'] if 'commit' in judged else ''
-        yield 'Is it a fair implementation? Judged by %s on %s%s: %s' % (
-            judged['by'], judged['on'], at, judged['says'])
-        yield from ('- ' + wart for wart in judged.get('warts', ()))
 
 
 def stale(name, its):
@@ -1166,50 +806,6 @@ class Rows:
             f.write(text)
         print('\n%sThe page is in %s.' % (text, os.path.join(self.folder, 'page.txt')))
         return whole
-
-
-def settings_in(name, division, servers):
-    """What the file of --settings, as connections.py writes it, has: by a program's name in
-    programs.py {'arguments': [text], 'environment': {name: text}, 'note': text for the page or ''}.
-    The best settings depend on the division, so the file has its own."""
-    given = read_json(name)
-    if given is None:
-        raise Cannot('--settings: there is no file %s' % name)
-
-    def texts(them):
-        return all(isinstance(each, str) for each in them)
-
-    def right(its):
-        return (isinstance(its, dict) and set(its) == {*PLAIN, 'note'}
-                and isinstance(its['note'], str)
-                and isinstance(its['arguments'], list) and texts(its['arguments'])
-                and isinstance(its['environment'], dict) and texts(its['environment'].values()))
-    if (not isinstance(given, dict) or set(given) != {'division', 'servers'}
-            or not isinstance(given['servers'], dict)
-            or not all(program in (*SERVERS, *programs_of.LOOKED_FOR) and right(its)
-                       for program, its in given['servers'].items())):
-        raise Cannot('%s is not a file of connections.py: it has "division", three lists of '
-                     'processors, and "servers", where each of %s has "arguments", "environment" '
-                     'and "note"' % (name, ', '.join(SERVERS)))
-    ours = [division.server, division.tool, division.databases]
-    if given['division'] != ours:
-        raise Cannot('%s was found with the server, the load tool and the databases on processors '
-                     '%s, and here they are on %s: look again with this --division' % (
-                         name, given['division'], ours))
-    wanted = [*servers, *(name for name in map(programs_of.found_as, servers)
-                          if name in programs_of.LOOKED_FOR)]
-    if missing := [name for name in wanted if name not in given['servers']]:
-        raise Cannot('%s has no settings for %s: look for them too, or leave it out with '
-                     '--servers' % (name, ', '.join(missing)))
-    return given['servers']
-
-
-def names_of(text, known, option):
-    names = text.split(',')
-    if not set(names) <= set(known) or len(set(names)) != len(names):
-        raise Cannot('--%s takes some of %s, each once, with a comma between them' % (
-            option, ', '.join(known)))
-    return names
 
 
 def options_of(about_it):
