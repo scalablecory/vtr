@@ -41,6 +41,15 @@ def write(root, rel, text):
     p.write_text(text)
 
 
+def run_py():
+    """tools/ci/run.py, as a module."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('history_run_subject', ROOT / 'tools/ci/run.py')
+    run = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(run)
+    return run
+
+
 BUILD_NINJA = """\
 include rules.ninja
 build obj/a.o: CXX ../../lib/a/src/a.cpp || order_only_thing
@@ -286,11 +295,7 @@ class RecordTest(TempStore):
                          {'x_test': 'passed', 'y_test': 'failed'})
 
     def test_run_py_s_ctest_records_what_ctest_printed(self):
-        import importlib.util
-        spec = importlib.util.spec_from_file_location('history_run_subject',
-                                                      ROOT / 'tools/ci/run.py')
-        run = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(run)
+        run = run_py()
         out = ('  1/2 Test  #1: a_test .....   Passed    0.29 sec\n'
                '  2/2 Test  #2: b_test .....***Failed    1.50 sec\n'
                'The following tests FAILED:\n\t  2 - b_test (Failed)\n')
@@ -378,19 +383,46 @@ class OneStoreForAll(TempStore):
 
     def test_a_file_changed_while_the_test_ran_is_not_what_passed(self):
         record.from_check(self.here.root, None, None, None, None, None, None)
-        record.recorder(self.here.root, 'check.py').open()
+        record.recorder(self.here.root, 'check.py').thread.join()
         write(self.here.root, 'lib/a/src/a.cpp', 'changed\n')
         record.from_check(self.here.root, 'linux-gcc', 'a_test', 'ok', 0, '', 1.0)
         self.assertFalse(self.counted(self.here))
 
     def test_run_py_reads_the_files_before_its_tests(self):
-        record.begin(self.here.root, 'linux-gcc')
-        record.recorder(self.here.root, 'run.py').open()
-        write(self.here.root, 'lib/a/src/a.cpp', 'changed\n')
-        record.from_ctest_output(self.here.root, 'linux-gcc',
-                                 '  1/1 Test  #1: a_test .....   Passed    0.29 sec\n')
+        run = run_py()
+
+        def ctest(_cmd):
+            record.recorder(self.here.root, 'run.py').thread.join()
+            write(self.here.root, 'lib/a/src/a.cpp', 'changed\n')
+            return 0, '  1/1 Test  #1: a_test .....   Passed    0.29 sec\n'
+        with patch.object(run, 'ctest_streamed', ctest), patch.object(run, 'ROOT', self.here.root):
+            self.assertEqual(run.run_selected('linux-gcc', [], []), 0)
         self.assertEqual(len(self.rows()), 1)
         self.assertFalse(self.counted(self.here))
+
+    def test_check_py_reads_the_files_before_its_build_and_the_flags_after_it(self):
+        import check
+        said = []
+
+        def build(*_):
+            said.append('build')
+            return True
+
+        def ran(_args, _preset, _dir, name, *_):
+            said.append(name)
+            return 0
+        infos = [(n, (['/x'], {'LABELS': [label]})) for n, label in (
+            ('a_test', 'build-target:a'), ('c_test', 'build-nothing'))]
+        with patch.object(check, 'build', build), patch.object(check, 'run_one_test', ran), \
+                patch.object(check, 'planned_steps', return_value=1), \
+                patch.object(check, 'tell_late'), \
+                patch.object(check, 'record_result', lambda *a: said.append(a[:3])):
+            for some in (infos, infos[1:]):
+                args = types.SimpleNamespace(filter=None, jobs=1)
+                self.assertEqual(check.run_found(args, 'linux-gcc', some, False, None), 0)
+        first = None, None, None
+        self.assertEqual(said, [first, 'build', ('linux-gcc', None, {'a'}), 'a_test', 'c_test',
+                                first, ('linux-gcc', None, set()), 'c_test'])
 
     def test_a_second_build_in_one_process_is_read_again(self):
         self.passes(self.here)

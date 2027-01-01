@@ -1,7 +1,6 @@
 """The code a test or a mutation entry runs, as one digest: equal digests, equal code. It is
 computed from source files, not from what was built, so a fix or a merge changes it before
-anything is rebuilt, and from git's blob ids (snapshot.py), so it costs a lookup per file
-and can be computed for any recorded snapshot of any worktree.
+anything is rebuilt, and from git's blob ids (snapshot.py), so it costs a lookup per file.
 
   a compiled test   the checkout's files its build targets are made from (graph.py: their
                     sources and the headers ninja recorded for each object), the commands'
