@@ -186,8 +186,10 @@ between two per request:
   if nothing of the response went out, else the connection closes with it cut short, so a
   body not received whole is never answered with the handler's success (RFC 9112 section
   8). The status of a client gone before the body's end stands over a handler's throw. A
-  body that the server's stop ends is `canceled` and fails nothing: what the handler
-  writes then goes, and one that writes nothing is not answered for. `out.stop()` is the
+  body that the server's stop ends is `canceled` and fails nothing by itself: when the
+  handler then writes, sets another status or calls `finish()`, its answer goes, with what
+  it wrote before; when it does none of them, the response is given up, with a 503 if
+  nothing of it went out. `out.stop()` is the
   token a handler waiting on a source of its own awaits with: the server's stop, and for a
   mixed handler's request (below) the peer's drop too.
 - **Mixed** (`mixed_handler`, decision 0117 item 1): an awaited handler that also has
@@ -515,7 +517,7 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   `http_bodies_test`), bodies the client ends early (10 cases of `http_cut_test`), a ready
   answer in front of a handler that waits (14 cases of `http_held_test`, one over random
   pipelines), `100 Continue` (2 cases of `http_expect_test`), what a stopped server still
-  sends and until when (21 cases of `http_stop_test`), arenas and budgets, handler
+  sends and until when (28 cases of `http_stop_test`), arenas and budgets, handler
   failures and refused frames.
 - The client and `pipelined_client` over scripted streams and the simulator.
 - Coroutine frames against `tests/frames.json` and `tests/frames_awaited.json`.

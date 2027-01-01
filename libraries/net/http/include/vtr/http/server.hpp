@@ -187,6 +187,7 @@ public:
 
 private:
   class send_limit; // how long one send may take (detail/server_response.hpp)
+  class under_way;  // that one is under way (sending_)
   enum class read_result : std::uint8_t { data, eof, timeout, failed };
 
   static constexpr bool has_stream =
@@ -503,9 +504,9 @@ private:
   void format_head(Put&& put, const response_fields& rs, body_kind kind, std::uint64_t length,
                    bool keep, std::string_view date) const noexcept;
   vtr::task<bool> send(vtr::lease l, io::write_mode o = io::write);
-  // send() of what is held alone. Out of line, so that no caller's frame or code has a copy of
-  // the send. Throws what its frame allocation throws; it stays held then.
-  [[gnu::noinline]] vtr::task<bool> send_held();
+  // send() of what is held alone, or of nothing. Out of line, so that no caller's frame or code has
+  // a copy of the send. Throws what its frame allocation throws; it stays held then.
+  [[gnu::noinline]] vtr::task<bool> send_held(io::write_mode o = io::write);
   vtr::task<bool> send_borrowed(std::span<const std::byte> data, io::write_mode o = io::write);
   vtr::task<bool> send_gather(vtr::lease g, io::write_mode o = io::write);
   static constexpr io::write_mode last_write(bool keep) noexcept {
@@ -537,10 +538,11 @@ private:
   // effect): the head's bytes went with it. Cleared when the request ends.
   bool arena_taken_ = false;
   bool last_ = false;    // the request being served is the connection's last
-  bool sending_ = false; // a send is under way (send_limit)
+  bool sending_ = false; // a send is under way (under_way)
   bool kept_ = false;    // the last send was no io::flush: the stream may still keep its bytes
-  bool abort_ = false;   // a streaming handler threw after its head: finish() resets
+  bool abort_ = false;   // a streamed answer ended after its head and isn't whole: finish() resets
   bool to_head_ = false; // the request being served is a HEAD, whose answer has no content
+  bool idle_ = false;    // the connection ended while it waited for a request: none is unanswered
   // That request's head for a refusing_handler; null while there is none that could be read.
   struct no_head {};
   [[no_unique_address]]

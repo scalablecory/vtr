@@ -213,7 +213,9 @@ struct origin_handler {
     std::uint64_t received = 0;
     for (;;) {
       auto piece = co_await body.read();
-      if (!piece || piece->empty())
+      if (!piece) // not the whole upload: the server answers, with a 503 when it is its stop
+        co_return;
+      if (piece->empty())
         break;
       received += piece->size();
     }

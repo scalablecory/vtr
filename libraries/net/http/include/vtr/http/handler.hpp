@@ -331,10 +331,6 @@ public:
       return {extra_, extra_count_};
     return more_.fields(response_more::list::fields);
   }
-  // Whether the head is still what it was before the handler: 200 and no field of its own.
-  [[nodiscard]] bool untouched() const noexcept {
-    return status == 200 && extra_count_ == 0 && prepared_.empty();
-  }
   // What the response holds past its buffer and inline fields. For the servers, which
   // send it.
   [[nodiscard]] response_more& more() noexcept { return more_; }

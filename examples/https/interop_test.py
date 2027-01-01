@@ -6,7 +6,9 @@ for each run (valid now). Without curl or openssl: exit 77, a skip, never a pass
 import os
 import re
 import shutil
+import signal
 import socket
+import ssl
 import subprocess
 import sys
 import time
@@ -114,6 +116,37 @@ except subprocess.TimeoutExpired:
     out, _ = srv.communicate()
 check('the HTTPS server saw two handshakes and three requests, no failure',
       srv.returncode == 0 and 'handshakes=2 failures=0 requests=3' in out, out)
+
+# --- Ctrl-C while a client reads nothing ----------------------------------------------------
+
+srv = subprocess.Popen([https, 'serve', '--chain', path('leaf.der'), '--key-file',
+                        path('leaf.raw'), '--connections', '2'], stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT, text=True)
+try:
+    port = int(srv.stdout.readline())
+    trust = ssl.create_default_context(cafile=path('ca.pem'))
+    with socket.create_connection(('127.0.0.1', port), timeout=10) as tcp:
+        with trust.wrap_socket(tcp, server_hostname='server.test') as deaf:
+            deaf.settimeout(2)
+            stuck = False
+            try:
+                for _ in range(20000):  # 40 MB at most
+                    deaf.sendall(b'GET /deaf HTTP/1.1\r\nHost: server.test\r\n\r\n' * 50)
+            except TimeoutError:
+                stuck = True  # the server waits for room for its answers
+            check('a client that reads nothing stops the HTTPS server in a send', stuck)
+            srv.send_signal(signal.SIGINT)
+            time.sleep(1)
+            check('after one Ctrl-C the HTTPS server waits for that client', srv.poll() is None)
+            srv.send_signal(signal.SIGINT)
+            try:
+                srv.wait(timeout=10)  # the send alone would have 30 s
+            except subprocess.TimeoutExpired:
+                pass
+            check('a second Ctrl-C ends the HTTPS server at once', srv.poll() is not None)
+finally:
+    srv.kill()
+    srv.communicate()
 
 # --- The HTTPS client against openssl s_server -www -----------------------------------------
 

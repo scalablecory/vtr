@@ -890,15 +890,16 @@ private:
   }
 
   // Says that there is no room, and reads on for a moment: a close with a request unread is a
-  // reset, which can overtake the answer.
+  // reset, which can overtake the answer. The server's end waits for it, and cuts nothing of it:
+  // it takes `linger` at most.
   static vtr::task<void> refuse(serving& all, exec::executor& loop, stream_type&& accepted,
                                 vtr::lease&& text) {
     stream_type stream(std::move(accepted));
     vtr::lease reply(std::move(text));
     ++all.refusing;
     {
-      io::linked_cancel_source end(all.ending.token());
-      const exec::executor::deadline limit(loop, end.source(), loop.now() + all.config.linger);
+      io::cancel_source end;
+      const exec::executor::deadline limit(loop, end, loop.now() + all.config.linger);
       auto sent = co_await stream.write(std::move(reply), end.token());
       if (sent.status && stream.shutdown_write()) {
         vtr::lease rest = std::move(sent.buffer);

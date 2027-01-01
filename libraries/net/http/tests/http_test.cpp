@@ -1326,23 +1326,45 @@ struct watched_listener {
 
 constexpr std::string_view busy_request = "GET / HTTP/1.1\r\nHost: a\r\n\r\n";
 
-// Two connections with a limit of one; the second has sent its request before it is
-// accepted, then waits for the answer.
-task<void> rejected_after_request(fixture& f, close_watch* w, std::string* second) {
+// Two connections with a limit of one; the second has sent its request before it is accepted, then
+// waits for the answer. With `stops` it sends it after the 503 and the server's stop.
+task<void> rejected_after_request(fixture& f, close_watch* w, std::string* second,
+                                  bool stops = false) {
   auto [c1, s1] = sim::legacy::make_stream_pair(f.b);
   auto [c2, s2] = sim::legacy::make_stream_pair(f.b);
-  co_await send_text(c2, f.client_pool.try_acquire(), busy_request);
-  (void)c2.shutdown_write();
+  if (!stops) {
+    co_await send_text(c2, f.client_pool.try_acquire(), busy_request);
+    (void)c2.shutdown_write();
+  }
   watched_listener l;
   static close_watch unused;
   l.queued.push_back({std::move(s1), &unused});
   l.queued.push_back({std::move(s2), w});
   co_await http::serve(l, f.ex, f.ex, f.conn_pool, f.resp_pool, f.h, f.cfg, f.stats, 1,
                        f.stop.token());
+  if (stops) {
+    (void)co_await f.ex.sleep_for(milliseconds(10));
+    f.stop.request_cancel();
+    (void)co_await f.ex.sleep_for(milliseconds(10));
+    co_await send_text(c2, f.client_pool.try_acquire(), busy_request);
+    (void)c2.shutdown_write();
+  }
   co_await read_all(f, c2, second, seconds(5));
+  (void)co_await f.ex.sleep_for(milliseconds(10)); // the server reads and closes
   c1.close();
 }
 } // namespace
+
+TEST_CASE("http: the server's stop makes no reset of a rejection's 503") {
+  fixture f;
+  f.cfg.lingering_rejections = 1;
+  close_watch w;
+  std::string second;
+  REQUIRE(f.run(rejected_after_request(f, &w, &second, true), seconds(30)));
+  CHECK(second.starts_with("HTTP/1.1 503 Service Unavailable\r\n"));
+  CHECK(w.closed);
+  CHECK_EQ(w.read_at_close, busy_request.size());
+}
 
 TEST_CASE("http: a rejected connection whose request arrived is closed gracefully") {
   // The accept loop wrote the 503 and closed at once, with the request unread: on TCP

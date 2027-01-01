@@ -86,8 +86,10 @@ connection<Stream, Timers, Handler, Frames>::one_request(std::allocator_arg_t, r
       error = {408, "request head timeout"};
       break;
     }
-    if (r != read_result::data)
+    if (r != read_result::data) {
+      idle_ = waiting;
       co_return false;
+    }
     if (waiting)
       head_phase.restart(t_->now() + cfg_->head_timeout);
     waiting = false;
@@ -485,6 +487,7 @@ auto connection<Stream, Timers, Handler, Frames>::respond_awaited(vtr::lease& in
     if (b.pulled.reader != nullptr) {
       watch.reader = b.pulled.reader;
       b.pulled.reader->watch_ = &watch;
+      b.pulled.reader->whole_ = &rs;
     }
   }
   ds.watching = &watch.reading;
@@ -548,8 +551,8 @@ auto connection<Stream, Timers, Handler, Frames>::respond_awaited(vtr::lease& in
       // What the handler left of the body is read and discarded, so the next request can be
       // found; a body that failed replaces the handler's response (a throw's 500 stands).
       body_reader& body = *b.pulled.reader;
-      if (body.stopped_ && rs.untouched() && rs.body_size() == 0) // (a throw's 500 stands)
-        (void)body.fail(io::error::canceled, 0, ""); // not answered for (body_reader's comment)
+      if (body.nothing_since_stop(rs.body_size(), rs.status)) // (a throw's 500 stands)
+        body.give_up_stopped();
       const bool drained = co_await body.drain();
       if (body.error_ && (!threw || body.cut())) {
         // Answered by its status (400 for a client that closed before the body's end, over
@@ -701,7 +704,7 @@ auto connection<Stream, Timers, Handler, Frames>::finish_reply(
     vtr::lease& in, vtr::lease& out, response& rs, const detail::detach_state& ds, bool threw,
     bool is_head, bool keep_alive, const body_read& b, io::cancel_token stop) noexcept -> reply {
   reply r;
-  keep_alive = keep_alive && !last_;
+  keep_alive = keep_alive && !last_ && !stop.requested(); // (so nothing is held after the stop)
   if (threw)
     discard_failed(rs, out); // decision 0096 item 19: 500, no body
   r.keep = keep_alive && !rs.close;
@@ -740,7 +743,7 @@ auto connection<Stream, Timers, Handler, Frames>::finish_reply(
       r.first = std::move(out);
       r.second = std::move(body);
     }
-  } else if (!(r.keep && !ds.detached && !stop.requested() && !rs.more().holds() &&
+  } else if (!(r.keep && !ds.detached && !rs.more().holds() &&
                next_request_complete({reinterpret_cast<const char*>(in.bytes().data()) + b.consumed,
                                       in.size() - b.consumed}) &&
                try_hold(out))) {
@@ -823,9 +826,10 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr:
     // already made `out` its answer (stream_failed).
     if constexpr (!answers_failures)
       out.replace_with_error();
-  } else if (body.stopped_ && out.untouched() && !out.finished_ && !out.started_ &&
-             out.pending_.empty()) {
-    (void)body.fail(io::error::canceled, 0, ""); // not answered for (body_reader's comment)
+  } else if (!out.finished_ &&
+             body.nothing_since_stop(out.accepted_,
+                                     out.head_sent_ ? body.told_status_ : out.status)) {
+    body.give_up_stopped(); // (a status behind its head tells the client nothing)
   }
   failure error{};
   bool keep = !out.failed_;
@@ -874,6 +878,9 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr:
       in.trim_back(static_cast<std::uint32_t>(used));
       co_return true;
     }
+    // Where only the close ends the body, the client takes one that was given up for a whole one,
+    // unless a reset comes in its place (finish()).
+    abort_ = out.failed_ && out.head_sent_ && out.kind_ == body_kind::until_close;
     co_return false;
   }
   // The connection closes: `in` may carry the answer when the response pool is empty (what

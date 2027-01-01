@@ -967,11 +967,21 @@ in a change of their own. HTTP/2 is the measure. They are built (`http_stop_test
 | A stop that ends `body.read()` is `connection_reset`, and `fail()` gives the response up. What the handler writes then is dropped | The read is `canceled`; what the handler says goes, with `Connection: close` |
 | A stop that ends the drain behind a finished answer drops that answer, for a streaming and for a pulling handler | It goes, with `Connection: close` |
 | Each text send heard the stop's token, also one that began after the stop. io_uring, IOCP and the simulated byte stream refuse a write whose token was requested before it, so a last word of text was lost there; native TCP and TLS sent it | No send hears the stop. One that is under way keeps its `write_timeout`; the later ones have one together, from the stop, or from the first of them when none was under way. Every stream refuses a write whose token was requested before it, by the contract |
-| A close after the stop didn't linger, so with unread input the stack sent a reset, which can drop the last answer | It lingers, `linger` at most, when the connection holds input of a request. An idle connection closes at once: it has nothing to lose, and a server with a thousand of them would end a second later for it |
+| A close after the stop didn't linger, so with unread input the stack sent a reset, which can drop the last answer | It lingers, `linger` at most, after each request. A connection that waits for one closes at once: it has nothing to lose, and a server with a thousand of them would end a second later for it |
+| Over TLS the close dropped what TCP hadn't taken of an answer whose head had promised to keep the connection | After the stop an answer's end is awaited down to TCP, also one that ended just before it (`web_server_last_word_test`); a head that goes after it says `Connection: close` |
+| The stop ended a rejected connection's 503 and the reading behind it | Only its own short deadline and `cut` do |
 
-A handler that got `canceled` and then wrote nothing is answered with nothing, as today:
-an empty 200 would say that an upload arrived. HTTP/2 sends that 200 now (by reading),
-which is a finding for it.
+**A handler that got `canceled`** and then neither writes, sets another status nor calls
+`finish()` has its response given up: a 503 when no head has gone, else a cut, which over
+HTTP/1.0 without a length is a reset. What it wrote before the `canceled` doesn't count,
+nor does an added field: neither says that it knows of the cut, and a 200, or the end of
+an echo's first part, would say that the upload arrived. HTTP/2 and HTTP/3 get the same
+rule in a batch of their own.
+
+- [ ] The Linux web host's `cut` for HTTP/2 (`examples/https` too): a client of it that
+      takes nothing holds the end for the whole `write_timeout`. It is no matter of a
+      line: `http2`'s `run(ending, cut)` means by `cut` the handlers' stop, and
+      `http2::serve_connection` takes one token.
 
 **The price:** a server on `http` itself can take a `write_timeout` (30 s by default) to
 end, when a client reads slowly or nothing. Who wants a shorter end gives

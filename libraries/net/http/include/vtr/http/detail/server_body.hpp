@@ -51,8 +51,10 @@ private:
 // trailers: 503), connection_reset (the client closed its side before the body's end:
 // 400; or the peer went away: no answer). After such an error a streaming handler's response is
 // given up: what it writes is not sent. The server's stop is none: what was there is read as
-// before, then each read is `canceled`, and the handler may still answer. One that writes nothing
-// is not answered for: an empty 200 would say that the body was taken.
+// before, then each read is `canceled`, and the handler may still answer: what it writes after
+// that, another status, or its finish() stands, with what it wrote before. One that returns with
+// none of them is not answered for, since its answer is none to a body that was cut: what of it has
+// gone is cut too, and before its head has gone the client gets a 503.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 class connection<Stream, Timers, Handler, Frames>::body_reader {
 public:
@@ -161,7 +163,7 @@ public:
       }
       if (r != read_result::data) {
         if (stop_.requested()) {
-          stopped_ = true;
+          note_stop();
           resume_watch_after_read();
           co_return std::unexpected(io::error::canceled);
         }
@@ -274,6 +276,29 @@ private:
       out_->abort();
     return std::unexpected(e);
   }
+  // A read is canceled by the server's stop: notes what the handler had answered until then, the
+  // first time (it may ask again after its last word).
+  void note_stop() noexcept {
+    if (stopped_)
+      return;
+    stopped_ = true;
+    if (out_ != nullptr) {
+      told_size_ = out_->accepted_;
+      told_status_ = out_->status;
+    } else if constexpr (pulling) {
+      told_size_ = whole_->body_size();
+      told_status_ = whole_->status;
+    }
+  }
+  // Whether the handler, whose answer has `size` bytes of body now, heard of the stop from a read
+  // and then neither wrote nor chose another status: what there is isn't a whole answer, and
+  // nobody said that it is.
+  [[nodiscard]] bool nothing_since_stop(std::uint64_t size, std::uint16_t status) const noexcept {
+    return stopped_ && size == told_size_ && status == told_status_;
+  }
+  void give_up_stopped() noexcept {
+    (void)fail(io::error::canceled, 503, "the server is stopping");
+  }
   // The client went before the body's end: its status (400, or none) stands over a
   // handler's throw.
   [[nodiscard]] bool cut() const noexcept { return error_ == io::error::connection_reset; }
@@ -322,10 +347,15 @@ private:
   alloc::arena* take_into_ = nullptr;
   // A streaming handler's response (set by stream_request), aborted when the body fails.
   response_stream* out_ = nullptr;
+  // A pulling handler's (set by respond_awaited before the handler runs).
+  struct not_whole {};
+  [[no_unique_address]] std::conditional_t<pulling, const response*, not_whole> whole_{};
+  std::uint64_t told_size_ = 0; // the answer's body when a read first told of the stop (note_stop)
+  std::uint16_t told_status_ = 0; // and its status
   std::uint16_t status_ = 0;
   const char* why_ = "";
   bool finished_, ended_ = false, continued_ = false;
-  bool stopped_ = false; // a read was canceled by the server's stop
+  bool stopped_ = false; // a read was canceled by the server's stop (note_stop)
 };
 
 } // namespace vtr::http

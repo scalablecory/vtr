@@ -379,12 +379,13 @@ of the response has gone out; when one has, the connection closes and the client
 response cut short, never a whole one. A client that went (a reset) gets nothing.
 
 `canceled` is another matter: the program stops (the token that `serve` was given), and
-the rest of the body is not waited for. The handler may still answer, and its client gets
-that; one that writes nothing gives its client a closed connection, not an empty 200. The
-stop cuts no answer: what a handler writes when `out.stop()` is requested arrives, and a
-send that is under way goes on. So a client that reads nothing holds the program's end for
-up to `write_timeout` (30 s), and a second more. To wait less, give `config.cut` the token
-of a second `vtr::io::cancel_source` before `serve`, and after the stop let a
+the rest of the body is not waited for. The handler may still answer: what it writes after
+the `canceled`, a status that it sets, or its `finish()` makes the answer stand, and
+without any of them the client gets a 503, or sees the response cut when a part has gone.
+The stop cuts no answer: what a handler writes when `out.stop()` is requested arrives, and
+a send that is under way goes on. So a client that reads nothing holds the program's end
+for up to `write_timeout` (30 s), and a second more. To wait less, give `config.cut` the
+token of a second `vtr::io::cancel_source` before `serve`, and after the stop let a
 `vtr::exec::executor::deadline` request it, five seconds on, say, while `vtr::exec::drain`
 waits for the connections: whatever is still being sent ends then.
 

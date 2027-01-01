@@ -45,6 +45,8 @@ vtr_test(NAME web_server_machine_h3_test SOURCES tests/web_server_machine_h3_tes
   DEPS web-server net-config net-config-testing simulation sync tls-connect network-testing random)
 vtr_test(NAME web_server_flush_test SOURCES tests/web_server_flush_test.cpp
   DEPS web-server net-config net-config-testing simulation)
+vtr_test(NAME web_server_last_word_test SOURCES tests/web_server_last_word_test.cpp
+  DEPS web-server net-config net-config-testing simulation tls-connect)
 vtr_test(NAME web_server_units_test SOURCES tests/web_server_units_test.cpp
   DEPS web-server net-config net-config-testing simulation tls-connect network-testing random)
 # Calls that must not compile, and say why (tests/web_server_refused.cpp): case 0 compiles. The
