@@ -12,7 +12,8 @@ plan/rules.md, "A finished feature waits 10 minutes at most for its tests").
      each step. A changed file that no test there reads brings in the tests of its component on
      another preset that is configured here.
   3. The branch's mutation entries without a verdict, MUTATIONS seconds at most.
-  4. Seeds that never ran, for the tests of a changed component that ran and use sim::search.
+  4. Seeds that never ran, for the tests of a changed component that ran and use sim::search,
+     but for those that say that they break rules on purpose (ON_PURPOSE, STORY).
 
 This is `ci.sh sample` with an order of its own: what a test reads, whether it passed at these
 inputs, its price, the packing, the stop and the record are those of tools/ci/history/. `sample`
@@ -73,6 +74,10 @@ TOOL = re.compile(r'^tools/.*\.py$')
 OF_TESTS = re.compile(r'/(?:tests|examples|sim)/')
 SEARCH = re.compile(r'\bsim::search\b')
 BROKEN_SEED = re.compile(r'runs, and [1-9]\d* broke a rule|in the run of seed')
+# A program with one of these breaks its rules with any seeds: a line of a test's source, or of an
+# example's expected output.
+ON_PURPOSE = re.compile(r'^// Breaks rules on purpose\b', re.M)
+STORY = re.compile(r'^seed \d+ breaks the rule\b', re.M)
 FAILED = re.compile(r'^\s*\[(?:FAIL|STALE|survived|unexpected|invalid)\]|^test: FAILED', re.I)
 
 
@@ -95,6 +100,13 @@ def contracts(code, linked):
 
 
 # -- the choice
+
+def breaks_on_purpose(root, source):
+    """Whether the program of `source` says that it breaks rules with any seeds."""
+    output = os.path.join(root, os.path.splitext(source)[0] + '.out')
+    return bool(ON_PURPOSE.search(specs.read_text(os.path.join(root, source))) or
+                os.path.exists(output) and STORY.search(specs.read_text(output)))
+
 
 def own_source(item, path):
     """Whether `path` is the source of the test `item` by its name, or its program's. What a test
@@ -174,6 +186,7 @@ class Choice:
         self.dirs = sorted(d for _, d in found)
         self.steps, self.work = {}, {}
         self.passed = self.callers = 0
+        self.on_purpose = []
         self.unread = {f for f in self.code if not TOOL.search(f)}
         entries = []
         for s in specs.tracked_specs(root):
@@ -246,13 +259,19 @@ class Choice:
         return [(s, i, entries[s, i]) for s, i, _ in unproven.unproven(root, base)[0]]
 
     def searches(self, root):
-        """[(test, its program)] of the picks of a changed component that search over seeds."""
+        """[(test, its program)] of the picks of a changed component that search over seeds. Those
+        that break rules on purpose go to `self.on_purpose`."""
         out = []
         for it in self.picks:
             state = self.h[it.preset].state.of(it.preset)
-            if it.preset == GCC and self.steps[it.key] != 'users' and any(
-                    own_source(it, f) and SEARCH.search(specs.read_text(os.path.join(root, f)))
-                    for f in state.inputs(it.name)[0]):
+            if it.preset != GCC or self.steps[it.key] == 'users':
+                continue
+            own = [f for f in state.inputs(it.name)[0] if own_source(it, f)]
+            if not any(SEARCH.search(specs.read_text(os.path.join(root, f))) for f in own):
+                continue
+            if any(breaks_on_purpose(root, f) for f in own):
+                self.on_purpose.append(it.name)
+            else:
                 out.append((it.name, state.info[it.name][0]))
         return out
 
@@ -472,6 +491,8 @@ def tell_end(c, r, missing, seconds, spent, total, out=print):
         ['%d tests that call a changed tool' % c.callers] * bool(c.callers) +
         ['%s, which no known test reads' % some(sorted(c.unread), 4)] * bool(c.unread) +
         ['new seeds of %s, too slow for them' % some(r.seedless)] * bool(r.seedless) +
+        ['new seeds of %s, which break rules on purpose' % some(c.on_purpose)] *
+        bool(c.on_purpose) +
         ['linux-clang, ASan, the standalone build, fuzzing, old mutation entries']))
     if missing:
         out('not reached: %d of %d picks: %s' % (len(missing), len(c.picks) + len(c.late),

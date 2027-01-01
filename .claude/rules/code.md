@@ -98,6 +98,8 @@ Advice, but for the bullets that name their check.
   one, a time), and what ends each. For each call of the user's code: what runs already
   when it throws? For each member destroyed: who can still be woken, and what do they
   need? For each loop in a destructor: what ends it if a resumed coroutine starts anew?
+  Each wait of a loop is a row too, with its own bound: a timer that a loop sets at the end
+  of its turn bounds nothing while that turn waits for a send.
   And for each thing whose address a device, a list or a callback holds: a row for each
   object that it lies in, with what happens when that object goes first, and one for each
   core or thread that takes part, with what happens when that one ends first. Something of the

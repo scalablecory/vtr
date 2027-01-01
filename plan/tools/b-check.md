@@ -81,12 +81,14 @@
 - [ ] **B24.** `test_check_build.py` runs real `ninja -n -d explain` on its fixture, so a
   change in ninja's wording fails loudly. (From the 13h split-tooling self-review,
   2026-12-14.)
-- [ ] **B67.** `check.py done` leaves programs that print one world's story out of its new
-  seeds: `simulation_story_test`, `simulation_pizza_runs`, `simulation_search_test` and
-  `simulation_asked_test` break their rule on purpose, so with other seeds they always
-  "fail", and every change to `simulation` ends FAILED. A comment in the test that `done`
-  reads would do. (Phase 16, a QUIC server's one socket, 2026-12-29; again in the write
-  levels, 2026-12-31; twice on 2027-01-01, by a change to `executor` too: it is next.)
+- [x] **B67.** `check.py done` gives no new seeds to a program that breaks its rules on
+  purpose, and names it among what it left out. A test says so by a line of its source,
+  `// Breaks rules on purpose`, an example by its expected output ("seed 2 breaks the
+  rule"). Of the 8 programs with a `sim::search` that were built here (some 20 were not),
+  ten new seeds broke a rule in four: `simulation_story_test`, `simulation_search_test`,
+  `simulation_asked_test` and `simulation_pizza_runs`, and each is marked. (Phase 16, a
+  QUIC server's one socket, 2026-12-29; again in the write levels, 2026-12-31; twice on
+  2027-01-01.)
 - [ ] **B68.** `check.py done` finds a Python tool's tests as the commit checks do, and
   doesn't say "passed" when it ran none (`benchmarks/suite/*.py`: at 050232000 it ran
   none). (12r TechEmpower self-review, 2026-12-29.)
@@ -216,6 +218,10 @@
   refuses the built `load` as out of date). First a look at what ninja then believes of the
   mutant's own objects: a stale one is worse than a build. (12r the kernel's part
   self-review, 2026-12-31.)
+- [ ] **B99.** `tools/more_seeds.py TEST --seed N --at REV` says whether another commit breaks
+  at the same seed: three times in two batches it was done by hand, to know whether a fault
+  is new. And a random test's notes hold what the client got when a rule breaks. (The shut
+  window self-review, 2027-01-01.)
 
 Done:
 

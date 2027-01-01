@@ -62,9 +62,10 @@
   anyway. (12r suite-long self-review, 2026-12-30.)
 - [ ] **H73.** `suite_contract.py` takes programs from elsewhere and a number of times, for
   a fault that comes once in ten. (12r round-trips self-review, 2026-12-30.)
-- [ ] **H74.** `suite_check.py --again MINUTES`: one server and one cell again and again, up
-  to the first wrong answer, with what all sides said; and `--normal-priority`, for `suite.py
-  --try` too: two wrappers did it by hand. (12r windows-table self-review, 2026-12-30.)
+- [x] **H74.** `suite_check.py --again MINUTES`: one server and one cell again and again,
+  up to the first try that does not go right, with what all sides said (`again.py`); and
+  `--normal-priority`, for `suite.py --try` too, for one server on Windows. (12r
+  windows-table self-review, 2026-12-30.)
 - [ ] **H75.** `fresh_ubuntu.py COMMIT`: the page's command from its beginning in a fresh
   Ubuntu machine, given at each commit that is to be called ready (today a script in one
   worktree). And each step of `suite_all.py` that keeps finished starts is tried with a

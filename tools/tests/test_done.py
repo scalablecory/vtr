@@ -200,6 +200,28 @@ class Chosen(unittest.TestCase):
             reads = [LIB + '/src/a.cpp', *names]
             c = self.choice([(item('a_test'), reads), (item('b_test'), reads)])
             self.assertEqual(c.searches(d), [('a_test', ['prog-a_test'])])
+            self.assertEqual(c.on_purpose, [])
+
+    def test_no_new_seeds_for_what_breaks_rules_on_purpose(self):
+        search = 'sim::search(9, run);\n'
+        says = '// A test.\n// Breaks rules on purpose, with any seeds.\n'
+        story = 'seed 2 breaks the rule "one pizza"\n    0.000 s  ordered\n'
+        programs = {'says': (says + search, None),
+                    'quotes': (search + 'f("// Breaks rules on purpose");\n', None),
+                    'story': (search, story),
+                    'good': (search, '9 runs\n no seed 2 breaks the rule'),
+                    'neither': (says, story)}
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, LIB, 'examples'))
+            reads = [LIB + '/src/a.cpp']
+            for name, (text, output) in programs.items():
+                reads.append('%s/examples/%s.cpp' % (LIB, name))
+                Path(d, reads[-1]).write_text(text)
+                if output:
+                    Path(d, LIB, 'examples', name + '.out').write_text(output)
+            c = self.choice([(item(name), reads) for name in programs])
+            self.assertEqual(sorted(name for name, _ in c.searches(d)), ['good', 'quotes'])
+            self.assertEqual(sorted(c.on_purpose), ['says', 'story'])
 
     def test_who_calls_a_changed_tool_is_counted_and_not_run(self):
         web = {'definer': 'examples/web'}
@@ -499,6 +521,7 @@ class End(unittest.TestCase):
     def end(self, failed=(), unreached=(), missing=(), seconds=300, spent=0):
         c = types.SimpleNamespace(steps={'linux-gcc o': 'users'}, over=[item('o')], kept=0,
                                   callers=0, unread=set(), picks=[item('p')], late=[],
+                                  on_purpose=['story'],
                                   contracts=['ask it'])
         r = types.SimpleNamespace(failed=list(failed), unreached=list(unreached),
                                   seedless=['slow'])
@@ -524,7 +547,8 @@ class End(unittest.TestCase):
 
     def test_what_was_left_out(self):
         self.assertTrue(self.end()[1][0].startswith(
-            'left out: 1 tests (1 of users); new seeds of slow, too slow for them; linux-clang'))
+            'left out: 1 tests (1 of users); new seeds of slow, too slow for them; '
+            'new seeds of story, which break rules on purpose; linux-clang'))
         self.assertTrue(self.end()[1][1].startswith('left to you, '))
         self.assertTrue(self.end()[1][1].endswith(': ask it'))
 

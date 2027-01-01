@@ -273,6 +273,47 @@ TEST_CASE("quic streams: a stream we stop gives its unread bytes' credit back at
   CHECK(e.h.server.state() == conn_state::established);
 }
 
+TEST_CASE(
+    "quic streams: stop_sending on a stream that arrived whole drops it unread, and gives its "
+    "place and its octets' credit back") {
+  constexpr std::size_t size = 2000;
+  for (const stream_kind kind : {stream_kind::uni, stream_kind::bidi}) {
+    auto pair = small_window(3 * size);
+    connection &client = pair.h.client, &server = pair.h.server;
+    auto down = sniff(pair, dir::to_client);
+    pair.h.tap = std::ref(down);
+    for (int i = 0; i < 40; ++i) { // more than may be open, and many windows
+      std::optional<stream_id> id;
+      const auto opens = [&] {
+        if (const auto opened_now = client.open_stream(kind))
+          id = *opened_now;
+        return id.has_value();
+      };
+      REQUIRE(pair.h.run_until(opens, time::seconds(5)));
+      std::size_t sent = 0;
+      const auto data = pattern(size);
+      const auto before = server.statistics().bytes_received;
+      const auto arrives = [&] {
+        const auto r = client.write(*id, std::span(data).subspan(sent), io::flush | io::end);
+        sent += r ? *r : 0;
+        return sent == size && server.statistics().bytes_received >= before + size;
+      };
+      REQUIRE(pair.h.run_until(arrives, time::seconds(5)));
+      if (kind == stream_kind::bidi)
+        REQUIRE(server.write(*id, {}, io::flush | io::end).has_value());
+      REQUIRE(pair.h.settle(time::milliseconds(100)));
+      if (kind == stream_kind::bidi)
+        (void)drain(client, *id); // its end, for the client's own place
+      REQUIRE(server.stop_sending(*id, 9).has_value());
+      bool fin = false;
+      std::array<std::byte, 10> buf{};
+      CHECK(server.read(*id, buf, fin).error() == stream_error::unknown_stream); // it is gone
+    }
+    CHECK(down.of(frame_type::stop_sending).empty()); // there was nothing to stop
+    CHECK(server.state() == conn_state::established);
+  }
+}
+
 TEST_CASE("quic streams: MAX_DATA or MAX_STREAM_DATA below the current limit is ignored") {
   established<> e;
   auto s = sniff(e, dir::to_client);

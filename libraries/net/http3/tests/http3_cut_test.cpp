@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <expected>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -53,7 +54,8 @@ h3::server_config config_with(io::cancel_source& cut) {
   return cfg;
 }
 
-// The server's socket, which has no room for so many of the next datagrams (`full`).
+// The server's socket, which has no room for so many of the next datagrams (`full`), or takes
+// none and says nothing (`stuck`): a send waits until it is canceled.
 class narrow_socket {
 public:
   using endpoint_type = socket_t::endpoint_type;
@@ -63,28 +65,48 @@ public:
   }
   class send {
   public:
-    send(bool refused, socket_t& to_it, lease datagram, endpoint_type to, io::cancel_token token)
-        : refused_(refused), below_(to_it.send_to(std::move(datagram), to, token)) {}
-    bool await_ready() { return refused_ || below_.await_ready(); }
-    bool await_suspend(std::coroutine_handle<> waiter) { return below_.await_suspend(waiter); }
+    send(bool refused, exec::executor* waits, socket_t& to_it, lease datagram, endpoint_type to,
+         io::cancel_token token)
+        : refused_(refused), below_(to_it.send_to(std::move(datagram), to, token)) {
+      if (waits != nullptr)
+        held_.emplace(*waits, token);
+    }
+    bool await_ready() {
+      return refused_ || (held_ ? held_->wait.await_ready() : below_.await_ready());
+    }
+    bool await_suspend(std::coroutine_handle<> waiter) {
+      if (!held_)
+        return below_.await_suspend(waiter);
+      held_->wait.await_suspend(waiter);
+      return true;
+    }
     io::completion<std::size_t> await_resume() {
       if (refused_)
         return {std::unexpected(io::error::no_buffer_space), {}};
+      if (held_)
+        return {std::unexpected(io::error::canceled), {}};
       return below_.await_resume();
     }
 
   private:
+    struct held {
+      held(exec::executor& ex, io::cancel_token token)
+          : wait(ex.sleep_for(time::seconds(3600), token)) {}
+      exec::executor::sleep_awaiter wait;
+    };
     bool refused_;
+    std::optional<held> held_;
     decltype(std::declval<socket_t&>().send_to(std::declval<lease>(), std::declval<endpoint_type>(),
                                                std::declval<io::cancel_token>())) below_;
   };
   send send_to(lease datagram, endpoint_type to, io::cancel_token token = {}) {
     const bool refused = full != 0;
     full -= refused ? 1 : 0;
-    return {refused, below_, std::move(datagram), to, token};
+    return {refused, stuck, below_, std::move(datagram), to, token};
   }
   auto local_endpoint() const noexcept { return below_.local_endpoint(); }
   std::size_t full = 0;
+  exec::executor* stuck = nullptr;
 
 private:
   socket_t below_;
@@ -244,15 +266,62 @@ TEST_CASE("http3 cut: a socket that is full is asked again for the last word, an
   }
 }
 
+TEST_CASE("http3 cut: a send that the socket never ends holds the end no longer than last_words") {
+  enum class since : std::uint8_t { before_stop, stop, before_cut, cut };
+  for (const since stuck : {since::before_stop, since::stop, since::before_cut, since::cut})
+    for (const bool cuts : {true, false}) { // else drain_timeout's end
+      bench b("/wait");
+      const auto sticks = [&](since when) {
+        if (stuck == when)
+          b.sc.ss.stuck = &b.sc.fx.ex;
+      };
+      sticks(since::before_stop);
+      poke(b.sc); // a datagram goes, and the driver waits for it
+      b.pass(time::milliseconds(50));
+      sticks(since::stop);
+      const time::instant stopped = b.sc.fx.ex.now();
+      b.sc.config.drain_timeout = time::seconds(10); // before the client's idle timeout
+      b.sc.stop_server();
+      b.pass(time::seconds(3));
+      sticks(since::before_cut);
+      poke(b.sc);
+      b.pass(time::milliseconds(50));
+      CHECK(!b.sc.served);
+      sticks(since::cut);
+      if (cuts) {
+        CHECK_EQ(length_of_end(b).ns, h3::server_config::last_words.ns);
+      } else {
+        REQUIRE(b.sc.fx.run_until([&] { return b.sc.served; }, time::seconds(200)));
+        CHECK_EQ((b.sc.fx.ex.now() - stopped).ns, time::milliseconds(10'100).ns);
+      }
+      CHECK_EQ(b.sc.server.sessions(), 0u);
+    }
+}
+
+TEST_CASE("http3 cut: after drain_timeout it gives the last words no more time") {
+  bench b("/wait");
+  const time::instant stopped = b.sc.fx.ex.now();
+  b.sc.config.drain_timeout = time::seconds(10);
+  b.sc.stop_server();
+  b.pass(time::seconds(3));
+  b.sc.ss.full = 1'000'000;
+  b.pass(time::milliseconds(7'050));
+  CHECK(!b.sc.served);
+  (void)length_of_end(b);
+  CHECK_EQ((b.sc.fx.ex.now() - stopped).ns, time::milliseconds(10'100).ns);
+}
+
 TEST_CASE("http3 cut: it comes again with the next serve, and after the last one it finds nobody") {
   bench at("/");
+  at.sc.config.drain_timeout = time::seconds(1);
   at.sc.stop_server();
   REQUIRE(at.sc.fx.run_until([&] { return at.sc.served; }, time::seconds(5)));
   for (int i = 0; i < 2; ++i) { // served and stopped again without a cut
     bool served = false;
     io::cancel_source stop;
     at.sc.fx.ex.spawn(serve(at.sc.server, at.sc.ep, stop.token(), served));
-    at.pass(time::seconds(1));
+    at.pass(time::seconds(2)); // longer than the time of the stop before
+    CHECK(!served);
     stop.request_cancel();
     REQUIRE(at.sc.fx.run_until([&] { return served; }, time::seconds(5)));
   }

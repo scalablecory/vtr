@@ -205,6 +205,14 @@ std::expected<void, stream_error> connection::stop_sending(stream_id id,
   if (s->rx_state == detail::recv_state::recv || s->rx_state == detail::recv_state::size_known) {
     s->stop_code = code;
     s->stop_pending = true;
+  } else if (s->rx_state == detail::recv_state::data_recvd) {
+    const std::size_t unread = s->rx.contiguous(); // all there is, and nobody will ask for it
+    s->rx.skip(unread);
+    on_app_read(*s, unread);
+    give(*s, detail::ring_end::read);
+    s->ev_readable = false;
+    s->rx_state = detail::recv_state::data_read;
+    maybe_free(*s);
   }
   return {};
 }

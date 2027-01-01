@@ -454,6 +454,8 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   `http2_cut_test`. A status that changes after a write: 8 cases of
   `http2_late_status_test`. Bytes that a reset or a failed send threw away: 2 cases of
   `http2_lost_test`.
+- A request's body that nobody reads, and the stream and window that come back: 2 cases of
+  `http2_unread_body_test`.
 - h2spec 2.6.0 (146 of 146) and curl with nghttp2 on io_uring sockets (`http2_interop`,
   `http2_stream_interop`).
 - Fuzz targets `http2_connection_fuzz` and `http2_hpack_fuzz`; the usage guide's examples

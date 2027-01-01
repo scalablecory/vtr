@@ -1,5 +1,6 @@
 // What the story of a run says of Ethernet frames, and that telling it changes nothing: the
 // draws of each device are those that every seed in the tree relies on.
+// Breaks rules on purpose, with any seeds, so `check.py done` gives it no new ones.
 #include "fixed_traces.hpp"
 #include "search_fixture.hpp"
 

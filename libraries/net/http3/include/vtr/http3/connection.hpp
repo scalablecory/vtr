@@ -355,8 +355,12 @@ private:
   void start() noexcept;
   stream_record* find(quic::stream_id id) const noexcept;
   stream_record* add(quic::stream_id id) noexcept;
-  // Drops a record: a request's reading abandoned first (abandon_reading), then freed.
+  // Drops a record: the rest of its input refused and a request's reading abandoned first
+  // (refuse_rest, abandon_reading), then freed.
   void remove(stream_record* s) noexcept;
+  // STOP_SENDING, once, for a stream whose end was not read. What had arrived is dropped, else
+  // QUIC keeps the stream for who reads it, and the client can open one less for good.
+  void refuse_rest(stream_record& s, error_code e) noexcept;
   // Frees a record, touching neither QUIC nor the decoder stream (the destructor's).
   void free_record(stream_record* s) noexcept;
   // RFC 9204 2.2.2.2: a request stream whose input is no longer read: a record dropped (remove:

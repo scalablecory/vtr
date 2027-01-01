@@ -1,5 +1,6 @@
 // sim::search and sim::test_bench: where a search stops and what it says there, the rules that
 // hold unasked, the checks of the harness as rules, what ends the program, and the weather.
+// Breaks rules on purpose, with any seeds, so `check.py done` gives it no new ones.
 #include "search_fixture.hpp"
 
 #include <csignal>

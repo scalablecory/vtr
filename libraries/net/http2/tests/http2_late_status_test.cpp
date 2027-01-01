@@ -106,6 +106,7 @@ struct pages {
       co_await note(out.write(std::string_view{}, io::write));
       (void)co_await ex->sleep_for(seconds(1));
     }
+    CHECK(path.starts_with('/')); // its request is there until it returns (linux-asan)
     ++returned;
   }
 };

@@ -427,6 +427,9 @@ Search this list before writing a fake, a run loop or an RNG:
   seed never comes from an address, a clock or a process number: its failure could not be
   run again. Seeds vary the dice, not the world: beside the search stands a list of worlds
   (how many servers, calls at once, what is dead and for how long, servers that disagree).
+  A test that plants broken rules to see them found has a line
+  `// Breaks rules on purpose` in its source, or `check.py done`, which gives it new
+  seeds, always fails.
 - A call that waits for something which itself waits (a lookup on a machine that has no
   address yet) has both longest waits written side by side, and one case, without dice, in
   which the inner wait ends just before its own limit.
@@ -526,7 +529,9 @@ purpose (a delay in the fake, a longer build): the old test fails with it, the n
 No "..." in an expected output stands over a number that changes from run to run: find
 what changes it, and let the peer order its writes. In a test that refuses memory, what
 waits is a loop and not a coroutine, whose own frame would be refused too; it runs on
-linux-gcc after every edit, since GCC makes the frames that Clang leaves out.
+linux-gcc after every edit, since GCC makes the frames that Clang leaves out. Its handler
+reads again what it was lent after each call that may fail, under linux-asan: one such line
+would have found a use after free that the test ran through.
 
 A test "at every cut" or "at every step" says what its model of the medium forgives (a torn
 sector that can be read, a failure that passes), and goes through a table of states, faults

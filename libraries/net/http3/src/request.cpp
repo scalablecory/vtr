@@ -50,9 +50,9 @@ bool pseudo(std::string_view name) noexcept { return !name.empty() && name[0] ==
 
 void server_connection::read_request(stream_record& s) noexcept {
   const quic::stream_id id = s.id;
-  // A pulled body is read by read_body only, until its request is released answered.
-  if (s.pulled && (s.claimed || s.at != stream_record::phase::answered)) {
-    if (s.claimed && !s.gone)
+  // A pulled body is read by read_body only, until its request is released answered or is gone.
+  if (s.pulled && !s.gone && (s.claimed || s.at != stream_record::phase::answered)) {
+    if (s.claimed)
       note_body(s);
     return;
   }
@@ -65,7 +65,8 @@ void server_connection::read_request(stream_record& s) noexcept {
       return;
     }
     s.held.release();
-    if (!request_frames(s, held.bytes()) || s.pulled)
+    if (!request_frames(s, held.bytes()) ||
+        (s.pulled && s.at != stream_record::phase::answered)) // answered: all of it is dropped
       return;
   }
   while (!closed_ && !s.blocked) {

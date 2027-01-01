@@ -14,6 +14,8 @@ what works. Its numbers mean nothing: it is for a busy computer, before anybody 
   taskset -c 0-31 suite_check.py FOLDER --hyperv --databases vtr-databases --rows shares-eight
                   --tool-threads 6   # at shares of 8 processors, which takes 14 cores; without
                                      # --rows this row is not tried
+  suite_check.py FOLDER --again 10 --servers tokio --rows me --ways h2
+                                     # one cell for ten minutes or up to the first fault (again.py)
 
 --hyperv adds a column to the table for Windows. Such a machine says itself how much it computes.
 How much memory it uses cannot be seen from outside, so its cells do not ask for that.
@@ -27,14 +29,14 @@ for and what was measured. Before a second look for a share the server gets full
 longer becomes faster, since .NET compiles its code again for the first minute or two. Its run then
 takes 4 seconds, or up to 20 when the server computes unevenly; the page has both tries. A server
 that only waited gets more connections, up to 512, and the page names them. On Windows the shares
-are tried at normal priority when --servers has one name, and all else at a low one. A request that
-got its answer late is no fault, and one that never got it is: the load tool waits for them after
-the end, as long as answers come (load/README.md). What is there from an earlier run of the same
-folder stays in the table, until it is tried again.
+are tried at normal priority when --servers has one name, and all else at a low one without
+--normal-priority. A request that got its answer late is no fault, and one that never got it is: the
+load tool waits for them after the end, as long as answers come (load/README.md). What is there from
+an earlier run of the same folder stays in the table, until it is tried again.
 
-The servers run beside each other, each before databases of its own (folders check-SERVER in the
-one of database.py, made once). What a server is known not to have (suite.py, SERVERS) is no cell,
-and stands below the table with its reason. A cell of shares has two more words than "ok"
+The servers run beside each other, each before databases of its own (folders check-SERVER in the one
+of database.py, made once). What a server is known not to have (suite_servers.py) is no cell, and
+stands below the table with its reason. A cell of shares has two more words than "ok"
 (share_cell.py): "1 of 3" when the server is full with the first, and "open" when its share moves so
 much that no such run tells anything. For an open cell of a program the page has the command that
 asks it again, in another folder.
@@ -45,6 +47,7 @@ more than 5 shares of the programs are open.
 import argparse
 import concurrent.futures
 import contextlib
+import functools
 import os
 import re
 import shlex
@@ -56,6 +59,7 @@ import textwrap
 import time
 import traceback
 
+import again as again_and_again
 import database
 import evenly
 import readable
@@ -460,12 +464,12 @@ class Part:
     """One server's cells, in a process of its own: it binds itself to processors, and the
     databases' folder is in its environment. `placed` has the program's path when it is another one
     than programs.py says. When no other server runs on Windows meanwhile, it is `alone`: its shares
-    are then tried at normal priority, in a start of their own. `threads` are the load tool's when
-    somebody chose them."""
+    are then tried at normal priority, in a start of their own, and with `normal` all cells are.
+    `threads` are the load tool's when somebody chose them."""
 
-    def __init__(self, folder, name, placed, own, stores, alone=False, threads=None):
+    def __init__(self, folder, name, placed, own, stores, alone=False, threads=None, normal=False):
         self.folder, self.name, self.own, self.stores = folder, name, own, stores
-        self.alone, self.threads = alone, threads
+        self.alone, self.threads, self.normal = alone, threads, normal
         self.made = suite.Suite(folder, Lane(own, stores, 1), [name], [], 1, placed, [])
         self.file = cells_file(folder, name, self.made.on_windows)
         self.cells = suite.read_json(self.file) or {}
@@ -611,7 +615,7 @@ class Part:
             if why:
                 self.note(row, way, YET + why)
             else:
-                asked.setdefault((its.on, its.asked.part, self.alone and its.shares),
+                asked.setdefault((its.on, its.asked.part, self.normal or self.alone and its.shares),
                                  []).append((row, way))
         ended_badly = in_use = None
         for (on, _, normal), left in asked.items():
@@ -825,6 +829,7 @@ def words_of(said, name, i):
             *(['--windows'] if said.windows else []), *(['--hyperv'] if said.hyperv else []),
             *(['--machine', said.machine] if said.machine else []),
             *(['--alone'] if said.alone else []),
+            *(['--normal-priority'] if said.normal_priority else []),
             *(['--tool-threads', str(said.tool_threads)] if said.tool_threads else []),
             *(word for option, its in trial_of(said).items()
               for word in ('--' + option, str(its))),
@@ -851,6 +856,16 @@ def run_part(command, name, more):
                         print(line, end='', file=sys.stderr, flush=True)
                 if part.returncode is not None:
                     return part.returncode
+
+
+def try_once(said, cell, folder):
+    """One start for one cell, into this folder: its exit status, and what it noted of the cell."""
+    said.folder = folder
+    name, row, way = cell
+    status = run_part(words_of(said, name, 0), os.path.join(folder, 'part-%s.txt' % name),
+                      {'VTR_BENCH': bench_of(name)})
+    cells = suite.read_json(cells_file(folder, name, said.windows)) or {}
+    return status, cells.get('%s %s' % (row, way))
 
 
 def run_parts(said, servers, many):
@@ -907,6 +922,7 @@ def main():
     parser.add_argument('--list', action='store_true',
                         help='the rows, and how many cells a run with these options asks')
     parser.add_argument('--program', action='append', default=[], metavar='SERVER=PATH')
+    again_and_again.add_options(parser)
     parser.add_argument('--part', help=argparse.SUPPRESS)
     parser.add_argument('--lane', type=int, help=argparse.SUPPRESS)
     parser.add_argument('--alone', action='store_true', help=argparse.SUPPRESS)
@@ -938,19 +954,25 @@ def main():
     placed = suite.placed_by(said.program)
     if said.part:
         Part(said.folder, said.part, placed, own[said.lane], stores, said.alone,
-             said.tool_threads).run(rows, ways)
+             said.tool_threads, said.normal_priority).run(rows, ways)
         return 0
+    again_and_again.look_at_priority(said, servers)
+    cell = said.again is not None and again_and_again.the_cell(
+        said.again, servers, cells_of(servers[0], rows, ways, len(own[0])))
     if why := stale_of(servers, rows, placed):
         raise suite.Cannot('\n  '.join(['this has to be mended first:', *why]))
     if shutil.disk_usage(suite.ROOT).free < suite.ROOM:
         raise suite.Cannot('there are less than 5 GB of room on the disk')
     os.makedirs(said.folder, exist_ok=True)
-    if trial:
-        kept = cells_file(said.folder, machine, True)
-        suite.keep_json(kept, {**(suite.read_json(kept) or {}), TRIAL: trial})
     began = time.monotonic()
     place.take(said.databases, windows=said.windows and not said.machine)
     said.alone = said.windows and min(at_once(own), len(servers)) == 1
+    if cell:
+        return 0 if again_and_again.run(said.folder, cell, said.again, functools.partial(
+            try_once, said, cell)) else 1
+    if trial:
+        kept = cells_file(said.folder, machine, True)
+        suite.keep_json(kept, {**(suite.read_json(kept) or {}), TRIAL: trial})
     whole = run_parts(said, servers, at_once(own))
     lines, good = tables_of(said.folder, said.windows, machine, servers, rows, ways)
     lines += ask_again(said, servers, rows, ways)

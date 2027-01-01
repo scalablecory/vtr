@@ -1157,12 +1157,14 @@ class Test(unittest.TestCase):
     def test_only_the_shares_of_a_server_that_is_alone_run_at_normal_priority(self):
         beside = on_windows.beside
         self.addCleanup(setattr, beside, 'at_normal_priority', beside.at_normal_priority)
-        for alone, starts in ((True, [['me', False], ['shares', True], ['two', False]]),
-                              (False, [['me', False], ['two', False]])):
+        for alone, asked, starts in (
+                (True, False, [['me', False], ['shares', True], ['two', False]]),
+                (False, False, [['me', False], ['two', False]]),
+                (False, True, [['me', True], ['two', True]])):  # --normal-priority
             seen = []
             part = MadeUp(tempfile.mkdtemp(dir=self.folder),
                           does=lambda file: suite.keep_json(file, {**right(), 'loads': []}))
-            part.alone, start = alone, part.start
+            part.alone, part.normal, start = alone, asked, part.start
 
             def noted(on, normal, cells, start=start, seen=seen):
                 row = cells[0][0]

@@ -93,6 +93,11 @@ encoder 3,900 (1,300 of them gone), a field's text 1,600, QUIC's stream frames 1
 GHASH 1,100, the GCM tag 1,000, HTTP/3's response head 900, AES 800, `connection::send`
 800, the driver 750, Huffman decoding 700.
 
+- [ ] The claim on a request's record in `http3::server_connection` is a type, which gives it
+  back once and can't be used after. Today a comment says who may touch the record of a
+  request that is gone, and a reader found a use after free there. (HTTP/3's flush
+  self-review, 2027-01-01.)
+
 ## An answer beside an unread upload
 
 On the native TCP stack one direction of a connection stands still, for minutes, while the
@@ -533,6 +538,11 @@ delays a lone answer isn't one.
           handler may compute for long behind them (`http3_flushed_test`, and over a
           `net::machine` `web_server_units_test`): step 8 of 0293, first part, by
           [these rows](phase-16-http2-levels.md#step-8-first-part-http3s-awaited-flush).
+    - [ ] The rest of step 8: each datagram of HTTP/3 is a send of its own, and the driver
+          waits for it before it makes the next (32 answers of one moment: 67 to 77
+          `io_uring_enter`; 1 MiB: 1,026 to 1,042). `more` and `write` change nothing.
+          What was counted, and a proposal in five steps: [QUIC's batches and
+          levels](phase-16-quic-batches.md).
     - [ ] An HTTP/3 handler's last word of more than `write_window` (32 KiB) after the
           server's stop is cut: a write that waits for room fails at the stop, which
           HTTP/2's no longer does.
@@ -1089,9 +1099,13 @@ rule in a batch of their own.
       (`http3_flush_lost_test`, `http3_flushed_test`); the end is bounded, and no client
       is taken after the stop (`http3_cut_test`, `http3_server_stop_test`). Over HTTP/2
       nothing follows a send that failed inside a frame (`http2_lost_test`).
-- [ ] The 100 ms of `last_words` don't bound a send that the socket never completes:
-      HTTP/3's driver waits for it, and the server's end with it. A full socket that says
-      so is bounded. Read in the code; no socket of ours does it.
+- [x] A request's body that nobody reads gives the client its stream back over HTTP/3,
+      however the request ends and whenever the body arrives (`http3_unread_body_test`,
+      `quic_streams_test`): four ways lost one of its eight streams for good. HTTP/2 gave
+      stream and window back already (`http2_unread_body_test`).
+- [x] The 100 ms of `last_words` bound HTTP/3's end also when its driver waits for a send
+      that the socket doesn't complete (`http3_cut_test`, with a socket made for it). By
+      the code ours on Linux waits so while its send buffer is full; that wasn't tried.
 - [ ] Over HTTP/3 a handler that throws after its first write, before QUIC has sent a
       packet with it, gives a reset without a head; HTTP/1.1 and HTTP/2 answer 500 or 503
       there. QUIC has the head by then and can't give it back. It would need a call that
