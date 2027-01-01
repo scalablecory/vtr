@@ -14,11 +14,20 @@ struct endpoint_model {
   bool removed = false;
   bool drain_stuck = false;
   bool callback_in_flight = false;
+  bool resources_held = false;
   state status = state::closed;
 
-  void opened() { status = state::open; }
+  void opened() {
+    resources_held = true;
+    status = state::open;
+  }
   bool start() {
-    if (fail_start || status != state::open)
+    if (fail_start) {
+      resources_held = false;
+      status = state::closed;
+      return false;
+    }
+    if (status != state::open)
       return false;
     status = state::running;
     callback_in_flight = true;
@@ -28,6 +37,7 @@ struct endpoint_model {
     if (removed) {
       status = state::device_lost;
       callback_in_flight = false;
+      resources_held = false;
       return stop_result::device_lost;
     }
     if (mode == stop_mode::drain && drain_stuck) {
@@ -37,6 +47,7 @@ struct endpoint_model {
     }
     status = state::closed;
     callback_in_flight = false;
+    resources_held = false;
     return mode == stop_mode::drain ? stop_result::drained : stop_result::discarded;
   }
 };
@@ -79,9 +90,11 @@ TEST_CASE("audio-windows: endpoint model covers start failure, removal and callb
   device.opened();
   device.fail_start = true;
   CHECK(!device.start());
-  CHECK(device.status == state::open);
+  CHECK(device.status == state::closed);
+  CHECK(!device.resources_held);
 
   device.fail_start = false;
+  device.opened();
   CHECK(device.start());
   CHECK(device.callback_in_flight);
   CHECK(device.stop(stop_mode::discard) == stop_result::discarded);
@@ -90,6 +103,7 @@ TEST_CASE("audio-windows: endpoint model covers start failure, removal and callb
   device.opened();
   CHECK(device.start());
   device.removed = true;
+  device.status = state::device_lost; // endpoint notification wakes the render wait
   CHECK(device.stop(stop_mode::drain) == stop_result::device_lost);
   CHECK(device.status == state::device_lost);
   CHECK(!device.callback_in_flight);

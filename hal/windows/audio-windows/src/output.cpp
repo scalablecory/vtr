@@ -290,7 +290,11 @@ struct output::impl {
   void start_device() {
     if (lost.load(std::memory_order_acquire))
       vtr::raise<vtr::io_failure>(audio_output::error::device_lost);
-    check(client->Start(), audio_output::error::device_start_failed);
+    const HRESULT result = client->Start();
+    if (FAILED(result)) {
+      clear();
+      check(result, audio_output::error::device_start_failed);
+    }
     running = true;
     state_value.store(state::running, std::memory_order_release);
   }
@@ -305,11 +309,21 @@ struct output::impl {
     for (;;) {
       const DWORD result = WaitForMultipleObjects(2, events, FALSE, INFINITE);
       if (result == WAIT_OBJECT_0) {
-        std::lock_guard lock(mutex);
-        if (pending == command::stop || pending == command::shutdown) {
-          SetEvent(control);
+        bool stopping_now = false;
+        {
+          std::lock_guard lock(mutex);
+          stopping_now = pending == command::stop || pending == command::shutdown;
+          if (stopping_now)
+            SetEvent(control);
+        }
+        if (notifications && notifications->lost()) {
+          note_lost();
+          if (!stopping_now)
+            running = false;
           return;
         }
+        if (stopping_now)
+          return;
         continue;
       }
       if (result != WAIT_OBJECT_0 + 1 || (notifications && notifications->lost())) {
