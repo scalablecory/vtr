@@ -4,6 +4,24 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Fixed: a streaming handler whose head couldn't go (larger than the client's
+  SETTINGS_MAX_FIELD_SECTION_SIZE, which a client may set to 100 octets; more than 64
+  fields; no memory) was answered while it still ran, and its request was freed under it.
+  The client has its answer now when the handler has returned.
+- Fixed: a response that was given up before the request's body was read to its end kept
+  one of the client's streams for good: it is told to stop sending (STOP_SENDING).
+- Fixed: `write()` and `flush()` said true when the client's malformed body had ended the
+  stream under them, and its octets with it. They say false, and the client hears of the
+  reset at once.
+- Fixed: a `flush()` said true while the response's end behind `finish()`, or what QPACK's
+  encoder stream says for the head, had not gone; on a busy connection it took several
+  turns too many to say so.
+- Changed behaviour: from `serve`'s stop on a new client is refused (CONNECTION_REFUSED),
+  and `serve` returns when each connection's CONNECTION_CLOSE has gone, at the latest
+  `server_config::last_words` after `drain_timeout` or the cut. It waited for every
+  closing period, which a client could make long, and for clients that came meanwhile, one
+  after the other for ever.
+  Usage guide unchanged: its server ends with its client.
 - Changed: a response whose head finds no memory is answered with 503. Before, its stream
   was reset without a word. When the 503 finds none either, it still is.
 - Added: `server_config::cut` ends the time of `drain_timeout` at once: for a program that

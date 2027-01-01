@@ -351,6 +351,10 @@ that the connection is in its turn.
 | the socket refuses a datagram that is made, for want of room or for what ICMP said of an earlier one | the packet counts as lost, and QUIC sends its bytes again; in which packet, nobody knows. So the flush of each response that runs on the connection then waits until the client has acknowledged all that the response wrote. That is later than need be, by a round trip, and rare |
 | a datagram is lost on the way | nothing: it was on the wire |
 | the client resets the stream, or the connection ends | false, at once |
+| the rest of the request is malformed, which resets the stream | false, at once: what was written was thrown away |
+| the head refers to QPACK inserts, which go on the encoder's stream | they count with the response's bytes, for the client can't read the head without them |
+| it stands behind `finish()` | the end of the stream counts as one byte |
+| the next turn begins before the handler is resumed | nothing: the answer is noted when the turn's packets have gone |
 | the server's stop | it isn't heard: a last word with its flush goes out. What ends the connection in the end (`drain_timeout`) ends the wait |
 | a second flush on another stream | both are woken by the same turn |
 | the response's status is refused, or it has failed | false, with no wait |

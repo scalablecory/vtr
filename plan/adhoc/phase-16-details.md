@@ -1014,6 +1014,16 @@ rule in a batch of their own.
       are let go at the write for HEAD alone, else when the head is made, and the head
       settles the status. Over HTTP/3 the first write sends the head, so nothing was lost
       there (`http3_late_status_test`). `write("", io::write)` sends the head in both.
+- [x] HTTP/3's server after a fresh reader's seven findings: a refused head is answered
+      when its handler has returned, which keeps the request until then
+      (`http3_refused_head_test`); a flush or write is false once an error threw the bytes
+      away, and a flush counts a pending FIN and the QPACK inserts that its head refers to
+      (`http3_flush_lost_test`, `http3_flushed_test`); the end is bounded, and no client
+      is taken after the stop (`http3_cut_test`, `http3_server_stop_test`). Over HTTP/2
+      nothing follows a send that failed inside a frame (`http2_lost_test`).
+- [ ] The 100 ms of `last_words` don't bound a send that the socket never completes:
+      HTTP/3's driver waits for it, and the server's end with it. A full socket that says
+      so is bounded. Read in the code; no socket of ours does it.
 - [ ] Over HTTP/3 a handler that throws after its first write, before QUIC has sent a
       packet with it, gives a reset without a head; HTTP/1.1 and HTTP/2 answer 500 or 503
       there. QUIC has the head by then and can't give it back. It would need a call that
@@ -1049,7 +1059,8 @@ what it is, `stop`.
 | An answer waits for the client's window | | the connection ends | closed |
 | A handler still runs | its next send fails | its stop is requested, its writes fail | the same |
 | A request is still arriving | its own limits | the connection ends | closed |
-| Only the client's last words are read (`linger`) | ends | ends | QUIC's closing period, three probe times, stays (RFC 9000 10.2) |
+| Only the client's last words are read (`linger`) | ends | ends | the server ends once each CONNECTION_CLOSE has gone, 100 ms later at the latest (`last_words`), without its closing periods: RFC 9000 10.2 has them so that late packets are answered, and lets an endpoint go sooner. What still comes meets a closed port |
+| A client comes after the stop | not accepted | the same | refused at once (CONNECTION_REFUSED), and it takes no slot |
 | It was requested before the stop | a send ends at once; the rest waits for the stop, which then lets nothing go on | the same | nothing until the stop, which then lets nothing go on |
 | A handler listens to no stop | the server waits for it | the same | the same |
 | It is never given | no cost but the token | the same | the same |

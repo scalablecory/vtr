@@ -135,10 +135,9 @@ public:
   // turn's send loop, once what that turn packed has been handed to the socket (what
   // connection::send_ended and unsent then say of a stream was sent). One with
   // `missed(connection&) noexcept` is told just before when the socket did not take one of these
-  // datagrams: what was in it counts as lost, and goes again. One with `no_turn() noexcept` is
-  // told of a datagram that gave no connection a turn, once its answer has gone: a client that
-  // the endpoint refuses may have cost an ended connection its slot (endpoint::in_use). A
-  // handler without them pays nothing.
+  // datagrams: what was in it counts as lost, and goes again. In both, endpoint::any_ready says
+  // whether any connection, this one too, has more to send now. A handler without them pays
+  // nothing.
   template <class Handler>
   vtr::task<void> serve(endpoint& ep, Handler& handler, io::cancel_token stop);
 

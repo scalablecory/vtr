@@ -119,7 +119,18 @@ endpoint::place endpoint::place_for(const connection& c, place now) noexcept {
   return place::open;
 }
 
+bool endpoint::is_live(const connection& c) noexcept {
+  return c.state() == conn_state::handshaking || c.state() == conn_state::established;
+}
+
+void endpoint::set_live(detail::seat& of, bool live) noexcept {
+  if (live != of.live)
+    live ? ++live_ : --live_;
+  of.live = live;
+}
+
 void endpoint::state_changed(detail::seat& of) noexcept {
+  set_live(of, is_live(*of.of));
   const place to = place_for(*of.of, of.in);
   const bool over = to == place::unvalidated && of.of->state() != conn_state::handshaking;
   if (to == of.in && !over)
@@ -151,6 +162,7 @@ void endpoint::end_session(detail::seat& of) noexcept {
 
 void endpoint::leave(detail::seat& of) noexcept {
   end_session(of);
+  set_live(of, false);
   no_turn(of);
   place_list::erase(of);
   --count(of.in);
@@ -533,6 +545,11 @@ endpoint::begun endpoint::begin(connection& c, const accept_info& info, const pa
 endpoint::outcome endpoint::start(std::span<std::byte> d, const header& h, const path_address& from,
                                   instant now, std::span<std::byte> reply) noexcept {
   outcome out;
+  if (!takes_clients_) [[unlikely]] {
+    ++stats_.refused;
+    out.reply = refusal(h, reply);
+    return out;
+  }
   accept_info info;
   info.dcid = h.dcid;
   info.scid = h.scid;

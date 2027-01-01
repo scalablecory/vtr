@@ -90,7 +90,7 @@ std::uint64_t connection::unsent(stream_id id) const noexcept {
   if (!s || s->tx_state == detail::send_state::reset_sent ||
       s->tx_state == detail::send_state::reset_recvd)
     return 0;
-  return s->tx.end - s->tx.next;
+  return s->tx.end - s->tx.next + (s->fin_pending ? 1 : 0);
 }
 
 std::expected<std::size_t, stream_error>

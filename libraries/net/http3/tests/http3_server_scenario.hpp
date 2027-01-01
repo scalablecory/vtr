@@ -27,7 +27,8 @@ namespace h3 = vtr::http3;
 
 // Each stream's receive ring, which is its flow-control window (connection_storage).
 inline constexpr std::size_t stream_window = 8192;
-using storage = quic::connection_storage<32, stream_window, 4096, 64>;
+// More sent packets than a turn of quic::driver has.
+using storage = quic::connection_storage<32, stream_window, 4096, 256>;
 using socket_t = sim::legacy::datagram_socket;
 
 struct fixture {

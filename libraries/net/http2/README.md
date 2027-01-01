@@ -221,7 +221,8 @@ PING's ACK (or after `linger` without one) one with the last stream received. Op
 finish; one opened after the stop is refused (REFUSED_STREAM, counted in
 `refused_stopping`), so the client may send it again; the connection closes when none is
 left. A connection closed at once (`idle_timeout`, a broken peer) sends the final GOAWAY
-alone.
+alone, and one whose send failed or ran out of time sends nothing more: it would stand in
+the middle of a frame.
 
 `server_connection::run(stop)` requests every handler's stop with that.
 `run(ending, stop)` gives the open requests time: at `ending` GOAWAY goes and only the
@@ -451,7 +452,8 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   what arrives after a stop that cut the request's body: 12 cases of `http2_flushed_test`.
   `server_config::cut` against each thing that a stopped server waits for: 9 cases of
   `http2_cut_test`. A status that changes after a write: 8 cases of
-  `http2_late_status_test`.
+  `http2_late_status_test`. Bytes that a reset or a failed send threw away: 2 cases of
+  `http2_lost_test`.
 - h2spec 2.6.0 (146 of 146) and curl with nghttp2 on io_uring sockets (`http2_interop`,
   `http2_stream_interop`).
 - Fuzz targets `http2_connection_fuzz` and `http2_hpack_fuzz`; the usage guide's examples

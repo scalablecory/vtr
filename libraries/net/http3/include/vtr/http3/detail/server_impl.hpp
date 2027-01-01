@@ -74,6 +74,7 @@ struct server<Socket, Timers, Handler, Frames>::run {
   bool gone = false;                    // the peer reset the stream, or the connection ended
   bool taken = false;                   // the handler took the request's arena (its head is gone)
   bool flushing = false;                // `waiting` is a flush's, for the next turn's packets
+  bool flushed = false;                 // that turn left nothing of its response behind
   bool missed = false;                  // the socket refused a packet, maybe one with its bytes
   io::cancel_source* stop = nullptr;    // the handler's stop, in the task's frame
   io::cancel_source* waiting = nullptr; // a streaming write or flush that waits, in its frame
@@ -102,16 +103,15 @@ template <io::datagram_socket Socket, io::timer_service Timers, class Handler, c
 struct server<Socket, Timers, Handler, Frames>::turn {
   server* self;
   void operator()(quic::connection& c) noexcept { self->on_turn(c); }
-  void no_turn() noexcept { self->end_if_drained(); }
   void missed(quic::connection& c) noexcept
     requires streamed
   {
     self->packets_missed(c);
   }
-  void sent(quic::connection& c) noexcept
-    requires streamed
-  {
-    self->packets_sent(c);
+  void sent(quic::connection& c) noexcept {
+    if constexpr (streamed)
+      self->packets_sent(c);
+    self->end_if_drained();
   }
 };
 
@@ -134,22 +134,20 @@ struct server<Socket, Timers, Handler, Frames>::watched_turn {
     self->on_turn(c);
     watch->turned(static_cast<const quic::connection&>(c));
   }
-  void no_turn() noexcept { self->end_if_drained(); }
   // After the turn's packets went to the socket (quic::driver::serve's `sent`), for a watch
-  // that reads what they carried (quic::connection::send_ended), and for flushes.
+  // that reads what they carried (quic::connection::send_ended), for flushes and a stop's end.
   static constexpr bool hears = requires(Watch& w, const quic::connection& conn) { w.sent(conn); };
   void missed(quic::connection& c) noexcept
     requires streamed
   {
     self->packets_missed(c);
   }
-  void sent(quic::connection& c) noexcept
-    requires(hears || streamed)
-  {
+  void sent(quic::connection& c) noexcept {
     if constexpr (hears)
       watch->sent(static_cast<const quic::connection&>(c));
     if constexpr (streamed)
       self->packets_sent(c);
+    self->end_if_drained();
   }
 };
 
@@ -226,6 +224,7 @@ void server<Socket, Timers, Handler, Frames>::watch_stop(quic::endpoint& ep,
                                                          io::cancel_token stop) noexcept {
   ep_ = &ep;
   draining_ = drain_over_ = false;
+  ep.take_clients(true); // a stop before this one ended that
   if (drive_.requested())
     drive_.reset();
   stop_ = drive_.token();
@@ -240,6 +239,7 @@ void server<Socket, Timers, Handler, Frames>::end_serve() noexcept {
   stop_reg_.unregister(); // (fired already, unless the driver stopped otherwise)
   cut_reg_.unregister();
   sessions_.for_each([this](session& s) { leave(s); });
+  draining_ = false; // the timer may still run
   ep_ = nullptr;
 }
 
@@ -318,6 +318,7 @@ void server<Socket, Timers, Handler, Frames>::cut_requested(io::cancel_registrat
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 void server<Socket, Timers, Handler, Frames>::begin_drain() noexcept {
   draining_ = true;
+  ep_->take_clients(false);
   const bool cut = cfg_->cut.requested();
   drain_until_ = timers_->now() + (cut ? time::duration{} : cfg_->drain_timeout);
   (void)cfg_->cut.register_callback(cut_reg_, &cut_requested);
@@ -366,23 +367,26 @@ time::instant server<Socket, Timers, Handler, Frames>::drain(session& s) noexcep
   return time::instant::max();
 }
 
-// The end of a turn of `c` while draining: past the drain's end it is closed; once it has ended
-// and so has every other slot, the driver stops (nothing is left to send).
+// The end of a turn of `c` while draining: past the drain's end it is closed. Its packets follow,
+// and then the question whether that was the last (the turn's `sent`), but for one that its timer
+// ended, which has none.
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 void server<Socket, Timers, Handler, Frames>::end_drained(quic::connection& c) noexcept {
   if (open(c) && timers_->now() >= drain_until_) {
     ++stats_->drain_closes;
     c.close(code(error_code::no_error)); // its closing period starts at the next send
-  } else {
+  } else if (c.state() == quic::conn_state::closed) {
     end_if_drained();
   }
 }
 
-// While draining, once every slot has ended, the driver stops. Also asked without a turn: the
-// last connection's slot may go in its closing period to a client that is then refused.
+// While draining, once every connection has ended and each has been told (none has a turn to come),
+// the driver stops. It waits for no closing period: RFC 9000 10.2 lets an end that closes its
+// socket leave that early. Only asked while no datagram is on its way to the socket: the stop
+// would take it back.
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 void server<Socket, Timers, Handler, Frames>::end_if_drained() noexcept {
-  if (draining_ && ep_->in_use() == 0) [[unlikely]]
+  if (draining_ && ep_->live() == 0 && !ep_->any_ready()) [[unlikely]]
     drive_.request_cancel();
 }
 
@@ -593,8 +597,8 @@ void server<Socket, Timers, Handler, Frames>::set_alarm(session& s, time::instan
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 void server<Socket, Timers, Handler, Frames>::arm_timer() noexcept {
   time::instant at = alarms_.next();
-  if (draining_ && !drain_over_) [[unlikely]]
-    at = std::min(at, drain_until_);
+  if (draining_) [[unlikely]]
+    at = std::min(at, drain_over_ ? drain_until_ + server_config::last_words : drain_until_);
   if (at == time::instant::max())
     return;
   const bool running = timer_.has_value() && !timer_source_.requested();
@@ -615,10 +619,16 @@ template <io::datagram_socket Socket, io::timer_service Timers, class Handler, c
 void server<Socket, Timers, Handler, Frames>::timer_fired(io::cancel_registration* r) noexcept {
   server& self = *static_cast<alarm*>(r)->self;
   const time::instant now = self.timers_->now();
-  if (self.draining_ && !self.drain_over_ && (now >= self.drain_until_ || self.alarms_.empty()))
-      [[unlikely]] {
-    self.drain_over_ = now >= self.drain_until_;
-    return self.wake_all(); // also those still in their handshake, which have no alarm
+  if (self.draining_) [[unlikely]] {
+    const bool past = now >= self.drain_until_;
+    // The last words had their time; or nobody is left, whose turn would set the timer anew.
+    if ((self.drain_over_ && now >= self.drain_until_ + server_config::last_words) ||
+        self.ep_->in_use() == 0)
+      return void(self.drive_.request_cancel());
+    if (past != self.drain_over_ || self.alarms_.empty()) {
+      self.drain_over_ = past;
+      return self.wake_all(); // also those still in their handshake, which have no alarm
+    }
   }
   time::timer_node* due = self.alarms_.pop_expired(now);
   if (due == nullptr)

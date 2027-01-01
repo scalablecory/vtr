@@ -54,8 +54,10 @@ vtr::task<void> driver<Socket, Timers, Frames>::run(connection& c, Handler& hand
       vtr::lease out = next_datagram(c, to, sent);
       if (out.empty())
         break;
-      if (co_await sending(*this, std::move(out), to, stop) == taken::held)
+      if (co_await sending(*this, std::move(out), to, stop) == taken::held) {
+        c.datagram_held();
         sent = send_end::held;
+      }
     }
     const time::instant at = c.next_timeout();
     if (at <= timers_->now()) {
@@ -114,18 +116,20 @@ vtr::task<void> driver<Socket, Timers, Frames>::serve(endpoint& ep, Handler& han
         if (out.empty())
           break;
         const taken how = co_await sending(*this, std::move(out), to, stop);
-        if (how == taken::held)
+        if (how == taken::held) {
+          conn->datagram_held();
           sent = send_end::held;
+        }
         if constexpr (hears_missed)
           missed |= how != taken::yes;
       }
+      if (sent != send_end::all)
+        ep.ready(*conn); // before `sent`, which may ask whether anybody has more to send
       if constexpr (hears_missed)
         if (missed) [[unlikely]]
           handler.missed(*conn);
       if constexpr (requires { handler.sent(*conn); })
         handler.sent(*conn);
-      if (sent != send_end::all)
-        ep.ready(*conn);
       if (sent == send_end::held)
         held = true;
       else
@@ -166,9 +170,6 @@ vtr::task<void> driver<Socket, Timers, Frames>::serve(endpoint& ep, Handler& han
         (void)co_await sending(*this, std::move(out), to, stop);
       }
     }
-    if constexpr (requires { handler.no_turn(); })
-      if (o.conn == nullptr)
-        handler.no_turn();
   }
 }
 

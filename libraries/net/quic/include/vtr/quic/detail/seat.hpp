@@ -66,6 +66,7 @@ struct seat : time::timer_node, place_hook, ready_hook {
   std::uint32_t number = 0; // the connection's index in the endpoint's slots
   place in = place::none;   // the list that place_hook links it in
   bool session = false;     // the factory made it a TLS session and was not told of its end
+  bool live = false;        // its handshake goes on, or it is established (endpoint::live)
 };
 
 } // namespace vtr::quic::detail

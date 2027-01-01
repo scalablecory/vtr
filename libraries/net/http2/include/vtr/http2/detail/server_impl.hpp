@@ -158,14 +158,13 @@ server_connection<Stream, Timers, Handler, Storage>::serve_until(io::cancel_toke
   c_ = &c;
   if constexpr (tasked && !Apart)
     wake_.stop = stop;
-  // `refused`: a frame that the loop needs, which may be at any turn. The handlers point into this
-  // connection, so that way out goes past their end too.
-  bool stopping = false, goaway = true, refused = false;
+  // `refused`: a frame that the loop needs, at any turn; the way out goes past the handlers' end,
+  // who point in here. `broken`: a send failed, perhaps inside a frame, so nothing may follow.
+  bool stopping = false, goaway = true, refused = false, broken = false;
   try {
     for (;;) {
       // Every complete frame already received, and a frame longer than in_ in pieces once in_
       // is full (read_more moved its start to the front). Nothing while DATA is parked.
-      bool broken = false;
       [[maybe_unused]] bool no_room = false; // the next frame opens a stream, and waits for a slot
       for (bool next = !still_parked(); next;) {
         if constexpr (tasked)
@@ -216,8 +215,9 @@ server_connection<Stream, Timers, Handler, Storage>::serve_until(io::cancel_toke
       fill_output();
       if (must_write()) { // before every other wait: what is owed can't be forgotten
         const bool again = another_round();
-        if ((!again || out_.size() >= passed_on) &&
-            !co_await flush(again || left_ ? io::more : io::write))
+        if (!again || out_.size() >= passed_on)
+          broken = !co_await flush(again || left_ ? io::more : io::write);
+        if (broken)
           break;
         if constexpr (takes_rounds)
           if (again)
@@ -283,7 +283,7 @@ server_connection<Stream, Timers, Handler, Storage>::serve_until(io::cancel_toke
   }
   if (!refused) {
     try {
-      co_await finish(goaway && !c.failed());
+      co_await finish(goaway && !c.failed(), !broken);
     } catch (const vtr::out_of_space&) {
       refused = true;
     } catch (const std::bad_alloc&) {
@@ -453,14 +453,15 @@ auto server_connection<Stream, Timers, Handler, Storage>::read_more(io::cancel_t
 }
 
 // GOAWAY (when the connection is still sound and has not sent one), then a graceful close:
-// shut down writing, drain input briefly, close.
+// shut down writing, drain input briefly, close. Without `writes`, nothing more is sent.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-vtr::task<void> server_connection<Stream, Timers, Handler, Storage>::finish(bool goaway) {
+vtr::task<void> server_connection<Stream, Timers, Handler, Storage>::finish(bool goaway,
+                                                                            bool writes) {
   for (int i = 0; goaway && i < 2 && !c_->going_away(); ++i)
     c_->shutdown(); // closing now: the final GOAWAY at once, not the first of a server's two
   if (out_.empty())
     out_ = conn_pool_->try_acquire(); // given back while it read; without one, no GOAWAY
-  if (!out_.empty()) {
+  if (writes && !out_.empty()) {
     out_.commit(static_cast<std::uint32_t>(c_->write_control(out_.spare())));
     (void)co_await flush(io::write);
   }

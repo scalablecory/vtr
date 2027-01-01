@@ -810,7 +810,7 @@ private:
   // Whether what was received ends inside something that is to come in one go.
   [[nodiscard]] bool amid_head() const noexcept;
   vtr::task<read_result> read_more(io::cancel_token stop, bool stopping);
-  vtr::task<void> finish(bool goaway);
+  vtr::task<void> finish(bool goaway, bool writes);
   void clear_slots() noexcept; // at the end, when no handler runs
 
   Stream* s_;

@@ -115,7 +115,10 @@ stream's queued output is over `write_window`, bounded by `write_timeout` (then 
 is reset). Its `flush()`, and a write with `io::flush`, wait until the socket has taken
 the packets with all that was written, bounded in the same way from the last octet that
 went; when the socket refused a packet of the connection, until the client has
-acknowledged it all. One task at a time writes or flushes a response. With `stall_timeout`
+acknowledged it all. All is the head with what QPACK's encoder stream says for it, the
+pieces, and behind `finish()` the response's end. Both are false when the stream was reset
+meanwhile, whoever did it, and its octets with it. One task at a time writes or flushes a
+response. With `stall_timeout`
 set, a response whose octets, queued here or held by QUIC and not acknowledged, make no
 progress for that long is reset (H3_REQUEST_CANCELLED, `stall_timeouts`), each octet taken
 or acknowledged restarting it; an answered request's record then stays until the client
@@ -137,7 +140,8 @@ its head has gone, whatever it wrote before: an echo that the end cut has writte
 which no client may take for the whole. A mixed handler's request it does not stream is
 gathered first. A peer's reset or the connection's end cancels the request's stop token.
 `serve`'s stop sends each connection a GOAWAY (RFC 9114 5.2: a request opened later is
-refused with H3_REQUEST_REJECTED, one taken goes on), closes a connection whose handshake
+refused with H3_REQUEST_REJECTED, one taken goes on), refuses each client that comes after
+it (CONNECTION_REFUSED, without a slot), closes a connection whose handshake
 ends after it (H3_NO_ERROR), closes a connection once its client has acknowledged the
 GOAWAY and every answer, each response to its end (H3_NO_ERROR, `acknowledged_closes`;
 quic's `send_acknowledged`, so a lost packet's octets wait) a closing period (three PTOs,
@@ -145,8 +149,13 @@ RFC 9000 10.2) after that acknowledgment, so a client whose application reads be
 QUIC stack gets every octet, never past `drain_timeout`, leaves the others to their client
 to close for at most `drain_timeout` and closes the rest then (H3_NO_ERROR,
 `drain_closes`), or at once when `server_config::cut` is requested, the same as HTTP/1.1's
-and HTTP/2's; `serve` returns once every QUIC slot has ended, the handlers still running
-stopped, and every request's task has ended.
+and HTTP/2's. `serve` returns once every connection is closed and its CONNECTION_CLOSE has
+gone to the socket, at the latest `server_config::last_words` (100 ms) after
+`drain_timeout` or the cut, the handlers still running stopped, and every request's task
+has ended. It waits for no closing period, so close the socket then or serve again: RFC
+9000 10.2 lets a program end these states early when it closes its UDP socket, and says
+that one which keeps it for new connections SHOULD NOT. A client whose one
+CONNECTION_CLOSE was lost learns of the end from its own idle timeout.
 
 Cancellation: a peer's RESET_STREAM drops the request's record; a peer's STOP_SENDING
 drops its response, and the request is not offered. Whenever a request stream's input is
@@ -168,8 +177,11 @@ request rejected the same way; a section, scratch or arena, a 503; a response's 
 `respond` false and the stream reset with H3_INTERNAL_ERROR, the connection and QPACK's
 state untouched (`respond_data` false alone: the caller releases, and `server` then resets
 the stream with H3_REQUEST_CANCELLED). `respond` is false, too, for a stream with no
-request offered. `server` answers a head that found no memory with 503, and the stream is
-reset when that finds none either.
+request offered. `server` answers a head that found no memory, or is larger than the
+client takes, with 503, and one of more than 64 fields with 500; the stream is reset when
+that finds no memory either. A streaming handler's `write()` and `flush()` are false then,
+and the client has its answer when the handler has returned: until then the request is the
+handler's.
 
 `server` is `http`'s handler boundary (decision 0096 item 19): a handler's exception is
 caught, reported to its `on_failure`, and answered by its `failure_response` (else a 500)
@@ -286,20 +298,25 @@ What each test checks is in `tests/README.md`.
 - `http3_server_many_test` (3 cases): the instructions of a request with 1,000 connections
   against those with 10, a slot taken by another client while the first one's handler
   runs, and the server's end with 1,000 requests under way.
-- `http3_server_stop_test` (17 cases, the same bench): the stop's GOAWAY, a request taken
+- `http3_server_stop_test` (19 cases, the same bench): the stop's GOAWAY, a request taken
   let end and a later one refused, a connection kept open after its last answer closed a
   closing period after its client has acknowledged it all (also over a lossy link, and
   with a client that reads behind its QUIC stack, which gets every octet), one still open
-  closed at `drain_timeout` (also beside a stall deadline, and at once with zero), a later
-  handshake closed, the last slot lost to a client that is refused, serve returning at
-  once with no connection open, and serving again; without a stop, a stray datagram or a
-  refused client does not end a server that has no client.
+  closed at `drain_timeout` (also beside a stall deadline, and at once with zero), a
+  handshake that ends later closed, a later client refused, serve returning with the last
+  close, or at once with no connection open, and serving again; without a stop, a stray
+  datagram or a refused client does not end a server that has no client.
 - `http3_server_cut_test` (6 cases, the same bench): an upload that the server's end or
   the time cuts, and what its handler then says or does not say.
-- `http3_flushed_test` (15 cases, the same bench): what the socket has when a flush says
+- `http3_flushed_test` (19 cases, the same bench): what the socket has when a flush says
   true, and what holds one up or ends it.
-- `http3_cut_test` (4 cases, the same bench): `server_config::cut` before, at and after
-  the stop.
+- `http3_flush_lost_test` (3 cases, the same bench): no flush says true when the stream
+  was reset under it, and one behind `finish()` waits for the end.
+- `http3_refused_head_test` (5 cases, the same bench): a head that can't go while the
+  handler still has its request, in each way, with the client's reset and the handler's.
+- `http3_cut_test` (7 cases, the same bench): `server_config::cut` before, at and after
+  the stop, and that no client holds the server's end: one that comes, one that answers
+  late, a socket that takes nothing.
 - `http3_late_status_test` (3 cases, the same bench): a status that changes after the
   first write, a write of nothing that sends the head, and each piece of memory that a
   streamed answer asks for refused in turn.

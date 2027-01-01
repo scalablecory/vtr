@@ -39,6 +39,9 @@ struct server_connection::stream_record {
   detail::byte_queue section;
   detail::byte_queue held;
   detail::byte_queue out;
+  // How far the encoder stream has to arrive for the response's sections to be read
+  // (encoder_written_ then; 0: they refer to nothing the peer had not acknowledged).
+  std::uint64_t inserts_end = 0;
   bool out_fin = false;
   bool fin_read = false;        // the stream's end has been read (or is in `held`)
   bool stopped = false;         // STOP_SENDING sent: the rest of the input is not wanted

@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: after a send that failed or ran out of time in the middle of a frame, the
+  connection's GOAWAY and other control frames still went, which the client read as the
+  rest of that frame. Nothing follows such a send now.
+  Usage guide unchanged: nothing that a handler calls changed.
 - Fixed: bytes that a streaming handler wrote while `status` had no body (204, 304) were
   lost when it then set one with a body before the head went: an answer that looked whole
   without them, or a reset. They are kept until the head, which settles the status; one

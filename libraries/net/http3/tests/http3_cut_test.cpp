@@ -1,10 +1,17 @@
 // http3::server_config::cut, which ends what a stopped server still sends: every connection is
-// closed in the moment of the cut, long before drain_timeout, and serve() returns when their
-// closing periods are over. Before the stop the cut does nothing.
+// closed in the moment of the cut, long before drain_timeout, and serve() returns when that has
+// been said to each, whatever a client does: one that comes after the stop, one that answers late,
+// and when nothing can be said. Before the stop the cut does nothing.
 #include "http3_server_scenario.hpp"
 
+#include <coroutine>
+#include <cstddef>
 #include <cstdint>
+#include <expected>
+#include <memory>
 #include <string>
+#include <utility>
+#include <vector>
 
 using namespace http3_server_scenario;
 
@@ -37,8 +44,6 @@ struct busy {
 };
 
 constexpr time::duration drain = time::seconds(60);
-// Three probe times of these connections, and more.
-constexpr time::duration closing = time::milliseconds(300);
 
 h3::server_config config_with(io::cancel_source& cut) {
   h3::server_config cfg;
@@ -48,9 +53,48 @@ h3::server_config config_with(io::cancel_source& cut) {
   return cfg;
 }
 
+// The server's socket, which has no room for so many of the next datagrams (`full`).
+class narrow_socket {
+public:
+  using endpoint_type = socket_t::endpoint_type;
+  explicit narrow_socket(socket_t below) : below_(std::move(below)) {}
+  auto receive_from(lease buffer, io::cancel_token token = {}) {
+    return below_.receive_from(std::move(buffer), token);
+  }
+  class send {
+  public:
+    send(bool refused, socket_t& to_it, lease datagram, endpoint_type to, io::cancel_token token)
+        : refused_(refused), below_(to_it.send_to(std::move(datagram), to, token)) {}
+    bool await_ready() { return refused_ || below_.await_ready(); }
+    bool await_suspend(std::coroutine_handle<> waiter) { return below_.await_suspend(waiter); }
+    io::completion<std::size_t> await_resume() {
+      if (refused_)
+        return {std::unexpected(io::error::no_buffer_space), {}};
+      return below_.await_resume();
+    }
+
+  private:
+    bool refused_;
+    decltype(std::declval<socket_t&>().send_to(std::declval<lease>(), std::declval<endpoint_type>(),
+                                               std::declval<io::cancel_token>())) below_;
+  };
+  send send_to(lease datagram, endpoint_type to, io::cancel_token token = {}) {
+    const bool refused = full != 0;
+    full -= refused ? 1 : 0;
+    return {refused, below_, std::move(datagram), to, token};
+  }
+  auto local_endpoint() const noexcept { return below_.local_endpoint(); }
+  std::size_t full = 0;
+
+private:
+  socket_t below_;
+};
+
 // A client that keeps its connection, and has asked for `path`.
+template <std::size_t Slots = 1>
 struct bench {
-  explicit bench(std::string path) : sc(handler, {}, 1, config_with(cut)) {
+  explicit bench(std::string path)
+      : sc(handler, {.latency = time::milliseconds(5)}, 1, config_with(cut)) {
     handler.ex = &sc.fx.ex;
     sc.app.close_when_done = false;
     if (path == "/flood")
@@ -69,7 +113,7 @@ struct bench {
     (void)co_await ex.sleep_for(length);
     over = true;
   }
-  // `ends` closes the connection at once, and the server is over after the closing period.
+  // `ends` closes the connection at once, and the server is over by then.
   template <class Ends>
   void ended_by(Ends ends) {
     REQUIRE(!sc.served);
@@ -81,15 +125,26 @@ struct bench {
     CHECK(sc.client.close_reason().app);
     CHECK_EQ(sc.client.close_reason().code, h3::code(h3::error_code::no_error));
     REQUIRE(sc.fx.run_until([&] { return sc.served; }, drain * 2));
-    CHECK((sc.fx.ex.now() - now) < closing);
+    CHECK((sc.fx.ex.now() - now) < time::milliseconds(10));
     CHECK_EQ(handler.returned, handler.began);
     CHECK_EQ(sc.stats.drain_closes, 1u);
     CHECK_EQ(sc.server.sessions(), 0u);
   }
   io::cancel_source cut;
   busy handler;
-  scenario<busy> sc;
+  scenario<busy, alloc::default_pool, Slots, narrow_socket> sc;
 };
+
+// How long after the cut serve() returns, whatever the clients did.
+template <std::size_t Slots>
+time::duration length_of_end(bench<Slots>& at) {
+  const time::instant cut = at.sc.fx.ex.now();
+  at.cut.request_cancel();
+  REQUIRE(at.sc.fx.run_until([&] { return at.sc.served; }, time::seconds(200)));
+  CHECK_EQ(at.handler.returned, at.handler.began);
+  CHECK_EQ(at.sc.server.sessions(), 0u);
+  return at.sc.fx.ex.now() - cut;
+}
 
 } // namespace
 
@@ -121,6 +176,72 @@ TEST_CASE("http3 cut: before the stop it ends nothing, and the stop then waits f
   CHECK(!at.handler.told);
   at.ended_by([&] { at.sc.stop_server(); });
   CHECK(at.handler.told);
+}
+
+TEST_CASE("http3 cut: clients that come after the stop are refused and hold the end no longer") {
+  bench<4> b("/wait");
+  b.sc.stop_server();
+  std::vector<std::unique_ptr<peer>> strangers;
+  const auto comes = [&] {
+    strangers.push_back(std::make_unique<peer>(
+        b.sc.fx, at(3, static_cast<std::uint16_t>(50'001 + strangers.size())),
+        static_cast<std::uint8_t>(11 + strangers.size())));
+    b.sc.fx.ex.spawn(dial(b.sc.fx, *strangers.back()));
+  };
+  for (int second = 0; second < 5; ++second) {
+    comes();
+    b.pass(time::seconds(1));
+    const quic::connection& last = strangers.back()->conn;
+    CHECK(!last.close_reason().app);
+    CHECK_EQ(last.close_reason().code,
+             static_cast<std::uint64_t>(quic::transport_error::connection_refused));
+    CHECK_EQ(b.sc.ep.in_use(), 1u);
+  }
+  comes(); // in the moment of the cut too
+  CHECK(length_of_end(b) < time::milliseconds(10));
+  CHECK_EQ(b.sc.stats.connections, 1u);
+}
+
+TEST_CASE("http3 cut: a client that acknowledged a packet late makes its closing period long, and "
+          "not the end") {
+  for (const bool closed_before : {false, true}) {
+    bench b("/wait");
+    b.sc.fx.net.config().latency = time::seconds(12);
+    b.sc.app.requests.push_back(get("/late"));
+    poke(b.sc);
+    b.pass(time::seconds(25));
+    b.sc.fx.net.config().latency = time::milliseconds(5);
+    b.pass(time::seconds(2));
+    REQUIRE(b.sc.srv->conn[0].state() == quic::conn_state::established);
+    CHECK(b.sc.srv->conn[0].closing_period() > time::seconds(20));
+    if (closed_before) { // by its client, whose word the server then keeps to
+      b.sc.client.close(h3::code(h3::error_code::no_error));
+      poke(b.sc);
+      b.pass(time::seconds(1));
+      CHECK(b.sc.srv->conn[0].state() != quic::conn_state::established);
+    }
+    b.sc.stop_server();
+    if (!closed_before)
+      b.pass(time::seconds(3));
+    CHECK(length_of_end(b) < time::milliseconds(10));
+  }
+}
+
+TEST_CASE("http3 cut: a socket that is full is asked again for the last word, and not for ever") {
+  for (const bool for_ever : {false, true}) {
+    bench b("/wait");
+    b.sc.stop_server();
+    b.pass(time::seconds(3));
+    b.sc.ss.full = for_ever ? 1'000'000 : 3;
+    const time::duration took = length_of_end(b);
+    b.sc.ss.full = 0;
+    if (for_ever)
+      CHECK_EQ(took.ns, h3::server_config::last_words.ns);
+    else
+      CHECK(took < time::milliseconds(20));
+    b.pass(time::seconds(1));
+    CHECK((b.sc.client.state() == quic::conn_state::established) == for_ever); // was it told?
+  }
 }
 
 TEST_CASE("http3 cut: it comes again with the next serve, and after the last one it finds nobody") {

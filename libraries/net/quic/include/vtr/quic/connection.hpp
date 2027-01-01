@@ -273,7 +273,8 @@ public:
   // flight or declared lost. 0 for a stream that is reset or gone. For a stream that never
   // ends (an HTTP/3 control stream), 0 says that everything written so far has arrived.
   [[nodiscard]] std::uint64_t unacknowledged(stream_id id) const noexcept;
-  // Those of them that have not been in a packet yet. Lost ones, which go again, have been.
+  // Those of them that have not been in a packet yet (lost ones, which go again, have been), and
+  // one more while the stream's FIN waits to go, a lost one too.
   [[nodiscard]] std::uint64_t unsent(stream_id id) const noexcept;
   // Whether the peer has acknowledged every octet and FIN written on every stream of `kind`
   // this connection holds, either side's (a reset stream's are not asked about):
@@ -335,6 +336,9 @@ public:
   // CONNECTION_CLOSE in every level with keys, as send() builds it, within the path's
   // amplification budget), written into `out`; its size. 0 in any other state.
   [[nodiscard]] std::size_t closing_datagram(std::span<std::byte> out, instant now) noexcept;
+  // For a driver only: the socket had no room for the last datagram of send(). A CONNECTION_CLOSE
+  // is owed again; what else was in it is lost, and goes again when that is found.
+  void datagram_held() noexcept { close_pending_ = state_ == conn_state::closing; }
 
 private:
   friend class endpoint;         // its seats, and since when its handshake goes on

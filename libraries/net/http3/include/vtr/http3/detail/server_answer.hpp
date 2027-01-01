@@ -30,20 +30,23 @@ inline bool split_lines(std::string_view lines, http::field* out, std::size_t& c
 }
 } // namespace detail
 
+// The bare status and the stream's end, or a reset when that can't go either. In steps, not with
+// respond(), which releases the request: its handler may still run, and has the head and the arena
+// until release(), which only the request's own end calls here.
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 void server<Socket, Timers, Handler, Frames>::refuse(session& s, quic::stream_id id,
                                                      std::uint16_t status) noexcept {
-  (void)s.h3.respond(id, status, {}, {}); // a refusal resets the stream instead
+  if (!s.h3.respond_head(id, status, {}, 0, true))
+    s.h3.reset(id, error_code::internal_error);
   wake(s);
 }
 
-// A refusal of a request no run serves: a response that could not go (the stream reset)
-// leaves the request claimed, so it is released here, its record and arena with it.
+// A refusal of a request no run serves, which ends with it.
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 void server<Socket, Timers, Handler, Frames>::refuse_unserved(session& s, quic::stream_id id,
                                                               std::uint16_t status) noexcept {
   refuse(s, id, status);
-  s.h3.release(id); // nothing when the answer went (respond released it)
+  s.h3.release(id);
 }
 
 // Sends a buffered response: its head, then its body (the response buffer, the buffers past
@@ -61,8 +64,9 @@ void server<Socket, Timers, Handler, Frames>::answer(session& s, quic::stream_id
   http::retained forwarded = rs.take_forwarded();
   const std::uint64_t length =
       forwarded ? forwarded.size() : rb.size() + rs.more().size(http::response_more::part::body);
-  if (!send_head(s, id, rs, rs.h1_prepared(), length, length == 0))
-    return;
+  if (const std::uint16_t refused = send_head(s, id, rs, rs.h1_prepared(), length, length == 0);
+      refused != 0)
+    return refuse(s, id, refused);
   // A response without content (HEAD, 1xx, 204, 304: respond_head's predicate, as http2's
   // server_connection::answer) ended with its head; the handler's body is dropped.
   if (length == 0 || s.h3.response_ended(id))
@@ -84,15 +88,15 @@ void server<Socket, Timers, Handler, Frames>::answer(session& s, quic::stream_id
 }
 
 // The head of a response (the header comment's fields) with `length` as content-length
-// (server_connection::unknown_length: none). False when it did not go: too many fields (500
-// answered instead, nothing of the handler's), or the heap refused (503, whose own refusal
-// resets the stream).
+// (server_connection::unknown_length: none). 0, or what the caller answers instead, now or when
+// the handler has returned, since it did not go: 500 for too many fields, 503 when the heap refused
+// or the client takes no section of its length.
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 template <class Fields>
-bool server<Socket, Timers, Handler, Frames>::send_head(session& s, quic::stream_id id,
-                                                        const Fields& rs,
-                                                        const http::prepared_view& prepared,
-                                                        std::uint64_t length, bool end) noexcept {
+std::uint16_t
+server<Socket, Timers, Handler, Frames>::send_head(session& s, quic::stream_id id, const Fields& rs,
+                                                   const http::prepared_view& prepared,
+                                                   std::uint64_t length, bool end) noexcept {
   http::field f[64];
   std::size_t count = 0;
   std::uint8_t has = 0;
@@ -126,16 +130,13 @@ bool server<Socket, Timers, Handler, Frames>::send_head(session& s, quic::stream
     f[count++] = added[i];
   if (overflow) {
     ++stats_->oversized_heads;
-    refuse(s, id, 500);
-    return false;
+    return 500;
   }
-  if (!s.h3.respond_head(id, rs.status, {f, count}, length, end)) {
-    refuse(s, id, 503);
-    return false;
-  }
+  if (!s.h3.respond_head(id, rs.status, {f, count}, length, end))
+    return 503;
   ++stats_->responses;
   wake(s);
-  return true;
+  return 0;
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>

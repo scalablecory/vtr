@@ -122,7 +122,7 @@ crowd and after the end; when a look is due.
 
 ## quic_streams_test
 
-29 cases, one behaviour each, from `tests/peer.hpp`'s established pair and its sniffer
+31 cases, one behaviour each, from `tests/peer.hpp`'s established pair and its sniffer
 (which opens one side's 1-RTT packets, loses those a rule picks, and adds frames to the
 side's own next packet so the connection goes on): STREAM_DATA_BLOCKED for a send-only
 stream, STOP_SENDING for streams not yet opened, empty STREAM frames, repeated and changed

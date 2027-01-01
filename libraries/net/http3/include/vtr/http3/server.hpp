@@ -107,17 +107,26 @@
 // function neither is linked, and a client that never finishes keeps its place while it is awake.
 //
 // Stop (RFC 9114 5.2): serve's stop sends each connection a GOAWAY naming the first request stream
-// it did not take, so a later request is refused (H3_REQUEST_REJECTED) and every one taken goes on;
-// a connection whose handshake ends then is closed (H3_NO_ERROR). A connection is closed
+// it did not take, so a later request is refused (H3_REQUEST_REJECTED) and every one taken goes on.
+// A client that comes after the stop is refused (CONNECTION_REFUSED) and takes no slot; one whose
+// handshake had begun is closed when it ends (H3_NO_ERROR). A connection is closed
 // (H3_NO_ERROR, acknowledged_closes) once its client has acknowledged its GOAWAY and every answer
 // it was given, each response's last octet and end (server_connection::answers_acknowledged), and a
 // closing period later (three PTOs, quic::connection::closing_period, RFC 9000 10.2), so a client
 // stack that drops unread data at CONNECTION_CLOSE has handed its application the rest; never past
 // drain_timeout. A client that keeps its connection after its last answer does not hold the stop.
 // Else it is left to its client to close, up to `drain_timeout`; past it every one still open is
-// closed (H3_NO_ERROR, drain_closes), or at once when server_config::cut is requested. Once every
-// QUIC slot has ended (its closing period included) the driver stops and every handler still
-// running has its stop requested.
+// closed (H3_NO_ERROR, drain_closes), or at once when server_config::cut is requested.
+//
+// Once every connection is closed and its CONNECTION_CLOSE has gone to the socket, or last_words
+// after drain_timeout or the cut, the driver stops and every handler still running has its stop
+// requested. So no client can hold the end: serve waits for no closing period, whose length a
+// client's late acknowledgments decide. RFC 9000 10.2 permits that to a program that closes its
+// socket then ("such as those that are able to close the UDP socket, MAY end these states
+// earlier"), and says that one that keeps it for new connections "SHOULD NOT". The price: when the
+// one datagram with the CONNECTION_CLOSE is lost, nobody sends it again, and that client learns of
+// the end from its own idle timeout. It has had its answers, but for a connection that
+// drain_timeout or the cut closed.
 //
 // Errors are values throughout but the handler's (above): a connection or stream error is
 // server_connection's; what escapes nothing else here, and every function but the
@@ -196,6 +205,10 @@ struct server_config {
   // drain_timeout. For a program that doesn't wait that long. Requested at serve's stop or after
   // it.
   io::cancel_token cut{};
+  // How long after drain_timeout or the cut serve returns at the latest, when a connection's
+  // CONNECTION_CLOSE can't be sent (no buffer, a socket that takes nothing). Else it returns when
+  // the last one has gone.
+  static constexpr time::duration last_words = time::milliseconds(100);
 
   // Refuses a protocol config that is not valid, an empty write window, a timeout that is
   // not positive and a negative stall_timeout, idle_timeout or drain_timeout.
@@ -317,8 +330,9 @@ public:
   ~server();
 
   // Serves `ep`'s connections until `stop`, then drains them (the header comment's "Stop");
-  // returns once every connection has ended, every handler has ended and every connection's
-  // state is gone.
+  // returns once every connection is closed and was told so, every handler has ended and every
+  // connection's state is gone. Close the socket then, or serve again: what is left of a closing
+  // period goes on with the next serve.
   vtr::task<void> serve(quic::endpoint& ep, io::cancel_token stop);
   // As serve, and after each turn of a connection (one the driver ran for a datagram, a
   // timer or a wake, and the last one a timer's close adds) calls `watch.turned(conn)`,
@@ -467,8 +481,9 @@ private:
                      std::span<const std::byte> body, alloc::arena& arena, whose request) noexcept;
   void answer(session& s, quic::stream_id id, response& rs, vtr::lease& rb) noexcept;
   template <class Fields>
-  bool send_head(session& s, quic::stream_id id, const Fields& rs,
-                 const http::prepared_view& prepared, std::uint64_t length, bool end) noexcept;
+  [[nodiscard]] std::uint16_t send_head(session& s, quic::stream_id id, const Fields& rs,
+                                        const http::prepared_view& prepared, std::uint64_t length,
+                                        bool end) noexcept;
   void handler_failed(whose request, const http::request_head& head,
                       const std::exception* what) noexcept;
   void handler_failed(whose request, const http::request_head& head, const std::exception* what,
@@ -494,12 +509,12 @@ private:
   const server_config* cfg_;
   server_stats* stats_;
   quic::driver<Socket, Timers> driver_;
-  // The driver's stop and every handler's: requested when the drain ends (every slot ended),
-  // serve's stop having begun it.
+  // The driver's stop and every handler's: requested when the drain ends (every connection closed
+  // and told so, or last_words past), serve's stop having begun it.
   io::cancel_source drive_;
   io::cancel_token stop_;        // drive_'s token, for the handlers
   quic::endpoint* ep_ = nullptr; // serve's, while it runs
-  bool draining_ = false;        // serve's stop came: GOAWAY sent, new connections closed
+  bool draining_ = false;        // serve's stop came: GOAWAY sent, new clients refused
   time::instant drain_until_{};  // then: past it, every connection still open is closed
   bool drain_over_ = false;      // it is past, and every connection was given a turn for it
   struct stop_alarm : io::cancel_registration { // on serve's stop: begin_drain

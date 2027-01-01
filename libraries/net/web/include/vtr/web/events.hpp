@@ -202,7 +202,7 @@ public:
     return ops_->send(out_, event_detail::pieces::retry(ms), {}, io::write);
   }
   // What was sent before leaves now, before the handlers that are ready: for who computes for
-  // long next. When it says true the bytes have gone, over HTTP/3 as soon as the handler waits.
+  // long next. When it says true the bytes have gone, in every version of HTTP.
   vtr::task<bool> flush() { return ops_->send(out_, {}, {}, io::flush); }
   // Requested when the client goes or the server stops (the header comment).
   [[nodiscard]] io::cancel_token stop() const noexcept { return ops_->stop(out_); }

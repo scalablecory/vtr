@@ -5,7 +5,7 @@
 namespace vtr::quic {
 
 bool endpoint::consistent(bool settled) const noexcept {
-  std::size_t names = 0;
+  std::size_t names = 0, lives = 0;
   std::array<std::size_t, 4> counted{};
   for (std::size_t i = 0; i < slots_.size(); ++i) {
     if (slots_[i] == nullptr)
@@ -16,6 +16,9 @@ bool endpoint::consistent(bool settled) const noexcept {
     if (s.owner != this || s.number != i || !s.detail::place_hook::linked() || s.in != at)
       return false;
     ++counted[static_cast<std::size_t>(at) - 1];
+    if (s.live != is_live(c))
+      return false;
+    lives += s.live ? 1 : 0;
 
     const auto named = [&](detail::name_kind kind, std::span<const std::byte> name) {
       ++names;
@@ -50,7 +53,7 @@ bool endpoint::consistent(bool settled) const noexcept {
   for (std::size_t p = 0; p < counted.size(); ++p)
     if (places_[p].size() != counted[p] || counts_[p] != counted[p])
       return false;
-  return names == index_.size() && index_.in_order();
+  return lives == live_ && names == index_.size() && index_.in_order();
 }
 
 } // namespace vtr::quic
