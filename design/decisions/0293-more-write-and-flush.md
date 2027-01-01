@@ -141,7 +141,7 @@ notifications, where 1, 7 and 1 would do.
 | HTTP/1.1 | gathers; passes `more` while the next whole request is here | passes `write` | all that is held, `flush` |
 | HTTP/2 | in charge: full buffers go with `more`; dry, the rest with `write` | its frames go down at the connection's next turn, full or not: `more` if other streams have bytes, else `write` | that stream's frames at the connection's next turn, `flush`; the awaited flush waits for that |
 | HTTP/3 | the same level to QUIC | the same | the same |
-| QUIC | in charge: streams share packets; dry, the short one goes too | goes at the connection's next turn, in a packet with others' bytes | this connection's packets, at the driver's next turn; the awaited flush waits for that (step 8) |
+| QUIC | a raw stream's: full packets go; a tail is held until its caller redeems it, for that is the caller's promise (item 16; the owner, 2026-12-31: "It's a promise that the caller will eventually flush"). Under HTTP/3 the connection redeems it: dry, the short packet goes too | goes at the connection's next turn, in a packet with others' bytes | this connection's packets, at the driver's next turn; the awaited flush waits for that (step 8) |
 | UDP socket | the next datagram joins the batch (`UDP_SEGMENT` later) | the batch goes | at once |
 | TLS | copies into the open record; full ones go with `more` | seals, with what gathered while a write below was under way; passes `write` | seals; passes `flush` |
 | TCP | full segments go; a shorter tail is held until redeemed | in charge: full segments go; a shorter tail joins what else comes in this turn, and goes when dry. To the card with `more` | all that the windows allow, at once, and tells the card |

@@ -543,6 +543,21 @@ delays a lone answer isn't one.
           `io_uring_enter`; 1 MiB: 1,026 to 1,042). `more` and `write` change nothing.
           What was counted, and a proposal in five steps: [QUIC's batches and
           levels](phase-16-quic-batches.md).
+      - [ ] Its step 1: several sends on the way at once, for io_uring.
+      - [ ] Its step 2: rounds for HTTP/3, as HTTP/2 has them.
+      - [ ] Its step 3: the card told once a turn, with step 6 of 0293, for TCP and UDP
+            together.
+      - [ ] Its step 4: equal datagrams in one send (`UDP_SEGMENT` on Linux,
+            `UDP_SEND_MSG_SIZE` on Windows), after a measurement: instructions for a byte
+            of a program that sends pairs both ways. Expected (Claude's, not measured): a
+            gain on Windows, where each `WSASendTo` is a call, 989 to 483 for 1 MiB; none
+            to speak of on Linux behind step 1.
+      - [ ] Its step 5: datagrams of 1,452 bytes where the path takes them (RFC 8899's
+            probe): 797 or 798 for 1 MiB and not 988 or 989. The largest gain for a file;
+            to be built after steps 1 and 2.
+      - [x] 45 datagrams of each MiB sent again in the image were the counting program's
+            fault: its client's socket held 8 waiting datagrams and dropped the others.
+            With `hold_datagrams` at both ends nothing is lost.
     - [ ] An HTTP/3 handler's last word of more than `write_window` (32 KiB) after the
           server's stop is cut: a write that waits for room fails at the stop, which
           HTTP/2's no longer does.
