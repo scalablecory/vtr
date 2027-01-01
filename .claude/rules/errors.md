@@ -16,9 +16,11 @@ check.
 Every failure and outcome is classified by item 4's ordered test, the first that holds:
 a broken invariant panics (`VTR_ASSERT`, but once behind a loop over a fixed array and not
 in it: Clang unrolls the loop, with a panic for each turn); an outcome the caller's control flow handles,
-input a peer can send at line rate, exhaustion (out of memory or a configured limit,
-answered at once: a refusal, a 503, `no_buffer_space`; never waited out, decision 0124)
-and cancellation are values; everything else throws one of the eight kinds. Where the choice is not
+input a peer can send at line rate, a configured limit or a full queue (answered at once,
+never waited out) and cancellation are values; everything else throws one of the eight
+kinds. **Memory running out is none of these: it panics** where memory is handed out, after
+an attempt to log it (the owner, 2027-01-01; decision 0295). Write no check, `catch`,
+fallback, `Throws:` line or test for it, and don't copy the older ones. Where the choice is not
 obvious, the comment says which class it is and why. The example, from the end of the
 handler-boundary paragraph of `libraries/net/http/include/vtr/http/server.hpp`'s header
 comment:
@@ -45,8 +47,8 @@ texts are linked whole, so one shared domain makes every image pay for every par
   kind and its description (`libraries/core/core/tests/core_failure_test.cpp`, `demo`).
 - A handler matches a library's code by kind, then value:
   `catch (const vtr::state_conflict& e) { if (e.is(fat::error::exists)) ... }`.
-- Besides vtr's kinds, library code lets through only `std::bad_alloc` and its callees'
-  and callbacks' exceptions (and no `.value()`: `code.md`).
+- Besides vtr's kinds, library code lets through only its callees' and callbacks'
+  exceptions (and no `.value()`: `code.md`).
 - An exception holds no lease, string or pointer into a frame or arena (`failure_kind`
   checks the vtr kinds). It may outlive the arena of the code that threw it.
 
@@ -54,8 +56,8 @@ texts are linked whole, so one shared domain makes every image pay for every par
 
 One signature per operation; its return type carries only its values, and every
 failure throws. The plain name throws (`open`, `read`); there is no `_or_throw` and no
-second, non-throwing form. `try_` means only the non-blocking form whose "no" is
-exhaustion (`try_acquire`). Outcomes are `std::optional<T>`, an outcome enum, `bool` for
+second, non-throwing form. `try_` means only the non-blocking form whose "no" is a full
+queue or ring (`try_push`), never memory. Outcomes are `std::optional<T>`, an outcome enum, `bool` for
 a cancelable wait, `std::expected<T, O>` with `O` holding outcomes only, or
 `io::completion<T>` for a buffer-owning I/O operation. A function whose purpose is to find
 returns `std::optional`; one that acts on its target throws `state_conflict`

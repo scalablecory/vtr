@@ -7,15 +7,19 @@ A part of [rules.md](rules.md), with the same rank, moved out of it word for wor
 
 One policy each, so that components do not choose locally.
 
-- **Exhaustion, by layer.** A pool or allocator that is empty returns its empty form (an
-  empty lease, `nullptr`); a memory provider returns `std::expected` with its error; an
-  I/O operation completes with `io::error::no_buffer_space`; a bounded container's
-  `push`/`add` returns `false`. These stay values because the caller can wait or retry;
-  where it cannot (a full volume, a table that must hold what was loaded) the operation
-  throws `out_of_space`, and 13i's `operator new` throws `std::bad_alloc` (decision 0096
-  item 4; it does not, until 13j's E8). Panic only where the bound is a sizing error the
-  tests find (coroutine frame storage), or a throw that has neither memory nor an
-  exception slot. The caller counts each exhaustion it absorbs and, if it retries,
+- **Out of memory is a crash** (the owner, 2027-01-01; decision 0295). "The system should
+  crash when it runs out of memory. If you tell me that anything is handled any
+  differently, by any sort of error handling beyond a log message attempt, then you are
+  failing at your goal." What hands out memory (the page source and heap, a pool, an
+  arena, the general heap, `operator new`, a coroutine's frame) panics when it has none,
+  with a message that says what was asked for. Nobody above it sees an empty lease, a null
+  block, `no_buffer_space`, `bad_alloc` or a refused spawn for that reason, and no design,
+  test or README has a row for it. Older code still does
+  ([what goes, and when](adhoc/phase-16-out-of-memory.md)): don't extend or copy it.
+- **Full, and not memory** (Claude's reading of the same): a bounded queue's `push`
+  returns `false`; an I/O operation that finds a full ring, card or socket completes with
+  a value; a full volume throws `out_of_space`; a configured limit is answered by its
+  protocol (a 503, a 413). The caller counts each one it absorbs and, if it retries,
   suspends first.
 - **Timers** (decision 0093): arming cannot fail. `arm()` returns nothing, a deadline
   always arms, and a sleep completes with success or `canceled`, so the wait after a
@@ -48,12 +52,11 @@ One policy each, so that components do not choose locally.
   maximum header size, body size, flow-control windows), which are configured and
   enforced by the protocol and server code. No per-protocol fixed cache sized to a guess
   (HTTP/2's frame cache, 12g (c)).
-- **Resources grow; exhaustion fails at once** (the owner, 2026-12-21; decision 0124): no
-  part of the library waits for a free buffer, slot or frame. Operation tables, buffer
-  rings and per-load tables grow from the page provider like pools; nothing has a ceiling
-  or compile-time size of its own that load can reach. Out of memory is answered at once,
-  for the one operation that met it: a refusal, a 503, `no_buffer_space`, RST_STREAM; a
-  frame that cannot be allocated fails its spawn, not the process. Review every design
+- **Resources grow** (the owner, 2026-12-21; decision 0124, whose answer to running out was
+  replaced on 2027-01-01, above): no part of the library waits for a free buffer, slot or
+  frame. Operation tables, buffer rings and per-load tables grow from the page provider
+  like pools; nothing has a ceiling or compile-time size of its own that load can reach.
+  Review every design
   against this, not only its cost: a wait, a retry loop or a compile-time size is a red
   flag to trace to its cap, and a fix for one cap must not build another.
 - **Pools take pages on demand** (the owner, 2026-12-16): buffer pools, object pools and
