@@ -135,7 +135,7 @@
 #include <vtr/http2/connection.hpp>
 #include <vtr/http2/prepared.hpp>
 #include <vtr/http2/rounds.hpp>
-#include <vtr/io/accept_gate.hpp>
+#include <vtr/http2/server_stats.hpp> // IWYU pragma: export
 #include <vtr/io/accept_loop.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/stream_util.hpp>
@@ -216,47 +216,6 @@ struct server_config {
            linger >= zero && accept_backoff > zero && max_request_buffers > 0 &&
            request_timeout >= zero && window_timeout >= zero && head_timeout >= zero;
   }
-};
-
-struct server_stats {
-  std::uint64_t connections = 0, requests = 0, responses = 0,
-                no_buffer = 0, // connections closed for want of their input or output buffer
-      refused_no_buffer = 0,   // streams refused or failed: max_request_buffers, or no body buffer
-      buffers_peak = 0,        // the most conn_pool buffers one connection held at once
-      too_large = 0,           // answered 431: fields over the limits
-      arena_refusals = 0,      // answered 503: the request arena's memory refused
-      body_too_large = 0,      // answered 413
-      no_response_buffer = 0,  // answered 503 without a body; a streamed one reset after its head
-      oversized_heads = 0,     // fields too large or HTTP/2 cannot carry: 500 (trailers: reset)
-      invalid_status = 0,      // handler statuses outside 200-599: answered 500
-      timeouts = 0, accept_errors = 0, rejected_connections = 0;
-  std::uint64_t invalid_config = 0; // streams closed at once: server_config::valid() is false
-  // Handlers that threw: answered by their failure_response, or a bare 500.
-  std::uint64_t handler_failures = 0;
-  // Awaited handlers not started for want of their task's frame: answered 503. And streaming
-  // ones whose response's end had none: the same, or a reset after the head.
-  std::uint64_t no_frame = 0;
-  // Connections whose task's frame (serve()), or a frame the task needed, was refused (out of
-  // memory, decision 0124): closed, counted, their handlers stopped and awaited first.
-  std::uint64_t frame_refusals = 0;
-  // Streams refused (REFUSED_STREAM) because as many as the connection may have open
-  // (connection::stream_limit) were held, some of them reset while their awaited handlers were
-  // still running.
-  std::uint64_t refused_no_slot = 0;
-  // Streams refused (REFUSED_STREAM, not processed: the client may retry them) because they
-  // opened after the server's stop (or `ending`), between its two GOAWAY frames.
-  std::uint64_t refused_stopping = 0;
-  // Pulled bodies (streaming and pulling handlers): DATA that did not fit its stream's
-  // body_buffers (a peer over the window before it acknowledged our SETTINGS) parked, and
-  // the streams reset (CANCEL) when it still did not fit after read_timeout.
-  std::uint64_t parked = 0, parked_resets = 0;
-  std::uint64_t request_timeouts = 0; // requests that arrived past server_config::request_timeout
-  std::uint64_t window_timeouts = 0;  // streams reset for a wait past server_config::window_timeout
-  std::uint64_t stop_timeouts = 0;    // streamed responses reset a write_timeout after the stop
-  std::uint64_t active = 0;
-  http2::stats protocol; // every connection's core counts here
-  // serve()'s failure path: each connection's end wakes an accept out of descriptors.
-  io::accept_gate accept_gate;
 };
 
 // The response a handler builds: an http::response, which can also use a prepared HPACK
@@ -515,6 +474,7 @@ private:
   // A stream slot's state but its arena: emptied by assigning {} (stream_ctx::clear).
   struct slot_state {
     std::uint32_t id = 0;
+    std::uint16_t next = 0;             // of `slots::ids`
     http::request_head* head = nullptr; // in the slot's arena, from the request's HEADERS
     vtr::lease req;                     // the request body, when it has one
     // A buffered body longer than `req` holds (decision 0124 item 1): `gathered` bytes at
@@ -598,12 +558,12 @@ private:
       for (stream_ctx& c : *this)
         c.~stream_ctx();
     }
-    // One slot more in the range, empty; null when it has all.
-    stream_ctx* another() noexcept { return used == count ? nullptr : begin() + used++; }
-    // The empty slots at the end leave the range.
-    void trim() noexcept {
-      while (used != 0 && begin()[used - 1].id == 0)
-        --used;
+    // An empty slot, which has stream `id` from here on; null when each has one.
+    stream_ctx* take(std::uint32_t id) noexcept;
+    // Empties a slot. What ends a stream in the server goes through here.
+    void free(stream_ctx& c) noexcept {
+      ids.leave(begin(), c);
+      c.clear();
     }
     stream_ctx* begin() noexcept { return std::launder(reinterpret_cast<stream_ctx*>(raw)); }
     stream_ctx* end() noexcept { return begin() + used; }
@@ -612,11 +572,14 @@ private:
     }
     const stream_ctx* end() const noexcept { return begin() + used; }
 
+    static_assert(count <= detail::stream_places::most);
     std::size_t used = 0;
+    detail::stream_places ids;
     alignas(stream_ctx) std::byte raw[count * sizeof(stream_ctx)];
   };
 
-  stream_ctx* ctx(std::uint32_t id) noexcept;
+  // The slot of stream `id`; null without one.
+  stream_ctx* ctx(std::uint32_t id) noexcept { return ctx_.ids.find(ctx_.begin(), id); }
   // A free slot, emptied, for stream `id`; null when the limit on streams is held.
   stream_ctx* new_ctx(std::uint32_t id) noexcept;
   // Makes the request's own object in its slot (one_each), the one place where one is made; false
@@ -819,6 +782,27 @@ private:
     if constexpr (streamed)
       told_.hurry = true;
   }
+  // A flush of a streaming handler (detail/server_posts.hpp). What the loop has taken is on the
+  // wire: nothing of it is in out_, and the last write to the stream was a completed io::flush.
+  [[nodiscard]] bool on_the_wire() const noexcept {
+    return out_.size() == 0 && told_.below == told_slots::place::on_the_wire;
+  }
+  // The next write that isn't io::more is io::flush.
+  void to_the_wire() noexcept {
+    told_.wire = true;
+    hurry();
+  }
+  // Waits until it is so, up to write_timeout: the loop makes an empty write when nothing else is
+  // to go. False when it did not happen: the connection has ended, or its stream takes nothing.
+  vtr::task<bool> reach_the_wire();
+  // Whether the loop has to write before it waits for anything: bytes, or what it owes for those
+  // that went before (the end of an io::more, the io::flush that somebody waits for).
+  [[nodiscard]] bool must_write() const noexcept {
+    if constexpr (streamed)
+      if (told_.wire && told_.below != told_slots::place::on_the_wire)
+        return true;
+    return out_.size() != 0 || owes_;
+  }
   // Whether what was received ends inside something that is to come in one go.
   [[nodiscard]] bool amid_head() const noexcept;
   vtr::task<read_result> read_more(io::cancel_token stop, bool stopping);
@@ -848,6 +832,7 @@ private:
   // loop waits for anything else. `left_`: something that could go now found no room in out_, or
   // stands behind a piece that just went, so the next write is io::more; cleared by each write.
   bool owes_ = false, left_ = false;
+  struct wire_wait; // a place among told_.flushers, in the frame of reach_the_wire()
   // What streaming handlers wrote and the loop has not sent.
   struct told_slots {
     std::uint64_t bits[(slots::count + 63) / 64]{}; // the slots that take_posts looks at next
@@ -855,6 +840,12 @@ private:
     // since the last round; something that may not wait was written; the rounds waited.
     bool gathers = false, hurry = false;
     std::uint8_t rounds = 0;
+    // `wire`: somebody flushes, so the next write that isn't io::more is io::flush; cleared by it.
+    // `below`: where what the stream was given is. It may keep the bytes of an io::write until its
+    // turn ends, so only after an io::flush that has completed they are on the wire.
+    bool wire = false;
+    enum class place : std::uint8_t { on_the_wire, kept, flushing } below = place::on_the_wire;
+    wire_wait* flushers = nullptr; // who waits for a write with io::flush to complete
     // From the stop on: when what is left of the streamed responses is reset. Counted anew when
     // the head of one goes. Zero: no stop, or none is open.
     time::instant ends{};

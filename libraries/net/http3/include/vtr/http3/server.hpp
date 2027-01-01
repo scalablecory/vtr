@@ -35,7 +35,10 @@
 // has not begun a response (a streaming response begun is reset): past config::max_body
 // (invalid_argument, 413, oversized_bodies), nothing arriving for read_timeout (timed_out,
 // 408, read_timeouts), no memory for the piece (no_buffer_space, 503), the stream reset or
-// failed (connection_reset), the server's stop or the connection's end (canceled).
+// failed (connection_reset), the server's stop or the connection's end (canceled). What the
+// handler says after canceled stands: a byte, a trailer, a status, or finish(). One that returns
+// without a word has its response given up, whatever it wrote before, which is a part: 503, or a
+// reset when its head has gone.
 //
 // The response's head: :status, a prepared set's fields (an HTTP/1.1 set's lines), then
 // content-type, server, date, the handler's always_fields (http::fielded_handler; the HTTP/1.1

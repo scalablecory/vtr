@@ -120,6 +120,7 @@ Footprint gate: `http2_footprint`, `http2_only_footprint`, `http1_only_footprint
   `io::byte_stream` and an `io::timer_service`.
 - `include/vtr/http2/server.hpp`: `serve`, `serve_connection` and `server_connection`,
   the server over a byte stream with http's buffered, awaited and streaming handler kinds.
+- `include/vtr/http2/server_stats.hpp`: `server_stats`, what the server counts.
 - `include/vtr/http2/rounds.hpp`: `gives_rounds`, whether a timer service lets the
   handlers that are ready run once more before the connection writes.
 - `include/vtr/http2/detail/server_impl.hpp`: the server's connection loop: its
@@ -140,6 +141,8 @@ Footprint gate: `http2_footprint`, `http2_only_footprint`, `http1_only_footprint
   its writer: the head, the pieces, the end.
 - `include/vtr/http2/detail/server_rooms.hpp`: the rooms of a handler that takes them
   (`vtr/http/room.hpp`): `send_room`, the write of a slice, and the loop's side of both.
+- `include/vtr/http2/detail/stream_places.hpp`: which slot a stream is in, by its ID, and
+  which one is free: for the connection's table of streams and the server's slots.
 - `include/vtr/http2/detail/fields.hpp`: the field checks applied to field sections
   received and sent (Host against `:authority` is http's `detail::same_authority`, which
   http3 shares).
@@ -253,25 +256,35 @@ acknowledged a smaller one) is parked in the input buffer, counted in
 after `read_timeout` its stream is reset with CANCEL (`parked_resets`). A body over
 `limits.max_body` fails the reader (`invalid_argument`) and is answered 413 when the
 response has not started; a body that stops arriving for `read_timeout` fails it
-(`timed_out`, 408); a reset stream fails it (`connection_reset`) and drops the response. A
-streaming response is copied into `resp_pool` buffers, one in flight at a time: a write
-that fills a buffer returns once the connection has taken it, and one with `io::write` or
-`io::flush` once the connection has all that was written. What was written with
-`io::more`, the default, goes in the connection's next turn, when the handler waits for
-something, and needs no flush. While handlers that are ready to run bring more with each
-turn, their bytes go together, those of 17 turns at most, so that packets are full; an
-answer's end, a `write` or a `flush` of any of them ends that at once. Several tasks may
-write: they stand in line, and a write longer than the room left in the buffer may have
-another's bytes between its parts. A write that finds the pool empty returns false,
-counted in `no_response_buffer`: the stream is answered 503 when the handler returns if
-its head has not gone out, else reset (INTERNAL_ERROR) at once. Its head goes out with the
-first piece, so a handler that writes and then waits has sent it: with content-length only
-if the handler declared one, and a throw after it resets the stream. A handler that
-returns without a wait has its length, and its last DATA frame ends the stream. A response
-without a body (HEAD, 204, 304) has ended with its head: a write after it returns false,
-so a page without an end stops. A write after `finish()` returns false too. The handler's
-task frame is from `alloc::default_pool` as an awaited one's, its body_reader and
-response_stream in it.
+(`timed_out`, 408); a reset stream fails it (`connection_reset`) and drops the response;
+the server's stop fails a read that waits (`canceled`). What the handler says after that
+goes out: a byte, a slice, a trailer, another status, or `finish()`. One that returns
+without a word is answered with 503, or reset when its head has gone, whatever it wrote
+before: an echo that the stop cut has written a part, which no client may take for the
+whole. A streaming response is copied into `resp_pool` buffers, one in flight at a time: a
+write that fills a buffer returns once the connection has taken it, and one with
+`io::write` once the connection has all that was written; it gives them to the layer
+below, which may keep them until its own turn ends (TCP does, for a fuller packet). One
+with `io::flush`, and `flush()`, says true once all that was written has been given to the
+wire, also what left the connection before: then the handler may compute for long. Only
+what the client's windows hold back stays. A flush with nothing below costs nothing, and
+else, when no byte is left to send, an empty write to the stream. A slice's `write`
+doesn't wait, so one with `io::flush` goes to the wire when the handler next waits. What
+was written with `io::more`, the default, goes in the connection's next turn, when the
+handler waits for something, and needs no flush. While handlers that are ready to run
+bring more with each turn, their bytes go together, those of 17 turns at most, so that
+packets are full; an answer's end, a `write` or a `flush` of any of them ends that at
+once. Several tasks may write: they stand in line, and a write longer than the room left
+in the buffer may have another's bytes between its parts. A write that finds the pool
+empty returns false, counted in `no_response_buffer`: the stream is answered 503 when the
+handler returns if its head has not gone out, else reset (INTERNAL_ERROR) at once. Its
+head goes out with the first piece, so a handler that writes and then waits has sent it:
+with content-length only if the handler declared one, and a throw after it resets the
+stream. A handler that returns without a wait has its length, and its last DATA frame ends
+the stream. A response without a body (HEAD, 204, 304) has ended with its head: a write
+after it returns false, so a page without an end stops. A write after `finish()` returns
+false too. The handler's task frame is from `alloc::default_pool` as an awaited one's, its
+body_reader and response_stream in it.
 
 An awaited handler's task frame comes from `alloc::default_pool`, not from the request's
 arena: the handler may take the arena and give it back while its task still runs. No frame
@@ -319,9 +332,11 @@ Every limit is a template argument or a config value; the defaults:
   100 fields, and the last 116 streams we reset (the streams and `resets_owed_bound`:
   every stream the peer may still count as open has its frames in flight ignored, RFC 9113
   5.1; a view with fewer starts failed). A server's connection with it and its 100 stream
-  slots is 109,184 bytes, `server_connection`'s 108,432 and `connection`'s 752 (GCC 14, a
+  slots is 109,432 bytes, `server_connection`'s 108,576 and `connection`'s 856 (GCC 14, a
   streaming handler over io_uring's TCP stream), in
-  the connection's coroutine frame. It looks only at the places up to the last one that a
+  the connection's coroutine frame. A stream is found by its ID without a search, and a
+  connection has 65,534 places at most. What is asked of all streams (deadlines, windows,
+  SETTINGS) looks only at the places up to the last one that a
   stream is in: with one request at a time that is one of the 100. That bound falls when
   the next stream opens, so after 100 requests at once a connection looks at 100 places
   until it is asked again.
@@ -418,17 +433,18 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   connection refused in turn (6 cases of `http2_refused_frame_test`); bodies past the
   buffers, ALTSVC (7 cases of `http2_altsvc_test`), the written-stream hook (3 cases of
   `http2_told_test`) and the places that a connection looks at (5 cases of
-  `http2_places_test`), also against the plain way over random steps (3 cases of
+  `http2_places_test`), also against the plain way over random steps (5 cases of
   `http2_places_random_test`); which stream sends next, against a look at all of them
   (`http2_next_stream_test`).
 - Rooms (decision 0294): http's shared suite over simulated streams, the native TCP stack
-  with loss (`http2_rooms_test`, 9 cases) and io_uring's sockets
+  with loss (`http2_rooms_test`, 10 cases) and io_uring's sockets
   (`http2_rooms_linux_test`); http's suite of how the last bytes get out
   (`http2_rooms_ends_test`, 36 cases), and random writers, of text too, over several
   streams, lines and stops (`http2_rooms_random_test`).
 - Text written with a level, and who lets it go: 24 cases of `http2_held_test`, over a
   layer that holds what it may; what a stopped server still sends, and until when: 11
-  cases of `http2_last_words_test`.
+  cases of `http2_last_words_test`; what is on the wire after a flush that said true, and
+  what arrives after a stop that cut the request's body: 12 cases of `http2_flushed_test`.
 - h2spec 2.6.0 (146 of 146) and curl with nghttp2 on io_uring sockets (`http2_interop`,
   `http2_stream_interop`).
 - Fuzz targets `http2_connection_fuzz` and `http2_hpack_fuzz`; the usage guide's examples
@@ -455,8 +471,9 @@ parent); the split costs nothing measurable:
 
 The same file has a small request and its answer of 100 bytes with `next_stream()` asked
 for each piece, in instructions for one request (linux-clang, `tools/perf/insn.py`,
-2026-12-31): 3,153 one at a time, 3,045 of 8 at once, 4,074 of 64 at once. Before the
-streams that can send stood in lines it was 3,124, 3,091 and 4,993.
+2026-12-31): 3,145 one at a time, 2,917 of 8 at once, 3,690 of 64, 2,895 of 100, and 3,171
+beside 99 open streams that have nothing to send: for a request `connection` doesn't look
+at each open stream.
 
 `benchmarks/http2_stream_bench.cpp`: small answers of a streaming handler, as text and in a
 room, with this library's client and the simulated connection in each count. Instructions
@@ -465,9 +482,11 @@ change:
 
 | An operation | as text | in a room |
 |---|---|---|
-| one row of 32 bytes | 27,157 | 27,774 |
-| ten rows, each a write | 30,254 | 30,898 |
-| eight such streams at once | 171,934 | 177,472 |
+| one row of 32 bytes | 28,891 | 29,510 |
+| ten rows, each a write | 31,986 | 32,633 |
+| eight such streams at once | 171,130 | 176,636 |
+| a hundred streams of one row at once | 1,949,247 | |
+| 200 of one row, one by one, beside 99 that wait | 11,947,421 | |
 
 So a room costs a small answer 620 to 690 instructions: it is for a program that makes its
 bytes in place, not for one that has them already.

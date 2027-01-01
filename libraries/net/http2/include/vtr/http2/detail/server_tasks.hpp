@@ -125,10 +125,10 @@ void server_connection<Stream, Timers, Handler, Storage>::answer_ended() noexcep
       c.run.task.destroy();
       if constexpr (tells_streams) {
         const std::uint32_t id = c.id;
-        c.clear();
+        ctx_.free(c);
         stream_done(id); // its reset is the stream's last frame
       } else {
-        c.clear();
+        ctx_.free(c);
       }
       continue;
     }
@@ -174,6 +174,9 @@ void server_connection<Stream, Timers, Handler, Storage>::answer_ended() noexcep
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 void server_connection<Stream, Timers, Handler, Storage>::stop_handlers() noexcept {
   wake_.over = true;
+  if constexpr (streamed)
+    for (wire_wait* each = told_.flushers; each != nullptr; each = each->next)
+      each->waits.request_cancel(); // and not reached: each leaves the list by itself
   for (auto& c : ctx_) {
     if constexpr (roomy)
       c.body.rooms.abandon();

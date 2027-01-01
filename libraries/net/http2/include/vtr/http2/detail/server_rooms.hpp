@@ -122,9 +122,7 @@ vtr::task<bool> server_connection<Stream, Timers, Handler, Storage>::response_st
     if (!taken.called())
       give_up();
   }
-  if (rooms().closed() && !(dropped() && c_->body.head_sent))
-    failed_ = true;
-  co_return !failed_;
+  co_return !failed_; // what closes the list says whether anything was lost (shut_writer)
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
@@ -152,7 +150,9 @@ bool server_connection<Stream, Timers, Handler, Storage>::response_stream::put(
     rooms().pass_over(std::move(piece), level, written_);
   else if (!rooms().add(std::move(piece), level))
     return no_buffer();
-  if (level != io::more)
+  if (level == io::flush)
+    s_->to_the_wire();
+  else if (level == io::write)
     s_->hurry();
   hold();
   return true;

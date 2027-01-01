@@ -347,6 +347,73 @@ TEST_CASE("h2 places: whatever comes, a connection does what one does that looks
 
 namespace {
 
+// --- the table of IDs --------------------------------------------------------------------------
+
+struct plain_slot {
+  std::uint32_t id = 0;
+  std::uint16_t next = 0;
+};
+
+struct ids_seen {
+  std::uint64_t chains = 0; // steps with more streams than one in an entry
+  std::uint64_t full = 0;   // steps with each slot taken
+};
+
+// A row of slots as its two users keep it, against a look at each slot. The IDs follow each other,
+// or are `apart` from each other, so that they share an entry of the table or a few.
+void ids_find_the_same(sim::trial& t, ids_seen& seen) {
+  const auto upto = [&](std::uint64_t n) { return static_cast<std::uint32_t>(t.dice().below(n)); };
+  std::vector<plain_slot> slots(1 + upto(100));
+  const std::uint32_t apart = upto(2) == 0 ? 2 : 2u << (4 + upto(4));
+  http2::detail::stream_places ids;
+  std::uint32_t next = 1, taken = 0;
+  for (int i = 0; i < 400; ++i) {
+    const auto first = std::ranges::find(slots, 0u, &plain_slot::id) - slots.begin();
+    const auto at = static_cast<std::ptrdiff_t>(ids.first_free(slots.data(), slots.size()));
+    t.must(at == first, "slot {} is the first free one, not {}", first, at);
+    plain_slot& some = slots[upto(slots.size())];
+    if (upto(2) == 0 && at != std::ssize(slots)) {
+      ids.take(slots.data(), slots[static_cast<std::size_t>(at)], next);
+      next += apart;
+      ++taken;
+    } else {
+      taken -= some.id != 0;
+      ids.leave(slots.data(), some);
+      some = {};
+    }
+    t.must(ids.taken() == taken, "{} slots are taken, not {}", taken, ids.taken());
+    seen.full += taken == slots.size();
+    seen.chains += taken > 1 && apart % 128 == 0;
+    for (std::uint32_t id = upto(2) == 0 ? 0 : 1; id < next + apart; id += apart) {
+      const auto plain = id == 0 ? slots.end() : std::ranges::find(slots, id, &plain_slot::id);
+      const plain_slot* const got = ids.find(slots.data(), id);
+      t.must(got == (plain == slots.end() ? nullptr : &*plain), "stream {} is found", id);
+      if (id % 2 == 1) // the other side's stream beside it, which is not open
+        t.must(ids.find(slots.data(), id - 1) == nullptr, "stream {} is taken for {}", id, id - 1);
+    }
+  }
+}
+
+} // namespace
+
+TEST_CASE("h2 places: a stream is found by its ID as by a look at each place, whatever the IDs") {
+  ids_seen seen;
+  CHECK(sim::search(300, ids_find_the_same, std::ref(seen)));
+  CHECK(seen.chains > 1000);
+  CHECK(seen.full > 1000);
+}
+
+TEST_CASE("h2 places: a connection with room for more streams than it can count says so") {
+  using most = http2::connection_storage<65'540>;
+  const auto storage = std::make_unique<most>();
+  http2::stats stats;
+  const http2::config c = h2t::endpoint<eight>::make(http2::role::server);
+  const http2::connection connection(c, storage->view(), stats);
+  CHECK_EQ(connection.stream_limit(), 65'534u);
+}
+
+namespace {
+
 // --- the server: handlers that outlive their streams -----------------------------------------
 
 using namespace http2_twin;

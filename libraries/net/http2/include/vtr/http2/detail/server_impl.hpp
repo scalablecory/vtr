@@ -22,33 +22,27 @@ server_connection<Stream, Timers, Handler, Storage>::server_connection(
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-auto server_connection<Stream, Timers, Handler, Storage>::ctx(std::uint32_t id) noexcept
+auto server_connection<Stream, Timers, Handler, Storage>::slots::take(std::uint32_t id) noexcept
     -> stream_ctx* {
-  for (auto& c : ctx_)
-    if (c.id == id)
-      return &c;
-  return nullptr;
+  while (used != 0 && begin()[used - 1].id == 0)
+    --used; // the empty ones at the end leave the range
+  const std::size_t place = ids.first_free(begin(), used);
+  if (place == used) {
+    if (used == count)
+      return nullptr;
+    ++used;
+  }
+  stream_ctx& free = begin()[place];
+  free.clear();
+  ids.take(begin(), free, id);
+  return &free;
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 auto server_connection<Stream, Timers, Handler, Storage>::new_ctx(std::uint32_t id) noexcept
     -> stream_ctx* {
-  ctx_.trim();
-  stream_ctx* free = nullptr;
-  std::uint32_t held = 0; // those of reset streams whose handlers still run among them
-  for (auto& c : ctx_) {
-    if (c.id != 0)
-      ++held;
-    else if (free == nullptr)
-      free = &c;
-  }
-  if (held >= c_->stream_limit())
-    return nullptr;
-  if (free == nullptr && (free = ctx_.another()) == nullptr)
-    return nullptr;
-  free->clear();
-  free->id = id;
-  return free;
+  // Those of reset streams whose handlers still run are among the slots that are taken.
+  return ctx_.ids.taken() >= c_->stream_limit() ? nullptr : ctx_.take(id);
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
@@ -65,7 +59,7 @@ bool server_connection<Stream, Timers, Handler, Storage>::make_one(stream_ctx& c
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 void server_connection<Stream, Timers, Handler, Storage>::release(std::uint32_t id) noexcept {
   if (stream_ctx* c = ctx(id)) {
-    c->clear();
+    ctx_.free(*c);
     if constexpr (tells_streams)
       stream_done(id);
   }
@@ -220,7 +214,7 @@ server_connection<Stream, Timers, Handler, Storage>::serve_until(io::cancel_toke
         answer_ended();
       }
       fill_output();
-      if (out_.size() > 0 || owes_) { // before every other wait: what is owed can't be forgotten
+      if (must_write()) { // before every other wait: what is owed can't be forgotten
         const bool again = another_round();
         if ((!again || out_.size() >= passed_on) &&
             !co_await flush(again || left_ ? io::more : io::write))
@@ -314,7 +308,7 @@ void server_connection<Stream, Timers, Handler, Storage>::clear_slots() noexcept
     if constexpr (tasked)
       if (x.run.task)
         x.run.task.destroy(); // ended: its frame holds the response, the arena outlives it
-    x.clear();
+    ctx_.free(x);
   }
 }
 
@@ -340,17 +334,23 @@ bool server_connection<Stream, Timers, Handler, Storage>::amid_head() const noex
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 vtr::task<bool> server_connection<Stream, Timers, Handler, Storage>::flush(io::write_level level) {
-  std::uint32_t left = out_.size();
-  if (left == 0 && !owes_)
+  if (!must_write())
     co_return true;
+  std::uint32_t left = out_.size();
   left_ = false;
   if (left == 0)
-    level = io::write; // no bytes of its own: it is for those that were promised more
-  if constexpr (streamed)
+    level = io::write; // no bytes of its own: it is for those that went before
+  if constexpr (streamed) {
+    told_.below = told_slots::place::kept;
     if (level != io::more) { // before the write: a flush during it hurries the next one
+      if (std::exchange(told_.wire, false)) {
+        level = io::flush;
+        told_.below = told_slots::place::flushing;
+      }
       told_.gathers = told_.hurry = false;
       told_.rounds = 0;
     }
+  }
   io::cancel_source src;
   typename Timers::deadline dl(*t_, src, t_->now() + cfg_->write_timeout);
   bool sent = true;
@@ -365,6 +365,11 @@ vtr::task<bool> server_connection<Stream, Timers, Handler, Storage>::flush(io::w
   } while (left != 0);
   out_.clear();
   owes_ = sent && level == io::more;
+  if constexpr (streamed)
+    if (sent && level == io::flush) {
+      told_.below = told_slots::place::on_the_wire;
+      wire_wait::call(told_);
+    }
   if constexpr (tells_streams) {
     if (sent)
       told_written();

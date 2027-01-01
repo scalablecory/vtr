@@ -104,9 +104,12 @@ void server<Socket, Timers, Handler, Frames>::refuse_run(run& r, std::uint16_t s
     if (!page.empty()) {
       response rs(page, responses_, memory_);
       rs.status = status;
+      std::string_view why = detail::why_refused(status);
+      if constexpr (pulled)
+        if (status == 503 && r.pull.stopped)
+          why = "the server is stopping";
       handler_of(object_of(r))
-          .refusal_response(r.taken ? nullptr : r.owner->h3.request_head(r.stream),
-                            detail::why_refused(status), rs);
+          .refusal_response(r.taken ? nullptr : r.owner->h3.request_head(r.stream), why, rs);
       // Neither is this answer's to send.
       if (rs.take_forwarded() || !http::detail::refuses(rs.status))
         rs.status = status;

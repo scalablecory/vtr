@@ -403,7 +403,7 @@
   "libraries/net/http2/include/vtr/http2/frame.hpp": ["frame_header", "frame_type", "setting"],
   "libraries/net/http2/include/vtr/http2/hpack.hpp": ["decoded", "decoder", "dynamic_table::slot", "static_entry"],
   "libraries/net/http2/include/vtr/http2/priority.hpp": ["priority"],
-  "libraries/net/http2/include/vtr/http2/server.hpp": ["server_config", "server_stats"],
+  "libraries/net/http2/include/vtr/http2/server.hpp": ["server_config"],
   "libraries/net/ip/include/vtr/ip/icmp6.hpp": ["neighbor_advertisement", "neighbor_solicitation", "prefix_info", "query", "redirect_message", "router_advertisement"],
   "libraries/net/ip/include/vtr/ip/ipv4.hpp": ["header", "interface_config", "options_verdict", "parse_error", "parsed"],
   "libraries/net/ip/include/vtr/ip/ipv6.hpp": ["fragment_info", "header", "parse_error", "parsed"],

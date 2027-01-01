@@ -373,7 +373,7 @@ public:
   }
 
   // Streams an events route's request (http's streaming kind, for the requests streams()
-  // claims): the event stream's head sent at once, then the route's handler called with an
+  // claims): the event stream's head sent as an event is, then the route's handler called with an
   // event_writer over `out` and its state objects; a HEAD gets the head alone. Throws what
   // the handler throws (the server's boundary: on_failure names the route).
   template <class Body, class Out>
@@ -386,7 +386,7 @@ public:
     out.content_type = "text/event-stream";
     (void)out.add_field("Cache-Control", "no-cache");
     const bool head_only = head.method == "HEAD";
-    const bool sent = co_await out.flush();
+    const bool sent = co_await out.write(std::string_view(), io::write);
     if (!sent || head_only)
       co_return;
     typename detail::dependent<event_writer, Out>::type writer(out);
@@ -935,21 +935,28 @@ struct args_take<T, std::tuple<A...>>
     : std::bool_constant<(((std::is_lvalue_reference_v<A> || std::is_const_v<T>) &&
                            std::same_as<std::remove_cvref_t<A>, std::remove_const_t<T>>) ||
                           ...)> {};
+template <class T, class Traits>
+inline constexpr bool handler_takes =
+    args_take<T, typename Traits::args>::value ||
+    std::same_as<std::remove_const_t<typename Traits::object>, std::remove_const_t<T>>;
+// An events route's own traits are those of the library's wrapper, not of the program's function.
+template <class T, class Route>
+consteval bool route_takes() noexcept {
+  using event = is_event_route<std::remove_cvref_t<decltype(Route::handler)>>;
+  if constexpr (event::value)
+    return handler_takes<T, typename event::traits>;
+  else
+    return handler_takes<T, typename Route::traits>;
+}
 template <class Table, class T, std::size_t... I>
 consteval bool any_route_takes(std::index_sequence<I...>) noexcept {
-  using tb = table<Table>;
-  return ((args_take<T, typename tb::template at<I>::traits::args>::value ||
-           std::same_as<std::remove_const_t<typename tb::template at<I>::traits::object>,
-                        std::remove_const_t<T>>) ||
-          ...);
+  return (route_takes<T, typename table<Table>::template at<I>>() || ...);
 }
 template <class T, class Guards>
 inline constexpr bool guards_take = false;
 template <class T, class... Guards>
 inline constexpr bool guards_take<T, type_list<Guards...>> =
-    ((args_take<T, typename Guards::traits::args>::value ||
-      std::same_as<std::remove_const_t<typename Guards::traits::object>, std::remove_const_t<T>>) ||
-     ...);
+    (handler_takes<T, typename Guards::traits> || ...);
 } // namespace detail
 
 // Whether some route or filter of `Table` binds a state object of type `T` (a `T&` parameter,

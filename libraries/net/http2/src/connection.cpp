@@ -17,8 +17,8 @@ connection::connection(const config& cfg, storage_view st, stats& s) noexcept
       next_local_stream_(cfg.side == role::client ? 1 : 2), reset_left_(cfg.reset_budget),
       control_left_(cfg.control_frame_budget) {
   // The places past the limit are never used: all that counts streams looks at `streams`.
-  st_.streams =
-      st.streams.first(std::min<std::size_t>(st.streams.size(), cfg.max_concurrent_streams));
+  st_.streams = st.streams.first(std::min<std::size_t>(
+      {st.streams.size(), cfg.max_concurrent_streams, detail::stream_places::most}));
   for (auto& x : st_.streams)
     x = {};
   for (auto& x : st_.resets)
@@ -39,41 +39,24 @@ connection::connection(const config& cfg, storage_view st, stats& s) noexcept
 
 // --- stream table -----------------------------------------------------------------------
 
-stream_slot* connection::slot(std::uint32_t id) noexcept {
-  if (id == 0)
-    return nullptr;
-  for (auto& s : places())
-    if (s.id == id)
-      return &s;
-  return nullptr;
-}
-
 const stream_slot* connection::find(std::uint32_t id) const noexcept {
-  if (id == 0)
-    return nullptr;
-  for (const auto& s : places())
-    if (s.id == id && s.state != stream_state::idle_prioritized)
-      return &s;
-  return nullptr;
+  const stream_slot* s = ids_.find(st_.streams.data(), id);
+  return s != nullptr && s->state != stream_state::idle_prioritized ? s : nullptr;
 }
 
 stream_slot* connection::new_slot(std::uint32_t id) noexcept {
   while (places_used_ != 0 && st_.streams[places_used_ - 1].id == 0)
     --places_used_;
-  stream_slot* free = nullptr;
-  for (auto& s : places())
-    if (s.id == 0) {
-      free = &s;
-      break;
-    }
-  if (free == nullptr) {
-    if (places_used_ == st_.streams.size())
+  const std::size_t place = ids_.first_free(st_.streams.data(), places_used_);
+  if (place == places_used_) {
+    if (place == st_.streams.size())
       return nullptr;
-    free = &st_.streams[places_used_++];
+    ++places_used_;
   }
-  *free = {};
-  free->id = id;
-  return free;
+  stream_slot& free = st_.streams[place];
+  free = {};
+  ids_.take(st_.streams.data(), free, id);
+  return &free;
 }
 
 void connection::close(stream_slot& s) noexcept {
@@ -91,14 +74,14 @@ void connection::close(stream_slot& s) noexcept {
 void connection::empty(stream_slot& s) noexcept {
   if (s.after != 0)
     leave_line(s);
+  if (s.state == stream_state::idle_prioritized)
+    --only_prioritized_;
+  ids_.leave(st_.streams.data(), s);
   s = {};
 }
 
 std::uint32_t connection::active_streams() const noexcept {
-  std::uint32_t n = 0;
-  for (const auto& s : places())
-    n += s.id != 0 && s.state != stream_state::idle_prioritized ? 1 : 0;
-  return n;
+  return ids_.taken() - only_prioritized_;
 }
 
 std::int64_t connection::send_window(std::uint32_t stream) const noexcept {

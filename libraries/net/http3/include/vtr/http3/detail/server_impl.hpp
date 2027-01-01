@@ -98,10 +98,12 @@ struct server<Socket, Timers, Handler, Frames>::run {
   io::cancel_source* stop = nullptr;    // the handler's stop, in the task's frame
   io::cancel_source* waiting = nullptr; // a streaming write waiting for room, in its frame
   // A pulled body's: the read waiting for input (in its frame; the turn's event_kind::body
-  // cancels it), and the status its failure is answered with (0: none).
+  // cancels it), and the status its failure is answered with (0: none). `stopped`: it failed since
+  // the server ends.
   struct pull_part {
     io::cancel_source* reading = nullptr;
     std::uint16_t failed_status = 0;
+    bool stopped = false;
   };
   struct no_pull {};
   [[no_unique_address]] std::conditional_t<pulled, pull_part, no_pull> pull{};
@@ -821,7 +823,7 @@ detail::request_run<Frames> server<Socket, Timers, Handler, Frames>::run_awaited
   // The one place the handler is awaited, so the one catch (decision 0096 item 19).
   try {
     if constexpr (pulling) {
-      body_reader reader(self, r, arena, handler_stop.token());
+      body_reader reader(self, r, arena, handler_stop.token(), nullptr, &rs);
       http::body_stream source(reader);
       vtr::lease none;
       http::detail::detach_state d{.in = &none,
@@ -833,6 +835,8 @@ detail::request_run<Frames> server<Socket, Timers, Handler, Frames>::run_awaited
                                    .gathered = true};
       const http::request rq(head, {}, &d, arena, handler_stop.token(), &r.taken);
       co_await http::detail::call_handler(self.handler_of(object_of(r)), rq, rs, *r.owner);
+      if (r.pull.failed_status == 0 && reader.left_silent())
+        r.pull.failed_status = 503; // what it wrote before is a part
     } else {
       const http::request rq(head, body, nullptr, arena, handler_stop.token(), &r.taken);
       co_await http::detail::call_handler(self.handler_of(object_of(r)), rq, rs, *r.owner);

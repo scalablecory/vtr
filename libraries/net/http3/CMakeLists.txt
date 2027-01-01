@@ -28,6 +28,8 @@ vtr_test(NAME http3_server_many_test SOURCES tests/http3_server_many_test.cpp
   DEPS http3 executor simulation random)
 vtr_test(NAME http3_server_stop_test SOURCES tests/http3_server_stop_test.cpp
   DEPS http3 executor simulation random)
+vtr_test(NAME http3_server_cut_test SOURCES tests/http3_server_cut_test.cpp
+  DEPS http3 executor simulation random)
 vtr_test(NAME http3_server_alone_test SOURCES tests/http3_server_alone_test.cpp
   DEPS http3 executor simulation random)
 vtr_test(NAME http3_for_one_test SOURCES tests/http3_for_one_test.cpp
