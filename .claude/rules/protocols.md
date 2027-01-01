@@ -60,7 +60,9 @@ other side is a stranger to a client too.
 - How much of each pool is held while every stream or connection only waits? A count at the
   end of a test doesn't see it.
 - What does a random test forgive? Write it before the code runs, and ask of each clause
-  whether the program's user would forgive it too.
+  whether the program's user would forgive it too. Each clause that excuses a run cites the
+  row of the ends table that allows it: "a refusal excuses the run" hid a close without an
+  answer where the table said 503.
 
 Where a system or another program already decides the same question (which certificates to
 trust, which cards to take), its verdict is the measure. Settle each rule by an experiment
