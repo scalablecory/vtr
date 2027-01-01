@@ -1080,6 +1080,17 @@ rule in a batch of their own.
       `linger` (1 s), though its client has no answer to lose: only one that waits for a
       request's first byte closes at once (`idle_`). A server whose clients are all in
       the middle of a head ends that second later. Read in the code, not timed.
+- [ ] A reset that cuts one answer takes a finished one before it along, over TLS at
+      least. An HTTP/1.0 answer without a length can be cut only by a reset; when its
+      handler gives up while the answer to the pipelined request before it is still on its
+      way, the client gets that one's head and none of its 75 bytes. Seed 979952148 of
+      `http_rooms_random_test`'s TLS case (`VTR_SEEDS=979952148-979952148`; no frame
+      refused; a pipe of 50 bytes each 10 ms) breaks the rule "page 1 is not whole", at
+      c52fbdd56 too, and holds when the third handler returns instead. None of the seeds 1
+      to 7200 over TLS shows it. Only a client that pipelines meets it, and it can ask
+      again. A likely repair: what was finished is awaited, for `write_timeout` at most,
+      before the head of an answer that only a reset can cut. Text has the same end
+      (`~connection`); not run.
 
 **The price:** a server on `http` itself can take a `write_timeout` (30 s by default) to
 end, when a client reads slowly or nothing. Who wants a shorter end gives
