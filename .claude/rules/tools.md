@@ -70,6 +70,8 @@ standard library already does. Mutation in general is `.claude/rules/tests.md`.
   ticked.
 - **A check of "the change"** has a test for a merge that is not committed yet: what the
   merge brings is not its author's.
+- **A count that is the difference of two looks** says what happens when one of them finds
+  nothing: "0 before" credits the program with all it did since its start.
 - **That a message is absent** proves something only beside a control in which the same
   command prints it.
 - **A tool that selects** ends with "M of N", and names what it left out with a reason, also

@@ -209,6 +209,11 @@
   the branch's entries whose text no run has passed: new ones, and those whose quote is
   newer than their last verdict. `commit_checks.py` shows the line, and the commit goes
   on. (Write levels 4, HTTP/2 self-review, 2026-12-31.)
+- [ ] **B98.** `mutate.py` gives a file its old time back when its text is the old one again,
+  so that programs built before stay current (after a run on the load tool the suite
+  refuses the built `load` as out of date). First a look at what ninja then believes of the
+  mutant's own objects: a stale one is worse than a build. (12r the kernel's part
+  self-review, 2026-12-31.)
 
 Done:
 
