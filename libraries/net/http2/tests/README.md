@@ -169,6 +169,9 @@ What each test checks; the README's Verification is the summary.
 - `http2_lost_test` (2 cases): a body of a wrong length, or one that is malformed
   otherwise, ends the stream before and during a write and a flush, and none says true;
   behind a DATA frame that a send's time-out cut the client gets not one octet more.
+- `http2_unread_body_test` (2 cases): a handler that never reads its body (1 octet to
+  100,000) and answers, aborts or throws, at once or later, or whose client sends a
+  RST_STREAM: 120 requests on one connection end, and then 200,000 octets still arrive.
 - `http2_held_test` (24 cases): text written with `io::more` leaves when its handler
   waits; one frame and a length for a handler that doesn't wait; a write with `io::write`
   or `io::flush`; trailers; a graceful stop and a last word; HEAD, 204 and 304 of a page

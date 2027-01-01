@@ -163,7 +163,10 @@ no longer read before its end or its sections' decoding (a reset read, a stream 
 answer of the server's own, a STOP_SENDING either way, a record released, swept or
 retired), a section waiting on the encoder stream is dropped and one Stream Cancellation
 goes on the decoder stream (RFC 9204 2.2.2.2), so the peer's encoder unpins its entries.
-`abandon` resets a request with H3_REQUEST_CANCELLED.
+`abandon` resets a request with H3_REQUEST_CANCELLED. Who ends a request without reading
+its body to the end (an answer, `abort()`, a throw, a client that cancels) owes nothing:
+the client is told to send no more (STOP_SENDING), what has come is dropped, and it can
+open another stream for this one.
 
 ### Errors
 
@@ -314,6 +317,8 @@ What each test checks is in `tests/README.md`.
   was reset under it, and one behind `finish()` waits for the end.
 - `http3_refused_head_test` (5 cases, the same bench): a head that can't go while the
   handler still has its request, in each way, with the client's reset and the handler's.
+- `http3_unread_body_test` (3 cases, the same bench): who never reads a body gives its
+  stream back, in each way, also over a line that loses packets.
 - `http3_cut_test` (7 cases, the same bench): `server_config::cut` before, at and after
   the stop, and that no client holds the server's end: one that comes, one that answers
   late, a socket that takes nothing.

@@ -1077,6 +1077,10 @@ rule in a batch of their own.
       (`http3_flush_lost_test`, `http3_flushed_test`); the end is bounded, and no client
       is taken after the stop (`http3_cut_test`, `http3_server_stop_test`). Over HTTP/2
       nothing follows a send that failed inside a frame (`http2_lost_test`).
+- [x] A request's body that nobody reads gives the client its stream back over HTTP/3,
+      however the request ends and whenever the body arrives (`http3_unread_body_test`,
+      `quic_streams_test`): four ways lost one of its eight streams for good. HTTP/2 gave
+      stream and window back already (`http2_unread_body_test`).
 - [ ] The 100 ms of `last_words` don't bound a send that the socket never completes:
       HTTP/3's driver waits for it, and the server's end with it. A full socket that says
       so is bounded. Read in the code; no socket of ours does it.

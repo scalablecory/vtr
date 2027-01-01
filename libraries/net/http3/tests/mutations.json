@@ -362,8 +362,8 @@
  },
  {
   "file": "libraries/net/http3/src/response.cpp",
-  "from": "  if (!s.fin_read && !s.stopped) {\n    (void)quic_->stop_sending(s.id, code(error_code::no_error));",
-  "to": "  if (!s.fin_read && !s.stopped) {\n    (void)0;",
+  "from": "  refuse_rest(s, error_code::no_error);\n  const",
+  "to": "  (void)0;\n  const",
   "test": "http3_connection_test",
   "why": "an answer made before the request is whole refuses the rest with STOP_SENDING H3_NO_ERROR (4.1.2)",
   "filter": "past max_body"
@@ -523,7 +523,7 @@
  },
  {
   "file": "libraries/net/http3/src/request.cpp",
-  "from": "  if (s.pulled && (s.claimed || s.at != stream_record::phase::answered)) {",
+  "from": "  if (s.pulled && !s.gone && (s.claimed || s.at != stream_record::phase::answered)) {",
   "to": "  if (false) {",
   "test": "http3_pulled_test",
   "why": "the input after a pulled request's head stays in QUIC until read_body takes it, so the credit follows the reads",
@@ -579,8 +579,8 @@
  },
  {
   "file": "libraries/net/http3/src/response.cpp",
-  "from": "      !s.stopped && !s.gone) {",
-  "to": "      !s.stopped && !s.gone && false) {",
+  "from": "!s.claimed && s.pulled && !s.gone)\n",
+  "to": "!s.claimed && s.pulled && !s.gone && false)\n",
   "test": "http3_pulled_test",
   "why": "a pulled request answered before its body's end refuses the rest (STOP_SENDING H3_NO_ERROR, 4.1.2)",
   "filter": "answer before the body's end"
@@ -943,7 +943,6 @@
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_stream.hpp", "from": "    finished_ = false;\n    r_->pull.failed_status = instead;", "to": "    r_->pull.failed_status = instead;", "test": "http3_refused_head_test", "filter": "has its request until it returns", "why": "a refused finish() counts as the response's end, and nobody answers"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_stream.hpp", "from": "    r_->pull.failed_status = instead;", "to": "    (void)instead;", "test": "http3_refused_head_test", "filter": "has its request until it returns", "why": "a refused head is never answered"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_stream.hpp", "from": "    head_sent_ = refused == 0;", "to": "    head_sent_ = true;", "test": "http3_refused_head_test", "filter": "has its request until it returns", "why": "a head that was refused counts as sent"},
- {"file": "libraries/net/http3/src/response.cpp", "from": "    if (!s->fin_read && !s->stopped)\n      (void)quic_->stop_sending(s->id, code(e));", "to": "    if (false)\n      (void)quic_->stop_sending(s->id, code(e));", "test": "http3_refused_head_test", "filter": "gives the stream back", "why": "an abort with an unread body keeps its stream until the client ends it"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_stream.hpp", "from": "    co_return !lost() || fail();", "to": "    co_return !r_->gone || fail();", "test": "http3_flush_lost_test", "filter": "no flush and no write", "why": "a flush says true though the stream's error threw its bytes away"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_stream.hpp", "from": "      if (lost() || stop_.requested())", "to": "      if (r_->gone || stop_.requested())", "test": "http3_flush_lost_test", "filter": "no flush and no write", "why": "a write waits for room in a stream that an error ended"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_stream.hpp", "from": "        if (!r_->gone)\n          self_->wake(*r_->owner); // the stream's reset", "to": "        if (false)\n          self_->wake(*r_->owner); // the stream's reset", "test": "http3_flush_lost_test", "filter": "hears of the reset when the read fails", "why": "the reset of a malformed body waits for the connection's next event"},
@@ -965,5 +964,10 @@
  {"file": "libraries/net/quic/src/endpoint.cpp", "from": "  set_live(of, false);", "to": "  (void)0;", "test": "quic_endpoint_slots_test", "filter": "is live from", "why": "a connection that the program destroys counts as live for good"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp", "from": "        self.ep_->in_use() == 0)", "to": "        false)", "test": "http3_server_stop_test", "filter": "", "why": "no run reaches it: whoever ends last has a turn, whose end stops the driver. Without it a missed one would wait for ever, for no turn sets the timer anew", "expect": "survives"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_stream.hpp", "from": "  if (ended && !out.finished_ && r.pull.failed_status == 0)", "to": "  if (ended && !out.finished_)", "test": "http3_server_alone_test", "filter": "a body that fails is answered", "why": "a handler that returns after its body failed has what it wrote before ended as a whole answer"},
- {"file": "libraries/net/http3/include/vtr/http3/detail/server_stream.hpp", "from": "s.quic->unacknowledged(r.stream) + (end ? 1 : 0);", "to": "s.quic->unacknowledged(r.stream) + (end && false ? 1 : 0);", "test": "http3_flushed_test", "filter": "nothing but the response's end", "why": "after a refused packet a lost end of the stream counts as gone"}
+ {"file": "libraries/net/http3/include/vtr/http3/detail/server_stream.hpp", "from": "s.quic->unacknowledged(r.stream) + (end ? 1 : 0);", "to": "s.quic->unacknowledged(r.stream) + (end && false ? 1 : 0);", "test": "http3_flushed_test", "filter": "nothing but the response's end", "why": "after a refused packet a lost end of the stream counts as gone"},
+ {"file": "libraries/net/http3/src/request.cpp", "from": "  if (s.pulled && !s.gone && (s.claimed", "to": "  if (s.pulled && (s.claimed", "test": "http3_unread_body_test", "filter": "over a line that loses packets", "why": "what arrives after an abort, while the handler runs on, is never read and keeps the stream"},
+ {"file": "libraries/net/http3/src/connection.cpp", "from": "  refuse_rest(s, error_code::request_cancelled);\n  abandon_reading(s); // kept", "to": "  abandon_reading(s); // kept", "test": "http3_unread_body_test", "filter": "no longer wants the answer", "why": "a cancelled request whose body arrived whole keeps its stream"},
+ {"file": "libraries/net/http3/src/connection.cpp", "from": "  if (!closed_)\n    refuse_rest(*s, error_code::request_cancelled);", "to": "  if (false)\n    refuse_rest(*s, error_code::request_cancelled);", "test": "http3_unread_body_test", "filter": "no longer wants the answer", "why": "a record dropped before its handler took it refuses the rest: without it a body that is still coming is read and dropped all the same, by the loop for streams without a record", "expect": "survives"},
+ {"file": "libraries/net/http3/src/response.cpp", "from": "    refuse_rest(*s, e);\n", "to": "", "test": "http3_unread_body_test", "filter": "who never reads it", "why": "an abort tells the client to stop its upload only when the handler returns, and not why"},
+ {"file": "libraries/net/http3/src/request.cpp", "from": "        (s.pulled && s.at != stream_record::phase::answered)) // answered", "to": "        s.pulled) // answered", "test": "http3_unread_body_test", "filter": "over a line that loses packets", "why": "octets kept from before the abort end the reading, and what arrives after it keeps the stream"}
 ]

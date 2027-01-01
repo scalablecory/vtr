@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: `stop_sending` did nothing for a stream that had arrived whole, and who then read
+  no more kept its place for good, so the peer could open one less. It drops the stream's
+  bytes now.
+  Usage guide unchanged: its programs read each stream to its end.
 - Added: `endpoint::take_clients(false)` refuses every new client (CONNECTION_REFUSED)
   without a slot, and `endpoint::live()` counts the connections that are not yet closed:
   for a server that ends.

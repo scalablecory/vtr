@@ -122,21 +122,22 @@ crowd and after the end; when a look is due.
 
 ## quic_streams_test
 
-31 cases, one behaviour each, from `tests/peer.hpp`'s established pair and its sniffer
+32 cases, one behaviour each, from `tests/peer.hpp`'s established pair and its sniffer
 (which opens one side's 1-RTT packets, loses those a rule picks, and adds frames to the
 side's own next packet so the connection goes on): STREAM_DATA_BLOCKED for a send-only
 stream, STOP_SENDING for streams not yet opened, empty STREAM frames, repeated and changed
 final sizes after a reset or a full read, lower streams opened by a frame, data counted
-once, a reset's final size and a stopped stream's credit, MAX_DATA, MAX_STREAM_DATA and
-MAX_STREAMS below the limit, DATA_BLOCKED and STREAM_DATA_BLOCKED once per limit, at the
-limit, and Retire Prior To in and out of order; lost MAX_STREAMS, RESET_STREAM,
-DATA_BLOCKED, STREAM_DATA_BLOCKED and NEW_CONNECTION_ID sent again, and a reset stream's
-data not; `send_acknowledged` false when the ACK of a stream's FIN declares its first
-packet lost on the same turn (while `in_flight()` is 0) until that packet's data is
-acknowledged, false for a stream without its FIN though `unacknowledged` is 0, true once a
-RESET_STREAM is acknowledged and for a stream gone; `streams_acknowledged` false while
-octets or a FIN alone are unacknowledged on any stream of the kind asked about, not asking
-about a reset stream's unsent octets nor a stream opened with nothing written. When
+once, a reset's final size and a stopped stream's credit, a stream stopped when it had
+arrived whole (dropped, its place and credit given back, no frame sent), MAX_DATA,
+MAX_STREAM_DATA and MAX_STREAMS below the limit, DATA_BLOCKED and STREAM_DATA_BLOCKED once
+per limit, at the limit, and Retire Prior To in and out of order; lost MAX_STREAMS,
+RESET_STREAM, DATA_BLOCKED, STREAM_DATA_BLOCKED and NEW_CONNECTION_ID sent again, and a
+reset stream's data not; `send_acknowledged` false when the ACK of a stream's FIN declares
+its first packet lost on the same turn (while `in_flight()` is 0) until that packet's data
+is acknowledged, false for a stream without its FIN though `unacknowledged` is 0, true
+once a RESET_STREAM is acknowledged and for a stream gone; `streams_acknowledged` false
+while octets or a FIN alone are unacknowledged on any stream of the kind asked about, not
+asking about a reset stream's unsent octets nor a stream opened with nothing written. When
 MAX_STREAMS goes, to a client that may have four streams: with the next answer and not
 with an ACK alone while it has half of them left; at once when it has fewer, also when it
 opened them after another ended, and when it says that it is blocked by streams it sent
