@@ -121,3 +121,14 @@ Claude's reading, the protocol both leads follow:
     sentence about the default of 32, the options documents under `platforms/web-host`,
     and the images' boot-line test. Say in the merge commit what the new default is and
     why. HTTP/2's per-connection memory and the rest stay findings for the Linux lead.
+
+- **M0 game audio output, Codex Luna lead**: new reusable VTR audio-output contract and
+  Linux ALSA and Windows WASAPI hosted endpoints under `libraries/media/audio-output/`,
+  `hal/linux/audio-linux/` and `hal/windows/audio-windows/`; their registry, build,
+  usage and component tests; the required decision and new item in `plan/phase-13d-audio.md`.
+  The scope is a bounded block-output path usable by `vtr::audio::player`, with explicit
+  format negotiation, callback ownership, cancellation, device failure and drain behavior.
+  Do not edit existing VTR audio/DSP libraries except for minimal integration changes
+  required by this public contract. Momentum consumers and M0 phase evidence are outside
+  this VTR claim. A root client has no physical soundcard; hardware playback remains
+  untested here.
