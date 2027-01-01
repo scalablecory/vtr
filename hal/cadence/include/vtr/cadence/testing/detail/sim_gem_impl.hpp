@@ -206,6 +206,8 @@ inline void sim_gem::process_tx() {
     const std::uint32_t w1 = load32(d + 4);
     if (w1 & gem_bits::tx_used) {
       raise(gem_bits::isr_tx_used); // stopped at a used descriptor (QEMU: queue 0 only)
+      if (stop_clock_)
+        stopped_at_ = stop_clock_->now() + stop_lag_;
       break;
     }
     const std::uint32_t len = w1 & gem_bits::tx_len_mask;
@@ -280,6 +282,8 @@ inline void sim_gem::write_nwctrl(std::uint32_t v) {
 #endif
   if (o_.tx_ignore_starts > 0) {
     --o_.tx_ignore_starts;
+    ++tx_starts_lost;
+  } else if (stopping()) {
     ++tx_starts_lost;
   } else if (o_.tx_paused) {
     tx_started_ = (v & gem_bits::nwctrl_te) != 0;
@@ -381,11 +385,12 @@ inline void sim_gem::declare() {
   add<gem_reg::nwstatus>(
       [](void* c, slot&) noexcept -> std::uint64_t { return self(c).read_nwstatus(); });
   add<gem_reg::dmacfg>(nullptr, ring_reg);
-  // Go: the transmitter busy (stuck, or paused with a start pending and transmit on).
+  // Go: the transmitter busy (stuck, paused with a start pending and transmit on, or not yet
+  // stopped).
   add<gem_reg::txstatus>([](void* c, slot& sl) noexcept -> std::uint64_t {
     auto& m = self(c);
-    const bool go =
-        m.o_.tx_go_stuck || (m.o_.tx_paused && m.tx_started_ && (m.nwctrl() & gem_bits::nwctrl_te));
+    const bool go = m.o_.tx_go_stuck || m.stopping() ||
+                    (m.o_.tx_paused && m.tx_started_ && (m.nwctrl() & gem_bits::nwctrl_te));
     return sl.value | (go ? gem_bits::txstatus_go : 0);
   });
   add<gem_reg::rxqbase>(

@@ -7,7 +7,9 @@
 // priority queue parked included), and that every mapping was given back.
 #include <vtr/cadence/testing/sim_gem.hpp>
 #include <vtr/coro/detached.hpp>
+#include <vtr/exec/event_loop.hpp>
 #include <vtr/io/testing/packet_contract.hpp>
+#include <vtr/sim/world.hpp>
 #include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -54,7 +56,7 @@ struct fixture {
 
   explicit fixture(sim_gem::options o = sim_gem::options(), cadence::gem_config c = small_config())
       : dev(dma, o) {
-    auto r = drv.init(dev.bus(), dma, mem, rx_pool, c);
+    auto r = drv.init(dev.bus(), dma, mem, rx_pool, clock, c);
     ok = r.has_value();
     if (!ok)
       err = r.error();
@@ -76,6 +78,8 @@ struct fixture {
   fixture(const fixture&) = delete;
   fixture& operator=(const fixture&) = delete;
 
+  sim::world world;
+  sim::virtual_clock clock{world};
   host_dma dma;
   sim_gem dev;
   fixed_buffer_pool<2048, rx_count> rx_pool;
@@ -285,22 +289,22 @@ TEST_CASE("init failures are reported and give every buffer and mapping back") {
     fixture f;
     f.drv.shutdown();
     f.dma.refuse_static = true;
-    auto r = f.drv.init(f.dev.bus(), f.dma, f.mem, f.rx_pool, small_config());
+    auto r = f.drv.init(f.dev.bus(), f.dma, f.mem, f.rx_pool, f.clock, small_config());
     CHECK(!r && r.error() == cadence::gem_init_error::no_memory);
     f.dma.refuse_static = false;
-    r = f.drv.init(f.dev.bus(), f.dma, std::span<std::byte>(f.mem).first(100), f.rx_pool,
+    r = f.drv.init(f.dev.bus(), f.dma, std::span<std::byte>(f.mem).first(100), f.rx_pool, f.clock,
                    small_config());
     CHECK(!r && r.error() == cadence::gem_init_error::no_memory);
-    r = f.drv.init(f.dev.bus(), f.dma, std::span<std::byte>(f.mem).subspan(16), f.rx_pool,
+    r = f.drv.init(f.dev.bus(), f.dma, std::span<std::byte>(f.mem).subspan(16), f.rx_pool, f.clock,
                    small_config());
     CHECK(!r && r.error() == cadence::gem_init_error::no_memory);
     f.dma.static_bias = 8; // mapped misaligned
-    r = f.drv.init(f.dev.bus(), f.dma, f.mem, f.rx_pool, small_config());
+    r = f.drv.init(f.dev.bus(), f.dma, f.mem, f.rx_pool, f.clock, small_config());
     CHECK(!r && r.error() == cadence::gem_init_error::no_memory);
     // Mapped across a 4 GiB boundary: the queue base's high word is shared.
     f.dma.static_bias =
         ((std::uint64_t{1} << 32) - 64) - (reinterpret_cast<std::uintptr_t>(f.mem) & 0xffffffffu);
-    r = f.drv.init(f.dev.bus(), f.dma, f.mem, f.rx_pool, small_config());
+    r = f.drv.init(f.dev.bus(), f.dma, f.mem, f.rx_pool, f.clock, small_config());
     CHECK(!r && r.error() == cadence::gem_init_error::no_memory);
     f.dma.static_bias = 0;
     CHECK_EQ(f.dma.live_static, 0);
@@ -622,7 +626,7 @@ TEST_CASE("a transmitter that does not stop after an error fails the device unti
   CHECK_EQ(f.fault_pool.available(), 1u);
   CHECK(io::testing::caught_from([&] { (void)f.send(64, 2); }) == failed);
   f.dev.opts().tx_go_stuck = false;
-  REQUIRE(f.drv.init(f.dev.bus(), f.dma, f.mem, f.rx_pool, small_config()).has_value());
+  REQUIRE(f.drv.init(f.dev.bus(), f.dma, f.mem, f.rx_pool, f.clock, small_config()).has_value());
   CHECK(f.send(64, 3));
   f.drv.shutdown(); // init cleared the failure: a stopped device is closed again
   CHECK(io::testing::caught_from([&] { (void)f.send(64, 4); }) ==
@@ -963,6 +967,31 @@ TEST_CASE("a lost transmit start is written again when the transmitter is idle")
   CHECK_EQ(f.drv.tx_in_flight(), 0u);
   CHECK_EQ(f.dev.sent.size(), 2u);
   CHECK_EQ(f.drv.stats().tx_restarts, 1u);
+}
+
+TEST_CASE("a start lost while the transmitter stops is made up for, though nothing tells it") {
+  fixture f;
+  REQUIRE(f.ok);
+  exec::executor ex{time::clock_ref(f.clock)};
+  struct patience { // ends the loop's sleep when nothing else does
+    time::instant end;
+    bool poll() noexcept { return false; }
+    [[nodiscard]] time::instant next_deadline() const noexcept { return end; }
+  } patience{f.world.now() + time::seconds(1)};
+  const time::instant start = f.world.now();
+  f.dev.stop_late(time::clock_ref(f.clock), time::microseconds(20));
+  REQUIRE(f.send(64, 1));
+  REQUIRE(f.send(64, 2)); // while the transmitter stops behind the first
+  CHECK_EQ(f.dev.tx_starts_lost, 1u);
+  const auto over = [&] { return f.dev.sent.size() == 2 || f.world.now() >= patience.end; };
+  exec::event_loop(ex, over, f.world, f.drv, patience);
+  CHECK_EQ(f.dev.sent.size(), 2u);
+  CHECK_EQ(f.drv.stats().tx_restarts, 1u);
+  CHECK(f.world.now() - start <= time::milliseconds(1));
+  f.world.wait(f.world.now() + time::microseconds(20));
+  f.drv.poll();
+  CHECK_EQ(f.drv.tx_in_flight(), 0u);
+  CHECK(f.drv.next_deadline() == time::instant::max()); // nothing queued: no more looks
 }
 
 // P13BG-5: a transmit error stops the transmitter with its queue pointer at the base.

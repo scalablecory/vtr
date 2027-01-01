@@ -25,6 +25,10 @@ namespace {
 using driver =
     cadence::gem_device<cadence::testing::sim_gem::space::bus_type, cadence::testing::host_dma>;
 
+struct standing_clock { // no case here sleeps
+  time::instant now() const noexcept { return {}; }
+} clock_of_all;
+
 struct receiver {
   driver* d;
   buffer_pool* pool;
@@ -103,7 +107,7 @@ void run(reader& in, std::uint8_t setup) {
   c.rx_ring = static_cast<std::uint16_t>((setup & 2) ? 32 : 2 + (setup >> 2 & 7));
   c.tx_ring = (setup & 0x20) ? 32 : 4;
   c.interrupts = setup & 1;
-  if (!drv.init(dev.bus(), dma, rings, rx_pool, c))
+  if (!drv.init(dev.bus(), dma, rings, rx_pool, clock_of_all, c))
     __builtin_trap(); // the model is healthy at the start
 
   receiver r{&drv, &rx_pool, &tiny, {}, false};

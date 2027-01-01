@@ -86,6 +86,6 @@ struct bench {
   vtr::exec::executor loop{vtr::time::clock_ref(clock)};
   driver card{}; // the last member, so that it stops the controller before the others go
 
-  auto start() { return card.init(chip.bus(), dma, rings, buffers, {}); }
+  auto start() { return card.init(chip.bus(), dma, rings, buffers, loop, {}); }
   void run(vtr::task<void> work) { vtr::exec::run(loop, std::move(work), clock, cable, card); }
 };

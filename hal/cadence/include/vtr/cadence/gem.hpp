@@ -31,13 +31,13 @@
 // network control register with receive enabled, which makes the device read the
 // descriptor again (it stopped at the first one posted, or before it).
 //
-// Transmission starts with the network control register's start bit after every frame
-// queued; one written while the transmitter is busy is ignored on silicon (UG1085), so
-// poll() writes it again when the oldest frame is not done and the transmitter is idle. A
-// transmit error (retry limit, an AXI error or response, an underrun) stops the
-// transmitter with its queue pointer at the ring's base: poll() disables transmit, drops
-// the frames queued (counted), resets the ring and enables it again; one that does not
-// stop fails the device. What throws: README, Errors.
+// Transmission starts with the network control register's start bit after every frame queued; one
+// written while the transmitter is busy is ignored on silicon (UG1085), so poll() writes it again
+// when the oldest frame is not done and the transmitter is idle, and next_deadline() has the loop
+// look for that, since no interrupt tells of it. A transmit error (retry limit, an AXI error or
+// response, an underrun) stops the transmitter with its queue pointer at the ring's base: poll()
+// disables transmit, drops the frames queued (counted), resets the ring and enables it again; one
+// that does not stop fails the device. What throws: README, Errors.
 //
 // A GEM may have priority queues besides queue 0 (design configuration 6). Each one the
 // device has is pointed at a parked descriptor pair (a used receive descriptor with wrap,
@@ -83,6 +83,7 @@
 #include <vtr/phy/phy.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/regs/regs.hpp>
+#include <vtr/time/time.hpp>
 
 namespace vtr::cadence {
 
@@ -258,9 +259,11 @@ public:
   // ring from `rx_pool` (rx_ring buffers of at least gem_rx_buffer_bytes), enables the
   // management port (MDC from cfg.pclk_hz), receiver and transmitter, then the interrupts
   // (isr_enabled) if cfg.interrupts. `mem`: memory_needed bytes, gem_ring_align aligned, mapped for
-  // the device once (map_static) until shutdown, within one 4 GiB window.
+  // the device once (map_static) until shutdown, within one 4 GiB window. `clock`: the loop's, for
+  // next_deadline().
   std::expected<void, gem_init_error> init(B bus, Dma& dma, std::span<std::byte> mem,
-                                           buffer_pool& rx_pool, const gem_config& cfg) noexcept;
+                                           buffer_pool& rx_pool, time::clock_ref clock,
+                                           const gem_config& cfg) noexcept;
 
   [[nodiscard]] bool ready() const noexcept { return ready_; }
   [[nodiscard]] io::mac_address mac() const noexcept { return mac_; }
@@ -308,6 +311,12 @@ public:
 
   // --- event_source ----------------------------------------------------------------------
   bool poll() noexcept;
+  // When poll() is to look though no interrupt came: each tx_look while frames are queued. A start
+  // written while the transmitter stops is lost, and that it has stopped interrupts nobody.
+  static constexpr time::duration tx_look = time::microseconds(250);
+  [[nodiscard]] time::instant next_deadline() const noexcept {
+    return ready_ && tx_clean_ != tx_tail_ ? clock_.now() + tx_look : time::instant::max();
+  }
 
   class receive_awaiter {
   public:
@@ -413,8 +422,15 @@ private:
   // back. nullopt, `fresh` untouched, if none was deliverable.
   std::optional<io::completion<std::size_t>> take_rx(vtr::lease& fresh) noexcept;
 
+  // The clock until init() gives one: never read, since nothing is queued before.
+  struct no_clock {
+    time::instant now() const noexcept { return {}; }
+  };
+  static inline no_clock no_clock_{};
+
   regs::block<B> r_{};
   Dma* dma_ = nullptr;
+  time::clock_ref clock_{no_clock_};
   gem_config cfg_{};
   std::span<std::byte> mem_{}; // the rings while mapped for the device
   dma_addr mem_dma_{};

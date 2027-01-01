@@ -178,7 +178,7 @@ int vtr::platform::app_main() noexcept {
   c.rx_ring = ring;
   c.tx_ring = ring;
   c.pclk_hz = static_cast<std::uint32_t>(g->pclk_hz);
-  if (auto r = nic.init(bus(g->base), dma, rings, rx_pool, c); !r) {
+  if (auto r = nic.init(bus(g->base), dma, rings, rx_pool, clock, c); !r) {
     platform::print("gem: init failed (%d)\n", static_cast<int>(r.error()));
     return 1;
   }
