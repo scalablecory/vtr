@@ -741,6 +741,11 @@ about 29 on `release()`'s short path for a room held alone).
 | request round trip in memory, minimal GET, keep-alive, prepared head | 3,139.2 | 3,106.2 (-1.1%) |
 | request round trip in memory, 480-byte browser GET, keep-alive | 8,043.2 | 8,018.2 (-0.3%) |
 
+2027-01-01, AMD Ryzen 9 5950X, linux-clang, instructions per request (`tools/perf/insn.py
+build/linux-clang/vtr/http/http_bench --filter "round trip"`, which no load changes): a
+streaming handler's answer of 16 bytes is 4,002.2 as text and 4,771.2 in a room, one send
+each.
+
 The NEON scans (2026-12-09) have no numbers yet: qemu-user emulates them, which says
 nothing about an Arm core; the phase-14 Arm hosts measure them (`http_bench` on AArch64).
 

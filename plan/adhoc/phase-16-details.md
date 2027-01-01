@@ -577,10 +577,11 @@ delays a lone answer isn't one.
           Won back on 2027-01-01: 816 of `.text` on KVM and 788 of symbols on aarch64 (its
           `.text` has the same size), by `wait_for` as a free function that both kinds
           share, with the other changes of rooms over HTTP/1.1 in the numbers. Places to
-          look, none tried: the router's awaiters could give out their task, and need no `wait_for`; the awaited
-          and the streamed path could share one place that sends what is held. `send` itself
-          depends on the stream and the timers. 316 bytes of each `stream_request` are the
-          release of a coroutine frame, written out in place.
+          look, none tried: the router's awaiters could give out their task, and need no
+          `wait_for`; the awaited and the streamed path could share one place that sends
+          what is held. `send` itself depends on the stream and the timers. 316 bytes of
+          each `stream_request` are the release of a coroutine frame, written out in
+          place.
   - [ ] A TCP retransmission that never left, for want of a buffer or of room at the card,
         counts as one of the twelve tries after which the connection ends (`retries_`).
   - [ ] With jumbo frames (8,960 bytes) a send ring of 16 KiB has no room for four full
@@ -629,6 +630,10 @@ delays a lone answer isn't one.
         (`vtr/http/testing/room_ends.hpp`). The design and its ends: "Rooms over HTTP/1.1"
         below. Two fresh readings of the code, ten findings, all repaired, each with a
         test that was red before.
+    - [ ] Two numbers that need a quiet computer: from which size a slice is better sent
+          from where it lies than copied behind the head (1,024 bytes now,
+          `copied_below`), on io_uring and the native stack; and 4 MiB in rooms against
+          `write(lease)` over native TCP, which has one copy less.
     - [ ] An answer that was held goes lost with a refused frame, over TLS alone, when it
           was given to the write that was refused: the connection ends without either
           answer. The lease has to stay with the connection until the write exists.

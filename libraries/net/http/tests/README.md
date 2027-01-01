@@ -130,7 +130,8 @@ What each test covers, the evidence behind the README's Verification.
 - `tests/http_rooms_streams_test.cpp` (`http_rooms_streams_test`, 2 cases) and
   `tests/http_rooms_linux_test.cpp` (`http_rooms_linux_test`, 1 case): the suite
   `vtr/http/testing/rooms.hpp` over HTTP/1.1 on simulated, native and io_uring streams
-  (`tests/rooms_over.hpp`; `tests/answer_bytes.hpp` reads the answers).
+  (`tests/rooms_over.hpp`; `tests/answer_bytes.hpp` reads the answers). On Windows the
+  second runs over IOCP's sockets (`iocp_http_rooms_test` in `tests/windows`).
 - `tests/http_rooms_test.cpp` (`http_rooms_test`, 17 cases): what rooms put on the wire
   that HTTP/1.1 alone has: one send with its length, one chunk for many slices, long
   slices and short ones, a declared length, HTTP/1.0 (with each frame refused in its turn,

@@ -287,9 +287,9 @@ public:
   }
   template <class Promise>
   std::coroutine_handle<> await_suspend(std::coroutine_handle<Promise> caller) {
-    struct refusal { // while it lives, a throw is a refused frame
+    struct fails_unless { // while it lives, a throw is a refused frame
       room_response* out;
-      ~refusal() {
+      ~fails_unless() {
         if (out != nullptr)
           out->fail_all(trouble::memory);
       }
