@@ -154,15 +154,31 @@ alone wakes it), the twin with no deadline open after ten seconds; a request who
   unanswered closed at `drain_timeout` with H3_NO_ERROR (a request whose stream the client
   never ends, and an hour's handler running, which is stopped), counted, also when an
   earlier stall deadline took the server's timer, and at once with a deadline of zero; a
-  second client's handshake ending after the stop closed with H3_NO_ERROR, never served;
+  second client's handshake, begun before the stop, closed with H3_NO_ERROR when it ends,
+  never served;
   serve returning at once with no connection open (stopped before its first turn, and
   after the last connection's end); a second serve serving until its own stop; `valid`
   refusing a negative `drain_timeout`; the drain's deadline kept when the timer fires for
   a stall deadline that is gone, with a silent client; a close after the last
-  acknowledgment that comes before a later idle deadline; and serve returning at once when
-  the last connection's slot, in its closing period, goes to a client that is then
-  refused. A server without clients that gets a datagram of garbage, or refuses a client,
-  serves on and answers the next one.
+  acknowledgment that comes before a later idle deadline; and serve returning in the
+  moment of the last connection's close, which its client hears; a client refused after
+  the stop, and served when the server serves again. A server without clients that gets a
+  datagram of garbage, or refuses a client, serves on and answers the next one.
+- `http3_cut_test`: the cut at, before and after the stop, and again with the next serve.
+  The end holds though a client comes each second from the stop on and in the moment of
+  the cut (all refused), though one acknowledged a packet 24 s late before the stop, which
+  makes its closing period over 20 s (closed by the cut, or by itself before), and though
+  the socket has no room for the last datagram: three times, then it goes; for ever, and
+  the server ends `last_words` after the cut.
+- `http3_refused_head_test`: a head that is too large for the client, has too many fields
+  or has no valid status (one that finds no memory is `http3_server_bounds_test`'s), each
+  with and without `stall_timeout`: the handler reads its request until it returns, then
+  the client has its 503 or 500; the client's reset reaches the handler's stop; `abort()`
+  is a reset; with an unread body the client gets its stream back. Under AddressSanitizer
+  a freed request is seen.
+- `http3_flush_lost_test`: a body of a wrong length ends the stream before and during a
+  write and a flush: none says true, the client hears of it at once; a flush behind
+  `finish()`, with and without trailers, waits for the end.
 - `http3_server_scenario.hpp`: the bench the server tests share (the simulator's network,
   a server with its QUIC slots, the test client, metered heaps).
 

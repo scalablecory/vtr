@@ -64,6 +64,7 @@ struct h1_h2 {
     // the client does not take.
     cfg.window_timeout = h1.write_timeout;
     cfg.accept_backoff = h1.accept_backoff;
+    cfg.cut = h1.cut; // a host's end waits no longer for a client of HTTP/2
   }
 
   // Serves one TLS stream whose ALPN is "h2" until it ends or `stop`, its buffers from

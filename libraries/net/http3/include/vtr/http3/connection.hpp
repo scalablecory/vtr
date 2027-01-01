@@ -278,6 +278,13 @@ public:
   // Whether `stream`'s response is whole (its end queued: a head without content ends it)
   // and the peer has not reset it.
   [[nodiscard]] bool response_ended(quic::stream_id stream) const noexcept;
+  // Whether what `stream`'s response has not sent yet never will be: the peer reset or stopped the
+  // stream, an error in its input or reset() did, or the connection is closed.
+  [[nodiscard]] bool response_lost(quic::stream_id stream) const noexcept;
+  // Octets of the QPACK encoder stream that no packet has had yet and that the peer needs to read
+  // `stream`'s head or trailers; with `acknowledged`, those that it has not acknowledged.
+  [[nodiscard]] std::uint64_t inserts_owed(quic::stream_id stream,
+                                           bool acknowledged) const noexcept;
   // The caller is done with the request (its head, body and arena go): a response that
   // has ended goes on leaving; one that has not is reset (H3_REQUEST_CANCELLED).
   void release(quic::stream_id stream) noexcept;
@@ -429,6 +436,7 @@ private:
   // Our streams, opened by start(); their output waiting for room.
   quic::stream_id control_ = 0, encoder_stream_ = 0, decoder_stream_ = 0;
   detail::byte_queue control_out_, encoder_out_, decoder_out_;
+  std::uint64_t encoder_written_ = 0; // octets ever queued on the encoder stream (queue())
   bool started_ = false;
   // The peer's streams: which critical ones have been opened; the peer's control state.
   bool peer_critical_[3] = {};

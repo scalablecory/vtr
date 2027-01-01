@@ -4,6 +4,18 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `endpoint::take_clients(false)` refuses every new client (CONNECTION_REFUSED)
+  without a slot, and `endpoint::live()` counts the connections that are not yet closed:
+  for a server that ends.
+- Fixed: a CONNECTION_CLOSE that the socket had no room for was never sent again.
+- Removed: a server handler's `no_turn()`. Nobody needs it: a server that ends refuses who
+  comes.
+- Added: `connection::unsent(stream)`, the octets written that have not been in a packet,
+  and one for an end that has not,
+  and a server handler's `missed(connection&)`, told when the socket did not take one of a
+  turn's packets: for a server that says when its bytes are on the wire.
+Usage guide unchanged: it drives a connection by hand, and these are for a server above
+it.
 - Fixed: a `connection::write` that names no mode is sent at the connection's next turn.
   It was held until a packet was full, and for good when nothing followed; that is
   `io::more`, which a caller names (decision 0293).

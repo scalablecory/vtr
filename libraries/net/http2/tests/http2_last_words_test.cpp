@@ -20,6 +20,7 @@ namespace {
 struct words_site {
   exec::executor* ex = nullptr;
   int returned = 0;
+  int written = 0;  // writes of lines() that have returned
   int turns = 0;    // pieces that an endless page wrote
   bool said = true; // what the last write or flush answered
   io::write_level level = io::more;
@@ -36,10 +37,17 @@ struct words_site {
   task<void> lines(auto& out, char letter, int count, std::size_t size) {
     for (int i = 0; i < count; ++i) {
       const instant before = ex->now();
-      const bool taken = co_await out.write(std::string(size, letter));
+      const bool taken = co_await out.write(std::string(size, letter), level);
       said = said && taken;
+      ++written;
       longest = std::max(longest, ex->now() - before);
     }
+  }
+
+  task<void> comes_later(auto& out) {
+    for (int i = 0; i < turns; ++i)
+      co_await ex->yield();
+    (void)co_await out.write(std::string(100, 'b'), io::write);
   }
 
   task<void> stream(const http::request_head& head, auto&, auto& out) {
@@ -62,6 +70,9 @@ struct words_site {
     } else if (path == "/three") { // three writers, each with two full buffers
       co_await when_all(lines(out, 'a', 2, 65'536), lines(out, 'b', 2, 65'536),
                         lines(out, 'c', 2, 65'536));
+    } else if (path == "/crossed") { // a second writer comes `turns` rounds after the first
+      (void)co_await out.flush();
+      co_await when_all(lines(out, 'a', 1, 100), comes_later(out));
     } else if (path == "/trailed") { // trailers of 20,000 bytes, and a wait after the end
       (void)co_await out.write(std::string_view("text"));
       for (int i = 0; i < 20; ++i)
@@ -310,6 +321,21 @@ TEST_CASE("h2 streaming: who stands in line for longer than write_timeout keeps 
   CHECK(f.h.said);
   CHECK(!s.reset);
   CHECK_EQ(s.got.size(), 6 * 65'536u);
+}
+
+TEST_CASE(
+    "h2 streaming: a write whose bytes are taken does not wait for those of a writer who came "
+    "behind it") {
+  for (int turns = 0; turns < 8; ++turns) { // one of them: taken, and its writer not yet awake
+    shut_twin f(1);
+    f.h.level = io::write;
+    f.h.turns = turns;
+    open(f.st, "GET", "/crossed", 0);
+    f.pass(seconds(1));
+    CHECK_EQ(f.h.written, 1);
+    CHECK(f.h.said);
+    CHECK_EQ(f.h.longest.ns, 0);
+  }
 }
 
 TEST_CASE("h2 streaming: a response that has gone gives its trailers back while its handler goes "

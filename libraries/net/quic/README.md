@@ -84,7 +84,7 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   runs a client connection or a server endpoint over an `io::datagram_socket` and an
   `io::timer_service`; `wake(connection)` has one of a server's run outside its turn; a
   server handler with `sent(connection&)` is told after each turn's packets went to the
-  socket, one with `no_turn()` of a datagram that gave no connection a turn.
+  socket, and one with `missed(connection&)` when it did not take one of them.
 - `include/vtr/quic/testing/fake_tls.hpp`: testing support (hosted): `fake_tls`, a TLS 1.3
   handshake double with the same message flow and levels that can misbehave on request,
   and two scripted sessions.
@@ -325,21 +325,21 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
   link seeds, flow control, key updates, migration, Retry, closing.
   `quic_misbehaviour_test` (42): each nameable peer misbehaviour closes with RFC 9000's
   error. `quic_endpoint_test` (25): routing, slots, stateless reset, Retry tokens,
-  CONNECTION_REFUSED. `quic_endpoint_slots_test` (14): slots added and taken back from
-  inside the `tls_factory`, and who gives way, closed or not, before its address is
-  proven. `quic_endpoint_churn_test`: 16 random lives of 14 clients for 6 slots, each
-  datagram compared with a model that walks over all connections.
-  `quic_endpoint_names_test` (12) and `quic_id_table_test` (6): the index, also without
-  memory. `quic_turns_test` (25): who has a turn at a server of up to 400 connections,
-  also when sends or receives fail. `quic_backlog_test` (8): what the driver keeps of a
-  burst.
+  CONNECTION_REFUSED. `quic_endpoint_slots_test` (16): slots added and taken back from
+  inside the `tls_factory`, who gives way, closed or not, before its address is proven,
+  and an endpoint that takes no clients. `quic_endpoint_churn_test`: 16 random lives of 14
+  clients for 6 slots, each datagram compared with a model that walks over all
+  connections. `quic_endpoint_names_test` (12) and `quic_id_table_test` (6): the index,
+  also without memory. `quic_turns_test` (25): who has a turn at a server of up to 400
+  connections, also when sends or receives fail. `quic_backlog_test` (8): what the driver
+  keeps of a burst.
 - `quic_on_demand_test` (24): what a connection with memory on demand holds and until
   when, and its pools without a buffer. `quic_short_of_rings_test` (7): what counts of a
   packet for whose bytes there is no ring, and that nothing of it counts twice.
   `quic_shared_rings_test` (20): who gives way, and 20 clients at a few rings. Seven of
   these suites also run over such connections (`quic_connection_on_demand_test` and the
   like).
-- One behaviour a case: `quic_streams_test` (30, stream and flow-control frames, when
+- One behaviour a case: `quic_streams_test` (31, stream and flow-control frames, when
   MAX_STREAMS goes, lost control frames, a stream's sending end and every stream's
   acknowledged), `quic_handshake_test` (22, keys per level, Retry, Version Negotiation,
   key updates, resets, the anti-deadlock probe, no 1-RTT PTO before confirmation),

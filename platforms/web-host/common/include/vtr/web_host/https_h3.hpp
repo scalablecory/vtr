@@ -206,14 +206,14 @@ public:
   // Whether reserve holds the block (serve has not returned since).
   [[nodiscard]] bool reserved() const noexcept { return slots_ != nullptr; }
 
-  // Serves HTTP/3 on `socket` until `stop`, answering through `handler` (which must
-  // outlive the call), its datagrams from `datagrams`, its responses' buffers from
-  // `responses`, its state and arenas from `memory`, whose block reserve took (returns at
-  // once without one); of `http` (the TCP server's, which must outlive the call) the
-  // server field on every response, the request bodies' limit (limits.max_body: 413
-  // past it) and how long a pulled body's read waits (body_timeout: 408). Gives the block
-  // back. With `reports` an event log's (reports_anything), each connection's handshake is
-  // an operation there (h3_handshakes.hpp); without, nothing of that is built.
+  // Serves HTTP/3 on `socket` until `stop`, answering through `handler` (which must outlive the
+  // call), its datagrams from `datagrams`, its responses' buffers from `responses`, its state and
+  // arenas from `memory`, whose block reserve took (returns at once without one); of `http` (the
+  // TCP server's, which must outlive the call) the server field on every response, the request
+  // bodies' limit (limits.max_body: 413 past it), how long a pulled body's read waits
+  // (body_timeout: 408) and what ends the last answers after the stop (cut). Gives the block back.
+  // With `reports` an event log's (reports_anything), each connection's handshake is an operation
+  // there (h3_handshakes.hpp); without, nothing of that is built.
   template <class Handler, class Reports = no_reports>
   vtr::task<void> serve(Socket& socket, Timers& timers, buffer_pool& datagrams,
                         buffer_pool& responses, Handler& handler, alloc::arena_memory& memory,
@@ -242,6 +242,7 @@ public:
       // A response the client stops taking, as HTTP/1.1's write_timeout bounds a send it
       // does not take (and HTTP/2's window_timeout a closed window).
       cfg.stall_timeout = http.write_timeout;
+      cfg.cut = http.cut;
       endpoint_ = &ep;
       if constexpr (reports_events<Reports>) {
         h3_handshakes watch(*reports.events, ep.slots(), memory);

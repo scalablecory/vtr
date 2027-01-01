@@ -139,8 +139,7 @@ volatile std::sig_atomic_t terminate_requested = 0; // how often, 2 at most
 extern "C" void on_terminate(int) { terminate_requested = terminate_requested == 0 ? 1 : 2; }
 
 // Serves until `connections` have been handshaken or refused, or a SIGTERM, then stops. Who still
-// reads an answer then has the server's own limits for it, until a second signal asks for `cut`
-// (HTTP/1.1's; an HTTP/2 connection keeps its limits).
+// reads an answer then has the server's own limits for it, until a second signal asks for `cut`.
 task<void> serve_for(uring::legacy::tcp_listener& l, exec::executor& ex,
                      https_app::server_context& ctx, io::cancel_source& stop,
                      io::cancel_source& cut, std::uint64_t connections) {

@@ -73,14 +73,15 @@ What each test covers, the evidence behind the README's Verification.
   name and an id, an empty id), a name or id that would start a line refused before a
   byte is written, a buffer one short, comments and `retry` (7 cases).
 - `web_events_test`: events routes through `http`'s connection: the stream's head and
-  lines, chunked; each send's await ending with no response buffer held; the table's other
-  routes, 405 and 404 as before; a HEAD's head alone; the writer's stop at the client's
-  half-close and reset; a send after the client went false; a name that would start a line
-  refused before a byte, alone and in a batch; a route failing after its first event reset
-  with the table's error handler not called (a route runs only once the head went out); a
-  route naming the request's head given it, before or after its state; only a table with
-  one a mixed handler (12 cases); over HTTP/2 in `web_h2_test`. When an event leaves, and
-  in how many packets, is in `web-server`'s `web_server_units_test`.
+  lines, chunked; a list whole and in order; each send's await ending with no response
+  buffer held; the table's other routes, 405 and 404 as before; a HEAD's head alone; the
+  writer's stop at the client's half-close and reset; a send after the client went false;
+  a name that would start a line refused before a byte, alone and in a batch; a route
+  failing after its first event reset with the table's error handler not called (a route
+  runs only once the head went out); a route naming the request's head given it, before or
+  after its state; only a table with one a mixed handler (13 cases); over HTTP/2 in
+  `web_h2_test`. When an event leaves, and in how many packets, is in `web-server`'s
+  `web_server_units_test`.
 - `web_events_linux_test`: one event to a hundred HTTP/1.1 listeners over io_uring leaves
   in fewer than 10 system calls, and each listener hears it (1 case).
 - `web_bind_test`: each binding, query defaults and refusals (control bytes and a parameter

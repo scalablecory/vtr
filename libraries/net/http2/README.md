@@ -221,22 +221,25 @@ PING's ACK (or after `linger` without one) one with the last stream received. Op
 finish; one opened after the stop is refused (REFUSED_STREAM, counted in
 `refused_stopping`), so the client may send it again; the connection closes when none is
 left. A connection closed at once (`idle_timeout`, a broken peer) sends the final GOAWAY
-alone.
+alone, and one whose send failed or ran out of time sends nothing more: it would stand in
+the middle of a frame.
 
-`server_connection::run(stop)` requests every handler's stop with that. `run(ending, cut)`
-gives the open requests time: at `ending` GOAWAY goes and only the streaming handlers are
-stopped, whose responses may have no end of their own. With either, no write of a
-streaming handler hears the stop: all that it has written by its return arrives, its last
-word after the stop too. What is left of the streamed responses `write_timeout` after the
-stop is reset (CANCEL, `stop_timeouts`), so a writer without an end ends; a head that goes
-after the stop starts that time anew, for the whole connection, so it may take as many
-times `write_timeout` as streams were open at the stop. From the stop on a response also
-waits for window no longer than `write_timeout` when `window_timeout` is zero. The awaited
-handlers go on until `cut`. A request whose body is still arriving at `ending` is served
-too. Neither signal ends the connection: a buffered answer goes out as slowly as its
-client takes it, within `write_timeout`, `read_timeout` and `window_timeout`. A caller who
-has to end sooner ends the stream's reads and writes. A handler that does not listen to
-its stop holds `run`.
+`server_connection::run(stop)` requests every handler's stop with that.
+`run(ending, stop)` gives the open requests time: at `ending` GOAWAY goes and only the
+streaming handlers are stopped, whose responses may have no end of their own. With either,
+no write of a streaming handler hears the stop: all that it has written by its return
+arrives, its last word after the stop too. What is left of the streamed responses
+`write_timeout` after the stop is reset (CANCEL, `stop_timeouts`), so a writer without an
+end ends; a head that goes after the stop starts that time anew, for the whole connection,
+so it may take as many times `write_timeout` as streams were open at the stop. From the
+stop on a response also waits for window no longer than `write_timeout` when
+`window_timeout` is zero. The awaited handlers go on until `stop`. A request whose body is
+still arriving at `ending` is served too. Neither signal ends the connection: a buffered
+answer goes out as slowly as its client takes it, within `write_timeout`, `read_timeout`
+and `window_timeout`. A caller who has to end sooner requests `server_config::cut`, the
+same as HTTP/1.1's and HTTP/3's: after the stop it ends what is still sent or waited for,
+the connection with it, and every handler is told. Alone, before the stop, it wakes
+nobody, but a send under way ends. A handler that does not listen to its stop holds `run`.
 
 ### Pulled bodies
 A streaming or pulling handler's body goes through at most `body_buffers` (4) `conn_pool`
@@ -281,7 +284,9 @@ handler returns if its head has not gone out, else reset (INTERNAL_ERROR) at onc
 head goes out with the first piece, so a handler that writes and then waits has sent it:
 with content-length only if the handler declared one, and a throw after it resets the
 stream. A handler that returns without a wait has its length, and its last DATA frame ends
-the stream. A response without a body (HEAD, 204, 304) has ended with its head: a write
+the stream. The head settles the status: what was written before it goes when that has a
+body, whatever `status` was at the write, and a `status` set behind it changes nothing. A
+response without a body (HEAD, 204, 304) has ended with its head: a write
 after it returns false, so a page without an end stops. A write after `finish()` returns
 false too. The handler's task frame is from `alloc::default_pool` as an awaited one's, its
 body_reader and response_stream in it.
@@ -442,9 +447,13 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   (`http2_rooms_ends_test`, 36 cases), and random writers, of text too, over several
   streams, lines and stops (`http2_rooms_random_test`).
 - Text written with a level, and who lets it go: 24 cases of `http2_held_test`, over a
-  layer that holds what it may; what a stopped server still sends, and until when: 11
+  layer that holds what it may; what a stopped server still sends, and until when: 12
   cases of `http2_last_words_test`; what is on the wire after a flush that said true, and
   what arrives after a stop that cut the request's body: 12 cases of `http2_flushed_test`.
+  `server_config::cut` against each thing that a stopped server waits for: 9 cases of
+  `http2_cut_test`. A status that changes after a write: 8 cases of
+  `http2_late_status_test`. Bytes that a reset or a failed send threw away: 2 cases of
+  `http2_lost_test`.
 - h2spec 2.6.0 (146 of 146) and curl with nghttp2 on io_uring sockets (`http2_interop`,
   `http2_stream_interop`).
 - Fuzz targets `http2_connection_fuzz` and `http2_hpack_fuzz`; the usage guide's examples

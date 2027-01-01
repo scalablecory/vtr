@@ -39,6 +39,8 @@ public:
       const body_piece got = r_->gone ? body_piece{.size = 0, .ended = false, .failed = true}
                                       : r_->owner->h3.read_body(r_->stream, {chunk_, chunk_bytes});
       if (got.failed) {
+        if (!r_->gone)
+          self_->wake(*r_->owner); // the stream's reset goes, and a flush that waits hears of it
         fail(io::error::connection_reset, 0);
         continue;
       }
@@ -131,7 +133,8 @@ private:
   void fail(io::error error, std::uint16_t status) noexcept {
     failed_ = true;
     error_ = error;
-    r_->pull.failed_status = status;
+    if (r_->pull.failed_status == 0) // else a refused head's, which is answered with that
+      r_->pull.failed_status = status;
     r_->pull.stopped = error == io::error::canceled;
   }
   void finish() noexcept {
@@ -159,16 +162,18 @@ private:
   bool failed_ = false;
 };
 
-// The response of a streaming handler (http::connection::response_stream's shape): set
-// status, content_type, fields and optionally content_length before the first write; the
-// head goes with the first write or flush. Each write is copied into a DATA frame of its
-// own and waits while the stream's queue is past write_window (at most write_timeout:
-// then the stream is reset and the write fails). Without a declared length the response
-// carries no content-length; one finished before anything was written declares 0. A
-// write returning false means the response failed (the stream reset, the heap refused, the
-// connection ended, or a status outside 200 to 599, answered with a bare 500 instead and
-// counted in invalid_status): stop writing. finish() is called for the handler if it
-// returns without. Trailers (add_trailer) go after the body, ending the stream.
+// The response of a streaming handler (http::connection::response_stream's shape): set status,
+// content_type, fields and optionally content_length before the first write; the head goes with the
+// first write or flush. Each write is copied into a DATA frame of its own and waits while the
+// stream's queue is past write_window (at most write_timeout: then the stream is reset and the
+// write fails). Without a declared length the response carries no content-length; one finished
+// before anything was written declares 0. A write returning false means the response failed (the
+// stream reset, the heap refused, the connection ended, or the head can't go): stop writing. A head
+// can't go with a status outside 200 to 599 (invalid_status) or more fields than send_head has
+// places for (a bare 500), nor when the heap refuses or the client takes none of its size (503);
+// the client has that answer once the handler has returned, whose request stays until then.
+// finish() is called for the handler if it returns without. Trailers (add_trailer) go after the
+// body, ending the stream.
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 class server<Socket, Timers, Handler, Frames>::response_stream : public http::response_fields {
 public:
@@ -237,7 +242,7 @@ public:
         co_await io::pause_until(*self_->timers_, until, woken.token());
         r_->waiting = nullptr;
       }
-      if (r_->gone || stop_.requested())
+      if (lost() || stop_.requested())
         co_return fail();
       if (s.h3.pending_output(r_->stream) > self_->cfg_->write_window &&
           self_->timers_->now() >= until) {
@@ -249,12 +254,15 @@ public:
     co_return true;
   }
   // Any of the writes with a level of its own (the others are io::more: more of this response
-  // comes). What is written goes to QUIC at once with every level, so none changes anything.
-  // The end is finish(): `| io::end` does not compile. Mirrored in http's
+  // comes). What is written goes to QUIC at once with every level; io::flush then does what
+  // flush() does. The end is finish(): `| io::end` does not compile. Mirrored in http's
   // detail/server_response.hpp and http2's detail/server_stream.hpp: change all three.
   template <class Bytes>
-  vtr::task<bool> write(Bytes bytes, io::write_level) {
-    co_return co_await write(std::move(bytes));
+  vtr::task<bool> write(Bytes bytes, io::write_level level) {
+    const bool written = co_await write(std::move(bytes));
+    if (!written || level != io::flush)
+      co_return written;
+    co_return co_await flush();
   }
   // As write(span): the bytes are copied.
   vtr::task<bool> write(vtr::lease piece) {
@@ -263,8 +271,44 @@ public:
   vtr::task<bool> write_borrowed(std::span<const std::byte> data) {
     co_return co_await write(data);
   }
-  // Sends the head, if it has not gone; what was written is with QUIC already.
-  vtr::task<bool> flush() { co_return !failed_ && head(); }
+  // Waits until all that is written, the head with what it needs of QPACK's table, and behind
+  // finish() the end, has been in a packet that the socket took: true, so the handler may compute
+  // for long now. A packet that is lost after that was sent, and QUIC sends its bytes again. While
+  // the client's window or the congestion window holds them back, it waits: write_timeout for each
+  // octet that goes at the most, then the stream is reset (false). False at once when the client
+  // resets the stream, the rest of its request is malformed or the connection ends; the server's
+  // stop does not end it. When the socket refused a packet of the connection, it waits until the
+  // client has acknowledged all. One task at a time writes or flushes a response.
+  vtr::task<bool> flush() {
+    if (failed_ || !head())
+      co_return false;
+    const session& s = *r_->owner;
+    std::uint64_t left = owed(*r_);
+    time::instant until = self_->timers_->now() + self_->cfg_->write_timeout;
+    while (!lost() && (s.in_turn || left != 0)) {
+      {
+        io::cancel_source turned;
+        r_->waiting = &turned;
+        r_->flushing = true;
+        r_->flushed = false;
+        co_await io::pause_until(*self_->timers_, until, turned.token());
+        r_->flushing = false;
+        r_->waiting = nullptr;
+      }
+      if (r_->flushed || lost())
+        break;
+      const std::uint64_t before = std::exchange(left, owed(*r_));
+      const time::instant now = self_->timers_->now();
+      if (left < before) {
+        until = now + self_->cfg_->write_timeout;
+      } else if (now >= until && (s.in_turn || left != 0)) {
+        ++self_->stats_->write_timeouts;
+        abort();
+        co_return false;
+      }
+    }
+    co_return !lost() || fail();
+  }
   // Ends the response. A declared length not met resets the stream instead, as abort().
   vtr::task<bool> finish() { co_return end(); }
   // Gives up on the response: nothing more is sent, and the stream is reset
@@ -292,17 +336,26 @@ private:
     failed_ = true;
     return false;
   }
+  // What was written and has not gone never will: the client's reset, an error in the rest of its
+  // request, or the connection's end.
+  [[nodiscard]] bool lost() const noexcept {
+    return r_->gone || r_->owner->h3.response_lost(r_->stream);
+  }
   [[nodiscard]] bool said_nothing() const noexcept {
     return written_ == 0 && status == 200 && trailer_count_ == 0;
   }
-  // A status outside 200 to 599 before the head: a bare 500 instead (invalid_status), as
-  // http's and http2's servers answer it; the response is over, its writes refused.
+  // The head can't go: the response's writes are refused, and run_streamed answers `instead`
+  // when the handler has returned. Until then the handler has its request.
+  bool refuse_head(std::uint16_t instead) noexcept {
+    finished_ = false;
+    r_->pull.failed_status = instead;
+    return fail();
+  }
+  // A status outside 200 to 599 (invalid_status), which http's and http2's servers answer with
+  // a 500 too.
   bool refuse_status() noexcept {
     ++self_->stats_->invalid_status;
-    finished_ = true;
-    failed_ = true;
-    self_->refuse(*r_->owner, r_->stream, 500);
-    return false;
+    return refuse_head(500);
   }
   // The end of a response that says nothing of a body that was cut: the failure's status, 503 for
   // the server's end, or a reset when the head has gone.
@@ -325,10 +378,13 @@ private:
       return fail();
     if (!valid_status())
       return refuse_status();
-    head_sent_ = true;
-    if (!self_->send_head(*r_->owner, r_->stream, *this, prepared_, content_length, false))
-      return fail();
-    return true;
+    return send_head(false);
+  }
+  bool send_head(bool whole) noexcept {
+    const std::uint16_t refused =
+        self_->send_head(*r_->owner, r_->stream, *this, prepared_, content_length, whole);
+    head_sent_ = refused == 0;
+    return head_sent_ || refuse_head(refused);
   }
   // finish(): the end, or the head with it when nothing went. A declared length stands, met or
   // not: it is right for a response without content, which its head ends (a HEAD's is its GET's,
@@ -353,12 +409,11 @@ private:
     finished_ = true;
     const bool trailing = trailer_count_ != 0;
     if (!head_sent_) {
-      head_sent_ = true;
       if (content_length == unknown_length)
         content_length = 0;
       const bool whole = !trailing && !unmet;
-      if (!self_->send_head(s, r_->stream, *this, prepared_, content_length, whole))
-        return fail();
+      if (!send_head(whole))
+        return false;
       if (whole || s.h3.response_ended(r_->stream)) // no content: trailers dropped
         return true;
     }
@@ -386,6 +441,66 @@ private:
   bool failed_ = false;
 };
 
+// Wakes the streaming writes whose streams' queues are within the window again.
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
+void server<Socket, Timers, Handler, Frames>::wake_writers(session& s) noexcept {
+  if constexpr (streamed)
+    for (run* r = s.runs; r != nullptr; r = r->next)
+      if (r->waiting != nullptr && !r->flushing &&
+          s.h3.pending_output(r->stream) <= cfg_->write_window)
+        r->waiting->request_cancel();
+}
+
+// The pulled body on `id` has input: its waiting read, if any, tries again.
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
+void server<Socket, Timers, Handler, Frames>::wake_reader(session& s, quic::stream_id id) noexcept {
+  if constexpr (pulled)
+    for (run* r = s.runs; r != nullptr; r = r->next)
+      if (r->stream == id && r->pull.reading != nullptr)
+        r->pull.reading->request_cancel();
+}
+
+// What the client needs to read all that `r`'s response has said and that no packet has had yet:
+// its octets, the QPACK inserts that its head refers to, and one for its end; after a refused
+// packet, which may have had some of it, what the client has not acknowledged, until there is none.
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
+std::uint64_t server<Socket, Timers, Handler, Frames>::owed(run& r) noexcept {
+  const session& s = *r.owner;
+  if (s.quic == nullptr)
+    return 0;
+  const std::uint64_t queued =
+      s.h3.pending_output(r.stream) + s.h3.inserts_owed(r.stream, r.missed);
+  if (!r.missed)
+    return queued + s.quic->unsent(r.stream);
+  const bool end = s.h3.response_ended(r.stream) && !s.quic->send_acknowledged(r.stream);
+  const std::uint64_t left = queued + s.quic->unacknowledged(r.stream) + (end ? 1 : 0);
+  r.missed = left != 0;
+  return left;
+}
+
+// After a turn's packets: each flush of the connection looks again. None is resumed here, so what
+// is true now is noted: when it runs, the next turn may have begun.
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
+void server<Socket, Timers, Handler, Frames>::packets_sent(quic::connection& c) noexcept {
+  auto* const s = static_cast<session*>(c.user());
+  if (s == nullptr)
+    return;
+  s->in_turn = false;
+  for (run* r = s->runs; r != nullptr; r = r->next)
+    if (r->flushing) {
+      r->flushed = owed(*r) == 0;
+      r->waiting->request_cancel();
+    }
+}
+
+// The socket refused one of them, and nobody knows whose bytes it had.
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
+void server<Socket, Timers, Handler, Frames>::packets_missed(quic::connection& c) noexcept {
+  if (auto* const s = static_cast<session*>(c.user()); s != nullptr)
+    for (run* r = s->runs; r != nullptr; r = r->next)
+      r->missed = true;
+}
+
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 detail::request_run<Frames> server<Socket, Timers, Handler, Frames>::run_streamed(
     server& self, run& r, const http::request_head& head, std::span<const std::byte> body,
@@ -405,11 +520,11 @@ detail::request_run<Frames> server<Socket, Timers, Handler, Frames>::run_streame
   } catch (...) {
     self.stream_failed(r, r.taken ? http::request_head{} : head, nullptr, out);
   }
-  if (ended && !out.finished_) {
-    const std::uint16_t refused = r.pull.failed_status; // a pulled body's failure
-    if (refused == 0) {
-      (void)out.end(reader.left_silent()); // a handler that returned without finish()
-    } else if (!out.started() && !r.gone) {
+  if (ended && !out.finished_ && r.pull.failed_status == 0)
+    (void)out.end(reader.left_silent()); // a handler that returned without finish()
+  // A pulled body's failure, or a head that could not go.
+  if (const std::uint16_t refused = r.pull.failed_status; ended && !out.finished_ && refused != 0) {
+    if (!out.started() && !r.gone) {
       out.finished_ = true;
       out.failed_ = true;
       self.refuse_run(r, refused);

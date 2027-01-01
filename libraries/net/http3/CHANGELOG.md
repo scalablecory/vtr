@@ -4,6 +4,34 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Fixed: a streaming handler whose head couldn't go (larger than the client's
+  SETTINGS_MAX_FIELD_SECTION_SIZE, which a client may set to 100 octets; more than 64
+  fields; no memory) was answered while it still ran, and its request was freed under it.
+  The client has its answer now when the handler has returned.
+- Fixed: a response that was given up before the request's body was read to its end kept
+  one of the client's streams for good: it is told to stop sending (STOP_SENDING).
+- Fixed: `write()` and `flush()` said true when the client's malformed body had ended the
+  stream under them, and its octets with it. They say false, and the client hears of the
+  reset at once.
+- Fixed: a `flush()` said true while the response's end behind `finish()`, or what QPACK's
+  encoder stream says for the head, had not gone; on a busy connection it took several
+  turns too many to say so.
+- Changed behaviour: from `serve`'s stop on a new client is refused (CONNECTION_REFUSED),
+  and `serve` returns when each connection's CONNECTION_CLOSE has gone, at the latest
+  `server_config::last_words` after `drain_timeout` or the cut. It waited for every
+  closing period, which a client could make long, and for clients that came meanwhile, one
+  after the other for ever.
+  Usage guide unchanged: its server ends with its client.
+- Changed: a response whose head finds no memory is answered with 503. Before, its stream
+  was reset without a word. When the 503 finds none either, it still is.
+- Added: `server_config::cut` ends the time of `drain_timeout` at once: for a program that
+  doesn't wait so long at its end. `serve`'s second token, which tells the handlers, is
+  called `stop` now; it means what it did.
+  Usage guide unchanged: its server ends with its client.
+- Changed behaviour: a streamed response's `flush()`, and a write with `io::flush`, return
+  true when the packets with all that was written are with the socket (decision 0293).
+  They returned at once, before anything had gone. A flush can wait for the client now:
+  for at most `write_timeout` from the last octet that went, then the stream is reset.
 - Fixed: a handler whose `body.read()` the server's end cut short, and which then
   returned, sent what it had written until then as a whole answer: a part of an echo, or
   an empty 200, so its client took the upload for arrived. It is answered with 503 now, or

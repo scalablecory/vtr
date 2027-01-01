@@ -93,8 +93,8 @@ struct endpoint_stats {
   std::uint64_t datagrams = 0, routed = 0, accepted = 0, version_negotiations = 0, retries = 0,
                 stateless_resets = 0;
   std::uint64_t dropped = 0, // unparsable, or a long header for no connection
-      refused = 0,           // no slot or no memory for a validated client's handshake (answered
-                             // with CONNECTION_REFUSED)
+      refused = 0,           // no slot or no memory for a validated client's handshake, or no
+                             // client is taken (take_clients): answered with CONNECTION_REFUSED
       short_initials = 0,    // Initials under 1200 bytes, or first DCIDs under 8 bytes
       invalid_tokens = 0,    // a Retry token that failed its check or expired
       resets_limited = 0,    // stateless resets not sent (rate, or packet too small)
@@ -186,6 +186,12 @@ public:
   [[nodiscard]] std::size_t in_use() const noexcept {
     return count(place::unvalidated) + count(place::open) + count(place::closing);
   }
+  // Those of them that have not ended: their handshake goes on, or they are established. What the
+  // others still owe their clients is a CONNECTION_CLOSE, which goes in their next turn.
+  [[nodiscard]] std::size_t live() const noexcept { return live_; }
+  // Whether new clients are taken (they are at first). When not, each is refused
+  // (CONNECTION_REFUSED) without a slot: for a server that ends.
+  void take_clients(bool on) noexcept { takes_clients_ = on; }
   // Those that end by themselves soon, in their closing or draining period, but for unproven().
   [[nodiscard]] std::size_t closing() const noexcept { return count(place::closing); }
   // Those whose client has not proven its address: handshakes, honest ones for a round trip and
@@ -301,6 +307,8 @@ private:
                                      const path_address& from) const noexcept;
   // The place of `c`, which has the place `now`.
   static place place_for(const connection& c, place now) noexcept;
+  [[nodiscard]] static bool is_live(const connection& c) noexcept;
+  void set_live(detail::seat& of, bool live) noexcept;
   place_list& list(place p) noexcept { return places_[static_cast<std::size_t>(p) - 1]; }
   std::size_t& count(place p) noexcept { return counts_[static_cast<std::size_t>(p) - 1]; }
   [[nodiscard]] std::size_t count(place p) const noexcept {
@@ -345,7 +353,9 @@ private:
   // handshakes, oldest first), other live ones, closing and draining (oldest first).
   std::array<place_list, 4> places_;
   std::array<std::size_t, 4> counts_{}; // connections on each
+  std::size_t live_ = 0;                // those with seat::live
   ready_list ready_;
+  bool takes_clients_ = true;
   bool first_ = false;                     // the next ready one goes before a due one (ready_first)
   bool due_next_ = false;                  // the last turn was a ready one's: a due one is next
   time::timer_queue<detail::seat> timers_; // set by settle()

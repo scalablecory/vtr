@@ -4,6 +4,7 @@
 #include "adapter_fixture.hpp"
 #include <cstdint>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>

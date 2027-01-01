@@ -1,6 +1,6 @@
 // How a response with rooms (vtr/http/room.hpp, decision 0294) gets its last bytes out over
 // HTTP/2: http's suite of ends (vtr/http/testing/room_ends.hpp), each case under its own name,
-// and what HTTP/2 alone has: `ending` and `cut`, a window that stays shut, a reset, a handler
+// and what HTTP/2 alone has: `ending` and `stop`, a window that stays shut, a reset, a handler
 // with an object for each request. Over simulated streams with a virtual clock and a raw client
 // (pumped_peer.hpp).
 #include "ending_fixture.hpp"
@@ -256,7 +256,7 @@ TEST_CASE("rooms: `ending` stops a handler with rooms, whose last word and whose
   }
 }
 
-TEST_CASE("rooms: `cut` after `ending` leaves a tail alone, and nothing of it stays") {
+TEST_CASE("rooms: `stop` after `ending` leaves a tail alone, and nothing of it stays") {
   ending_fixture<ends_site> f;
   f.stream_cfg.latency = milliseconds(10);
   http2::config offers;
@@ -268,7 +268,7 @@ TEST_CASE("rooms: `cut` after `ending` leaves a tail alone, and nothing of it st
   f.ending.request_cancel();
   f.pass(milliseconds(25));
   CHECK(!s.ended);
-  f.cut.request_cancel();
+  f.told.request_cancel();
   REQUIRE(f.until([&] { return s.ended && f.over; }));
   CHECK(!s.reset);
   CHECK_EQ(s.got.size(), 12'000u);

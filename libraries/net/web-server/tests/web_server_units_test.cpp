@@ -546,13 +546,13 @@ task<void> hears_h2(world& here, std::string_view path, std::size_t count, told&
   CHECK_EQ(co_await one.ask(path, count, news.size()), count);
   co_await one.close();
 }
-task<void> hears_h3(world& here, told& out) {
+task<void> hears_h3(world& here, std::string_view path, told& out) {
   lamp_house::quic_crowd in{{}};
   lamp_house::quic_guest_over<net::udp6_socket> guest(in);
   auto socket = here.client.tcp_ip().udp6_bind(0);
   io::cancel_source enough;
   here.at.opens = here.server.loop().now() + 5_s;
-  guest.ask("/news");
+  guest.ask(path);
   here.client.loop().spawn(stays(here, guest, socket, enough.token()));
   co_await watches(here, "news over HTTP/3", out);
   (void)co_await here.client.loop().sleep_for(5_s);
@@ -607,10 +607,11 @@ told over_h2(std::string_view path, std::size_t count) {
   out.gone = here.at.gone;
   return out;
 }
-told over_h3() {
+told over_h3(std::string_view path) {
   world here;
   told out;
-  here.run(serves<told_pages>(here), hears_h3(here, out));
+  here.run(serves<told_pages>(here), hears_h3(here, path, out));
+  out.gone = here.at.gone;
   return out;
 }
 
@@ -886,7 +887,7 @@ TEST_CASE("web server units: eight streams of one HTTP/2 connection that write 5
   check(streams_table::clear_quiet_among_writes, wrote_at_once<false>(writing::writes_as_quiet));
 }
 TEST_CASE("web server units: an event to one listener leaves in the moment in which it is sent") {
-  for (const told& got : {over_h1("/news", 1), over_h2("/news", 1), over_h3()}) {
+  for (const told& got : {over_h1("/news", 1), over_h2("/news", 1), over_h3("/news")}) {
     CHECK_EQ(got.now.segments, 1u);
     CHECK_EQ(got.took.ns, 0);
   }
@@ -907,4 +908,5 @@ TEST_CASE("web server units: an event to a hundred connections of HTTP/1.1 leave
 TEST_CASE("web server units: an event that is flushed has left when the flush says so") {
   CHECK(over_h1("/news-now", 1).gone);
   CHECK(over_h2("/news-now", 1).gone);
+  CHECK(over_h3("/news-now").gone);
 }

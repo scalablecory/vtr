@@ -115,6 +115,7 @@ void server_connection<Stream, Timers, Handler, Storage>::shut_writer(stream_ctx
   if (q.out != nullptr) {
     whole = q.out->dropped() && q.head_sent;
     q.out->pending_.reset();
+    q.out->text_ = {};
     if (!whole && !q.end_after)
       q.out->failed_ = true;
   }
@@ -230,10 +231,11 @@ bool server_connection<Stream, Timers, Handler, Storage>::take_head(stream_ctx& 
   // A response whose memory holds more (its trailers, or fields past inline_fields) ends in
   // fill_output (write_more), not with its head.
   const bool nothing = body.posting && body.end && body.posted.size() == 0 && !out.more().holds();
-  bool end = out.dropped() || nothing;
+  const bool bodiless = out.dropped();
+  bool end = bodiless || nothing;
   if constexpr (roomy) {
-    if (out.dropped())
-      body.rooms.close(); // also what was written before the status said that it has no content
+    if (bodiless)
+      body.rooms.close(); // what was written goes nowhere (text: shut_writer, in the next turn)
     end = end && body.rooms.empty();
   }
   const std::uint64_t* length =
@@ -249,6 +251,7 @@ bool server_connection<Stream, Timers, Handler, Storage>::take_head(stream_ctx& 
     return false;
   }
   body.head_sent = true;
+  out.bodiless_ = bodiless; // whatever `status` is set to now
   if (told_.ends != time::instant{}) [[unlikely]]
     told_.ends = t_->now() + cfg_->write_timeout;
   if (end) {

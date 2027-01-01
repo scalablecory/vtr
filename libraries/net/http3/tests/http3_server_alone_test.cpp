@@ -62,13 +62,25 @@ struct streamed_acts : resting {
     const std::string path(head.target);
     if (path == "/upload")
       co_return co_await upload(body, out);
-    if (path == "/drain") { // reads until the body ends or fails; the server answers a failure
+    // Reads until the body ends or fails; the server answers a failure.
+    if (path == "/drain" || path == "/drain/finish" || path == "/drain/talk") {
+      if (path == "/drain/talk")
+        (void)co_await out.write("a");
       for (;;) {
         const auto piece = co_await body.read();
         acted = ex->now();
         if (!piece || piece->empty())
-          co_return;
+          break;
       }
+      if (path == "/drain/talk")
+        (void)co_await out.write("b");
+      if (path == "/drain/finish") {
+        (void)co_await out.finish();
+        const time::instant act = acted;
+        co_await pause(out.stop(), time::seconds(10));
+        acted = act;
+      }
+      co_return;
     }
     if (path == "/short" || path == "/abort" || path == "/throws-late" || path == "/unfinished" ||
         path == "/trailers" || path == "/finished" || path.starts_with("/rests/")) {
@@ -103,6 +115,8 @@ struct streamed_acts : resting {
         (void)co_await out.finish();
       else
         (void)co_await out.flush();
+      if (path == "/invalid-status") // answered when the handler has returned
+        co_return;
       const time::instant act = acted;
       co_await pause(out.stop(), time::seconds(10));
       acted = act;
@@ -220,7 +234,6 @@ TEST_CASE("http3 server: whatever a streaming handler does goes out while it res
   alone<streamed_acts> a;
   CHECK(a.ask(get("/invalid-status"), [](const auto& x) { return x.done; }) <= soon);
   CHECK_EQ(a.answer().status, 500u);
-  CHECK_EQ(a.sc.server.running(), 1u);
 }
 
 TEST_CASE("http3 server: reading a body gives its client credit though nothing else happens") {
@@ -235,11 +248,11 @@ TEST_CASE("http3 server: reading a body gives its client credit though nothing e
 }
 
 TEST_CASE("http3 server: a body that fails is answered though nothing else happens") {
-  {
+  for (const char* const path : {"/drain", "/drain/finish"}) {
     h3::server_config cfg;
     cfg.read_timeout = time::seconds(3);
     alone<streamed_acts> a(cfg);
-    h3::testing::exchange x = get("/drain");
+    h3::testing::exchange x = get(path);
     x.method = "POST";
     x.body = "a part";
     x.open_ended = true;
@@ -248,14 +261,20 @@ TEST_CASE("http3 server: a body that fails is answered though nothing else happe
     CHECK_EQ(a.answer().status, 408u);
     CHECK_EQ(a.sc.stats.read_timeouts, 1u);
   }
-  h3::server_config cfg;
-  cfg.protocol.max_body = 1000;
-  alone<streamed_acts> a(cfg);
-  h3::testing::exchange x = get("/drain");
-  x.method = "POST";
-  x.body.assign(2000, 'u');
-  CHECK(a.ask(std::move(x), [](const auto& got) { return got.done; }) <= soon);
-  CHECK_EQ(a.answer().status, 413u);
+  // The handler returns, or calls finish() and rests. One that had begun its response, and goes
+  // on as if nothing were, has it reset: 200 and an end would say that the upload arrived.
+  for (const char* const path : {"/drain", "/drain/finish", "/drain/talk"}) {
+    h3::server_config cfg;
+    cfg.protocol.max_body = 1000;
+    alone<streamed_acts> a(cfg);
+    h3::testing::exchange x = get(path);
+    x.method = "POST";
+    x.body.assign(2000, 'u');
+    CHECK(a.ask(std::move(x), [](const auto& got) { return got.done; }) <= soon);
+    const bool begun = std::string_view(path) == "/drain/talk";
+    CHECK_EQ(a.answer().reset, begun);
+    CHECK_EQ(a.answer().status == 413u, !begun);
+  }
 }
 
 TEST_CASE("http3 server: a stop ends a quiet connection a closing period after its last answer") {

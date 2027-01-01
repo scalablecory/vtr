@@ -298,14 +298,12 @@ panic when two writes meet, and which 0294 turned down for HTTP/1.1.
 
 ### What HTTP/3 lacks
 
-`response_stream::flush()` of `http3` sends the head if it hasn't gone, and returns
-without giving the driver a turn. So `co_await out.flush(); compute();` sends nothing
-before the computation, and says true. The guides of `http3` and `web` admit it ("Neither
-`out.flush()` nor `io::flush` beside a write makes that sooner"), but item 3 promises
-more, and the other two versions keep it. The repair needs no sender in the handler: the
-flush waits until the driver has had this connection's turn. Three ways to end are to be
-settled in step 8: the datagram pool is empty, the congestion window or the pacer holds
-packets back (true, as with a shut window), and the connection ends (false).
+`response_stream::flush()` of `http3` sent the head if it hadn't gone, and returned
+without giving the driver a turn. So `co_await out.flush(); compute();` sent nothing
+before the computation, and said true. Item 3 promises more, and the other two versions
+keep it. The repair needs no sender in the handler: the flush waits until the driver has
+had this connection's turn. It is built, by the rows of
+[step 8's first part](#step-8-first-part-http3s-awaited-flush).
 
 ### What was written instead
 
@@ -326,3 +324,47 @@ packets back (true, as with a shut window), and the connection ends (false).
 | What the awaited flush costs in instructions and system calls beside the write alone | a row of `http2_stream_bench`, and the events' count of `io_uring_enter` |
 | How late it is on a busy core | a handler that flushes behind 64 that are ready, by time and place in the queue |
 | Whether a real program computes without a wait behind a flush and can't be cut into steps | one that somebody brings; then this section is the start, and its third and fourth rows are the work |
+
+## Step 8, first part: HTTP/3's awaited flush
+
+**The rule.** `flush()`, and an awaited write with `io::flush`, say true when each byte
+that the response wrote before the call, its head too, has been in a datagram that the
+socket or the card took. What is lost on the way after that was on the wire all the same,
+and QUIC sends it again.
+
+**Who waits for whom.** The handler waits for the driver. QUIC knows which bytes of a
+stream have been in a packet (`connection::unsent`, new), and the driver tells the server
+after each turn that the turn's datagrams are with the socket (its `sent`, which only a
+watch had). There every handler of this connection that flushes is woken, and looks again.
+So two streams that flush at once wait for one turn. The handler is resumed by the
+executor and never inside the turn.
+
+A packet is made before it is sent, and the driver suspends between the two. A flush that
+comes then finds nothing unsent in QUIC and has to wait all the same: the server notes
+that the connection is in its turn.
+
+| What happens while it waits | What the flush does |
+|---|---|
+| nothing else | true after the connection's next turn |
+| the client's window for the stream or the connection is shut, or the congestion window is full, or the client's address isn't proven (three times what it sent) | it waits. Each byte that gets into a packet starts `write_timeout` anew. When that runs out, the response is reset and the flush says false, as a write beyond the window does today (`write_timeouts`) |
+| no buffer for a datagram | the driver keeps the turn and tries again after 1 to 16 ms; the flush waits, in the same bound |
+| the socket refuses a datagram that is made, for want of room or for what ICMP said of an earlier one | the packet counts as lost, and QUIC sends its bytes again; in which packet, nobody knows. So the flush of each response that runs on the connection then waits until the client has acknowledged all that the response wrote. That is later than need be, by a round trip, and rare |
+| a datagram is lost on the way | nothing: it was on the wire |
+| the client resets the stream, or the connection ends | false, at once |
+| the rest of the request is malformed, which resets the stream | false, at once: what was written was thrown away |
+| the head refers to QPACK inserts, which go on the encoder's stream | they count with the response's bytes, for the client can't read the head without them |
+| it stands behind `finish()` | the end of the stream counts as one byte |
+| the next turn begins before the handler is resumed | nothing: the answer is noted when the turn's packets have gone |
+| the server's stop | it isn't heard: a last word with its flush goes out. What ends the connection in the end (`drain_timeout`) ends the wait |
+| a second flush on another stream | both are woken by the same turn |
+| the response's status is refused, or it has failed | false, with no wait |
+| all is gone already | true, with no wait |
+| no memory for the flush's own frame | the call throws `out_of_space`, as each awaited call does, and nothing was said. The wait itself takes none |
+
+**What may never come.** The wait has one bound of its own, `write_timeout`. Its waker is
+the turn's end, and a turn comes by the write's own wake, by an acknowledgment, a window
+or a timer of QUIC's. None of them is asked of the handler.
+
+**Who pays.** A server whose handler doesn't stream has neither the hook nor the marks.
+One that streams and never flushes has the hook after each turn, a walk over the
+connection's running handlers.
