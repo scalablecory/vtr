@@ -53,16 +53,19 @@ then chose the small version that is described here.
 One request with one question to a second connection, whose answer takes 100 us, over
 loopback on 2027-01-01. 5,000 requests each, one client, a program by hand (not in the
 tree): once with the watch canceled, once with the one read that stays. `http` itself was
-counted the same way on Windows, and makes the same calls as the program does there.
+counted the same way, on Windows before and after the change, and makes the program's
+calls.
 
 | For each request | receives | sends | cancels | `io_uring_enter`, or asks of the port | all calls |
 |---|---|---|---|---|---|
 | io_uring, canceled | 3 | 2 | 1 | 5.00 | 5 |
 | io_uring, **stays** | 2 | 2 | 0 | 4.00 | **4** |
-| IOCP, `http` itself | 3 | 2 | 1 | 6.98 | 13 |
+| io_uring, `http` itself, **after** | 2 | 2 | 0 | 4.00 | **4** |
 | IOCP, canceled | 3 | 2 | 1 | 6.98 | 13 |
 | IOCP, **stays** | 2 | 2 | 0 | 6.00 | **10** |
-| RIO, `http` itself | 2 | 2 | **0** | 2.00 | 10, with 2 commits and 2 notifies |
+| IOCP, `http` itself, before | 3 | 2 | 1 | 6.98 | 13 |
+| IOCP, `http` itself, **after** | 2 | 2 | 0 | 5.99 | **10** |
+| RIO, `http` itself, before and after | 2 | 2 | **0** | 2.00 | 10, with 2 commits and 2 notifies |
 
 - **Linux: one call of five**, for one connection at a time. Row 2 (the cancel and the
   answer in one turn) would have saved the same one; row 3 takes two of six operations
@@ -73,6 +76,11 @@ counted the same way on Windows, and makes the same calls as the program does th
 - **An image: none**, since the native stack makes no system call. There and on RIO it is
   the work of ending a read and beginning one.
 - No time is promised: what a call costs beside its work was not measured.
+- **What it costs in size** (with the two repairs of the connection's end):
+  `hello_web.efi`, which has the server twice, over TCP and TLS, 6,704 bytes of code on
+  x86-64 and 6,144 on Arm. `web_app_uefi` and `hello_minimal`, whose handlers don't
+  wait: 0. A request's instructions, for a handler that is ready at once: between 1 fewer
+  and 2 more of some 4,000 (`http_bench`, 24 cases).
 
 ## When the read is kept
 
