@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- New: `vtr/uring/ring_counts.hpp`. A program that compiles `src/ring.cpp` itself with
+  `VTR_URING_COUNTS` counts each `io_uring_enter` by its reason and the operations by
+  kind. The library is built without it and has the same code as before.
+
+  Usage guide unchanged: this is for looking into a program, not for writing one.
+
 - Changed: a stream's write with `io::flush` is with the kernel before the call returns,
   and takes along what else the ring holds. It costs a system call for each, so a program
   that flushed where nobody waits says `io::write` (decision 0293). The README's hazard

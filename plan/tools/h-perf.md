@@ -31,8 +31,10 @@
     time while times are taken, where one second differed from another by 11 to 31 %. That
     is more for each call than in the small program, and why was not looked into. So "us
     for each" is an upper limit, and the number of calls is what to go by.
-  - [ ] vtr's ring is not divided by operation: io_uring tells how many there were, and
-    only a counter in the server could say which.
+  - [x] vtr's ring is divided by operation, and its system calls by their reason:
+    `suite_trace.py --count-operations` takes `shop_counted`, whose `ring.cpp` is built to
+    count (`uring_counts_test`, `test_ring_counts.py`). Tried three times for some
+    seconds; what it showed is in `plan/adhoc/phase-16-enters.md`.
   - [ ] On Windows the kernel's line is not divided. What would do it is Windows' own
     kernel tracing with samples, which names the functions of `tcpip.sys`, `afd.sys` and
     the kernel inside a call. It needs a runner that the owner installs once, as
