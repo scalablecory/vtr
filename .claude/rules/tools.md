@@ -35,7 +35,8 @@ standard library already does. Mutation in general is `.claude/rules/tests.md`.
 - **Tests run side by side:** several test files at a time, and beside another worker's
   run. A test looks for a process by something no other run has (its PID), sets the
   signals that it needs, and times nothing by a wall clock that a loaded machine can
-  stretch.
+  stretch. What a thread does every few milliseconds isn't counted: the test asks for each
+  step itself.
 - **Import fixtures own their packages.** Isolate the search path or create a regular
   fixture package, and verify the imported origin. An installed host package must
   not mask a missing fixture module or library.
@@ -61,7 +62,8 @@ standard library already does. Mutation in general is `.claude/rules/tests.md`.
   look is for the repairs of the first.
 - **A new tool's first real result is read down to its raw log.** What looks odd in it is
   explained, or named as unexplained, without a guess at the cause. One that looks for a
-  fault runs first on a tree that has it: "0 found" says nothing before.
+  fault runs first on a tree that has it: "0 found" says nothing before. One that measures
+  runs first on a program whose numbers are known, with its own cost beside them.
 - **A planted fault** has its expected message written down first; look for that text, not
   for `[FAIL]`, and see in the whole log that no other check prints it. Ask the check
   itself about it before the tool that runs the check, and plant one at a time: a second
