@@ -50,7 +50,7 @@ struct sd_counters {
   }
 };
 #endif
-// The pools take their slabs from the host's refusing pages (host.hpp's twin_pages).
+// The pools take their slabs from the host's counted pages (host.hpp's twin_pages).
 #if defined(VTR_WEB_APP_BOARD_RPI_3B)
 using composition = web_app::rpi::composition<host_t, sd_counters, twin_pages>;
 #else
@@ -169,9 +169,6 @@ struct app_host {
     return due;
   }
   buffer_pool* pool(resource r) noexcept;
-  // Whether `p` (one of pool()'s) may take slabs: a starved pool may not, so it stays
-  // empty once the twin holds its buffers.
-  void refuse_growth(const buffer_pool* p, bool refuse) noexcept;
   unsigned link_changes() const noexcept { return c.link.events; }
 
 #if defined(VTR_WEB_APP_NIC_LAN95XX)
@@ -216,13 +213,11 @@ struct app_host {
 #endif
 #endif
   host_t hc;
-  // The pages every pool takes its slabs from (host.hpp), and the request arenas' heap:
-  // before the pools, which give their slabs back when destroyed, and the app, whose arena
-  // memory gives its spare page back.
-  host_pages pages{1};
-  host_heap heap{2};
+  // The pages every pool takes its slabs from (host.hpp): before the pools, which give their
+  // slabs back when destroyed.
+  host_pages pages;
   net::tcp_buffer_pools<twin_pages> tcp_buffers{
-      native_tcp_rx, native_tcp_tx, {&pages}}; // before the composition, whose stack leases
+      native_tcp_rx, native_tcp_tx, pages}; // before the composition, whose stack leases
   composition c;
 #if defined(VTR_WEB_APP_BOARD_RPI_3B)
   // The SD slot: the card model (an SDSC card of 8192 blocks, as the QEMU test's) on the

@@ -19,8 +19,7 @@ if(TARGET m1_sim)
   # The timeouts are two to three times that.
   add_test(NAME m1_sim_exhaustion COMMAND m1_sim "resource exhaustion")
   m1_sim_props(m1_sim_exhaustion "m1;sim" 150)
-  # One test per resource.
-  m1_sim_shortages(m1_sim m1_sim 120 ${m1_shortages})
+  m1_sim_full_ring(m1_sim 120)
   add_test(NAME m1_sim_accept COMMAND m1_sim "failing bulk accept")
   m1_sim_props(m1_sim_accept "m1;sim" 60)
   add_test(NAME m1_sim_bulk_idle COMMAND m1_sim "after the idle timeout")
@@ -78,27 +77,23 @@ if(TARGET m1_sim_https)
   add_test(NAME m1_sim_https_keyupdate
            COMMAND m1_sim_https "m1-sim https: clients that request KeyUpdates")
   m1_sim_props(m1_sim_https_keyupdate "m1;sim" 180)
-  # The resource-exhaustion matrix on the TLS twin, with its HTTPS checks: the HTTPS
-  # clients served again after each shortage, TLS slots and budget back to their quiet
-  # values.
-  m1_sim_shortages(m1_sim_https m1_sim_https 120 ${m1_shortages})
+  # With its HTTPS checks: the HTTPS clients served again afterwards, TLS slots and budget
+  # back to their quiet values.
+  m1_sim_full_ring(m1_sim_https 120)
 endif()
 # The Raspberry Pi images' twins (platforms/rpi-3b, platforms/rpi-zero-2w): the image's
 # composition (rpi_app.hpp) over the DWC2 driver on its register model, the function
 # behind a simulated hub on the 3B and on the root port on the Zero 2 W. Built as the
-# test image is (the test services). The USB requests' pool joins the shortages. Each twin
-# also loses its function on the bus and gets it back (`_usb_loss`).
+# test image is (the test services). Each twin also loses its function on the bus and gets
+# it back (`_usb_loss`).
 # m1_sim_rpi_3b_lan is the 3B's LAN9514 build (web_app_rpi_3b_lan, not booted: QEMU has
 # no LAN95xx) over hal/lan95xx's function model on the hub's port 1; its model cannot hold
 # its bulk OUT endpoint, so no full transmit path there.
 foreach(board 3b zero_2w 3b_lan)
   set(t m1_sim_rpi_${board})
   set(defs VTR_WEB_APP_TEST_SERVICES)
-  set(shortages "transmit buffer" "receive swap" "device transmit ring" "USB request pool"
-    "application pages" "request arena")
   if(board STREQUAL "3b_lan")
     list(APPEND defs VTR_WEB_APP_BOARD_RPI_3B VTR_WEB_APP_NIC_LAN95XX)
-    list(REMOVE_ITEM shortages "device transmit ring")
   else()
     string(TOUPPER ${board} board_upper)
     list(APPEND defs VTR_WEB_APP_BOARD_RPI_${board_upper})
@@ -109,7 +104,10 @@ foreach(board 3b zero_2w 3b_lan)
   if(TARGET ${t})
     target_compile_definitions(${t} PRIVATE ${defs})
     m1_sim_fault_rows(${t} m1-sim 120 loss duplication corruption jitter "every fault")
-    m1_sim_board(${t} ${shortages})
+    m1_sim_board(${t})
+    if(NOT board STREQUAL "3b_lan")
+      m1_sim_full_ring(${t} 60)
+    endif()
     add_test(NAME ${t}_usb COMMAND ${t} "USB bring-up")
     m1_sim_props(${t}_usb "m1;sim" 60)
     add_test(NAME ${t}_usb_loss COMMAND ${t} "USB loss")

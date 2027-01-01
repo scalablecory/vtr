@@ -42,7 +42,7 @@ namespace net = vtr::net;
 namespace random = vtr::random;
 
 // `Extra` reports the device's and the platform's counter groups. `Pages` is what the pools
-// take slabs from: the system pages, or the twin's refusing ones (sim/host.hpp's twin_pages).
+// take slabs from: the system pages, or the twin's counted ones (sim/host.hpp's twin_pages).
 template <class Extra, alloc::allocator Pages = alloc::pages>
 class composition {
 public:

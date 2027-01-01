@@ -55,7 +55,6 @@ app_host::app_host(network& n, std::uint64_t seed)
 #endif
   e.h = this;
   service.emplace(e);
-  route_arenas(service->arena_pages, heap);
   // As the images do: the address reaches the responder from the DHCP host, not a poll.
   adapter->on_change(
       [](void* p) noexcept { static_cast<app_host*>(p)->service->address_changed(); }, this);
@@ -98,12 +97,6 @@ buffer_pool* app_host::pool(resource r) noexcept {
   default:
     return nullptr;
   }
-}
-
-void app_host::refuse_growth(const buffer_pool* p, bool refuse) noexcept {
-  refuse_growth_of({&conn_pool, &resp_pool, &mdns_pool, &dhcp_pool, &tx_pool, &nic_rx_pool,
-                    &rx_pool, &reasm_pool, &tso_pool},
-                   p, refuse);
 }
 
 namespace {

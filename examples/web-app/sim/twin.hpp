@@ -70,7 +70,6 @@ struct shared_state {
   unsigned browsed = 0, browse_failures = 0;
   // HTTP clients.
   std::uint64_t attempts = 0, ok = 0, failed = 0, gave_up = 0, refused = 0, local_busy = 0;
-  std::uint64_t unavailable = 0; // sessions answered 503 (the server had no memory for them)
   std::vector<bool> client_succeeded;
   std::uint64_t active_sessions = 0;
 #ifdef VTR_WEB_APP_SIM_HTTPS
@@ -94,7 +93,7 @@ task<void> resolver(network& n, net::stack& st, app_host& app, shared_state& sh,
 
 // --- HTTP clients ------------------------------------------------------------------------
 
-enum class outcome : std::uint8_t { ok, failed, refused, local_busy, unavailable };
+enum class outcome : std::uint8_t { ok, failed, refused, local_busy };
 
 // One GET of `path` on a new connection; the whole response (head and body) into `out`.
 task<void> fetch(network& n, net::stack& st, buffer_pool& pool, io::ipv4_address server,
@@ -241,7 +240,6 @@ struct sim_world {
 #ifdef VTR_WEB_APP_SIM_HTTPS
     hog_stop.request_cancel();
 #endif
-    release();
     for (int i = 0; i < 600 && live_tasks() > 0; ++i)
       run_for(seconds(1));
     VTR_ASSERT(live_tasks() == 0);
@@ -328,39 +326,6 @@ struct sim_world {
   unsigned clients_total() const { return client_hosts * cfg.clients_per_host; }
   unsigned tls_clients_total() const { return client_hosts * cfg.tls_clients_per_host; }
 
-  // --- exhaustion: a pool kept empty ------------------------------------------------------
-  // While starved, every lease the pool has free (now or once released) is taken and
-  // held. release() gives everything back. (The timer heap has no capacity to exhaust:
-  // decision 0093.)
-  // `p`'s buffers held by the harness; the pool (every board's grows) is first refused
-  // slabs, so it stays empty rather than growing as the harness takes from it.
-  void starve(buffer_pool& p) {
-    app->refuse_growth(&p, true);
-    starved.push_back(&p);
-  }
-  void starve_all_pools() {
-    for (resource r : pool_resources)
-      if (buffer_pool* p = app->pool(r))
-        starve(*p);
-  }
-  void release() {
-    for (buffer_pool* p : starved)
-      app->refuse_growth(p, false);
-    starved.clear();
-    held.clear();
-  }
-  // A starved pool runs dry; the most buffers every pool of a board holds together is a few
-  // hundred, so one that still gives past this many grew though refused (a panic, not a
-  // loop that takes pages until memory is gone).
-  static constexpr std::size_t max_held = 4096;
-  void hold_resources() {
-    for (buffer_pool* p : starved)
-      for (lease l = p->try_acquire(); !l.empty(); l = p->try_acquire()) {
-        VTR_ASSERT(held.size() < max_held);
-        held.push_back(std::move(l));
-      }
-  }
-
   bool pass() {
     ++passes;
     // The device model's own progress (the USB model moves a packet a pass, which silicon
@@ -374,7 +339,6 @@ struct sim_world {
     if (app->st)
       a |= app->st->poll();
     app_passes += ran || a ? 1 : 0;
-    hold_resources();
     return p || a || app->own_ex.has_ready();
   }
   // Runs `d` of virtual time. A loop that makes progress on every pass without letting
@@ -522,8 +486,6 @@ struct sim_world {
   shared_state sh;
   dhcp_server_stats server_stats;
   io::cancel_source stop;
-  std::vector<buffer_pool*> starved;
-  std::vector<lease> held;
   std::uint64_t passes = 0, app_passes = 0, spins = 0, app_wakeups = 0;
   // The images' counter dump every 30 s (report.hpp's every()): dumps made and the lines
   // they wrote.

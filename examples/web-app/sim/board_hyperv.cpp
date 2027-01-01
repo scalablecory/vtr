@@ -36,8 +36,7 @@ app_host::app_host(network& n, std::uint64_t seed)
       bus(own_ex, host, synic, {}, {}, record_pages(&refuse_records)),
       net_adapter(own_ex, bus, interrupts, 0, shared_pages{&memory, &refuse_shared}, &print),
       disk(own_ex, bus, interrupts, 0, shared_pages{&memory, &refuse_shared}, &print),
-      machine(own_ex, rng, &print, device_counters{&net_adapter, &disk}, "Hyper-V, NetVSC",
-              twin_pages{&pages}) {
+      machine(own_ex, rng, &print, device_counters{&net_adapter, &disk}, "Hyper-V, NetVSC", pages) {
   serial.clear();
   synic.enable_source(hv::vmbus_source, 0x40);
   interrupts.asks_before_sleep();
@@ -56,7 +55,6 @@ task<void> app_host::bring_up() {
 
 void app_host::build_stack(network& n) {
   VTR_ASSERT(machine.build_stack(net_adapter.nic, time::clock_ref(n.clock), tcp_buffers.pools()));
-  route_arenas(service->arena_pages, heap);
 }
 
 bool app_host::step() {
@@ -95,12 +93,6 @@ buffer_pool* app_host::pool(resource r) noexcept {
   default:
     return nullptr;
   }
-}
-
-void app_host::refuse_growth(const buffer_pool* p, bool refuse) noexcept {
-  refuse_growth_of({&machine.conn_pool, &machine.resp_pool, &machine.mdns_pool, &machine.dhcp_pool,
-                    &machine.tx_pool, &machine.rx_pool, &machine.reasm_pool},
-                   p, refuse);
 }
 
 void app_host::stall_switch(bool stalled) {

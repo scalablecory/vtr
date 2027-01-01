@@ -103,7 +103,7 @@ function taken), TLS, IPv6.
   `rpi_3b_sd_qemu` and `rpi_3b_no_card_qemu` (the SD card demo), `rpi_3b_sdhost_qemu`
   (the same on SDHOST).
 - Footprint gates `rpi_3b_footprint` and `rpi_3b_lan_footprint`.
-- Simulated twins: `m1_sim_rpi_3b` and its fault matrix, shortages and USB loss;
+- Simulated twins: `m1_sim_rpi_3b` and its fault matrix, full transmit path and USB loss;
   `m1_sim_rpi_3b_lan` (the LAN9514 build); `rpi_3b_sd_sim` (the SD demo's, on
   each controller).
 - USB recovery and the hub's port loop are `usb_test`'s (not on QEMU, whose DWC2 model
