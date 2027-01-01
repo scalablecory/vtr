@@ -432,6 +432,16 @@ sounds.
 
 ## The owner's part
 
+### M0.4c: hosted client audio output
+
+- [ ] Implement and validate the portable hosted presentation contract and Linux ALSA
+  backend (decision 0296): deterministic lifecycle/fault model, exact format negotiation,
+  bounded callback blocks, error mappings, drain/discard/timeout/device-loss handling,
+  standalone example and benchmark, component docs and release checks. Probe the configured
+  ALSA default/null endpoint where available. No physical soundcard is present, so playback
+  and listening remain unproved. Windows evidence is tracked by its worker. No general no-OS
+  audio I/O implementation is claimed; the no-OS server has no presentation/device stack.
+
 The owner's listening and sound choices, each stopped above at a candidate with its
 measurements ready.
 

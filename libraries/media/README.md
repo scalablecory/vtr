@@ -2,9 +2,10 @@
 
 Color, text on a framebuffer, and audio signal processing: from section arithmetic up to
 the Contour enhancement profile. Each library's README cites the decision records behind
-it. Every library here is portable and allocates nothing (storage belongs to the caller),
-but for a sound in memory and files by name (`audio-sample`'s `sound`, `wav`'s `file.hpp`),
-and all but `text-grid`, `canvas` and `signal-resample` are header-only.
+it. Most libraries here are portable and allocate nothing (storage belongs to the caller),
+but for a sound in memory and files by name (`audio-sample`'s `sound`, `wav`'s `file.hpp`).
+The hosted client presentation contract `audio-output` is the exception; all but `text-grid`,
+`canvas` and `signal-resample` are header-only.
 
 To change a sound, start with [`audio`](audio/USAGE.md); the others are its parts, or go
 deeper.
@@ -13,6 +14,7 @@ deeper.
 |---|---|
 | [`audio`](audio/README.md) | Effects by name for a sound that plays or a whole recording: filters, gain, a compressor, a limiter and another sample rate in a chain that can be changed while it runs; a player |
 | [`audio-effect`](audio-effect/README.md) | An effect with knobs as one struct, played by one thread and turned by another; for Windows' own audio with `hal/windows/audio-effect-windows` |
+| [`audio-output`](audio-output/README.md) | Hosted client audio presentation contract: exact rate and channels, bounded variable callback blocks, shutdown and statistics |
 | [`color`](color/README.md) | Typed color values and spaces, conversions planned at compile time, differences, gamut mapping, pixel formats, Y'CbCr, BT.2100 HDR |
 | [`theme`](theme/README.md) | A color theme derived from one color, with overrides, checked at compile time for contrast and color blindness |
 | [`signal-filter`](signal-filter/README.md) | Second-order sections run over any row of numbers, independent of audio formats and sample rates |
