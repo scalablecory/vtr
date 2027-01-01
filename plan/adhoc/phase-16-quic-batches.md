@@ -244,16 +244,17 @@ The same program and the same counts, for datagrams of 1,200 bytes, server's sid
 | Written | Level | Before | After |
 |---|---|---|---|
 | 32 connections, one answer each, one moment: enters | `write` | 68 | 38 |
-| 1 MiB in writes of 16 KiB: enters | `write` | 1,026 to 1,042 | 463 and 498 in two runs |
+| 1 MiB in writes of 16 KiB: enters | `write` | 1,026 to 1,042 | 142 to 172 in four runs |
 | 10 streams, 20 pieces of 50, no pause: datagrams | `more` | 20 or 21 | 10, 9 of them full |
 | 1 MiB in writes of 16 KiB: datagrams | `more` | 928 to 989 | 903, 900 full |
-| | `write` | the same | 922 to 930 |
+| | `write` | the same | 918 to 923 |
 | 1 MB in writes of 1,000: datagrams | `more` | 946, 857 full | 862, 860 full |
-| | `write` | 946 | 946 |
+| | `write` | 946 | 877 to 886 |
 
-The datagrams are the same on Linux and in the image. One small answer is one datagram, as
-before. With `flush` nothing changed. Our own instructions for 20 rounds of 32 answers
-went from 1,783 million to 1,745, 2 % fewer (callgrind, which doesn't count the kernel's).
+With `more` the datagrams are the same on Linux and in the image. One small answer is one
+datagram, as before. With `flush` nothing changed. Our own instructions for 20 rounds of
+32 answers went from 1,783 million to 1,745, 2 % fewer (callgrind, which doesn't count the
+kernel's).
 
 Four things differ from the tables above:
 
@@ -285,7 +286,11 @@ has come:
 | without a buffer, while sends hold them | the same for all | it stays at the socket | the first answer gives a buffer back |
 
 Before each round the socket is asked once whether something has come (`recvmmsg` on
-Linux). Windows' and the image's sockets can't be asked; there the wait for a datagram,
+Linux). For ten busy streams that is 22 to 25 questions and not 10, 5 to 8 canceled
+receives and not 2, and 21 or 22 enters and not 17 to 20, for 20 pieces of each. A MiB
+gains by the same rule: what comes while a turn's datagrams go is read before the next
+turn, so 76 to 88 turns send what 440 or more did, and 462 to 482 enters became 142 to
+172. Windows' and the image's sockets can't be asked; there the wait for a datagram,
 ended at once, is the round.
 
 Callgrind's run had 97 receives a round after step 1 and 75 before. They were no canceled

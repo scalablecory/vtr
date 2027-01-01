@@ -542,7 +542,7 @@ delays a lone answer isn't one.
           counted, and five steps, of which two are built: [QUIC's batches and
           levels](phase-16-quic-batches.md).
       - [x] Its step 1: several sends on the way at once, for io_uring: 32 answers of one
-            moment take 38 `io_uring_enter` and not 68, 1 MiB 463 to 498 and not 1,026 to
+            moment take 38 `io_uring_enter` and not 68, 1 MiB 142 to 172 and not 1,026 to
             1,042 (`quic_together_test`).
       - [x] Its step 2: rounds for HTTP/3, as HTTP/2 has them: ten busy streams' small
             pieces take 10 datagrams and not 20 or 21, 1 MiB 903 and not up to 989
