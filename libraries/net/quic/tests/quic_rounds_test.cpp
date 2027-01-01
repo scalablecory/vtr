@@ -5,8 +5,6 @@
 // quic_rounds_plain_test without a backlog, where the wait for a datagram is the round.
 #include "hall.hpp"
 
-#include <set>
-
 using namespace vtr;
 using namespace vtr::quic;
 using namespace vtr::quic::testing;
@@ -103,9 +101,15 @@ TEST_CASE("quic rounds: what has come is read before the tasks run for who gathe
       CHECK(took <= 8u); // the way here, and a pass for each 16 datagrams
     else
       CHECK(took <= 90u); // as many waits as datagrams, two passes each
-    // And while they were read who gathers had its rounds.
+    // And who gathers had its rounds between the first of them and the last.
+    const auto other = [&](const connection* c) {
+      return std::none_of(h.guests.begin(), h.guests.begin() + static_cast<int>(gathering),
+                          [&](const auto& g) { return &g->server == c; });
+    };
+    const auto& turns = h.noted.turns;
+    const auto first = std::ranges::find_if(turns, other);
     for (std::size_t i = 0; i < gathering; ++i)
-      CHECK(h.noted.of(h.guests[i]->server) >= 2u);
+      CHECK(std::count(first, turns.end(), &h.guests[i]->server) >= 2);
   }
 }
 
