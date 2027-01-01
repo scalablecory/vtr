@@ -199,15 +199,18 @@ TEST_CASE("web server: without a page for its buffers a request is refused, and 
     // Another connection stays open and keeps the buffer that the pool has.
     seen all;
     short_scene<no_pages> at(request, all);
-    play<noting_api>(at, [](short_scene<no_pages>& on) -> task<void> {
-      caller other(on.net);
-      (void)co_await other.connect();
-      (void)co_await other.say(get("/porch"));
-      const std::string first = co_await other.hear();
-      CHECK(has(first, "\r\n\r\noff"));
-      co_await ask(on.net, on.request, on.shortage, *on.all);
-      on.stop();
-    });
+    play<noting_api>(
+        at,
+        [](short_scene<no_pages>& on) -> task<void> {
+          caller other(on.net);
+          (void)co_await other.connect();
+          (void)co_await other.say(get("/porch"));
+          const std::string first = co_await other.hear();
+          CHECK(has(first, "\r\n\r\noff"));
+          co_await ask(on.net, on.request, on.shortage, *on.all);
+          on.stop();
+        },
+        web::times{.quiet = {}});
     CHECK_EQ(all.refused + all.closed, 1);
   }
 }

@@ -170,10 +170,15 @@ address first, which costs it a round trip, so datagrams with forged addresses t
 memory of 256 handshakes at most, some 42 MiB. The end is the same as over TCP: who has no
 request is told to go, and one that is running has `times::last_answers`.
 
-With `web::https` each connection has 64 KiB of pages more, for its keys and records,
-wiped when it ends. Without pages it is closed at once. Without memory for a frame of its
-sender the program ends, or that connection never does: `partial`, a defect of
-`tls-stream` (TSM-1 in `plan/reviews/2026-12-26-tls-stream-out-of-memory.md`).
+A connection of HTTP/1.1 gives its receive buffer back when nobody has asked anything for
+`times::quiet`, a second, and takes one when something comes (memory: decision 0295).
+Where strangers come, `limits::connections` bounds what all of them can take together.
+
+With `web::https` each connection has 72 KiB of pages more, for its keys and records,
+wiped when it ends; after `times::quiet` 64 of them go back, wiped, until something comes.
+One of HTTP/2 keeps them. Without pages for a new one it is closed at once. Without memory
+for a frame of its sender the program ends, or that connection never does: `partial`, a
+defect of `tls-stream` (TSM-1 in `plan/reviews/2026-12-26-tls-stream-out-of-memory.md`).
 
 With `web::from_files` both files are read into 64 KiB of pages, which are wiped and given
 back before the server serves; the certificates (12 KiB) and the key lie in `serve`'s
@@ -484,6 +489,9 @@ page that asks for the password takes another 5,344 from the pool while it is an
   order, too early, soon over, and each pair of files
   with which the server does not start, with its line, on several cores too; the pages
   that the files were read to.
+- `web_server_quiet_test` (4 cases): the pages that 40 connections give back after
+  `times::quiet`, over http and https, behind a password and on every core, and that each
+  is answered when it asks again; no page before, or with a time that means never.
 - `web_server_name_test` (20 cases): a neighbor who opens the server by its name and finds
   it in the list, the names of websites that only point here and where their page leads,
   the line that says how to allow one, a name that is taken, once or again and again, the

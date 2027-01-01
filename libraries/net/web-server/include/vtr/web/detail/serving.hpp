@@ -72,7 +72,7 @@ struct serving {
   alloc::arena_memory* arenas; // the program's, or own_arenas
 
   unsigned most_connections, most_requests;
-  time::duration last_answers;
+  time::duration last_answers, quiet; // web::times'
   // web::called's, and detail::is_among for them; null when there are none.
   std::span<const std::string_view> names;
   bool (*is_among)(std::span<const std::string_view> names,

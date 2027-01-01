@@ -73,7 +73,7 @@ std::uint32_t looked_at(const web::limits& most, const web::times& waits) {
 serving::serving(const web::limits& most, const web::times& waits, alloc::arena_memory* given)
     : requests(looked_at(most, waits)), answers(4096),
       arenas(given != nullptr ? given : &own_arenas), most_connections(most.connections),
-      most_requests(most.requests), last_answers(waits.last_answers) {
+      most_requests(most.requests), last_answers(waits.last_answers), quiet(waits.quiet) {
   config.limits.max_head = most.header_bytes;
   config.limits.max_body = most.body_bytes;
   static_assert(web::no_limit == http::no_limit);

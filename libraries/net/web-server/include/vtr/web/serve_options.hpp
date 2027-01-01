@@ -162,11 +162,17 @@ struct times {
   time::duration sending = time::seconds(30);
   // From the stop until requests that are still without their answer are cut off.
   time::duration last_answers = time::seconds(5);
+  // After so much silence a connection gives its buffers back and waits without them: 16 KiB, and
+  // 54 KiB more with web::https. It takes them again when something comes, of which the client sees
+  // nothing. Zero, or more than `silence`, is never. (Not for HTTP/2 and HTTP/3, whose connections
+  // keep theirs.)
+  time::duration quiet = time::seconds(1);
 
-  // Refuses a time that is not positive; `last_answers` may be zero.
+  // Refuses a time that is not positive; `last_answers` and `quiet` may be zero.
   [[nodiscard]] constexpr bool valid() const noexcept {
     constexpr time::duration zero{};
-    return silence > zero && head > zero && body > zero && sending > zero && last_answers >= zero;
+    return silence > zero && head > zero && body > zero && sending > zero && last_answers >= zero &&
+           quiet >= zero;
   }
 };
 
