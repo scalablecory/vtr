@@ -511,10 +511,10 @@ private:
     return {*this, token, slot};
   }
   next advance() noexcept;
-  vtr::task<io::outcome<void>> fill_input(io::cancel_token token);
-  // run_read's wait for room in `out`, which leaves the output as it is: reads the transport
-  // into the room that `in` has until there may be room, something came or `token` is canceled.
-  vtr::task<io::outcome<void>> read_ahead(io::cancel_token token);
+  // Reads more of the transport into `in`, which has room. Its end is a truncation, but for a
+  // read that waits `for_room` in `out`: that one ends without a failure, whatever ended it but
+  // the transport's own.
+  vtr::task<io::outcome<void>> fill_input(io::cancel_token token, bool for_room = false);
   void drop_input(std::size_t count) noexcept;
   // What the next transport read waits for (read_wait): `in` holds the unread start of one
   // record when a read is needed.
@@ -551,8 +551,9 @@ private:
   // How many of `plain`'s last bytes were given with io::more since the last write without
   // it, and where in `out` the last byte ends that wasn't.
   std::size_t promised_ = 0, due_ = 0;
-  io::cancel_source pump_cancel_;          // cancels the pump's transport write
-  io::cancel_source* room_wait_ = nullptr; // read_ahead()'s, while it waits: the pump ends it
+  io::cancel_source pump_cancel_; // cancels the pump's transport write
+  // Ends the transport read of a read that waits for room in `out`, while it does.
+  std::optional<io::linked_cancel_source> room_wait_;
   std::coroutine_handle<> writer_wait_{}, reader_wait_{}, drain_wait_{};
   // The failure of each direction as a code (an alert's is to_errc of alert_); set once.
   std::optional<io::error> in_error_, out_error_;
