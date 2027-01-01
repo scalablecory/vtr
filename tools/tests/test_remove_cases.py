@@ -113,6 +113,13 @@ class RemoveCases(unittest.TestCase):
         self.assertEqual(self.text(TEST), KEPT[:KEPT.index('\nTEST_CASE')])
         self.assertEqual(json.loads(self.text(SPEC)), ENTRIES[2:])
 
+    def test_two_files_in_one_call(self):
+        status, _ = self.run_it(NAME, OTHER, 'y: parts goes')
+        self.assertEqual(status, 0)
+        self.assertEqual(self.text(TEST), KEPT + LAST)
+        self.assertEqual(self.text(OTHER), '\n')
+        self.assertEqual(json.loads(self.text(SPEC)), [ENTRIES[1], *ENTRIES[3:]])
+
     def test_a_name_that_is_not_there_or_twice_is_refused(self):
         self.assertIn('no case', self.refused('x: the last', 'x: a name'))
         self.assertIn('no case', self.refused('x: in a string'))

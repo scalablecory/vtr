@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """Removes test cases that are to go, whole, with the mutation entries that only they kill.
 
-  tools/lint/remove_cases.py FILE "CASE NAME" ["CASE NAME"...] [--dry-run]
+  tools/lint/remove_cases.py FILE "CASE NAME" ["CASE NAME"...] [FILE "CASE NAME"...] [--dry-run]
 
-Each name is the exact name of one TEST_CASE in FILE, as `tools/check.py list` prints it. The
-case goes with the comment that stands directly above it. So does each entry of a tracked
-*mutations.json whose `filter` names no other case of its `test`; one that other cases kill
-too is named and stays, as is a `cmd` that holds a removed name. What only a removed case
-used (a helper, a fixture, an include) stays: the compiler names some of it.
+Each name is the exact name of one TEST_CASE in the FILE before it, as `tools/check.py list` prints
+it. The case goes with the comment that stands directly above it. So does each entry of a tracked
+*mutations.json whose `filter` names no other case of its `test`; one that other cases kill too is
+named and stays, as is a `cmd` that holds a removed name. What only a removed case used (a helper, a
+fixture, an include) stays: the compiler names some of it.
 
-Exit 2, with nothing written, when a name is not there or is there twice, or when FILE or a
+Exit 2, with nothing written, when a name is not there or is there twice, or when a FILE or a
 spec that would change has changes that are not committed.
 """
 import argparse
@@ -65,16 +65,17 @@ def without_cases(text, names):
     return text.rstrip('\n') + '\n', [n for n, _, _ in spans if n not in names]
 
 
-def judge(entry, path, names, left_in, tests):
-    """'goes', 'stays' (other cases kill it too), or None when no case of `names` is its
-    oracle. `left_in(source)` gives the names of the cases that a source has afterwards."""
+def judge(entry, going, left_in, tests):
+    """'goes', 'stays' (other cases kill it too), or None when no case of `going` ({path: names})
+    is its oracle. `left_in(source)` gives the names of the cases that a source has afterwards."""
     if entry.get('cmd'):
-        return 'stays' if any(n in entry['cmd'] for n in names) else None
+        return 'stays' if any(n in entry['cmd'] for ns in going.values() for n in ns) else None
     flt = entry.get('filter')
-    if not flt or not any(flt in n for n in names):
+    paths = [p for p, names in going.items() if flt and any(flt in n for n in names)]
+    if not paths:
         return None
     sources = (tests(entry.get('preset') or 'linux-gcc') or {}).get(entry.get('test')) or ()
-    if not any(s.endswith('/' + path) for s in sources):  # (they are absolute)
+    if not any(s.endswith('/' + p) for s in sources for p in paths):  # (they are absolute)
         return None
     return 'stays' if any(flt in n for s in sources for n in left_in(s)) else 'goes'
 
@@ -93,28 +94,37 @@ def main(argv=None, root=ROOT, tests=None):
     """`root` and `tests` (a CtestTables) are for the tests."""
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     ap.add_argument('file')
-    ap.add_argument('names', nargs='+', metavar='NAME')
+    ap.add_argument('names', nargs='+', metavar='NAME', help='a case of the file before it, or '
+                    'another file')
     ap.add_argument('--dry-run', action='store_true', help='print, write nothing')
     args = ap.parse_args(argv)
-    path = os.path.relpath(os.path.abspath(os.path.join(root, args.file)), root)
-    try:
-        text, left = without_cases(read(root, path), args.names)
-    except (OSError, ValueError) as e:
-        print('remove_cases: %s: %s; nothing was written' % (path, e))
-        return 2
+    going, new, left = {}, {}, {}
+    for word in [args.file, *args.names]:
+        if not going or word.endswith(('.cpp', '.hpp')):
+            path = os.path.relpath(os.path.abspath(os.path.join(root, word)), root)
+            going[path] = []
+        else:
+            going[path].append(word)
+    for path, names in going.items():
+        try:
+            new[path], left[path] = without_cases(read(root, path), names)
+        except (OSError, ValueError) as e:
+            print('remove_cases: %s: %s; nothing was written' % (path, e))
+            return 2
     tests = tests or specs_of.ctest_tables(root)
 
     def left_in(source):
-        if source.endswith('/' + path):
-            return left
+        for path, names in left.items():
+            if source.endswith('/' + path):
+                return names
         return [n for _, n in cmake_tests.case_names(specs_of.text_or_none(root, source) or '')]
 
-    lines, new = ['%s: removed "%s"' % (path, n) for n in args.names], {path: text}
+    lines = ['%s: removed "%s"' % (path, n) for path, names in going.items() for n in names]
     for spec in specs_of.tracked_specs(root):
         old = read(root, spec)
         gone = []
         for i, entry in enumerate(json.loads(old)):
-            verdict = judge(entry, path, args.names, left_in, tests)
+            verdict = judge(entry, going, left_in, tests)
             if verdict == 'goes':
                 gone.append(entry)
             if verdict:
