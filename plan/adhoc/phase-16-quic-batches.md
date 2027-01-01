@@ -418,9 +418,10 @@ state; each repair has a test that was red before:
 4. Done, on the merge of 7e4eb9db3: the whole sets of quic, http3, web-server and
    network-testing on linux-gcc; 16 chosen tests on linux-clang, linux-asan and
    windows-clang; the 32-bit probes; `hello_web`'s tests on kvm-x86_64.
-5. Done: release and lint; no mutation entry without a pass; the showcase's sizes. A GET
-   over HTTP/3, answered and read back, costs 1,110,942 instructions, 1,109,536 before.
-   `ci.sh deps` is the lead's, after the merge.
+5. Done: release and lint; no mutation entry whose last run failed (502 of 1,368 have no
+   run on record here in the last 5 days); the showcase's sizes. A GET over HTTP/3,
+   answered and read back, costs 1,110,942 instructions, 1,109,536 before. `ci.sh deps` is
+   the lead's, after the merge.
 6. Left: the merge to main, and the out-of-memory batch after it.
 
 ## Not worth building
