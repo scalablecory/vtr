@@ -478,6 +478,10 @@ delays a lone answer isn't one.
           over HTTP/2 and HTTP/3, by 503 or a reset, whatever it wrote before: a part of
           an echo ended as a whole 200. What it says after the failed read stands, and so
           does `finish()` (`http2_flushed_test`, `http3_server_cut_test`).
+    - [ ] HTTP/3's awaited `flush()` says true before the driver had a turn, so a handler
+          that then computes for long holds its bytes back; over HTTP/1.1 and HTTP/2 they
+          have left. For 0293's step 8:
+          [what HTTP/3 lacks](phase-16-http2-levels.md#what-http3-lacks).
     - [ ] No test fails without the first half of `post_place::may_post()`
           (`stream->line == this`, `detail/server_posts.hpp`): a writer that is woken
           while it is not the first of its stream's line. Either a case in which that
