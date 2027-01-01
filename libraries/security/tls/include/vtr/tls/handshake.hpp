@@ -474,20 +474,18 @@ public:
   [[nodiscard]] bool move_to(std::span<std::byte> storage) noexcept {
     if (!empty())
       return false;
-    storage_ = storage;
+    storage_ =
+        storage.empty() ? storage_.first(0) : storage; // next() copies nothing to it, not null
     buffered_ = 0;
-    delivered_from_storage_ = used_storage_ = false;
+    delivered_from_storage_ = false;
     return true;
   }
-  // Whether the storage has held anything.
-  [[nodiscard]] bool used_storage() const noexcept { return used_storage_; }
 
 private:
   std::span<std::byte> storage_;
   std::span<const std::byte> pending_; // unread content of the last record
   std::size_t buffered_ = 0;           // bytes of a split message in storage_
   bool delivered_from_storage_ = false;
-  bool used_storage_ = false;
 };
 
 } // namespace vtr::tls

@@ -27,12 +27,12 @@ void chunk_page_heap<Sync, Source, ChunkBytes>::deallocate_order(void* run_start
       header_of(i).held.fetch_sub(static_cast<std::uint32_t>(run), std::memory_order_acq_rel);
   VTR_ASSERT(before >= run);
   const bool last = before == run;
+  if (last) // one push for both, and no guard: nothing here throws
+    lock_.lock();
+  push(order, i);
   if (last) {
-    guard g(lock_);
-    push(order, i);
     give_back(chunk_of(i));
-  } else {
-    push(order, i);
+    lock_.unlock();
   }
   if constexpr (cooling_source<Source>) {
     if (cools(order)) {

@@ -940,18 +940,14 @@ TEST_CASE("connection: it says while it holds a part of a handshake message, and
   const auto cut = hello.begin() + half;
   bytes other(4096);
   CHECK(!d.s->mid_message());
-  CHECK(!d.s->keeps_messages()); // the storage has held nothing
   (void)deliver(*d.s, d.ss, rogue::plain(content_type::handshake, bytes(hello.begin(), cut)));
   CHECK(d.s->mid_message());
-  CHECK(d.s->keeps_messages());
   CHECK(!d.s->move_messages(other));
   d.cs.inbox = deliver(*d.s, d.ss, rogue::plain(content_type::handshake, bytes(cut, hello.end())));
   CHECK(!d.s->mid_message());
-  CHECK(d.s->keeps_messages());
   pump(*d.c, d.cs, *d.s, d.ss);
   CHECK(d.connected());
   CHECK(d.s->move_messages(other));
-  CHECK(!d.s->keeps_messages());
 }
 
 TEST_CASE("connection: a bit flipped in a protected record is bad_record_mac") {

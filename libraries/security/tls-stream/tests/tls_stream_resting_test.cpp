@@ -510,7 +510,7 @@ TEST_CASE("tls stream: nothing is left of a handshake message whose connection f
   at.says = record(22, hello.substr(0, 100)) + record(99, "no such type");
   at.sends(at.says.size());
   REQUIRE(at.shaking->handle().done());
-  CHECK(at.block->inside().connection().keeps_messages());
+  CHECK(at.block->inside().connection().mid_message());
   at.shaking.reset();
   const std::byte* const large = at.block->inside().large;
   at.goes();

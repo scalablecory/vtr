@@ -269,7 +269,7 @@ auto stream_state<Conn, Inner, Frames, Hook>::advance() noexcept -> next {
   }
   const step st = conn_->receive(in_.first(in_len_), q_.subspan(q_len_));
   if constexpr (rooms_hook<Hook>)
-    if (conn_->keeps_messages())
+    if (conn_->mid_message())
       hook_.used_messages();
   if (st.written != 0) {
     queued(st.written);

@@ -442,10 +442,8 @@ public:
   [[nodiscard]] bool move_messages(std::span<std::byte> storage) noexcept {
     return reader_.move_to(storage);
   }
-  // Whether a part of one is held.
+  // Whether a part of one is held. It is after each receive() that put something into `storage`.
   [[nodiscard]] bool mid_message() const noexcept { return !reader_.empty(); }
-  // Whether `storage` has held anything.
-  [[nodiscard]] bool keeps_messages() const noexcept { return reader_.used_storage(); }
 
   // Seals application data into records in `out`: as much of `data` as fits, in records
   // of at most 2^14 bytes, preceded by a KeyUpdate when the key is due (5.5).
