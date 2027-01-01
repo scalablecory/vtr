@@ -49,6 +49,14 @@ other side is a stranger to a client too.
 - Where does each secret lie after its last use?
 - Is a name compared in the same form in which it is used?
 - What is on a list of blocked things: in how many other forms does it still work?
+- Who can write (text, a slice, a flush, an end, a refusal's page), and what can happen
+  meanwhile (a stop, a write under way, a shut window, a reset, others ready)? The table of
+  the two is walked once for the design and once for the tests, and a choice (a level) is
+  tried at each call that takes it. The stand-in below waits and fails too.
+- How much of each pool is held while every stream or connection only waits? A count at the
+  end of a test doesn't see it.
+- What does a random test forgive? Write it before the code runs, and ask of each clause
+  whether the program's user would forgive it too.
 
 Where a system or another program already decides the same question (which certificates to
 trust, which cards to take), its verdict is the measure. Settle each rule by an experiment

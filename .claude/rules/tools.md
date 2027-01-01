@@ -53,7 +53,8 @@ standard library already does. Mutation in general is `.claude/rules/tests.md`.
   `precheck` (`tools/early_checks.py`) meets a component with faults planted in it once,
   before and after: `tools/plant.py precheck i2s` plants a missing frame budget, a guide's
   shape, a header that does not compile alone and a capturing coroutine lambda, and says
-  which were found. A tool's time is measured at two loads.
+  which were found. A tool's time is measured at two loads. A change to what counts as
+  passed is tried on the kept logs of all worktrees, the old judge against the new one.
 - **A limit, a cancel or a kill** of a tool is run for real, at several moments of a run,
   before its tests with stand-ins are written.
 - **A tool that deletes** has a test of what it leaves, and a fresh reader twice: the second

@@ -392,7 +392,7 @@ class Running(unittest.TestCase):
 class Whole(unittest.TestCase):
     """done.run over a stand-in for Run that notes what it is asked for."""
 
-    def run_(self, picks, got, fails=(), left=300.0, mutations=0.0):
+    def run_(self, picks, got, fails=(), left=300.0, mutations=0.0, known=frozenset()):
         steps = {it.key: s for it, s in picks}
         fitted = []
         c = types.SimpleNamespace(
@@ -406,9 +406,10 @@ class Whole(unittest.TestCase):
             r.asked.append((what, cmd[-1], seconds))
             if what in fails:
                 r.failed.append(what)
-        r.script, r.front = script, lambda names: script('front', names, 0)
-        with patch.object(done, 'outcomes', return_value=got):
-            missing, front = done.run('/x', c, None, r, True)
+        r.script, r.front = script, lambda names, known: done.Run.front(r, names, known)
+        with patch.object(done, 'outcomes', return_value=got), \
+                contextlib.redirect_stdout(io.StringIO()):
+            missing, self.passed, front = done.run('/x', c, None, r, known)
         self.asked, self.fitted = r.asked, fitted
         return [it.name for it in missing], front
 
@@ -416,8 +417,11 @@ class Whole(unittest.TestCase):
         picks = [(item('was_red'), 'failed'), (item('b'), 'component')]
         got = {'linux-gcc was_red': 'passed', 'linux-gcc b': 'passed'}
         self.assertEqual(self.run_(picks, got), ([], True))
-        self.assertEqual([(what, last) for what, last, _ in self.asked], [
-            ('failed tests on linux-gcc', 'was_red'), ('front', 'dns'),
+        self.assertEqual(self.asked[0][:2], ('failed tests on linux-gcc', 'was_red'))
+        self.assertEqual(sorted(self.asked[1:4]), [  # side by side
+            ('checks without a build', 'check', 150), ('precheck', 'dns', 150),
+            ('quoted test cases', 'cases', 150)])
+        self.assertEqual([(what, last) for what, last, _ in self.asked[4:]], [
             ('users compiled', '45'), ('tests on linux-gcc', 'b')])
         self.assertEqual(self.fitted, [300.0])  # again, with the time that is left
 
@@ -425,11 +429,64 @@ class Whole(unittest.TestCase):
         self.assertEqual(self.run_([(item('a'), 'own'), (item('b'), 'own')],
                                    {'linux-gcc b': 'notrun'})[0], ['a', 'b'])
 
-    def test_the_checks_before_that_failed_are_made_again(self):
-        red = [(item('r'), 'failed')]
-        self.assertFalse(self.run_(red, {}, fails=['front'])[1])
-        self.assertFalse(self.run_(red, {}, fails=['users compiled'])[1])
+    def test_only_the_check_before_that_failed_is_made_again(self):
+        red, every = [(item('r'), 'failed')], set(done.BEFORE)
+        for bad in every:
+            self.assertFalse(self.run_(red, {}, fails=[bad])[1])
+            self.assertEqual(self.passed, every - {bad})
+            self.assertTrue(self.run_(red, {}, known=self.passed)[1])
+            self.assertEqual([what for what, _, _ in self.asked],
+                             ['failed tests on linux-gcc', bad])
+            self.assertEqual(self.passed, every)
         self.assertTrue(self.run_(red, {}, fails=['failed tests on linux-gcc'])[1])
+        self.assertEqual(self.passed, every)
+
+    def test_what_passed_before_is_known_by_its_files(self):
+        every, users = set(done.BEFORE), {'users compiled'}
+        old = {'front': True, 'tree': 'T'}  # of a done.py that noted all four as one
+        new = {'front': False, 'tree': 'T', 'passed': {
+            'users compiled': 'C', 'quoted test cases': 'T'}}
+        for rows, tree, code, want in (
+                ([], 'T', 'C', set()), ([old], 'T', 'C', every), ([old], 'U', 'C', set()),
+                ([dict(old, front=False)], 'T', 'C', set()),
+                ([new], 'T', 'C', users | {'quoted test cases'}), ([new], 'U', 'C', users),
+                ([new], 'U', 'D', set()),
+                ([new, dict(new, passed={'precheck': 'T'})], 'T', 'C',
+                 every - {'checks without a build'})):
+            self.assertEqual(done.passed_before(rows, tree, code), want)
+
+    def test_the_note_of_a_run_is_what_the_next_one_knows(self):
+        content, known = {False: 'T', True: 'C'}, []
+        with tempfile.TemporaryDirectory() as d:
+            notes = Path(d, 'done.jsonl')
+
+            def rows(*_):
+                return [json.loads(line) for line in notes.read_text().splitlines()] \
+                    if notes.exists() else []
+
+            def run(root, c, db, r, before):
+                known.append(before)
+                return [], before | {'precheck', 'users compiled'}, False
+            with patch.multiple(done, runs_of=rows, run=run, note_path=lambda root: str(notes),
+                                Choice=lambda *a: types.SimpleNamespace(code=set(), left={}),
+                                tell_choice=lambda *a: None, tell_end=lambda *a: 1), \
+                    patch.multiple(done.check, configured_here=lambda p: True,
+                                   refreshed=lambda p: True), \
+                    patch.multiple(done.merge_state, out=lambda *a: 'word\n',
+                                   content=lambda root, code=False: content[code]), \
+                    patch.object(done.subprocess, 'run',
+                                 return_value=types.SimpleNamespace(returncode=0)), \
+                    patch.multiple(done.store, connect=lambda path: None,
+                                   default_path=lambda root: None):
+                for content[False] in ('T', 'T', 'U'):  # the same files, then another document
+                    done.cmd_done(types.SimpleNamespace(plan=False), d)
+        self.assertEqual(known, [set(), {'precheck', 'users compiled'}, {'users compiled'}])
+
+    def test_what_is_known_leaves_its_time_to_the_tests(self):
+        every = set(done.BEFORE)
+        self.assertEqual([done.price_before(known) for known in (
+            set(), {'precheck'}, every - {'users compiled'}, {'users compiled'}, every)],
+            [195, 195, 45, 150, 0])
 
     def test_the_mutations_leave_the_tests_half_of_the_time(self):
         self.run_([(item('b'), 'own')], {}, left=100, mutations=180)

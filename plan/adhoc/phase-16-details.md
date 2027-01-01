@@ -464,6 +464,10 @@ delays a lone answer isn't one.
     - [ ] A head that goes after the stop prolongs the time of every streamed response of
           its connection, so an end may take the streams then open times `write_timeout`.
           A time for each stream would need 8 bytes each.
+    - [ ] No test fails without the first half of `post_place::may_post()`
+          (`stream->line == this`, `detail/server_posts.hpp`): a writer that is woken
+          while it is not the first of its stream's line. Either a case in which that
+          happens, or the reason why it can't and the guard goes.
   - [ ] `http`'s pipelining client (`pipeline.hpp`) still sends each batch with
         `io::flush`, a system call for each connection on io_uring: its `flush()` and its
         batches share one send. No program in the tree uses it but a benchmark and tests.
