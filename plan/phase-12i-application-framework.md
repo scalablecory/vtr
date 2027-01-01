@@ -157,6 +157,22 @@ In the proposal's order ("Order").
       fail once on an image with the feature ("Cost and risk").
 - [ ] 8. A guide from an empty directory to a running service with authentication and a
       background job, tried by a person or a fresh session using only the documentation.
+- [ ] 9. The collector is compiled. Nothing builds `examples/collector/collector.cpp`
+      today, so no change to a library can break it, and it can be wrong without anybody
+      seeing it. Building it as it stands takes:
+  - [ ] the 11 headers it includes that don't exist: the eight under `vtr/app/` (items 4
+        and 7), `vtr/ntp/wall_clock.hpp` (item 6), `vtr/web/problem.hpp` and
+        `vtr/web/response_writer.hpp` (item 5);
+  - [ ] from item 5 also `web::accepted`, and an events route behind a filter, which
+        doesn't compile today;
+  - [ ] the source held against what has landed in another shape than it asked for:
+        filters, `web::field` and `web::client` are there, and were never compiled with
+        it;
+  - [ ] a `CMakeLists.txt` with the Linux process, the image and the twin.
+  - [ ] Sooner, a worker's proposal and not tried: the parts that need none of the
+        missing names (the store, the token check, the batch's lines) go into a header of
+        the example that a test compiles now, and the file says at its top which part is
+        still a specification.
 
 B3, what many services need, stays in M18 in the phases that hold it (11e, 12b, 12d);
 its order is recorded in 12d.
