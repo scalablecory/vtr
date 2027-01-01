@@ -71,8 +71,8 @@ if(TARGET load AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND NOT CMAKE_CROSSCOMPILI
       LABELS "build-target:load;build-target:load_plain_server")
   endforeach()
   foreach(name beside_test compare_test compare_odds_test conformance_output_test connections_test
-      count_runs_test databases_test evenly_test looks_test share_cell_test suite_test suite_long_test suite_all_test
-      suite_check_test suite_contract_test suite_ends_test on_hyperv_test trips_test warming_test)
+      count_runs_test databases_test evenly_test looks_test running_test share_cell_test suite_test suite_long_test
+      suite_all_test suite_check_test suite_contract_test suite_ends_test on_hyperv_test trips_test warming_test)
     add_test(NAME ${name} COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/${name}.py)
     set_tests_properties(${name} PROPERTIES TIMEOUT 120 LABELS "build-nothing")
@@ -121,6 +121,11 @@ vtr_test(NAME load_words_test SOURCES tests/load_words_test.cpp ${load_words}
   DEPS ${load_deps} uri network-testing)
 vtr_test(NAME load_full_looks_test SOURCES tests/load_full_looks_test.cpp ${load_words}
   DEPS ${load_deps} uri json network-testing)
+if(NOT WIN32)
+  vtr_test(NAME load_shares_test SOURCES tests/load_shares_test.cpp shares.cpp server_process.cpp
+    server_process_linux.cpp ${load_words}
+    DEPS ${load_deps} uri json network-testing)
+endif()
 vtr_test(NAME load_mix_test SOURCES tests/load_mix_test.cpp ${load_words}
   DEPS ${load_deps} uri network-testing pools)
 vtr_test(NAME load_worker_test SOURCES tests/load_worker_test.cpp

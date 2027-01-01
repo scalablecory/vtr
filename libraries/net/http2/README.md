@@ -79,19 +79,20 @@ footprint gates below). [USAGE.md](USAGE.md) shows it in use.
   per connection in an ALTSVC frame on stream 0 (RFC 7838 4), for the origin `https://`
   and the first request's `:authority` (lower case, port 443 dropped). A handler with
   `response_written(std::uint32_t)` is told each stream once its last frame has been
-  written to the transport (and with `stream_started(std::uint32_t)`, each call's stream
-  before it), so an event log can end a request when its answer is queued; a handler
-  without them compiles to the same code. A handler with a member type `for_one`
-  (`http2::handler_for_each`) has one of them made from it for each request, in the
-  stream's slot: it serves that request alone, so it can keep what belongs to it, and goes
-  when the slot is free. The handler's response is an `http2::response`, which also takes
-  an HPACK prepared set. Each request's head (method, path, authority, fields) and
-  trailers are copied into its stream's `alloc::arena` over the composition's
-  `alloc::arena_memory` (as `http`'s server: one of the connection's own, pages from the
-  heap, when none is given), which the handler allocates from and may take. Requests are
-  answered 413 (body over `limits.max_body`), 431 (fields over `max_header_list_size`),
-  500 (an invalid status, or response fields over 4096 octets) or 503 (no response buffer,
-  or the arena's memory refused the head or the trailers) without ending the connection.
+  handed to the stream below, which may hold it until the connection's next write (and
+  with `stream_started(std::uint32_t)`, each call's stream before it), so an event log can
+  end a request when its answer is queued; a handler without them compiles to the same
+  code. A handler with a member type `for_one` (`http2::handler_for_each`) has one of them
+  made from it for each request, in the stream's slot: it serves that request alone, so it
+  can keep what belongs to it, and goes when the slot is free. The handler's response is
+  an `http2::response`, which also takes an HPACK prepared set. Each request's head
+  (method, path, authority, fields) and trailers are copied into its stream's
+  `alloc::arena` over the composition's `alloc::arena_memory` (as `http`'s server: one of
+  the connection's own, pages from the heap, when none is given), which the handler
+  allocates from and may take. Requests are answered 413 (body over `limits.max_body`),
+  431 (fields over `max_header_list_size`), 500 (an invalid status, or response fields
+  over 4096 octets) or 503 (no response buffer, or the arena's memory refused the head or
+  the trailers) without ending the connection.
 - `vtr/http2/client.hpp`: `http2::client`, one connection, `exchange()` sending a batch of
   requests multiplexed (as many at once as the server's SETTINGS_MAX_CONCURRENT_STREAMS
   allows) and collecting the responses into caller storage: each body into its storage,
@@ -119,6 +120,8 @@ Footprint gate: `http2_footprint`, `http2_only_footprint`, `http1_only_footprint
   `io::byte_stream` and an `io::timer_service`.
 - `include/vtr/http2/server.hpp`: `serve`, `serve_connection` and `server_connection`,
   the server over a byte stream with http's buffered, awaited and streaming handler kinds.
+- `include/vtr/http2/rounds.hpp`: `gives_rounds`, whether a timer service lets the
+  handlers that are ready run once more before the connection writes.
 - `include/vtr/http2/detail/server_impl.hpp`: the server's connection loop: its
   streams' slots, the reads, the writes, the stop and the closing GOAWAY.
 - `include/vtr/http2/detail/server_dispatch.hpp`: the stream events: a request's head
@@ -132,8 +135,9 @@ Footprint gate: `http2_footprint`, `http2_only_footprint`, `http1_only_footprint
 - `include/vtr/http2/detail/server_tasks.hpp`: the handler kinds that run as tasks: their
   end, the loop's wake, and the answer for an ended one.
 - `include/vtr/http2/detail/server_stream.hpp`: pulled bodies: `body_reader`,
-  `response_stream`, and the loop's side (DATA stored for the reader, parked when it does
-  not fit, the writer's pieces taken and sent).
+  `response_stream`, and DATA stored for the reader, parked when it does not fit.
+- `include/vtr/http2/detail/server_posts.hpp`: how the loop takes a streamed response from
+  its writer: the head, the pieces, the end.
 - `include/vtr/http2/detail/server_rooms.hpp`: the rooms of a handler that takes them
   (`vtr/http/room.hpp`): `send_room`, the write of a slice, and the loop's side of both.
 - `include/vtr/http2/detail/fields.hpp`: the field checks applied to field sections
@@ -147,7 +151,8 @@ Footprint gate: `http2_footprint`, `http2_only_footprint`, `http1_only_footprint
 - `src/connection_headers.cpp`: HEADERS and CONTINUATION, decoding and the request,
   response and trailer checks.
 - `src/connection_send.cpp`: output: owed control frames, field blocks, DATA within the
-  windows, resets, GOAWAY and the choice of the next stream.
+  windows, resets and GOAWAY.
+- `src/connection_lines.cpp`: which stream sends next: the lines of streams that can send.
 - `src/hpack.cpp`: HPACK decoding, the dynamic table and the encoder.
 
 ## Ownership, cancellation, allocation
@@ -217,39 +222,56 @@ alone.
 
 `server_connection::run(stop)` requests every handler's stop with that. `run(ending, cut)`
 gives the open requests time: at `ending` GOAWAY goes and only the streaming handlers are
-stopped, whose responses may have no end of their own (one that is cut short ends with
-RST_STREAM); the awaited handlers go on until `cut`. A request whose body is still
-arriving at `ending` is served too. Neither signal ends the connection: an answer goes out
-as slowly as its client takes it, within `write_timeout`, `read_timeout` and
-`window_timeout`. A caller who has to end sooner ends the stream's reads and writes. A
-handler that does not listen to its stop holds `run`.
+stopped, whose responses may have no end of their own. With either, no write of a
+streaming handler hears the stop: all that it has written by its return arrives, its last
+word after the stop too. What is left of the streamed responses `write_timeout` after the
+stop is reset (CANCEL, `stop_timeouts`), so a writer without an end ends; a head that goes
+after the stop starts that time anew, for the whole connection, so it may take as many
+times `write_timeout` as streams were open at the stop. From the stop on a response also
+waits for window no longer than `write_timeout` when `window_timeout` is zero. The awaited
+handlers go on until `cut`. A request whose body is still arriving at `ending` is served
+too. Neither signal ends the connection: a buffered answer goes out as slowly as its
+client takes it, within `write_timeout`, `read_timeout` and `window_timeout`. A caller who
+has to end sooner ends the stream's reads and writes. A handler that does not listen to
+its stop holds `run`.
 
 ### Pulled bodies
 A streaming or pulling handler's body goes through at most `body_buffers` (4) `conn_pool`
 buffers per stream, plus one while the reader still holds the front of the first: the
 stream's receive window advertised is at most four input buffers' worth (SETTINGS), the
 connection's window is given back as DATA arrives, and a stream's only as the handler
-reads, so a handler that stops reading holds those buffers and its sender, nothing more.
-A connection's pulled bodies together hold at most its concurrent streams times
+reads, so a handler that stops reading holds those buffers and its sender, nothing more. A
+connection's pulled bodies together hold at most its concurrent streams times
 `body_buffers + 1` buffers (100 × 5 with `connection_storage<>`, beside its input and
 output buffers), the bound `server_stats::buffers_peak` is tested against;
 `max_request_buffers` counts buffered bodies only, and refuses no pulled one. The pool
-lends what it has to whoever asks first: a connection that holds that many takes them
-from the others, whose next take then fails at once (a refused stream, a 503).
-DATA that does not fit the stream's buffers (a peer using the default 65,535-octet window
-before it acknowledged a smaller one) is parked in the input buffer, counted in
+lends what it has to whoever asks first: a connection that holds that many takes them from
+the others, whose next take then fails at once (a refused stream, a 503). DATA that does
+not fit the stream's buffers (a peer using the default 65,535-octet window before it
+acknowledged a smaller one) is parked in the input buffer, counted in
 `server_stats::parked`: nothing more is read from the connection until it is stored, and
 after `read_timeout` its stream is reset with CANCEL (`parked_resets`). A body over
 `limits.max_body` fails the reader (`invalid_argument`) and is answered 413 when the
 response has not started; a body that stops arriving for `read_timeout` fails it
 (`timed_out`, 408); a reset stream fails it (`connection_reset`) and drops the response. A
 streaming response is copied into `resp_pool` buffers, one in flight at a time: a write
-returns once the connection has taken the buffer before it. A write that finds the pool
-empty returns false, counted in `no_response_buffer`: the stream is answered 503 when the
-handler returns if its head has not gone out, else reset (INTERNAL_ERROR) at once. Its
-head goes out with the first piece or flush, with content-length only when the handler
-declared one or finished before flushing. The handler's task frame is from
-`alloc::default_pool` as an awaited one's, its body_reader and response_stream in it.
+that fills a buffer returns once the connection has taken it, and one with `io::write` or
+`io::flush` once the connection has all that was written. What was written with
+`io::more`, the default, goes in the connection's next turn, when the handler waits for
+something, and needs no flush. While handlers that are ready to run bring more with each
+turn, their bytes go together, those of 17 turns at most, so that packets are full; an
+answer's end, a `write` or a `flush` of any of them ends that at once. Several tasks may
+write: they stand in line, and a write longer than the room left in the buffer may have
+another's bytes between its parts. A write that finds the pool empty returns false,
+counted in `no_response_buffer`: the stream is answered 503 when the handler returns if
+its head has not gone out, else reset (INTERNAL_ERROR) at once. Its head goes out with the
+first piece, so a handler that writes and then waits has sent it: with content-length only
+if the handler declared one, and a throw after it resets the stream. A handler that
+returns without a wait has its length, and its last DATA frame ends the stream. A response
+without a body (HEAD, 204, 304) has ended with its head: a write after it returns false,
+so a page without an end stops. A write after `finish()` returns false too. The handler's
+task frame is from `alloc::default_pool` as an awaited one's, its body_reader and
+response_stream in it.
 
 An awaited handler's task frame comes from `alloc::default_pool`, not from the request's
 arena: the handler may take the arena and give it back while its task still runs. No frame
@@ -297,7 +319,8 @@ Every limit is a template argument or a config value; the defaults:
   100 fields, and the last 116 streams we reset (the streams and `resets_owed_bound`:
   every stream the peer may still count as open has its frames in flight ignored, RFC 9113
   5.1; a view with fewer starts failed). A server's connection with it and its 100 stream
-  slots is 108,392 bytes (GCC 14, the usage guide's station handler over a TCP stream), in
+  slots is 109,184 bytes, `server_connection`'s 108,432 and `connection`'s 752 (GCC 14, a
+  streaming handler over io_uring's TCP stream), in
   the connection's coroutine frame. It looks only at the places up to the last one that a
   stream is in: with one request at a time that is one of the 100. That bound falls when
   the next stream opens, so after 100 requests at once a connection looks at 100 places
@@ -349,7 +372,7 @@ Every limit is a template argument or a config value; the defaults:
 - **No window deadline unless one is configured.** `server_config::window_timeout` has no
   default: unset, a client that never reopens a stream's window, and sends a frame before
   each `read_timeout`, holds that response's buffers (with rooms four, and one for each
-  further task that writes). Set, the stream is reset (CANCEL)
+  further task that writes) until the server's stop. Set, the stream is reset (CANCEL)
   once its response has waited that long with no DATA sent (the web hosts set it to
   HTTP/1.1's `write_timeout`).
 - **No deadline for a head unless one is configured.** `server_config::head_timeout` has
@@ -396,11 +419,16 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   buffers, ALTSVC (7 cases of `http2_altsvc_test`), the written-stream hook (3 cases of
   `http2_told_test`) and the places that a connection looks at (5 cases of
   `http2_places_test`), also against the plain way over random steps (3 cases of
-  `http2_places_random_test`).
+  `http2_places_random_test`); which stream sends next, against a look at all of them
+  (`http2_next_stream_test`).
 - Rooms (decision 0294): http's shared suite over simulated streams, the native TCP stack
   with loss (`http2_rooms_test`, 14 cases) and io_uring's sockets
-  (`http2_rooms_linux_test`); how the last bytes get out (`http2_rooms_ends_test`, 29
-  cases), and random writers, lines and stops (`http2_rooms_random_test`).
+  (`http2_rooms_linux_test`); how the last bytes get out (`http2_rooms_ends_test`, 30
+  cases), and random writers, of text too, over several streams, lines and stops
+  (`http2_rooms_random_test`).
+- Text written with a level, and who lets it go: 24 cases of `http2_held_test`, over a
+  layer that holds what it may; what a stopped server still sends, and until when: 11
+  cases of `http2_last_words_test`.
 - h2spec 2.6.0 (146 of 146) and curl with nghttp2 on io_uring sockets (`http2_interop`,
   `http2_stream_interop`).
 - Fuzz targets `http2_connection_fuzz` and `http2_hpack_fuzz`; the usage guide's examples
@@ -425,6 +453,11 @@ parent); the split costs nothing measurable:
 | Huffman encode and decode a 72-octet user agent | 736.8 | 737.1 | 1.000 |
 | connection receives a request and writes a 1 KiB response | 3,553 | 3,496 | 0.984 |
 
+The same file has a small request and its answer of 100 bytes with `next_stream()` asked
+for each piece, in instructions for one request (linux-clang, `tools/perf/insn.py`,
+2026-12-31): 3,153 one at a time, 3,045 of 8 at once, 4,074 of 64 at once. Before the
+streams that can send stood in lines it was 3,124, 3,091 and 4,993.
+
 `benchmarks/http2_stream_bench.cpp`: small answers of a streaming handler, as text and in a
 room, with this library's client and the simulated connection in each count. Instructions
 for one operation (linux-clang, `tools/perf/insn.py`, 2026-12-31), which the load does not
@@ -432,9 +465,9 @@ change:
 
 | An operation | as text | in a room |
 |---|---|---|
-| one row of 32 bytes | 26,926 | 27,587 |
-| ten rows, each a write | 29,933 | 30,739 |
-| eight such streams at once | 169,145 | 175,900 |
+| one row of 32 bytes | 27,157 | 27,774 |
+| ten rows, each a write | 30,254 | 30,898 |
+| eight such streams at once | 171,934 | 177,472 |
 
-So a room costs a small answer 700 to 800 instructions: it is for a program that makes its
+So a room costs a small answer 620 to 690 instructions: it is for a program that makes its
 bytes in place, not for one that has them already.

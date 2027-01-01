@@ -57,6 +57,7 @@ bool server_connection<Stream, Timers, Handler, Storage>::on_event(const event& 
       // response's writer see the reset at once.
       if (stream_ctx* c = ctx(ev.stream); c != nullptr && c->run.task) {
         c->run.orphaned = wake_.outlived = true;
+        mark(*c);
         if (!c->run.ended)
           c->run.stop->request_cancel();
         if constexpr (pulled)
@@ -290,7 +291,8 @@ void server_connection<Stream, Timers, Handler, Storage>::expire_requests() noex
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-void server_connection<Stream, Timers, Handler, Storage>::arm_windows() noexcept {
+void server_connection<Stream, Timers, Handler, Storage>::arm_windows(
+    time::duration limit) noexcept {
   const time::instant now = t_->now();
   const bool connection_closed = c_->connection_send_window() <= 0;
   for (auto& c : ctx_) {
@@ -299,7 +301,7 @@ void server_connection<Stream, Timers, Handler, Storage>::arm_windows() noexcept
     const stream_slot* s = c_->find(c.id);
     if (s == nullptr || s->pending == 0 || (s->send_window > 0 && !connection_closed))
       continue; // nothing held back by a window
-    c.window_until = now + cfg_->window_timeout;
+    c.window_until = now + limit;
     if (next_request_until_ == time::instant{} || c.window_until < next_request_until_)
       next_request_until_ = c.window_until;
     if constexpr (tells_windows) {

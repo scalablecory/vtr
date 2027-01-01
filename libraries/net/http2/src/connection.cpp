@@ -85,6 +85,12 @@ void connection::close(stream_slot& s) noexcept {
       ++reset_left_;
     progress();
   }
+  empty(s);
+}
+
+void connection::empty(stream_slot& s) noexcept {
+  if (s.after != 0)
+    leave_line(s);
   s = {};
 }
 
@@ -130,6 +136,7 @@ void connection::end_local(stream_slot& s) noexcept {
     close(s);
   } else {
     s.state = stream_state::half_closed_local;
+    line_up(s);
   }
 }
 
@@ -172,7 +179,7 @@ event connection::stream_fail(std::uint32_t id, error_code e) noexcept {
   if (stream_slot* s = slot(id)) {
     spends = cfg_->side == role::server &&
              (s->state == stream_state::open || s->state == stream_state::half_closed_remote);
-    *s = {};
+    empty(*s);
   }
   if (!queue_reset(id, e)) {
     ++stats_->reset_floods;

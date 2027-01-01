@@ -10,13 +10,13 @@
 // the piece in `resp`.
 //
 // Who waits for what, each for write_timeout at most, and what else ends the wait:
-//   send_room()  a buffer that is sent (its time starts anew with each); the stop; the list's end
+//   send_room()  a buffer that is sent (its time starts anew with each); the list's end
 //   flush()      the loop's next turn with room for a head (take_slices); the list's end
 //   finish()     the same; then the list goes on without the handler's task, as text's last
 //                buffer does, and window_timeout alone bounds it
 // The list ends (close) with the stream, when nobody reads the body, and with the connection
-// (stop_handlers), so a flush and a finish need not hear the stop: what a stopped handler wrote
-// is still sent.
+// (stop_handlers). None of the three hears the stop: what a stopped handler writes is still sent,
+// until stop_streams closes the list, a write_timeout after the stop.
 #pragma once
 
 #include <vtr/http2/server.hpp> // IWYU pragma: keep
@@ -92,15 +92,15 @@ vtr::task<http::room>
 server_connection<Stream, Timers, Handler, Storage>::response_stream::wait_for_room() {
   {
     http::detail::room_waiter turn(rooms());
-    io::linked_cancel_source woken(stop_);
-    turn.source = &woken.source();
+    io::cancel_source woken;
+    turn.source = &woken;
     std::uint32_t before = 0;
     do {
       before = rooms().sent();
       co_await io::pause_until(*s_->t_, s_->t_->now() + s_->cfg_->write_timeout, woken.token());
-    } while (!turn.called() && !stop_.requested() && rooms().sent() != before); // others' turns
+    } while (!turn.called() && rooms().sent() != before); // others' turns
     turn.source = nullptr;
-    if (!turn.called()) { // time ran out, or the client or the server ends
+    if (!turn.called()) { // time ran out
       give_up();
       co_return http::room{};
     }
@@ -130,14 +130,15 @@ vtr::task<bool> server_connection<Stream, Timers, Handler, Storage>::response_st
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 void server_connection<Stream, Timers, Handler, Storage>::response_stream::give_up() noexcept {
   c_->body.reset = true; // a response that cannot go on is reset, not left cut short
-  s_->wake();
+  s_->tell(*c_);
   (void)fail();
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 void server_connection<Stream, Timers, Handler, Storage>::response_stream::ask_to_send() noexcept {
   rooms().ask();
-  s_->wake();
+  s_->hurry();
+  s_->tell(*c_);
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
@@ -147,13 +148,13 @@ bool server_connection<Stream, Timers, Handler, Storage>::response_stream::put(
   if (!rooms().claim(piece))
     return false;
   written_ += size;
-  const bool asked = rooms().due();
   if (dropped())
     rooms().pass_over(std::move(piece), level, written_);
   else if (!rooms().add(std::move(piece), level))
     return no_buffer();
-  if (rooms().due() && !asked)
-    s_->wake();
+  if (level != io::more)
+    s_->hurry();
+  hold();
   return true;
 }
 
@@ -193,22 +194,18 @@ vtr::task<bool> server_connection<Stream, Timers, Handler, Storage>::response_st
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 bool server_connection<Stream, Timers, Handler, Storage>::take_slices(stream_ctx& c) noexcept {
   pulled_state& q = c.body;
-  if (c.sent || c.answered || c.run.orphaned || q.out == nullptr) {
-    q.rooms.close();
-    if (c.sent || c.run.orphaned)
-      c.resp.reset(); // the rest of a piece that a reset cut
-    return !q.posting;
-  }
-  if (!q.posting && !q.rooms.due())
+  if (!q.posting && !q.held && !q.rooms.due())
     return true;
   if (!q.head_sent && !take_head(c))
-    return true;     // refused: the next turn closes the list, another answer goes in its place
+    return true;
+  q.held = false;
   q.out->text_ = {}; // its text goes too, and a quiet handler holds no buffer
   q.rooms.going();
   // Counted anew each time: a piece in the list may have grown since.
   const std::uint64_t left = c.resp.size() + q.rooms.bytes();
   if (left == 0)
     return !q.posting;
+  told_.gathers = true; // a slice or a flush that is in a hurry has said so (put, ask_to_send)
   // finish(): the last piece ends the stream, and the handler's task need not wait. A post with
   // bytes of its own (failure_response's, whose list is closed) waits until those in front of it
   // have gone.

@@ -330,6 +330,7 @@ event connection::settings_entries(std::span<const std::byte> p, bool first) noe
       for (auto& s : places())
         if (s.id != 0 && s.state != stream_state::idle_prioritized) {
           s.send_window += delta;
+          line_up(s);
           if (s.send_window > max_window)
             return fail(error_code::flow_control_error); // 6.9.2
         }
@@ -405,7 +406,7 @@ event connection::on_goaway(const frame_header& h, std::span<const std::byte> p)
   // Our streams above it were not processed: they end here (the caller may retry them).
   for (auto& s : places())
     if (s.id != 0 && !peer_initiated(s.id) && s.id > peer_goaway_last_)
-      s = {};
+      empty(s);
   event ev;
   ev.kind = event_kind::goaway;
   ev.last_stream = peer_goaway_last_;
@@ -440,6 +441,7 @@ event connection::on_window_update(const frame_header& h, std::span<const std::b
   s->send_window += inc;
   if (s->send_window > max_window)
     return stream_fail(h.stream, error_code::flow_control_error);
+  line_up(*s);
   if (!spend_control())
     return fail(error_code::enhance_your_calm);
   return {};
@@ -466,7 +468,10 @@ event connection::on_priority_update(const frame_header& h, std::span<const std:
     return e;
   const std::string_view v(reinterpret_cast<const char*>(p.data() + 4), p.size() - 4);
   if (stream_slot* s = slot(id)) {
+    if (s->after != 0)
+      leave_line(*s); // of the old priority
     s->prio = parse_priority(v);
+    line_up(*s);
     return {};
   }
   if (!idle(id))

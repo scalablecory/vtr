@@ -196,7 +196,7 @@ struct frames_site {
       out.write(filled(buf, "asked"), io::write);
       buf.consume(5);
       (void)co_await ex->sleep_for(milliseconds(10));
-      out.write(filled(buf, " held")); // more: nobody asks for it yet
+      out.write(filled(buf, " held")); // more: it goes when this handler waits
       (void)co_await ex->sleep_for(milliseconds(10));
     } else if (path == "/quiet") {
       auto buf = co_await out.send_room();
@@ -417,13 +417,15 @@ TEST_CASE("rooms: an answer with a status that HTTP refuses is a 500, and takes 
   CHECK_EQ(f.resp_pool.in_use(), 0u);
 }
 
-TEST_CASE("rooms: a slice goes when it is asked for, and one written with more waits") {
+TEST_CASE("rooms: a slice goes when it is asked for, and one written with more when its handler "
+          "waits") {
   rooms_twin f;
   peer_stream& s = f.ask("/more");
   f.pass(milliseconds(9));
   CHECK_EQ(s.got, "asked");
   f.pass(milliseconds(10));
-  CHECK_EQ(s.got, "asked"); // " held" is written, and nobody has asked
+  CHECK_EQ(s.got, "asked held");
+  CHECK(!s.ended);
   REQUIRE(f.until([&] { return s.ended; }));
   CHECK_EQ(s.got, "asked held");
 }

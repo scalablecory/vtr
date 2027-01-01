@@ -37,21 +37,67 @@ def load1():
 
 
 class Recorder:
-    """The store and the tree's snapshot of one process, opened at its first result."""
+    """The store and the tree's snapshot of one process, opened at its first result.
+
+    A result gets the fingerprint of what it ran on here and now, and not when somebody asks
+    for it: what a test reads and its flags are then those of another build, or of another
+    checkout (the store is for all of them), at which the test would count as passed."""
 
     def __init__(self, root, source):
         self.root, self.source = os.path.abspath(root), source
         self.db = self.snap = self.snap_id = None
         self.failed = False
         self.thread = None
+        self.state = None  # fingerprint.State
+        self.untold = False  # whether it was said that fingerprint() failed
 
-    def begin(self):
+    def begin(self, preset=None, built=False):
         """Opens the store and takes the snapshot in a thread of its own, which open() then
-        waits for: the git commands run while the tests do."""
-        if self.thread is None and self.db is None and not self.failed:
-            import threading
-            self.thread = threading.Thread(target=self.opened, daemon=True)
-            self.thread.start()
+        waits for: the git commands run while the tests do. With `preset`, whose tests run
+        next, it also reads which there are and, when something was `built` for them, from
+        what: about 1.5 s for 3,000 tests."""
+        import threading
+        before = self.thread
+
+        def work():
+            if before is not None:
+                before.join()
+            if self.opened() and preset:
+                self.read(preset, built)
+        self.thread = threading.Thread(target=work, daemon=True)
+        self.thread.start()
+
+    def read(self, preset, built):
+        try:
+            tests = self.inputs().again(preset)  # a build may have changed what was read
+            if built:
+                tests.graph()
+        except Exception:  # noqa: BLE001
+            pass  # fingerprint() meets it again, and says so
+
+    def inputs(self):
+        if self.state is None:
+            from . import fingerprint
+            self.state = fingerprint.State(self.root, snap=self.snap)
+        return self.state
+
+    def fingerprint(self, row, entry=None):
+        """`row` with the fingerprint of its test, or of its mutation `entry`, at the snapshot and
+        the builds of now; '' when it cannot be told. Never null: an older copy of these tools
+        fills in what is null, by its own checkout."""
+        fp = coarse = None
+        try:
+            if self.snap is not None:
+                state = self.inputs()
+                fp, coarse = state.ctest(row['preset'], row['name'], state.current) \
+                    if entry is None else state.entry(
+                        entry, state.current, *filter(None, [row['preset']]))
+        except Exception as e:  # noqa: BLE001
+            if not self.untold:
+                sys.stderr.write('history: it is not known what the tests read (%s: %s), so they '
+                                 'do not count as run at this code\n' % (type(e).__name__, e))
+            self.untold = True
+        return dict(row, fingerprint=fp or '', coarse=None if coarse is None else int(coarse))
 
     def open(self):
         if self.thread is not None:
@@ -80,13 +126,14 @@ class Recorder:
                 return False
         return True
 
-    def row(self, **kw):
+    def row(self, entry=None, **kw):
+        """A result's row, of a mutation `entry` or of a test."""
         self.open()  # the snapshot first
         out = dict(kw, commit_id=self.snap.commit if self.snap else None,
                    worktree=self.root, load1=load1(), snapshot=self.snap_id,
                    source=os.environ.get('VTR_HISTORY_SOURCE') or self.source)
         out.setdefault('at', time.time())
-        return out
+        return self.fingerprint(out, entry)
 
     def add(self, rows, entries=()):
         """Adds result rows (row()'s) and mutation entries [(item, spec, entry json)]."""
@@ -102,6 +149,15 @@ class Recorder:
 
 
 _recorders = {}
+
+
+def begin(root, preset, source='run.py'):
+    """Before tests of `preset` that are built: what they run on, read in the background."""
+    try:
+        if enabled():
+            recorder(root, source).begin(preset, True)
+    except Exception as e:  # noqa: BLE001
+        warn('%s: %s' % (type(e).__name__, e))
 
 
 def recorder(root, source):
@@ -134,13 +190,15 @@ def check_outcome(got, status, out):
 
 def from_check(root, preset, name, got, status, out, seconds):
     """check.py test's result of one test (its whole run: a FILTER's partial run is not
-    passed here)."""
+    passed here). Without a `name` it reads in the background: with no `preset` the files that
+    are there, before the build, and then what the tests of `preset` are made from (`got`:
+    whether something was built for them)."""
     try:
         if not enabled():
             return
         r = recorder(root, 'check.py')
-        if name is None:  # before the tests: the state they run on, while they run
-            r.begin()
+        if name is None:
+            r.begin(preset, bool(got))
             return
         r.add([r.row(kind='ctest', item='%s %s' % (preset, name), preset=preset, name=name,
                      outcome=check_outcome(got, status, out), seconds=round(seconds, 3))])
@@ -263,10 +321,10 @@ class Mutations:
             import json
             item = self.key(m)
             r = self.recorder
-            r.add([r.row(kind='mutation', item=item, preset=m.get('preset') or (
+            r.add([r.row(m, kind='mutation', item=item, preset=m.get('preset') or (
                 None if m.get('cmd') else self.preset), name=entry_label(m), outcome=verdict,
-                seconds=None if seconds is None else round(seconds, 2),
-                proven=self.digest(m))],
+                         seconds=None if seconds is None else round(seconds, 2),
+                         proven=self.digest(m))],
                 [(item, spec, json.dumps(m, sort_keys=True))])
         except Exception as e:  # noqa: BLE001
             warn('%s: %s' % (type(e).__name__, e))

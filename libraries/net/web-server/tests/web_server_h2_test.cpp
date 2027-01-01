@@ -209,7 +209,7 @@ TEST_CASE("web server h2: a right password lets its own request in, and no other
 }
 
 TEST_CASE("web server h2: at the end a slow page is still answered beside an event stream that "
-          "is cut") {
+          "is stopped") {
   scene at;
   play(
       at,
@@ -227,7 +227,7 @@ TEST_CASE("web server h2: at the end a slow page is still answered beside an eve
       },
       kept, web::h2{});
   REQUIRE(first.size() == 2u);
-  CHECK_EQ(first[0].came, http2::outcome::reset);
+  CHECK_EQ(first[0].came, http2::outcome::complete); // its handler heard the stop and returned
   CHECK(has(first[0].text, "hello"));
   CHECK_EQ(first[1].came, http2::outcome::complete);
   CHECK_EQ(first[1].text, "thought");

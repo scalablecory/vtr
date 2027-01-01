@@ -140,34 +140,6 @@ class History:
 
     # -- fingerprints
 
-    def resolve(self):
-        """Fills the fingerprint of every result that has a snapshot and none yet, at the
-        input sets of the tree as it is now ('' when it cannot be told)."""
-        rows = self.db.execute(
-            'SELECT r.id, r.kind, r.preset, r.name, r.item, s.commit_id, s.dirty, s.key '
-            'FROM results r JOIN snapshots s ON r.snapshot = s.id '
-            'WHERE r.fingerprint IS NULL ORDER BY s.id').fetchall()
-        entries = dict(self.db.execute('SELECT item, entry FROM entries').fetchall())
-        updates, blobs, at = [], None, None
-        for rid, kind, preset, name, item, commit, dirty, skey in rows:
-            if skey != at:
-                at = skey
-                blobs = self.state.at(snapshots.Snapshot.of_row(commit, dirty))
-            fp, coarse = None, None
-            if blobs is not None:
-                if kind == 'ctest':
-                    fp, coarse = self.state.ctest(preset, name, blobs)
-                elif item in entries:
-                    m = json.loads(entries[item])
-                    fp, coarse = self.state.entry(m, blobs, preset or DEFAULT_PRESET)
-            updates.append((fp or '', None if coarse is None else int(coarse), rid))
-        if updates:
-            with store.Write(self.db):
-                self.db.executemany('UPDATE results SET fingerprint=?, coarse=? WHERE id=?',
-                                    updates)
-        self.state.save()
-        return len(updates)
-
     def current(self, items):
         """Sets each item's current fingerprint, from fp_cache at this state when there."""
         key = self.state.key([self.preset])
@@ -215,7 +187,6 @@ class History:
     def load(self, kinds=('ctest', 'mutation'), under=None):
         items = (self.tests(under) if 'ctest' in kinds else []) + (
             self.entries(under) if 'mutation' in kinds else [])
-        self.resolve()
         self.current(items)
         self.facts(items)
         return items

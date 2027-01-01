@@ -212,7 +212,10 @@ On the Windows PC (`uname -r` says `microsoft`):
   (`beside.at_normal_priority`), still on its few processors.
 - 32 threads, shared by several workers: `nice`, and 2 to 4 jobs. Unset `DEBUGINFOD_URLS`
   before gates and `ci.sh deps` (74 s, not 15 minutes). QEMU is in
-  `~/.local/opt/qemu-11.1.4/bin`.
+  `~/.local/opt/qemu-11.1.4/bin`. To show that a test holds on a busy computer, run it
+  beside real builds under `timeout` (`CCACHE_DISABLE=1 nice tools/check.py build --all`
+  on two presets), look at the load after the first seconds, and count skips apart from
+  passes.
 - Nothing may show a window on the desktop. A browser runs through
   `tools/browser/browser.py` alone: Edge, headless, with a profile of its own.
 - Hyper-V: only when the brief allows it, and only through `tools/hyperv/hv_run.py`. A
@@ -509,8 +512,11 @@ On the Windows PC (`uname -r` says `microsoft`):
   program that chooses or judges, whose list of ways to choose wrongly comes first) ask
   the lead for a fresh reader when the first tests are green, before mutants, documents
   and gates, and wait for the answer before the mutation run: a mutant shows that a line
-  is tested, never that a case is missing or that the test promises the wrong thing. What
-  an administrator runs begins with a table of who can write each file at each step, which
+  is tested, never that a case is missing or that the test promises the wrong thing. A step
+  that adds a send, a wait or a frame has its random test, over every kind of handler,
+  before the reader, and it is run once with the step's own fault put back. Where each
+  frame is refused in turn, the test says for each kind of handler which answers are right;
+  "a 500 is fine" needs a reason. What an administrator runs begins with a table of who can write each file at each step, which
   the reader gets before there is code, and of what it needs the right to do there: its
   fakes start with the least rights, and before a first install the rights on what an older
   version left are read, read-only, on the real computer. A

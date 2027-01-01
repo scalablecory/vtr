@@ -24,7 +24,10 @@
 //   - streaming: `vtr::task<void> stream(const http::request_head&, body_reader&,
 //     response_stream&)`, its task started at the request's HEADERS, as an awaited one's.
 //     The body comes as its DATA arrives (detail/server_stream.hpp has the readers'
-//     contracts); the response's head goes out with its first piece or flush.
+//     contracts). What it writes with io::more, the default level, needs no further act of it: the
+//     connection takes it in its next turn, when the handler waits for something. So its head goes
+//     with the first bytes, and has a length only if the handler gave one, or returned before it
+//     waited.
 // A handler that is awaited and also streams (http::mixed_handler, decision 0117 item 1) is asked
 // `streams(head)` at each request's HEADERS: a request it claims is served as the streaming kind's,
 // the others as the awaited (or pulling) kind's. A streamed request's response_stream::stop() is
@@ -49,13 +52,13 @@
 // ALTSVC frame on stream 0 (RFC 7838 4), before a response's HEADERS. Told: a handler with
 // `response_written(std::uint32_t stream) noexcept` is told a stream's id once its slot has ended
 // and the flush that carried its last frame (the response's END_STREAM, or a reset) has handed it
-// to the stream; one whose task still runs when its response ends, at the task's end (after the
-// next flush if out_ holds bytes then). With `stream_started(std::uint32_t stream) noexcept` it is
-// told the id of the stream each call (or task) serves, just before it starts. An event log ends a
-// request when its response is written (web_host's delivery.hpp); a handler without them pays
-// nothing. The streams held for one flush are a table from the connection's memory, as many as end
-// before it; only a stream that finds the table full and the memory refusing to grow it is told a
-// flush early.
+// to the stream, which may hold it a little longer (io::more); one whose task still runs then, at
+// the task's end (after the next flush if out_ holds bytes then). With
+// `stream_started(std::uint32_t stream) noexcept` it is told the id of the stream each call (or
+// task) serves, just before it starts. An event log ends a request when its response is written
+// (web_host's delivery.hpp); a handler without them pays nothing. The streams held for one flush
+// are a table from the connection's memory, as many as end before it; only a stream that finds the
+// table full and the memory refusing to grow it is told a flush early.
 //
 // One for each request: a handler with a member type `for_one`, constructible from `Handler&`, has
 // one of them made for each request, in the stream's slot, once the request's head is stored. The
@@ -110,6 +113,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <concepts>
 #include <coroutine>
 #include <cstdint>
@@ -130,6 +134,7 @@
 #include <vtr/http/server.hpp>
 #include <vtr/http2/connection.hpp>
 #include <vtr/http2/prepared.hpp>
+#include <vtr/http2/rounds.hpp>
 #include <vtr/io/accept_gate.hpp>
 #include <vtr/io/accept_loop.hpp>
 #include <vtr/io/concepts.hpp>
@@ -157,10 +162,12 @@ struct server_config {
   // max_body. A request's fields are bounded by the protocol's max_header_list_size and
   // the decoder's field table, not by max_head.
   http::limits limits{};
-  time::duration idle_timeout = time::seconds(30);  // no stream open and nothing received
-  time::duration read_timeout = time::seconds(30);  // streams open and nothing received
-  time::duration write_timeout = time::seconds(30); // one write
-  time::duration linger = time::seconds(1);         // draining input before close
+  time::duration idle_timeout = time::seconds(30); // no stream open and nothing received
+  time::duration read_timeout = time::seconds(30); // streams open and nothing received
+  // One write. From the server's stop on also all that is left of a streamed response, and a
+  // response's wait for window when window_timeout is zero.
+  time::duration write_timeout = time::seconds(30);
+  time::duration linger = time::seconds(1); // draining input before close
   std::string_view server_name = "vtr";
   time::duration accept_backoff = time::milliseconds(100);
   // Buffered request bodies being received at once on one connection, each holding a
@@ -182,10 +189,9 @@ struct server_config {
   // stream or connection window closed) with no DATA of it sent: past it the stream is reset
   // (RST_STREAM CANCEL) and its buffers go back, counted in window_timeouts; a streaming
   // handler still writing is stopped, its writes refused; the connection's other streams go
-  // on. Each DATA frame of the stream sent restarts it, so a response of any length whose
-  // window keeps reopening is never cut: a bound on a stall, not on the whole response
-  // (HTTP/1.1's write_timeout on one send). Zero: no such deadline (a client that never
-  // reopens a window, and sends a frame before each read_timeout, holds the response).
+  // on. Each DATA frame of the stream sent restarts it: a bound on a stall, not on the whole
+  // response (HTTP/1.1's write_timeout on one send). Zero: no such deadline before the stop (a
+  // client that never reopens a window, and sends a frame before each read_timeout, holds it).
   time::duration window_timeout{};
   // How long the client may take over what comes in one go: its preface with its SETTINGS (from
   // the connection's start), a request's field block from the first octet of its HEADERS to the
@@ -244,11 +250,9 @@ struct server_stats {
   // body_buffers (a peer over the window before it acknowledged our SETTINGS) parked, and
   // the streams reset (CANCEL) when it still did not fit after read_timeout.
   std::uint64_t parked = 0, parked_resets = 0;
-  // Requests still arriving when server_config::request_timeout passed.
-  std::uint64_t request_timeouts = 0;
-  // Streams reset because their response waited for window past
-  // server_config::window_timeout.
-  std::uint64_t window_timeouts = 0;
+  std::uint64_t request_timeouts = 0; // requests that arrived past server_config::request_timeout
+  std::uint64_t window_timeouts = 0;  // streams reset for a wait past server_config::window_timeout
+  std::uint64_t stop_timeouts = 0;    // streamed responses reset a write_timeout after the stop
   std::uint64_t active = 0;
   http2::stats protocol; // every connection's core counts here
   // serve()'s failure path: each connection's end wakes an accept out of descriptors.
@@ -373,9 +377,10 @@ public:
   server_connection(const server_connection&) = delete;
 
   // Serves the connection until it has ended and every handler has returned. At `stop`: GOAWAY,
-  // no new stream, and every handler's stop is requested. Both throw out_of_space when a frame
-  // that the connection needs is refused: the stream is closed then, and every handler has
-  // returned.
+  // no new stream, and every handler's stop is requested. A streaming handler's writes are still
+  // sent, until a write_timeout after the stop (or after its head, when that goes later); what is
+  // left of its response then is reset (stop_timeouts). Both throw out_of_space when a frame that
+  // the connection needs is refused: the stream is closed then, and every handler has returned.
   vtr::task<void> run(io::cancel_token stop) { return serve_until<false>(stop); }
   // The same with time for the last answers. At `ending`: GOAWAY, no new stream, and the stop of
   // the streaming handlers alone. The requests that are open go on, one still arriving too. At
@@ -473,6 +478,7 @@ private:
   };
   struct not_running {};
   struct no_rooms {};
+  struct post_place; // a writer's place in its stream's line (detail/server_posts.hpp)
   // A pulled body (body_reader) and a streaming handler's response (response_stream),
   // between the stream's task and the loop (detail/server_stream.hpp). The task only posts
   // and waits; the loop moves the bytes, writes the frames, and wakes it.
@@ -482,9 +488,10 @@ private:
     // body_buffers: the first may hold bytes already taken in front of the window's.
     std::array<vtr::lease, body_buffers + 1> seg{};
     std::uint32_t count = 0;
+    std::uint32_t pieces = 0;            // of the response, that the loop took (modulo 2^32)
     std::size_t handed = 0;              // bytes of seg[0] the reader holds since its read
     io::cancel_source* reader = nullptr; // the reader's wait for data, while it waits
-    io::cancel_source* writer = nullptr; // the writer's wait for its piece to be taken
+    post_place* line = nullptr;          // the writers in post(): the first one's is `posted`
     vtr::lease posted;                   // the writer's piece, until the loop takes it
     response_stream* out = nullptr;      // the writer, whose fields the head is written from
     std::uint64_t received = 0;          // body bytes stored (limits.max_body)
@@ -494,10 +501,14 @@ private:
     bool failed = false;      // the body ended with an error: no more is stored
     bool posting = false;     // `posted` (perhaps empty, with `end`) waits for the loop
     bool end = false;         // the posted piece is the response's last
-    bool head_sent = false;   // the response's HEADERS went out
-    bool end_after = false;   // END_STREAM follows `resp` (else the writer has more)
-    bool refused = false;     // the loop could not take the writer's piece: the writer fails
-    bool reset = false;       // the response is given up (abort, a throw after the head)
+    // The response holds something that the loop has not taken and nobody waits for: bytes written
+    // with io::more (in the writer's `pending_`, or slices), or a head whose body nobody reads. Set
+    // by hold(), which tells the loop the first time; cleared as the loop or a post takes them.
+    bool held = false;
+    bool head_sent = false; // the response's HEADERS went out
+    bool end_after = false; // END_STREAM follows `resp` (else the writer has more)
+    bool refused = false;   // the loop could not take the writer's piece: the writer fails
+    bool reset = false;     // the response is given up (abort, a throw after the head)
     // What the writer wrote in slices and `resp` has not taken yet (detail/server_rooms.hpp).
     [[no_unique_address]] std::conditional_t<roomy, http::detail::room_list, no_rooms> rooms{};
   };
@@ -640,7 +651,8 @@ private:
   // Requests the stop of every handler still running. Out of line: once per connection, its
   // loop over the slots is not run()'s to carry.
   [[gnu::cold, gnu::noinline]] void stop_handlers() noexcept;
-  // The same for the streaming handlers alone, whose responses have no end of their own.
+  // At each turn from the stop on: the same for the streaming handlers, whose responses have no end
+  // of their own, and a reset of what is left of these responses at told_.ends.
   [[gnu::cold, gnu::noinline]] void stop_streams() noexcept;
   // A handler ended: the connection's read, when one is waiting, is canceled, so the loop
   // answers it; at the connection's end, the waiting loop is resumed instead (returned).
@@ -690,10 +702,18 @@ private:
                                        io::cancel_token stop);
   static detail::stream_run run_streaming(server_connection& self, stream_ctx& c,
                                           io::cancel_token stop);
-  // Takes what streaming handlers posted: their heads written, their pieces queued to send.
+  // Takes what the streams named in `told_` have for the loop (detail/server_posts.hpp): their
+  // heads written, their pieces queued to send.
   void take_posts() noexcept;
+  void take_post(stream_ctx& c) noexcept;
+  // The stream takes nothing more of its writer (it ended, or was refused): what the writer still
+  // holds is dropped, and it hears so.
+  void shut_writer(stream_ctx& c) noexcept;
+  // take_posts looks at the stream in its next turn; tell() also wakes the loop for it.
+  void mark(stream_ctx& c) noexcept;
+  void tell(stream_ctx& c) noexcept;
   // The same for what they wrote in slices (detail/server_rooms.hpp): true when the stream has
-  // nothing for take_posts to do this turn.
+  // nothing for take_post to do this turn.
   bool take_slices(stream_ctx& c) noexcept;
   // When all of `resp` is sent: gives its buffer back, which calls who waits for room, and
   // takes the next piece.
@@ -748,6 +768,7 @@ private:
               response* rs = nullptr, vtr::lease* body = nullptr) noexcept;
   void response_done(stream_ctx& c) noexcept;
   void fill_output() noexcept;
+  void look_behind(stream_ctx& c) noexcept;
   // The next DATA, or the trailers, of a response holding more than its buffer
   // (server_answer.hpp).
   [[gnu::cold, gnu::noinline]] data_written write_more(stream_ctx& c) noexcept;
@@ -761,16 +782,14 @@ private:
   // Whether a request's deadline has passed: next_request_until_ is set and the clock is
   // past it.
   [[gnu::cold, gnu::noinline]] bool requests_due() const noexcept;
-  // When a request's deadline has passed, ends each request whose deadline passed
-  // (server_config::request_timeout's contract) and sets next_request_until_ to the earliest
-  // left. A buffered one waits for room in out_ for its 408 (it is tried again after the
-  // flush). A response's window deadline (window_until) that passed resets its stream
-  // (server_config::window_timeout's contract) first.
+  // Resets each stream whose window_until has passed, ends each request whose request_until has
+  // (server_config has both contracts; a 408 waits for room in out_), and sets next_request_until_
+  // to the earliest left.
   [[gnu::cold, gnu::noinline]] void expire_requests() noexcept;
   // Before the loop waits to read (nothing left that the windows let it send): starts the
   // window deadline of each stream whose response still has bytes to send, and puts the
-  // earliest into next_request_until_. Called only with window_timeout set.
-  [[gnu::cold, gnu::noinline]] void arm_windows() noexcept;
+  // earliest into next_request_until_. `limit`: window_timeout, or write_timeout while stopping.
+  [[gnu::cold, gnu::noinline]] void arm_windows(time::duration limit) noexcept;
   // A response that waited for window past its deadline: its stream reset (CANCEL), a
   // handler still writing it stopped, its buffers given back.
   [[gnu::cold, gnu::noinline]] void window_expired(stream_ctx& c) noexcept;
@@ -785,11 +804,26 @@ private:
   // wake_.stop.
   template <bool Apart>
   vtr::task<void> serve_until(io::cancel_token stop);
-  vtr::task<bool> flush();
+  // Writes out_ to the stream: with io::more when the loop comes at once with more, which the
+  // stream may hold until then. What it was promised is redeemed by the next io::write, which goes
+  // also when out_ is empty.
+  vtr::task<bool> flush(io::write_level level);
+  static constexpr bool takes_rounds = streamed && gives_rounds<Timers>; // else another_round: no
+  static constexpr std::uint8_t most_rounds = 16; // in which 80 bytes each fill a packet
+  static constexpr std::size_t passed_on = 4096;  // two full packets, which go with io::more
+  // In place of a write that would leave a packet short: whether the loop lets every task that is
+  // ready run once more, for a handler among them may bring more bytes (detail/server_posts.hpp).
+  [[nodiscard]] bool another_round() noexcept;
+  // Something was written that waits for no other bytes: an end, a flush, a control frame.
+  void hurry() noexcept {
+    if constexpr (streamed)
+      told_.hurry = true;
+  }
   // Whether what was received ends inside something that is to come in one go.
   [[nodiscard]] bool amid_head() const noexcept;
   vtr::task<read_result> read_more(io::cancel_token stop, bool stopping);
   vtr::task<void> finish(bool goaway);
+  void clear_slots() noexcept; // at the end, when no handler runs
 
   Stream* s_;
   Timers* t_;
@@ -810,6 +844,23 @@ private:
   // (server_config::head_timeout, and all of it while nothing is begun). Taken from by read_more,
   // given back there and by the loop once it is whole.
   time::duration head_left_{};
+  // `owes_`: the last write to the stream was io::more, so one with io::write must come before the
+  // loop waits for anything else. `left_`: something that could go now found no room in out_, or
+  // stands behind a piece that just went, so the next write is io::more; cleared by each write.
+  bool owes_ = false, left_ = false;
+  // What streaming handlers wrote and the loop has not sent.
+  struct told_slots {
+    std::uint64_t bits[(slots::count + 63) / 64]{}; // the slots that take_posts looks at next
+    // For another_round, since the last write without io::more: bytes that may wait for others came
+    // since the last round; something that may not wait was written; the rounds waited.
+    bool gathers = false, hurry = false;
+    std::uint8_t rounds = 0;
+    // From the stop on: when what is left of the streamed responses is reset. Counted anew when
+    // the head of one goes. Zero: no stop, or none is open.
+    time::instant ends{};
+  };
+  struct nobody_told {};
+  [[no_unique_address]] std::conditional_t<streamed, told_slots, nobody_told> told_{};
   slots ctx_;
   // The awaited kind's wake-up: the read to cancel when a handler ends, the loop to resume
   // when it waits for the last handlers, and whether one ended since the loop last looked.
@@ -819,6 +870,7 @@ private:
     std::coroutine_handle<> waiter;       // run(), while it waits for the last handlers
     unsigned running = 0;                 // handler tasks started and not yet ended
     bool woken = false;                   // a handler ended since the loop last answered
+    bool over = false;                    // the loop has ended: nobody takes a post
     // A slot may be held by a handler whose stream has ended: reset, or answered in full. Set where
     // that begins, cleared by hold_for_room when it finds none.
     bool outlived = false;
@@ -941,6 +993,7 @@ vtr::task<void> serve(Listener& listener, Timers& timers, Spawner& sp, buffer_po
 #include <vtr/http2/detail/server_answer.hpp>   // IWYU pragma: export
 #include <vtr/http2/detail/server_dispatch.hpp> // IWYU pragma: export
 #include <vtr/http2/detail/server_impl.hpp>     // IWYU pragma: export
+#include <vtr/http2/detail/server_posts.hpp>    // IWYU pragma: export
 #include <vtr/http2/detail/server_rooms.hpp>    // IWYU pragma: export
 #include <vtr/http2/detail/server_serve.hpp>    // IWYU pragma: export
 #include <vtr/http2/detail/server_stream.hpp>   // IWYU pragma: export

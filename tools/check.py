@@ -1312,7 +1312,7 @@ def run_found(args, preset, infos, fresh, several):
         return 0 if priced else print_plan(build_dir, per_test)
     if too_long:
         return DID_NOT_RUN
-    record_result(preset, None, None, None, None, None)  # the tree's state, while it builds
+    record_result(None, None, None, None, None, None)  # the tree's state, while it builds
     if whole_tree or targets:
         steps = planned_steps(build_dir, None if whole_tree else targets)
         if not may_build(preset, per_test, fresh, getattr(args, 'full', False), steps):
@@ -1326,6 +1326,7 @@ def run_found(args, preset, infos, fresh, several):
         return worst([repeat_one_test(args, preset, build_dir, name, command, props)
                       for name, (command, props) in infos])
     args.passed = {}  # {test: its seconds}, by tell_test
+    record_result(preset, None, whole_tree or targets, None, None, None)  # what they read
     if most > 1 and len(infos) > 1 or preset_runs.room.shared:
         statuses = test_jobs.run_all(
             build_dir, infos, most,
@@ -1369,8 +1370,7 @@ def planned_steps(build_dir, targets):
 
 def print_plan(build_dir, per_test):
     """`test --plan`: per test, the build steps its targets need now, and for them all
-    together (steps tests share count once), from `ninja -n`; nothing is built or run (12g
-    h2 pool self-review: one name added 1,556 steps). 1 when a dry run fails."""
+    together (steps tests share count once), from `ninja -n`. 1 when a dry run fails."""
     status = 0
     for name, targets in per_test.items():
         n = planned_steps(build_dir, targets)
@@ -1547,7 +1547,7 @@ def tell_test(args, preset, name, ran):
 
 def record_result(preset, name, got, st, out, secs):
     """Into the history of runs (tools/ci/history/); never fails the run. Without a `name`
-    it takes the tree's state, in the background."""
+    it takes the tree's state, or what PRESET's tests read, in the background."""
     try:
         from ci.history import record
     except Exception:  # noqa: BLE001

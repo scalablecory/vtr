@@ -1,6 +1,6 @@
 // The HTTP/2 connection's output (RFC 9113 6, 8; RFC 9218): the control frames it owes,
-// field blocks, DATA within the flow-control windows, resets, GOAWAY and the choice of the
-// next stream to send on. See connection.hpp.
+// field blocks, DATA within the flow-control windows, resets and GOAWAY. See connection.hpp;
+// which stream sends next is in connection_lines.cpp.
 #include <algorithm>
 #include <cstring>
 #include <vtr/http2/connection.hpp>
@@ -282,10 +282,14 @@ data_written connection::write_data(std::uint32_t stream, std::span<const std::b
     prefer_incremental_ = static_cast<std::uint8_t>(prefer_incremental_ & ~(1u << urgency));
   else
     prefer_incremental_ = static_cast<std::uint8_t>(prefer_incremental_ | (1u << urgency));
+  if (incremental && s->after != 0)
+    leave_line(*s); // to its end
   s->served = ++served_counter_;
   s->pending = s->pending > r.taken ? s->pending - r.taken : 0;
   if (r.ended)
     end_local(*s);
+  else
+    line_up(*s);
   return r;
 }
 
@@ -333,38 +337,12 @@ void connection::final_goaway() noexcept {
 
 void connection::set_pending(std::uint32_t stream, std::uint64_t bytes, bool end) noexcept {
   if (stream_slot* s = slot(stream)) {
+    if (s->state == stream_state::idle_prioritized)
+      return; // not begun: it has nothing when its request comes
     s->pending = bytes;
     s->want_end = end;
+    line_up(*s);
   }
-}
-
-std::uint32_t connection::next_stream() const noexcept {
-  const stream_slot* best_ni[8] = {};
-  const stream_slot* best_inc[8] = {};
-  int top = 8;
-  for (const auto& s : places()) {
-    if (s.id == 0 || (s.state != stream_state::open && s.state != stream_state::half_closed_remote))
-      continue;
-    const bool can =
-        (s.pending > 0 && s.send_window > 0 && conn_send_ > 0) || (s.pending == 0 && s.want_end);
-    if (!can)
-      continue;
-    const int u = s.prio.urgency;
-    if (u < top)
-      top = u;
-    if (s.prio.incremental) {
-      if (!best_inc[u] || s.served < best_inc[u]->served ||
-          (s.served == best_inc[u]->served && s.id < best_inc[u]->id))
-        best_inc[u] = &s;
-    } else if (!best_ni[u] || s.id < best_ni[u]->id) {
-      best_ni[u] = &s;
-    }
-  }
-  if (top == 8)
-    return 0;
-  if (best_ni[top] && best_inc[top])
-    return ((prefer_incremental_ >> top) & 1) ? best_inc[top]->id : best_ni[top]->id;
-  return best_ni[top] ? best_ni[top]->id : best_inc[top]->id;
 }
 
 } // namespace vtr::http2

@@ -20,6 +20,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools'))
+import done  # noqa: E402
 from ci.history import fingerprint, graph, history, importer, pack, record  # noqa: E402
 from ci.history import sampler, score, snapshot, store  # noqa: E402
 
@@ -38,6 +39,15 @@ def write(root, rel, text):
     p = Path(root) / rel
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(text)
+
+
+def run_py():
+    """tools/ci/run.py, as a module."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('history_run_subject', ROOT / 'tools/ci/run.py')
+    run = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(run)
+    return run
 
 
 BUILD_NINJA = """\
@@ -285,11 +295,7 @@ class RecordTest(TempStore):
                          {'x_test': 'passed', 'y_test': 'failed'})
 
     def test_run_py_s_ctest_records_what_ctest_printed(self):
-        import importlib.util
-        spec = importlib.util.spec_from_file_location('history_run_subject',
-                                                      ROOT / 'tools/ci/run.py')
-        run = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(run)
+        run = run_py()
         out = ('  1/2 Test  #1: a_test .....   Passed    0.29 sec\n'
                '  2/2 Test  #2: b_test .....***Failed    1.50 sec\n'
                'The following tests FAILED:\n\t  2 - b_test (Failed)\n')
@@ -320,6 +326,142 @@ class RecordTest(TempStore):
     def test_mutate_s_oracles_run_without_recording(self):
         from mutate import oracle
         self.assertEqual(oracle.oracle_env()['VTR_HISTORY'], '0')
+
+
+class OneStoreForAll(TempStore):
+    """Two checkouts, `here` and `there`, over one store, and what `check.py done` counts as
+    passed in each."""
+
+    def setUp(self):
+        super().setUp()
+        self.here, self.there = (Fixture(self.tree(n)) for n in ('here', 'there'))
+        listings = {f.build: f.listing for f in (self.here, self.there)}
+        listed = patch.object(fingerprint, 'listing', listings.get)
+        listed.start()
+        self.addCleanup(listed.stop)
+
+    def tree(self, name):
+        path = os.path.join(self.tmp.name, name)
+        os.mkdir(path)
+        return path
+
+    def passes(self, f, name='a_test'):
+        record._recorders.clear()  # a process of its own
+        record.from_check(f.root, None, None, None, None, None, None)
+        record.from_check(f.root, 'linux-gcc', None, True, None, None, None)
+        record.from_check(f.root, 'linux-gcc', name, 'ok', 0, '', 1.0)
+
+    def counted(self, f, name='a_test'):
+        db = store.connect(self.db_path)
+        items = history.History(f.root, db, specs=[]).load(('ctest',))
+        [it] = [it for it in items if it.name == name]
+        return done.at_inputs(db).get((it.key, it.current)) in store.GOOD
+
+    def flags(self, f, flags):
+        """What a changed CMakeLists.txt gives the objects."""
+        write(f.build, 'build.ninja', BUILD_NINJA.replace('-O2', flags))
+
+    def test_a_pass_with_other_flags_in_another_checkout_is_none_here(self):
+        self.flags(self.there, '-O2 -DMORE')
+        self.passes(self.there)
+        self.assertFalse(self.counted(self.here))  # never run here
+        self.assertTrue(self.counted(self.there))
+        self.passes(self.here)
+        self.assertTrue(self.counted(self.here))
+        self.assertTrue(self.counted(self.there))  # whoever asked in between
+
+    def test_a_pass_at_the_same_inputs_in_another_checkout_is_one_here(self):
+        self.passes(self.there)
+        self.assertTrue(self.counted(self.here))
+        write(self.here.root, 'lib/a/src/a.cpp', 'changed\n')
+        self.assertFalse(self.counted(self.here))
+
+    def test_a_pass_before_the_flags_changed_is_none(self):
+        self.passes(self.here)
+        self.flags(self.here, '-O2 -DMORE')
+        self.assertFalse(self.counted(self.here))
+
+    def test_a_file_changed_while_the_test_ran_is_not_what_passed(self):
+        record.from_check(self.here.root, None, None, None, None, None, None)
+        record.recorder(self.here.root, 'check.py').thread.join()
+        write(self.here.root, 'lib/a/src/a.cpp', 'changed\n')
+        record.from_check(self.here.root, 'linux-gcc', 'a_test', 'ok', 0, '', 1.0)
+        self.assertFalse(self.counted(self.here))
+
+    def test_run_py_reads_the_files_before_its_tests(self):
+        run = run_py()
+
+        def ctest(_cmd):
+            record.recorder(self.here.root, 'run.py').thread.join()
+            write(self.here.root, 'lib/a/src/a.cpp', 'changed\n')
+            return 0, '  1/1 Test  #1: a_test .....   Passed    0.29 sec\n'
+        with patch.object(run, 'ctest_streamed', ctest), patch.object(run, 'ROOT', self.here.root):
+            self.assertEqual(run.run_selected('linux-gcc', [], []), 0)
+        self.assertEqual(len(self.rows()), 1)
+        self.assertFalse(self.counted(self.here))
+
+    def test_check_py_reads_the_files_before_its_build_and_the_flags_after_it(self):
+        import check
+        said = []
+
+        def build(*_):
+            said.append('build')
+            return True
+
+        def ran(_args, _preset, _dir, name, *_):
+            said.append(name)
+            return 0
+        infos = [(n, (['/x'], {'LABELS': [label]})) for n, label in (
+            ('a_test', 'build-target:a'), ('c_test', 'build-nothing'))]
+        with patch.object(check, 'build', build), patch.object(check, 'run_one_test', ran), \
+                patch.object(check, 'planned_steps', return_value=1), \
+                patch.object(check, 'tell_late'), \
+                patch.object(check, 'record_result', lambda *a: said.append(a[:3])):
+            for some in (infos, infos[1:]):
+                args = types.SimpleNamespace(filter=None, jobs=1)
+                self.assertEqual(check.run_found(args, 'linux-gcc', some, False, None), 0)
+        first = None, None, None
+        self.assertEqual(said, [first, 'build', ('linux-gcc', None, {'a'}), 'a_test', 'c_test',
+                                first, ('linux-gcc', None, set()), 'c_test'])
+
+    def test_a_second_build_in_one_process_is_read_again(self):
+        self.passes(self.here)
+        self.flags(self.here, '-O2 -DMORE')
+        record.from_check(self.here.root, 'linux-gcc', None, True, None, None, None)
+        record.from_check(self.here.root, 'linux-gcc', 'a_test', 'ok', 0, '', 1.0)
+        self.assertEqual(len({r['fingerprint'] for r in self.rows()}), 2)
+        self.assertTrue(self.counted(self.here))
+
+    def test_what_older_tools_wrote_and_filled_in_counts_for_nothing(self):
+        with patch.object(fingerprint, 'VERSION', 'fp-1'):
+            self.passes(self.here)
+        db = store.connect(self.db_path)
+        with store.Write(db):  # and one that they have not filled in
+            store.add_results(db, [dict(self.rows()[0], fingerprint=None)])
+        before = [r['fingerprint'] for r in self.rows()]
+        self.assertTrue(before[0])
+        self.assertFalse(self.counted(self.here))
+        self.assertEqual([r['fingerprint'] for r in self.rows()], before)  # theirs to fill
+
+    def test_one_that_cannot_be_told_is_left_to_nobody(self):
+        self.passes(self.here, 'unknown_test')
+        with patch.object(fingerprint, 'listing', side_effect=ValueError('odd')), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            self.passes(self.here)
+            record.from_check(self.here.root, 'linux-gcc', 'b_test', 'ok', 0, '', 1.0)
+        self.assertEqual([r['fingerprint'] for r in self.rows()], ['', '', ''])
+        self.assertEqual(err.getvalue().count('ValueError: odd'), 1)
+
+    def test_a_verdict_has_the_inputs_of_its_entry(self):
+        by_cmd = {'file': 'tools/x.py', 'from': 'Z = 3', 'to': 'Z = 4',
+                  'cmd': 'python3 tools/tests/test_x.py'}
+        by_test = {'file': 'lib/a/src/a.cpp', 'from': 'a', 'to': 'b', 'test': 'a_test'}
+        log = record.Mutations(self.here.root, 'linux-gcc', lambda m: m['file'], lambda m: None)
+        for m in (by_cmd, by_test):
+            log.add(m, 's', 'killed', 1.0)
+        st = fingerprint.State(self.here.root)
+        self.assertEqual([r['fingerprint'] for r in self.rows()],
+                         [st.entry(m, st.current)[0] for m in (by_cmd, by_test)])
 
 
 # ---- fingerprints
@@ -398,18 +540,6 @@ class FingerprintTest(unittest.TestCase):
                 got = self.f.state().tests['linux-gcc'].inputs('c_test')[0]
                 self.assertIn('lib/a/tests/own.py', got)
                 self.assertEqual('far/off/far_one.py' in got, seen)
-
-    def test_a_recorded_snapshot_gives_the_fingerprint_it_had(self):
-        old = self.f.fps()
-        snap = snapshot.take(self.f.root)
-        self.edit('lib/a/include/a.hpp', 'int a(long);\n')
-        git(self.f.root, 'commit', '-qam', 'two')
-        self.edit('lib/b/include/b.hpp', 'dirty\n')
-        st = self.f.state()
-        blobs = st.at(snapshot.Snapshot.of_row(snap.commit, snap.dirty_json()))
-        self.assertEqual(st.ctest('linux-gcc', 'a_test', blobs), old['a_test'])
-        self.assertEqual(st.ctest('linux-gcc', 'b_test', blobs), old['b_test'])
-        self.assertNotEqual(st.ctest('linux-gcc', 'a_test', st.current), old['a_test'])
 
     def test_a_dirty_and_a_deleted_file_are_in_the_snapshot(self):
         self.edit('unrelated.txt', 'dirty\n')
@@ -783,9 +913,10 @@ class StatsTest(TempStore):
         self.ftmp.cleanup()
         super().tearDown()
 
-    def test_stats_resolve_recorded_runs_against_the_current_code(self):
+    def test_stats_hold_recorded_runs_against_the_current_code(self):
         os.environ['VTR_HISTORY_SOURCE'] = ''
         r = record.Recorder(self.f.root, 'check.py')
+        r.state = self.f.state()
         r.add([r.row(kind='ctest', item='linux-gcc a_test', preset='linux-gcc',
                      name='a_test', outcome='failed', seconds=2.0, at=NOW - 2 * DAY),
                r.row(kind='ctest', item='linux-gcc b_test', preset='linux-gcc',
@@ -811,9 +942,6 @@ class StatsTest(TempStore):
         self.assertIn('oldest unrun at its code: a_test (last ran 2 d ago)', text)
         self.assertIn('samples of 5m that reach every one: 1 (0.1 days at 12 a day); the '
                       'longest wait 2.0 days (a_test)\n', text)
-        # The fingerprints were stored: a second call reads them.
-        stored = [r['fingerprint'] for r in store.results(db)]
-        self.assertTrue(all(stored))
 
 
 class ImportTest(TempStore):

@@ -87,6 +87,10 @@ struct ends_site {
         flushed = co_await out.flush();
     } else if (path == "/throws") {
       throw std::runtime_error("no page");
+    } else if (path == "/stopped-throws") { // nothing said before its stream is stopped
+      ++turns;
+      (void)co_await ex->sleep_for(seconds(60), out.stop());
+      throw std::runtime_error("stopped");
     } else if (path == "/late-204" || path == "/late-204-flushed") { // the status comes too late
       co_await one(out, 300, io::more);
       out.status = 204;
@@ -101,7 +105,7 @@ struct ends_site {
       co_await pause(milliseconds(5));
       co_await one(out, 6000, io::write);
       co_await pause(milliseconds(20));
-    } else if (path == "/text-waits") { // text that nobody asks for, for long
+    } else if (path == "/text-waits") { // text, and nothing after it for long
       (void)co_await out.write(std::string_view("text"));
       co_await pause(seconds(5));
     } else if (path == "/gone") { // finds out in a flush that nobody is there
@@ -249,26 +253,28 @@ struct ends_twin : stream_fixture<Site> {
 
 } // namespace
 
-TEST_CASE("rooms: a flush sends what was written with more behind a slice that the window cut") {
+TEST_CASE("rooms: what was written with more behind a slice that the window cut goes with it") {
   ends_twin f(1000, milliseconds(1));
   peer_stream& s = f.ask("/cut");
-  f.pass(milliseconds(90));
-  CHECK_EQ(s.got, std::string(3000, 'a')); // nobody has asked for the rest
+  f.pass(milliseconds(90)); // the flush comes later
+  CHECK_EQ(s.got, std::string(3000, 'a') + std::string(500, 'b'));
+  CHECK(!f.h.flushed);
   f.pass(milliseconds(100));
   CHECK(f.h.flushed);
   CHECK_EQ(s.got, std::string(3000, 'a') + std::string(500, 'b'));
   CHECK(!s.ended);
 }
 
-TEST_CASE("rooms: a slice written with a level goes at once, and text without one waits, whatever "
-          "else the server does") {
+TEST_CASE("rooms: text without a level goes when its handler waits, and its buffer comes back") {
   ends_twin f;
   peer_stream& text = f.ask("/text-waits");
   peer_stream& slice = f.ask("/quiet");
   f.pass(milliseconds(5));
   CHECK_EQ(slice.got, "xxx");
-  CHECK_EQ(text.heads, 0);
-  CHECK_EQ(text.got, "");
+  CHECK_EQ(text.heads, 1);
+  CHECK_EQ(text.got, "text");
+  f.pass(milliseconds(5));
+  CHECK_EQ(f.resp_pool.in_use(), 0u);
 }
 
 TEST_CASE("rooms: a flush says no when the client has gone, though nothing is left to send") {
@@ -373,6 +379,20 @@ TEST_CASE("rooms: a connection that breaks ends a flush and a finish that wait f
     CHECK_EQ(f.h.returned, 1);
     CHECK_EQ(f.resp_pool.in_use(), 0u);
   }
+}
+
+TEST_CASE("rooms: a handler that throws after its connection broke holds nothing with its answer") {
+  ends_twin<sorry_site> f;
+  f.scfg.write_timeout = seconds(30);
+  f.ask("/stopped-throws");
+  REQUIRE(f.until([&] { return f.h.turns == 1; }));
+  f.pump_stop.request_cancel();
+  f.pass(milliseconds(1));
+  f.client->close();
+  const instant gone = f.w.now();
+  REQUIRE(f.until([&] { return f.sstats.active == 0; }, seconds(60)));
+  CHECK(f.w.now() - gone < seconds(10)); // not write_timeout: the loop takes no answer now
+  CHECK_EQ(f.resp_pool.in_use(), 0u);
 }
 
 TEST_CASE("rooms: a finish that comes while the transport is full ends when the connection does") {
