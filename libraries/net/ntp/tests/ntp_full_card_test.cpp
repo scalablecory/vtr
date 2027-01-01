@@ -4,11 +4,17 @@
 #include <vtr/net/testing/full_card.hpp>
 #include <vtr/net/testing/sim_network.hpp>
 
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <expected>
 #include <optional>
+#include <span>
 #include <utility>
+#include <vtr/core/endian.hpp>
+#include <vtr/ethernet/ethernet.hpp>
+#include <vtr/ip/ipv4.hpp>
 #include <vtr/ntp/full_client.hpp>
 #include <vtr/ntp/ntp.hpp>
 #include <vtr/testing/testing.hpp>
@@ -155,6 +161,45 @@ TEST_CASE("ntp full card: a server whose answers the card refused tells the next
   const auto wrong = (*got)->offset - ntp::duration::seconds(1);
   CHECK(wrong < ntp::duration::nanoseconds(100'000));
   CHECK(ntp::duration::nanoseconds(-100'000) < wrong);
+}
+
+TEST_CASE("ntp full card: requests from addresses where nobody is cost a server no time") {
+  two_machines on;
+  on.pass(time::seconds(60));
+  // So many addresses are being asked for that the stack refuses another.
+  auto other = on.server.net.udp_bind(5001);
+  for (std::uint8_t i = 0; i < 16; ++i) {
+    lease some = on.pool.try_acquire();
+    some.commit(50);
+    (void)other.send_to(std::move(some), {addr(static_cast<std::uint8_t>(100 + i)), 9})
+        .await_resume();
+  }
+  const auto errors = on.server_stats.socket_errors;
+  for (std::uint8_t i = 1; i <= 5; ++i) {
+    constexpr std::uint16_t udp = 8, datagram = udp + ntp::packet_size;
+    std::array<std::byte, ethernet::header_size + ip::header_size + datagram> frame{};
+    const auto packet = std::span(frame).subspan(ethernet::header_size);
+    ethernet::write(frame, {on.server.net.mac(), {}, ethernet::type_ipv4});
+    ip::header head;
+    head.total_length = ip::header_size + datagram;
+    head.ttl = 64;
+    head.protocol = ip::proto::udp;
+    head.source = addr(static_cast<std::uint8_t>(200 + i));
+    head.destination = addr(1);
+    ip::write(packet, head);
+    const auto inside = packet.subspan(ip::header_size);
+    store_be16(inside.data(), 6000);
+    store_be16(inside.data() + 2, ntp::port);
+    store_be16(inside.data() + 4, datagram); // and no checksum (RFC 768)
+    inside[udp] = std::byte{0x23};
+    inside[udp + 40] = static_cast<std::byte>(i);
+    lease given = on.pool.try_acquire();
+    REQUIRE(given.capacity() >= frame.size());
+    std::memcpy(given.append(frame.size()).data(), frame.data(), frame.size());
+    on.server.net.input(std::move(given));
+  }
+  on.pass(time::microseconds(500));
+  CHECK_EQ(on.server_stats.socket_errors, errors + 5); // at once: no pause after the first
 }
 
 TEST_CASE("ntp full card: a server whose answer the card refused answers the next request") {

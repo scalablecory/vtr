@@ -6,9 +6,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - Changed: a lookup whose question finds no room on the network card (`no_buffer_space`
   from the socket's send) sends it again within the server's time, after 1 ms and then
-  twice as long each time, up to 64 ms. It ended at once with `no_resources`. A card that
-  stays full is as a silent server: the lookup ends with `timed_out`, and nothing is
-  remembered. A lookup holds 48 bytes more with Clang, 144 with GCC.
+  twice as long each time, up to 64 ms. It ended at once with `no_resources`. Meanwhile a
+  lookup over shared ports goes on reading, for itself and for the others on its port. A
+  card that stays full is as a silent server: the lookup ends with `timed_out`, and
+  nothing is remembered, nor of a server whose question left with less than half its time.
+  After `host_unreachable` the question is sent again for some 60 ms, and then the next
+  server is asked. A lookup holds 48 bytes more with Clang, 144 with GCC.
 - Over `netstack`'s sockets such a question is refused; until now the socket called it
   sent, and the lookup asked again after its first wait.
 - Changed: the streams of `either_family` take an `io::write_mode`.

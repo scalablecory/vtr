@@ -343,9 +343,11 @@ public:
       auto s = co_await sock_->send_to(std::move(out), to);
       if (!s.status) {
         ++stats_->socket_errors;
-        // No pause when the network card had no room: a request that came in it would be given
-        // the time of its end. That is no spin, for the next step waits for a request.
-        if (s.status.error() != io::error::no_buffer_space)
+        // No pause when the network card had no room, or this one client can't be reached: a
+        // request that came in it would be given the time of its end. That is no spin, for the next
+        // step waits for a request.
+        if (s.status.error() != io::error::no_buffer_space &&
+            s.status.error() != io::error::host_unreachable)
           co_await back_off(backoff, stop);
         continue;
       }

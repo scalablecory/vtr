@@ -256,19 +256,24 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(question& las
     l.commit(static_cast<std::uint32_t>(n));
   time::instant sent = timers_->now();
   const time::instant until = sent + wait;
-  // A failure to send is a query lost on its way: the wait bounds it. A network card that is full
-  // has room again in a moment, so that query is sent again within the wait.
+  // A failure to send is a query lost on its way: the wait bounds it, and sends_again() says which
+  // is sent again within it.
   for (time::duration pause = time::milliseconds(1);;) {
     auto asked = co_await last.socket->send_to(std::move(l), server, stop);
     a.asked = asked.status.has_value();
-    const bool full = !a.asked && ran_short(asked.status.error());
-    if (!full || asked.buffer.empty() || timers_->now() + pause >= until)
+    const bool again = !a.asked && sends_again(asked.status.error(), pause);
+    if (!again || asked.buffer.empty() || timers_->now() + pause >= until)
       break; // and the buffer goes back: a lookup needs one at a time, and the answer's is next
     l = std::move(asked.buffer);
-    co_await io::pause_until(*timers_, timers_->now() + pause, stop);
+    if constexpr (shares_ports) { // what comes meanwhile may be another's answer, or this one's
+      io::linked_cancel_source src(stop);
+      co_await listen_in_line(*last.socket, timers_->now() + pause, src);
+    } else {
+      co_await io::pause_until(*timers_, timers_->now() + pause, stop);
+    }
     if (stop.requested())
       break;
-    pause = std::min(pause * 2, time::milliseconds(64));
+    pause = std::min(pause * 2, longest_pause);
     sent = timers_->now(); // the server is not to blame for the time before
   }
   if (!a.asked) // the lookup has another server to ask meanwhile, or waits
@@ -342,10 +347,11 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(question& las
     co_return judge(*said, type, last.first_sent);
   }
   // A lookup that ends early tells of a silent server too, once half the time is over: with a
-  // limit under `timeout` no server would ever be found to be silent.
+  // limit under `timeout` no server would ever be found to be silent. One that had less of it since
+  // the question left is as one that was not asked: no failure is remembered.
+  a.asked = timers_->now() >= sent + wait / 2;
   if constexpr (has_order)
-    if (const auto known = place_of(server);
-        a.asked && known < server_count_ && timers_->now() >= sent + wait / 2)
+    if (const auto known = place_of(server); a.asked && known < server_count_)
       order_.missed(known, timers_->now());
   ++stats_.timeouts;
   co_return a;

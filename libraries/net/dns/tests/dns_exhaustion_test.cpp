@@ -31,7 +31,8 @@ namespace {
 struct shortage {
   unsigned no_socket = 0;        // open() finds no socket
   instant sends_refused_until{}; // on every query: a send before it finds no room in the stack
-  unsigned receive_refused = 0;  // the receive does
+  io::error refusal = io::error::no_buffer_space; // what it says then
+  unsigned receive_refused = 0;                   // the receive does
   unsigned pool_empty_after = 0; // somebody takes every buffer once the query has left
   // The answer comes in the socket's own buffer, as concepts.hpp allows, and somebody takes
   // the pool's.
@@ -58,8 +59,10 @@ struct short_sockets {
       return io::make_legacy_op([&] { return receive(std::move(buffer), stop); });
     }
     task<sent_type> send(vtr::lease buffer, endpoint_type to, io::cancel_token stop) {
-      if (owner->clock->now() < owner->when.sends_refused_until)
-        co_return sent_type{std::unexpected(io::error::no_buffer_space), std::move(buffer)};
+      if (owner->clock->now() < owner->when.sends_refused_until) {
+        ++owner->refused;
+        co_return sent_type{std::unexpected(owner->when.refusal), std::move(buffer)};
+      }
       auto done = co_await inner.send_to(std::move(buffer), to, stop);
       ++owner->sent;
       if (query == owner->when.pool_empty_after) {
@@ -104,7 +107,7 @@ struct short_sockets {
   buffer_pool* pool;
   const exec::executor* clock;
   shortage when{};
-  unsigned opened = 0, sent = 0;
+  unsigned opened = 0, sent = 0, refused = 0;
   std::vector<lease> taken{};
   fixed_buffer_pool<2048, 1> own{};
 };
@@ -296,6 +299,23 @@ TEST_CASE("dns exhaustion: on a network card that is full for a moment a lookup 
   CHECK(t.resolve().code == dns::status::ok);
   CHECK(card.refused > 0u);
   CHECK(t.took < milliseconds(10));
+}
+
+TEST_CASE(
+    "dns exhaustion: a server that the stack can't ask for its address now is tried again for "
+    "a moment, and then the next one is asked") {
+  lab t;
+  t.sockets.when.refusal = io::error::host_unreachable;
+  t.sockets.when.sends_refused_until = t.sim.ex.now() + milliseconds(5);
+  CHECK(t.resolve().code == dns::status::ok);
+  CHECK(t.took < milliseconds(10));
+  CHECK_EQ(t.scripts[0].queries, 1u); // the first one itself
+  t.resolver.flush();
+  t.sockets.when.sends_refused_until = t.sim.ex.now() + milliseconds(100);
+  CHECK(t.resolve().code == dns::status::ok);
+  CHECK(t.took < milliseconds(150));
+  CHECK_EQ(t.scripts[0].queries, 1u);
+  CHECK_EQ(t.scripts[1].queries, 1u);
 }
 
 TEST_CASE("dns exhaustion: a stack with no buffer for the answer ends the lookup at once") {
