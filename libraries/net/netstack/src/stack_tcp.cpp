@@ -450,7 +450,7 @@ void stack::flush_conn(conn_slot& c) noexcept {
 #endif
     finish_ipv4(f, ip::proto::tcp, c.local.address(), c.remote.address(), c.ttl ? c.ttl : cfg_.ttl,
                 ecn);
-    if (!send_ipv4(std::move(f), c.remote.address(), o->segment_size)) {
+    if (holds_output(send_ipv4(std::move(f), c.remote.address(), o->segment_size))) {
       ++stats_.tcp_segments_refused;
       c.c.not_sent(*o);
       block_output(c, now);

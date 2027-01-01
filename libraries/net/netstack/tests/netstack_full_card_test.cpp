@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 #include <vtr/io/error.hpp>
+#include <vtr/io/timer.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
@@ -34,7 +35,7 @@ task<void> count_arrivals(Socket& at, buffer_pool& pool, std::vector<std::size_t
 }
 
 struct pair {
-  fixed_buffer_pool<8192, 4> pool; // before the network: a datagram of which parts are lost waits
+  fixed_buffer_pool<32768, 4> pool; // before the network: a datagram of which parts are lost waits
   network lan;
   network::host_type& ours;
   network::host_type& theirs;
@@ -186,6 +187,153 @@ TEST_CASE("netstack full card: a socket says whether there is room before a data
   CHECK(!on.from.room_to_send());
   on.lan.seg.config().tx_queue = 1;
   CHECK(on.from.room_to_send());
+}
+
+TEST_CASE("netstack full card: to an IPv4 neighbor that isn't known yet a datagram waits whole, or "
+          "the socket says no") {
+  pair on;
+  full_card card(on.ours.net);
+  card.places = 1000;
+  const io::ipv6_endpoint nobody(io::ipv4_endpoint{addr(77), 6000});
+  // Twenty-one fragments, and sixteen places to wait in: none goes, and the neighbor is asked for.
+  CHECK(refused(on.send(nobody, 30000), 30000));
+  CHECK_EQ(on.ours.net.stats().fragments_sent, 0u);
+  CHECK_EQ(on.ours.net.stats().arp_pending_dropped, 0u);
+  CHECK_EQ(card.taken, 1u); // the question
+  const std::uint64_t asked = on.ours.net.stats().arp_requests;
+  // To all and to a group there is nobody to ask for.
+  for (const io::ipv4_address all :
+       {io::ipv4_address::broadcast(), addr(255), io::ipv4_address::from_octets(224, 0, 0, 251)})
+    CHECK(on.send(io::ipv6_endpoint(io::ipv4_endpoint{all, 6000}), 30000).status.has_value());
+  CHECK_EQ(on.ours.net.stats().arp_requests, asked);
+  for (std::size_t i = 0; i < 16; ++i)
+    CHECK(on.send(nobody, 100).status.has_value());
+  CHECK(refused(on.send(nobody, 100), 100));
+  CHECK_EQ(on.ours.net.stats().arp_pending_dropped, 1u);
+  // So many neighbors are being asked for that there is no place to remember another.
+  pair next;
+  std::size_t taken = 0;
+  for (std::uint8_t i = 0; i < 16; ++i)
+    taken +=
+        next.send(io::ipv6_endpoint(io::ipv4_endpoint{addr(100 + i), 6000}), 100).status.has_value()
+            ? 1
+            : 0;
+  CHECK_EQ(next.ours.net.stats().arp_pending_dropped, 16 - taken);
+  CHECK(taken < 16u);
+}
+
+TEST_CASE("netstack full card: a datagram in fragments waits for an IPv4 neighbor and goes whole") {
+  pair on;
+  auto& late = on.lan.add_host(4);
+  net::udp6_socket there = late.net.udp6_bind(6000);
+  late.net.enable_reassembly(on.pool);
+  on.lan.ex.spawn(count_arrivals(there, on.pool, on.arrived));
+  CHECK(on.send(io::ipv6_endpoint(io::ipv4_endpoint{addr(4), 6000}), 8000).status.has_value());
+  on.later();
+  CHECK(on.arrived == std::vector<std::size_t>{8000});
+  there.close();
+  on.later();
+}
+
+namespace {
+constexpr std::size_t stream_bytes = 4000;
+
+template <class Stream>
+Stream& stream_of(io::result<Stream>& made) {
+  REQUIRE(made.has_value());
+  return *made;
+}
+
+// Connects with connect(), and when `write` says so writes all at once.
+template <class Connect>
+task<void> write_when(Connect connect, io::cancel_token write, network& lan) {
+  std::vector<std::byte> bytes(stream_bytes, std::byte{0x5a});
+  auto made = co_await connect();
+  auto& to = stream_of(made);
+  co_await io::pause_until(lan.ex, lan.w.now() + seconds(10), write);
+  lease all = lease::borrow(bytes);
+  all.commit(static_cast<std::uint32_t>(bytes.size()));
+  (void)co_await to.write(std::move(all), {}, io::flush);
+  to.close();
+}
+template <class Listener>
+task<void> read_all(Listener& door, std::size_t& got) {
+  auto made = co_await door.accept();
+  auto& from = stream_of(made);
+  std::vector<std::byte> room(2000);
+  while (true) {
+    const auto some = co_await from.read(lease::borrow(room));
+    if (!some.status || *some.status == 0)
+      break;
+    got += *some.status;
+  }
+}
+} // namespace
+
+TEST_CASE("netstack full card: TCP keeps what the card refuses or breaks on, and sends it when the "
+          "card is back") {
+  for (const io::error says : {io::error::no_buffer_space, io::error::io_failure}) {
+    for (const bool six : {false, true}) {
+      pair on;
+      net::stack& ours = on.ours.net;
+      auto door4 = on.theirs.net.tcp_listen(7000);
+      auto door6 = on.theirs.net.tcp6_listen(7001);
+      io::cancel_source write;
+      std::size_t got = 0;
+      if (six) {
+        on.lan.ex.spawn(read_all(door6, got));
+        on.lan.ex.spawn(write_when([&] { return ours.tcp6_connect({on.six().address(), 7001}); },
+                                   write.token(), on.lan));
+      } else {
+        on.lan.ex.spawn(read_all(door4, got));
+        on.lan.ex.spawn(
+            write_when([&] { return ours.tcp_connect({addr(3), 7000}); }, write.token(), on.lan));
+      }
+      on.later();
+      {
+        full_card card(ours);
+        card.says = says;
+        card.tells_room = false;
+        write.request_cancel();
+        for (int i = 0; i < 15; ++i) // 300 ms, more than a retransmission would wait
+          on.later();
+        CHECK(card.refused > 1u);
+      }
+      CHECK_EQ(got, 0u);
+      for (int i = 0; i < 5; ++i) // the pause between two tries is 64 ms at most
+        on.later();
+      CHECK_EQ(got, stream_bytes);
+      CHECK_EQ(ours.stats().tcp_rto_expiries, 0u);
+    }
+  }
+}
+
+TEST_CASE("netstack full card: many connects to an IPv4 neighbor that never answers delay no other "
+          "connection") {
+  pair on;
+  net::stack& ours = on.ours.net;
+  auto door = on.theirs.net.tcp_listen(7000);
+  io::cancel_source write, give_up;
+  std::size_t got = 0;
+  on.lan.ex.spawn(read_all(door, got));
+  on.lan.ex.spawn(
+      write_when([&] { return ours.tcp_connect({addr(3), 7000}); }, write.token(), on.lan));
+  on.later();
+  const auto connect = [](net::stack& from, io::cancel_token stop) -> task<void> {
+    (void)co_await from.tcp_connect({addr(9), 7000}, stop);
+  };
+  for (int i = 0; i < 40; ++i) // and sixteen places to wait for the address in
+    on.lan.ex.spawn(connect(ours, give_up.token()));
+  for (int i = 0; i < 10; ++i) // a pause between two tries would have grown to its longest
+    on.later();
+  CHECK_EQ(ours.stats().tcp_output_blocked, 0u);
+  write.request_cancel();
+  const instant begun = on.lan.w.now();
+  on.lan.run_until([&] { return got == stream_bytes; }, seconds(1));
+  CHECK_EQ(got, stream_bytes);
+  CHECK(on.lan.w.now() - begun < milliseconds(2));
+  give_up.request_cancel();
+  on.later();
 }
 
 TEST_CASE("netstack full card: what a broken card gets is lost, as on a cable that is out") {

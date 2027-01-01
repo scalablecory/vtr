@@ -160,7 +160,7 @@ udp_socket::send_awaiter udp6_socket::send_to(vtr::lease l, io::ipv6_endpoint to
   store_be16(seg.data() + 6, c == 0 ? 0xffff : c);
   s->finish_ipv6(f, ip::v6::next::udp, src, dst, hop, 0,
                  s->flow_label6(src, dst, ip::v6::next::udp, u->port, to.port()));
-  if (!s->send_ipv6(std::move(f), dst)) // the card has no place for it
+  if (told_no(s->send_ipv6(std::move(f), dst)))
     return {{std::unexpected(io::error::no_buffer_space), std::move(l)}};
   return {{n, std::move(l)}};
 }

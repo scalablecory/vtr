@@ -548,6 +548,57 @@ TEST_CASE("board lanes: short writes of one turn leave as it ends in one frame, 
   CHECK_EQ(cores_of(who), all_of(4));
 }
 
+TEST_CASE(
+    "board lanes: a socket says when its core's own channel is full, and sends nothing then") {
+  pc at(4);
+  std::atomic<int> filled = 0;
+  net::run_on_every_core(
+      at.board, {.hostname = "pc"},
+      [](auto& net, pc& there, std::atomic<int>& right) -> task<void> {
+        (void)co_await net.loop().sleep_for(10_s);
+        if (net.core().index() == 0) {
+          (void)co_await net.loop().sleep_for(30_s);
+          net.core().end_all();
+          co_return;
+        }
+        const auto core = static_cast<std::uint32_t>(net.core().index());
+        (void)co_await net.loop().sleep_for(5_s * core); // one after the other
+        const io::ipv6_endpoint guest(io::ipv4_endpoint(net::testing::addr(20), 9000));
+        auto socket = net.bind({{}, static_cast<std::uint16_t>(5000 + core)});
+        std::array<std::byte, 100> bytes{};
+        const auto send = [&] {
+          lease one = lease::borrow(bytes);
+          one.commit(bytes.size());
+          return socket.send_to(std::move(one), guest);
+        };
+        (void)co_await send(); // it learns where that is
+        (void)co_await net.loop().sleep_for(1_s);
+        there.board.adapter().hold_sends = true;
+        there.board.adapter().channel(core)->paused = true;
+        std::size_t sent = 0;
+        bool all_taken = true;
+        for (; sent < 20'000 && socket.room_to_send(); ++sent) {
+          const auto said = co_await send();
+          all_taken = all_taken && said.status.has_value();
+        }
+        std::size_t more = 0; // it says no fewer than it has to
+        for (bool taken = true; taken && more < 20'000; more += taken ? 1 : 0) {
+          const auto said = co_await send();
+          taken = said.status.has_value();
+        }
+        const bool good = all_taken && sent > 500 && sent < 20'000 && more < sent;
+        there.board.host.resume(*there.board.adapter().channel(core));
+        there.board.adapter().release_sends();
+        there.board.adapter().hold_sends = false;
+        (void)co_await net.loop().sleep_for(1_s);
+        const bool room = socket.room_to_send();
+        const auto last = co_await send();
+        right += good && room && last.status.has_value() ? 1 : 0;
+      },
+      at, filled);
+  CHECK_EQ(filled.load(), 3);
+}
+
 TEST_CASE("board lanes: with fewer channels than cores each core still answers") {
   for (const std::uint32_t channels : {1u, 2u, 3u}) {
     pc at(4, channels);

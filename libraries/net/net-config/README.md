@@ -369,7 +369,7 @@ config, and the end: what was written just before it, and 240 seeds with routers
 servers that go on talking. In QEMU it is `fridge_network_contract_qemu`
 (`examples/fridge`).
 
-`net_every_core_test` (62 cases), on the threads of `net-config-testing`'s `office_cores`:
+`net_every_core_test` (63 cases), on the threads of `net-config-testing`'s `office_cores`:
 one lease, one address of each kind and one answer to a ping for four cores, each of which
 has visitors and can ping others; `net::network`'s contract on all of them at once;
 connections out, by name and to the machine itself; ports that are shared, taken and free

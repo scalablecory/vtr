@@ -142,6 +142,17 @@ TEST_CASE("every core: the first core's room is what it gets, with the others' f
   CHECK(!alone.sends());
 }
 
+TEST_CASE("every core: room that the first core asked for and left unused ends with its turn") {
+  first_core it(4, plenty);
+  (void)it.turn();
+  CHECK(it.card.has_room(20)); // and it sends none of them
+  (void)it.turn();
+  for (std::size_t i = 0; i < 7; ++i)
+    REQUIRE(it.other_sends(1, 60 + i));
+  CHECK(it.sends());
+  CHECK(it.board.sizes == std::vector<std::size_t>{60, 61, 62, 100}); // theirs go first again
+}
+
 TEST_CASE("every core: the first core has no room in the others' places while they wait") {
   first_core it(4, 8);
   it.board.places = 8;

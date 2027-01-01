@@ -511,6 +511,11 @@ TEST_CASE("machine: a socket says that a full card has no room, and that a cable
     CHECK(!socket.room_to_send());
     const auto refused = co_await socket.send_to(got_again(room, 1), lab);
     CHECK(!refused.status && refused.status.error() == io::error::no_buffer_space);
+    // In three frames that never reach the card, nor ask it.
+    std::vector<std::byte> much(4000);
+    const io::ipv6_endpoint itself{io::ipv6_address::loopback(), 5000};
+    const auto round = co_await socket.send_to(got_again(much, much.size()), itself);
+    CHECK(round.status.has_value());
     on.card().unplug(); // what is sent is lost there, and needs no place
     (void)co_await on.loop().sleep_for(1_s);
     CHECK(socket.room_to_send());

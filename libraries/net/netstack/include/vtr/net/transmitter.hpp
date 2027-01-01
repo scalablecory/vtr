@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <vtr/buffer/lease.hpp>
+#include <vtr/io/address.hpp>
 #include <vtr/io/error.hpp>
 
 namespace vtr::net {
@@ -19,9 +20,31 @@ using transmit_fn = io::result<void> (*)(void* ctx, vtr::lease frame,
 // What a card can do besides taking a frame. A table, constant and with static lifetime: a card
 // that can do none of it has none.
 struct card_calls {
-  // io::bounded_packet_device's.
-  bool (*has_room)(void* ctx, std::size_t frames) noexcept;
+  // io::bounded_packet_device's. `to`: the IPv6 address that the frames are for, where it is known:
+  // what never reaches the card (a machine's frames to itself) needs no place there. Else null.
+  bool (*has_room)(void* ctx, std::size_t frames, const io::ipv6_address* to) noexcept;
 };
+
+// What became of a frame that the stack sent.
+enum class handover : std::uint8_t {
+  taken,      // with the card, or waiting for its neighbor's address; or dropped as on a cable
+  full,       // dropped, for the card has no place: one comes back
+  unresolved, // dropped, for too many wait for their neighbors' addresses; the card has places
+  broken,     // dropped, for the card threw
+};
+
+// Whether the sender of a datagram or a ping hears no_buffer_space. What a broken card got counts
+// as lost on its way: to send it again is no help.
+[[nodiscard]] constexpr bool told_no(handover frame) noexcept {
+  return frame == handover::full || frame == handover::unresolved;
+}
+
+// Whether TCP takes the segment back and holds all its connections' output for a moment. Not for
+// one whose neighbor isn't known: the card would take the others', which a machine that never
+// answers must not delay. That segment is lost, and its connection's timer sends it again.
+[[nodiscard]] constexpr bool holds_output(handover frame) noexcept {
+  return frame == handover::full || frame == handover::broken;
+}
 
 // The functions and what they are called with.
 struct transmitter {

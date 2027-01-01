@@ -8,13 +8,17 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   takes another frame, asked before a packet is made. `attach` has an optional last argument
   for it, `card_calls` (`transmitter.hpp`), which `attach_device` gives for an
   `io::bounded_packet_device`; a card without it counts as having room.
-- Fixed: a UDP datagram of several fragments went out in part when the card had room for
-  some of them. It goes whole or is `no_buffer_space`, if the card can say so beforehand.
+- Fixed: a UDP datagram of several fragments went out in part when the card, or the queue
+  for a neighbor whose address isn't known yet, had room for some of them. It goes whole
+  or is `no_buffer_space`, if the card can say so beforehand. When the frame pool runs
+  empty in the middle, a part still goes, and the send is `no_buffer_space`.
 - **Fixed: a UDP send whose frame the network card refused said that it was sent.** It is
   `no_buffer_space` now, at once, with the buffer given back, over IPv4 and IPv6, and so
-  is a `ping`, which waited for an answer that could not come. A program that sends in a
-  loop without looking at the answer loses the same datagrams as before; one that looks
-  waits a moment and sends again.
+  is a `ping`, which waited for an answer that could not come. So is an IPv4 datagram that
+  finds no place to wait for its neighbor's address (`stack_limits::arp_pending`). A
+  program that sends in a loop without looking at the answer loses the same datagrams as
+  before; one that looks waits a moment and sends again. What a card that is broken gets
+  is lost, as before, and called sent.
 Usage guide unchanged: its programs send one datagram at a time.
 - Fixed: a write on a TCP stream whose token was requested before it began is `canceled`
   and sends nothing, as on every other stream. It was sent when the send buffer had room,

@@ -57,7 +57,9 @@ public:
   };
   // Sending never waits. The datagram is with the card when this ends, or it is for a neighbor
   // whose address is being asked for, and then it waits for that. `no_buffer_space`, with the
-  // buffer given back: no frame was free for it, or the card had no place.
+  // buffer given back: no frame was free for it, no place to wait in, or the card had no place.
+  // None of it has left then, but for a datagram in fragments when the frames ran out between two,
+  // or the card refused one without having said before that it has no room.
   struct send_awaiter {
     io::completion<std::size_t> result; // every code; await_resume raises the failures
     bool await_ready() const noexcept { return true; }

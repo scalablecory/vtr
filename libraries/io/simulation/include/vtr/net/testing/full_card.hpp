@@ -42,7 +42,7 @@ private:
     ++card.taken;
     return card.next_.fn(card.next_.ctx, std::move(frame), segment_size);
   }
-  static bool has_room(void* self, std::size_t frames) noexcept {
+  static bool has_room(void* self, std::size_t frames, const io::ipv6_address*) noexcept {
     const full_card& card = *static_cast<full_card*>(self);
     return !card.tells_room || card.places >= frames;
   }

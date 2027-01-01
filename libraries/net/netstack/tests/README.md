@@ -54,11 +54,14 @@ wait. Streams of short writes, with send buffers of 2 to 16 KiB, are as fast as 
 
 ## netstack_full_card_test
 
-`tests/netstack_full_card_test.cpp` (6 cases): with a card that refuses, a datagram over
+`tests/netstack_full_card_test.cpp` (10 cases): with a card that refuses, a datagram over
 IPv4 and IPv6, to one, to all and to a group, is `no_buffer_space` with its buffer given
 back, and arrives once the card has a place; a ping ends at once. A datagram in fragments
-goes whole or none of it does; a socket says whether there is room, also when it is
-closed; what a broken card gets is lost, and not refused.
+goes whole or none of it does, also to an IPv4 neighbor whose address isn't known yet, and
+what finds no place to wait for that address is refused. A socket says whether there is
+room, also when it is closed; what a broken card gets is lost, and not refused. TCP keeps
+what a full or a broken card did not take, and sends it within the pause between two
+tries; forty connects to a machine that never answers delay no other connection.
 
 ## netstack_orphan_test
 

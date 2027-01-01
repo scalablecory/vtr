@@ -32,9 +32,10 @@ io::result<void> transmit_to(void* ctx, vtr::lease f,
 template <io::packet_device D>
 inline constexpr const card_calls* calls_of = nullptr;
 template <io::bounded_packet_device D>
-inline constexpr card_calls bounded_calls{.has_room = [](void* ctx, std::size_t frames) noexcept {
-  return static_cast<D*>(ctx)->has_room(frames);
-}};
+inline constexpr card_calls bounded_calls{
+    .has_room = [](void* ctx, std::size_t frames, const io::ipv6_address*) noexcept {
+      return static_cast<D*>(ctx)->has_room(frames);
+    }};
 template <io::bounded_packet_device D>
 inline constexpr const card_calls* calls_of<D> = &bounded_calls<D>;
 } // namespace detail

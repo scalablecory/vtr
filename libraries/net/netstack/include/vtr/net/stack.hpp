@@ -100,8 +100,10 @@ public:
   transmitter swap_transmitter(transmitter next) noexcept { return std::exchange(card_, next); }
   // Whether the card takes so many frames more now, asked before packets are made. True when it
   // can't say (io::bounded_packet_device), and when there is none: what is sent then is dropped.
-  [[nodiscard]] bool has_room(std::size_t frames = 1) const noexcept {
-    return card_.calls == nullptr || card_.calls->has_room(card_.ctx, frames);
+  // `to`: see card_calls.
+  [[nodiscard]] bool has_room(std::size_t frames = 1,
+                              const io::ipv6_address* to = nullptr) const noexcept {
+    return card_.calls == nullptr || card_.calls->has_room(card_.ctx, frames, to);
   }
   // TCP segmentation offload (TSO): with a device that has it (tso_max_frame, and transmit
   // checksum offload, which it needs), TCP data goes in frames from `large` (each at least
@@ -519,13 +521,12 @@ private:
 
   // frames
   vtr::lease new_frame() noexcept;
-  // False only when the device refused the frame (its queue is full). `segment_size`: see
-  // transmit_fn.
-  bool send_frame(vtr::lease f, std::uint32_t segment_size = 0) noexcept;
-  // f: IPv4 packet with 14-byte headroom. False only when the device refused it; a frame
-  // parked for address resolution, or dropped for want of a route, counts as handed on.
-  // A frame for segmentation (`segment_size`) is never parked: refused instead.
-  bool send_ipv4(vtr::lease f, io::ipv4_address dst, std::uint32_t segment_size = 0) noexcept;
+  // `segment_size`: see transmit_fn.
+  handover send_frame(vtr::lease f, std::uint32_t segment_size = 0) noexcept;
+  // f: IPv4 packet with 14-byte headroom. One that waits for address resolution, or is dropped
+  // for want of a route, is `taken`; without a place to wait in it is `full`, and so is a frame
+  // for segmentation (`segment_size`), which never waits.
+  handover send_ipv4(vtr::lease f, io::ipv4_address dst, std::uint32_t segment_size = 0) noexcept;
   // A frame for TCP output of up to `burst` payload bytes (set to 0 when the frame is an
   // ordinary one): a large one (use_segmentation) when `segmentable`, else new_frame().
   // `headers`: the bytes before the payload (Ethernet, IP, the largest TCP header).
@@ -548,6 +549,8 @@ private:
                            std::span<const std::byte> body, std::uint16_t mtu) noexcept;
   void send_arp(ethernet::arp_op op, io::mac_address dst_mac, io::ipv4_address sender_ip,
                 io::mac_address target_mac, io::ipv4_address target_ip) noexcept;
+  [[nodiscard]] bool is_broadcast(io::ipv4_address dst) const noexcept; // to all, or the subnet
+  void request_address(io::ipv4_address hop, time::instant now) noexcept;
   void flush_pending(io::ipv4_address hop, std::optional<io::mac_address> mac) noexcept;
   // Drops parked frames whose resolution was evicted from the full neighbor cache (they
   // would otherwise hold their buffers forever).
@@ -817,12 +820,14 @@ private:
   void finish_ipv6(vtr::lease& f, std::uint8_t next_header, const io::ipv6_address& src,
                    const io::ipv6_address& dst, std::uint8_t hop_limit,
                    std::uint8_t traffic_class = 0, std::uint32_t flow_label = 0) noexcept;
-  // f: an IPv6 packet with Ethernet headroom. False only when the device refused it.
+  // f: an IPv6 packet with Ethernet headroom. To wait for its neighbor's address it takes the
+  // place of an older one where there is no free one (RFC 4861 7.2.2).
   // `direct`: the link-layer destination, bypassing next-hop selection (a neighbor
   // advertisement goes back to its solicitation's source, RFC 4861 7.2.4).
-  // `segment_size`: as send_ipv4's (never parked: refused when the hop is unresolved).
-  bool send_ipv6(vtr::lease f, const io::ipv6_address& dst, const io::mac_address* direct = nullptr,
-                 std::uint32_t segment_size = 0) noexcept;
+  // `segment_size`: as send_ipv4's.
+  handover send_ipv6(vtr::lease f, const io::ipv6_address& dst,
+                     const io::mac_address* direct = nullptr,
+                     std::uint32_t segment_size = 0) noexcept;
   // A packet whose upper layer (`next_header`) is `head` then `body`, larger than `mtu`, in
   // fragments (RFC 8200 4.5: a fragment header in each, offsets in 8-byte units, one
   // unpredictable identification). False if a frame was missing or refused.
@@ -838,7 +843,7 @@ private:
                             std::uint8_t protocol, std::uint16_t sport,
                             std::uint16_t dport) noexcept;
   // An ICMPv6 message `msg` (its checksum zero) from `src` to `dst`, sealed and sent.
-  bool send_icmp6(std::span<const std::byte> msg, const io::ipv6_address& src,
+  void send_icmp6(std::span<const std::byte> msg, const io::ipv6_address& src,
                   const io::ipv6_address& dst, std::uint8_t hop_limit, bool router_alert = false,
                   const io::mac_address* direct = nullptr) noexcept;
   void send_ns(const io::ipv6_address& target, const io::ipv6_address& dst, bool dad) noexcept;

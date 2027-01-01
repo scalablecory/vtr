@@ -150,6 +150,6 @@ private:
   bool opened_ = false;      // the channel is, and was not given up since
   bool given_up_ = false;    // the bus has the memory that the host may still use
 };
-static_assert(io::packet_device<netvsc_further> && io::event_source<netvsc_further>);
+static_assert(io::bounded_packet_device<netvsc_further> && io::event_source<netvsc_further>);
 
 } // namespace vtr::hyperv

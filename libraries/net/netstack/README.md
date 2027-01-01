@@ -294,8 +294,9 @@ The TCP handles and UDP sockets are converted to decision 0096 (`io::byte_stream
   either family; `out_of_space` (`no_space`) when every UDP slot of `stack_limits` is
   taken; `udp6_bind` throws `invalid_argument` (`unsupported`) on a stack without IPv6.
 - `receive_from`, `send_to`: the values are `io::is_datagram_outcome`'s: `canceled`,
-  `no_buffer_space` (no frame for the datagram or one of its fragments, or the card did
-  not take it: answered at once), `network_unreachable` (no route) and
+  `no_buffer_space` (no frame for the datagram or one of its fragments, no place to wait
+  for an IPv4 neighbor's address, or the card did not take it: answered at once),
+  `network_unreachable` (no route) and
   `connection_refused`. A connected socket (`udp_connect`) whose peer answered a datagram
   with port or protocol unreachable reports `connection_refused` once, on its next receive
   or send (that send sends nothing and hands its lease back), as a connected Linux socket
@@ -784,20 +785,20 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
 ## Verification
 
 - `netstack_test` (85 cases), `netstack_levels_test` (21: which bytes `io::more`,
-  `io::write` and `io::flush` hold), `netstack_full_card_test` (3: what a UDP socket and a
-  ping say when the card refuses), `netstack_orphan_test` (2), `netstack_unpinged_test`
-  (6), `netstack_ipv4_test`, `netstack_ipv6_test` (with their `_minimal_cubic` builds, the
-  TCP features off), `netstack_udp_memory_test` (2: full UDP sockets leave memory to a
-  connection and to the card), `netstack_tso_test`, `netstack_known_frame_test` (5, each
-  frame held against what the stack then does with it), `netstack_receive_spread_test`
-  (14: Microsoft's published hashes, any key and input against the plain way, and how
-  even a drawn key is), `netstack_connect_from_test` (4: a connection's port by the core
-  that opens it) and `netstack_steering_test`:
-  simulated hosts on a shared segment (`simulation`'s `vtr/net/testing/sim_network.hpp`)
-  and hosts driven from a raw peer, with loss, duplication, jitter and corruption; the
-  stream and datagram contract suites; ARP, ICMP, IGMP, IPv6, reassembly, path MTU,
-  address defense, the tables and connection chunks, buffers leased and refused, owned
-  writes, send marks, per-core steering.
+  `io::write` and `io::flush` hold), `netstack_full_card_test` (10: what a UDP socket and a
+  ping say when the card refuses, and what TCP keeps), `netstack_orphan_test` (2),
+  `netstack_unpinged_test` (6), `netstack_ipv4_test`, `netstack_ipv6_test` (with their
+  `_minimal_cubic` builds, the TCP features off), `netstack_udp_memory_test` (2: full UDP
+  sockets leave memory to a connection and to the card), `netstack_tso_test`,
+  `netstack_known_frame_test` (5, each frame held against what the stack then does with
+  it), `netstack_receive_spread_test` (14: Microsoft's published hashes, any key and input
+  against the plain way, and how even a drawn key is), `netstack_connect_from_test` (4: a
+  connection's port by the core that opens it) and `netstack_steering_test`: simulated
+  hosts on a shared segment (`simulation`'s `vtr/net/testing/sim_network.hpp`) and hosts
+  driven from a raw peer, with loss, duplication, jitter and corruption; the stream and
+  datagram contract suites; ARP, ICMP, IGMP, IPv6, reassembly, path MTU, address defense,
+  the tables and connection chunks, buffers leased and refused, owned writes, send marks,
+  per-core steering.
 - The examples' outputs (`netstack_first_runs`, `netstack_sensor_runs`,
   `netstack_trouble_runs`, `netstack_example_runs`) and the footprint gates above.
 - Fuzz targets: `netstack_input_fuzz`, `netstack_input6_fuzz`,

@@ -406,7 +406,7 @@ void stack::flush_conn6(conn_slot& c) noexcept {
     const std::uint8_t ecn = 0;
 #endif
     finish_ipv6(f, ip::v6::next::tcp, a.local, a.remote, hops, ecn, a.flow_label);
-    if (!send_ipv6(std::move(f), a.remote, nullptr, o->segment_size)) {
+    if (holds_output(send_ipv6(std::move(f), a.remote, nullptr, o->segment_size))) {
       ++stats_.tcp_segments_refused;
       c.c.not_sent(*o);
       block_output(c, now);

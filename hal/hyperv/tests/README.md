@@ -102,10 +102,11 @@ fixture reports memory that goes back while the host has it, while a core has th
 on another core than its pool's, and a change of a lane without its ring to the other
 core:
 
-- `hyperv_netvsc_lanes_test`: the packet-device contract on a further lane; the core of
-  each table entry, also of a short table, and the channel of each core; and the start,
-  wait by wait: a core that comes late, stays out, or has frames of the last life; hosts
-  that cannot spread, refuse, give fewer, promise more, are late, or say nothing to one
+- `hyperv_netvsc_lanes_test`: the packet-device contract on a further lane, and how many
+  frames it says that it has places for, against a host that reads none; the core of each
+  table entry, also of a short table, and the channel of each core; and the start, wait by
+  wait: a core that comes late, stays out, or has frames of the last life; hosts that
+  cannot spread, refuse, give fewer, promise more, are late, or say nothing to one
   question, after which the next start asks none; an offer from the last life; a channel
   without memory, refused, or withdrawn before and after the cores have theirs; a filter
   refused or not answered; a start canceled at each moment.

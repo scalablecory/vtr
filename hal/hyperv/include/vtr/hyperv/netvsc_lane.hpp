@@ -143,6 +143,14 @@ public:
   [[nodiscard]] const netvsc_stats& stats() const noexcept { return stats_; }
   // Frames the host has not completed.
   [[nodiscard]] std::size_t sending() const noexcept { return sending_; }
+  // io::bounded_packet_device: whether so many frames more find a place, for which the ring counts
+  // them with the most page ranges, two each for a frame and its header (as in kept_adapter.hpp).
+  // True when it is not running, as try_transmit() then says why.
+  [[nodiscard]] bool has_room(std::size_t frames) const noexcept {
+    constexpr std::size_t largest = packet_bytes(8 + 4 * 16, sizeof(nvsp_message));
+    return !running() || (sending_ + frames <= slots_.sends.size() &&
+                          (sending_ + frames) * largest <= channel_.packet_max());
+  }
 
 protected:
   // lost: stop() failed.

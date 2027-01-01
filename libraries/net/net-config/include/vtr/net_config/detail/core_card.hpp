@@ -135,7 +135,8 @@ public:
     return {};
   }
   // io::bounded_packet_device. On core 0 the others' frames that go before its own go now, and not
-  // between this answer and the send. A lane doesn't say: its card tells its core of free places.
+  // between this answer and the send. Another core's room is its lane's or, without one, that of
+  // its way to core 0. What sends_on_lane() drops itself needs no place.
   [[nodiscard]] bool has_room(std::size_t frames) noexcept {
     if (first()) {
       if (all_->cores() == 1) {
@@ -156,7 +157,7 @@ public:
     }
     if constexpr (spreading)
       if (all_->sends_itself(core_))
-        return true;
+        return own_.lane->mac() != told_.mac || own_.lane->has_room(frames);
     return all_->has_room(core_, frames);
   }
   // Right before `mine` connects to `to`: the answers will come on this core's queue.
@@ -319,6 +320,7 @@ public:
       return false;
     lets_out_ = &frames;
     in_ = in;
+    promised_ = 0; // what was not sent by the end of its turn has no claim on the next
     if (refused_) {
       count_card();
       if (now >= try_again_ || shares_.own() < (had_ + 1) / 2) {
