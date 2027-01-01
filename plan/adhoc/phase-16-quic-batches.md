@@ -284,7 +284,8 @@ names it links none of them. Its counters are in the same state. Measured on x86
 bytes of `hello_web`, which does not ask for it (a null test at ten places, with a call
 behind most; 100 to 200 had been estimated), and 1,060 more for who does, which makes
 1,467. The whole step is 798 bytes of `hello_web`: with the 407 the tail rule's 231 and
-the repair's 160. An image without HTTP/3 has the same bytes as before.
+the repair's 160. An image without HTTP/3 has the same bytes as before. The repairs after
+the reader (F1 to F4, below) bring 199 more: 997 on x86-64, and 1,280 on AArch64.
 
 The 407 are code in an image that doesn't ask, against pay-for-use. The lead accepted them
 (2027-01-01): a connection that is a template on the option would have none, and isn't
@@ -395,6 +396,36 @@ with 2 % lost and 20 are now, after 17.5 s; with 5 % it was 19.3 s and is 0.7. W
 larger datagrams it never came (0 over 3 s). A download of 100 KB before and after, 1,000
 seeds, the mean: 146.2 and 146.2 ms with 2 % lost, 454.3 and 454.4 with 10 %, 3,245.5 and
 3,241.6 with 25 %.
+
+### What is left of step 5, in order
+
+Paused on 2027-01-01 on the worker's branch, which is not on main. A fresh reader read it
+before the last repairs. Its findings' state; each repair has a test that was red before:
+
+| Finding | State |
+|---|---|
+| F1: a stall behind 7 gaps, the second PTO's packet has a range that the peer drops | repaired (`quic_timing_test`, two cases). The count over lossy seeds is not done: step 1 below |
+| F2: a flush waits a round trip for a refused probe | repaired (`http3_flushed_test`, two cases) |
+| F3: bytes whose flush was taken whole wait behind a later cut write | repaired (`quic_shared_packets_test`, three cases); 0293's table says what of a cut flush stays |
+| F4: a reset stream counts as having a tail | repaired (the same test) |
+| F5: after 16 full datagrams and before the probe, each datagram with an ACK alone costs a walk over the streams (`has_eliciting`) | left as it is: `add_stream_frames` walks them too, and passing on what `send()` knows was not tried |
+| not shown: a refused probe in a client's `run`, and a real socket | `quic_small_link_test`; the connected socket is an item in the details file |
+
+1. 1,000 lossy seeds before (874b1d60f) and after F1, 200,000 bytes, rings of 32,768 and
+   8,192, as in the table above, and whether any seed stops sooner. Two runs were stopped
+   at the pause without a number, after more than five minutes: one ring at a time.
+   Then look at seed 140, which did not complete its handshake: another thing than F1.
+2. Ask whether the 199 bytes are right; more than 150 were to be reported.
+3. The search for larger datagrams in `quic_on_demand_fuzz` too, as `quic_connection_fuzz`
+   has it (an input that begins with `L`), then a minute of both.
+4. What has not run since the repairs: `web-server`'s tests, the kvm-x86_64 tests of
+   `hello_web`, the 32-bit probes, windows-clang, and on linux-clang and linux-asan all
+   but `quic_small_link_test`.
+5. `readme_image.py measure --build --check`, `insn.py`, the frames' outputs,
+   `check.py gate quic,http3,web-server --only release,lint`, `ci.sh deps`, and
+   `mutate.py --unproven` over the specs of quic, http3 and web-server.
+6. Ask about merges, merge `origin/main` with the out-of-memory batches in it, HTTP/3's
+   tests of web-server again, `check.py done`, the report.
 
 ## Not worth building
 
