@@ -80,6 +80,8 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   states of its two directions.
 - `include/vtr/quic/detail/id_table.hpp`: the endpoint's index of IDs and reset tokens.
 - `include/vtr/quic/detail/backlog.hpp`: what came to the driver's socket while it worked.
+- `include/vtr/quic/detail/together.hpp`: a server's datagrams on their way, several at
+  once.
 - `include/vtr/quic/adapter.hpp` (bodies in `detail/adapter_impl.hpp`): `driver`, which
   runs a client connection or a server endpoint over an `io::datagram_socket` and an
   `io::timer_service`; `wake(connection)` has one of a server's run outside its turn; a
@@ -111,6 +113,8 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   and the timers.
 - `src/send.cpp`: building datagrams (coalescing, padding, amplification and congestion
   limits), acknowledgements, loss detection, the probe timeout and key updates.
+- `src/shared_packets.cpp`: what `io::more` holds back on several streams, for who sends
+  for all of them (`connection::share_packets`, `holds`, `release_held`).
 - `src/records.cpp`: the sent-packet records, the ACK-only packets' send times kept for
   RTT samples, and a lost packet's frames queued again.
 - `src/buffers.cpp`: `send_buffer` and `recv_buffer`, the stream and CRYPTO rings.
@@ -141,6 +145,27 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
 - The driver owns its leases for the duration of each operation and reuses them only
   after the operation's terminal completion; a canceled receive (the timer, `wake()`, or
   `stop`) returns its buffer before the next wait.
+- Over a socket whose sends cost less together (`io::together_datagram_socket`:
+  io_uring's) `serve` has up to 16 datagrams on their way, of one connection or of
+  several, so one system call takes them all with the receive behind them. Each is made
+  only when its buffer is there, and a server with nothing to send holds none for it.
+  While they hold the pool's last buffers it receives nothing: what comes waits at the
+  socket until one has ended. A connection's turn is over when the last of its datagrams
+  has its answer; then its handler is told (`sent`, `missed`) and it may have another.
+  `stop` takes back what is on its way, and `serve` returns when the last send has ended;
+  `sends_pending()` tells a handler that stops its server whether there is one, and
+  `all_sent()` is told when the last of all was of a connection that has gone. When
+  `serve`'s frame is destroyed earlier, each buffer stays with the socket until the system
+  is done with it. What a socket throws from a send is caught at the send (`catch (...)`,
+  a conversion boundary) and leaves `serve`.
+- On a stream alone, `io::more` is its writer's promise to go on: a tail that fills no
+  packet stays until a `write`, a flush or the end. A server for many streams calls
+  `share_packets()` instead: what they hold shares packets, goes as soon as it fills one,
+  rides in any other that goes, and goes at `release_held()`. Its handler's
+  `gathers(connection&)` says, after a turn, whether the connection waits for what the
+  ready tasks write; they run once (`io::gives_rounds`), and then it has its next turn.
+  Nobody else waits for that: who is ready has its turn first, and what has come is read
+  first.
 - A driver whose socket hands out what waits keeps that in blocks of 32 KiB from the page
   heap: none until it first has worked for 0.1 ms without a look, then at most 257, and
   two when it is done with a crowd. What finds no memory there is dropped and counted in
@@ -171,8 +196,11 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   `connection_storage<4, 4096>` 138 KiB; the `connection` itself is 26 KiB,
   a `tls_client_session` 25 KiB and a `tls_server_session` 17 KiB (linux-gcc).
 - The driver's coroutine frames, measured in `quic_first` (`tools/frames/frames.py`):
-  `run` 712 bytes on linux-gcc and 408 on linux-clang, `serve` 2544 and 1976. Each is one
-  frame, taken by the call: once it runs, the driver asks for no memory but the backlog's.
+  `run` 712 bytes on linux-gcc and 408 on linux-clang, `serve` 4168 and 3336 over
+  io_uring, of which the 16 places for sends on their way are 1344 (1472 over IPv6). Each
+  is one frame, taken by the call. Once it runs, the driver asks for no memory but the
+  backlog's and, over such a socket, a frame for each place at its first use (296 bytes at
+  most), which it keeps.
   They come from the driver's `Frames` resource (`vtr::default_frames` by default, the
   allocators' bucketed pool).
 - An endpoint's work for a datagram, a due timer, a `wake(connection)` or a new client
@@ -331,8 +359,12 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
   clients for 6 slots, each datagram compared with a model that walks over all
   connections. `quic_endpoint_names_test` (12) and `quic_id_table_test` (6): the index,
   also without memory. `quic_turns_test` (25): who has a turn at a server of up to 400
-  connections, also when sends or receives fail. `quic_backlog_test` (8): what the driver
-  keeps of a burst.
+  connections, also when sends or receives fail, and again over a socket whose sends cost
+  less together (`quic_turns_together_test`). `quic_together_test` (18): how sends that
+  are on their way at once end. `quic_rounds_test` (4): connections that wait for a round
+  of the ready tasks beside others, over each kind of socket. `quic_backlog_test` (8):
+  what the driver keeps of a burst. `quic_shared_packets_test` (9): small writes of
+  several streams in packets that they fill together.
 - `quic_on_demand_test` (25): what a connection with memory on demand holds and until
   when, and its pools without a buffer. `quic_short_of_rings_test` (7): what counts of a
   packet for whose bytes there is no ring, and that nothing of it counts twice.

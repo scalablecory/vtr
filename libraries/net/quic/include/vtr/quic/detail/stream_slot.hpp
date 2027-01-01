@@ -4,6 +4,7 @@
 // connection.hpp; the bodies are in src/buffers.cpp.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -154,6 +155,14 @@ struct stream_slot {
   std::span<std::byte> own_ring;
   vtr::lease rx_ring;
 
+  // The octets that wait only because they were written with io::more: neither the stream's window
+  // nor the connection's `credit` holds them back.
+  [[nodiscard]] std::uint64_t held(std::uint64_t credit) const noexcept {
+    if (!used || tx_state != send_state::send || flush || fin)
+      return 0;
+    const std::uint64_t end = std::min(tx.end, tx_limit);
+    return tx.next < end ? std::min(end - tx.next, credit) : 0;
+  }
   // The rings that it has of pools that connections share.
   [[nodiscard]] unsigned shared_rings() const noexcept {
     return (rx_ring.empty() ? 0u : 1u) + (lent.empty() || small ? 0u : 1u);

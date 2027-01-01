@@ -5,9 +5,11 @@
 #include "http3_server_scenario.hpp"
 
 #include <array>
+#include <coroutine>
 #include <cstdint>
 #include <memory>
 #include <vector>
+#include <vtr/coro/detached.hpp>
 
 using namespace http3_server_scenario;
 
@@ -287,6 +289,111 @@ TEST_CASE("http3 server: a stop with a drain deadline of zero closes at once") {
   CHECK_EQ(s.sc.stats.drain_closes, 1u);
   REQUIRE(s.sc.fx.run_until([&] { return s.sc.served; }));
 }
+
+namespace {
+// A socket whose sends end one after the other, each a millisecond after the one before, and go out
+// then; a stop takes back those that have not.
+struct slow_socket : socket_t {
+  explicit slow_socket(socket_t below) : socket_t(std::move(below)) {}
+  using pause = decltype(io::pause_until(std::declval<exec::executor&>(), time::instant{},
+                                         io::cancel_token{}));
+  struct slow_send {
+    slow_socket* of;
+    lease out;
+    io::ipv4_endpoint to;
+    io::cancel_token stop;
+    pause wait;
+    bool await_ready() { return wait.await_ready(); }
+    template <class Promise>
+    auto await_suspend(std::coroutine_handle<Promise> waiter) {
+      return wait.await_suspend(waiter);
+    }
+    io::completion<std::size_t> await_resume() {
+      wait.await_resume();
+      if (stop.requested()) {
+        ++of->taken_back;
+        return {std::unexpected(io::error::canceled), std::move(out)};
+      }
+      const std::size_t size = out.size();
+      REQUIRE(start_detached(pass(*of, std::move(out), to)));
+      return {size, {}};
+    }
+  };
+  static task<void> pass(socket_t& on, lease out, io::ipv4_endpoint to) {
+    (void)co_await on.send_to(std::move(out), to);
+  }
+  slow_send send_to(lease out, io::ipv4_endpoint to, io::cancel_token stop = {}) {
+    const time::instant now = ex->now();
+    if (to.port() == stuck_port)
+      return {this, std::move(out), to, stop, io::pause_until(*ex, now + stuck_for, stop)};
+    free_at = (free_at < now ? now : free_at) + each;
+    return {this, std::move(out), to, stop, io::pause_until(*ex, free_at, stop)};
+  }
+  exec::executor* ex = nullptr;
+  time::duration each{};
+  time::instant free_at{};
+  std::uint16_t stuck_port = 0; // what goes there takes so long, beside the others
+  time::duration stuck_for{};
+  std::size_t taken_back = 0;
+};
+} // namespace
+
+TEST_CASE("http3 server: a stop that closes two clients at once ends after both farewells have "
+          "gone") {
+  buffered_handler h;
+  scenario<buffered_handler, alloc::default_pool, 2, slow_socket> sc(
+      h, {.latency = time::milliseconds(5)}, 1, drain_config(drain));
+  sc.ss.ex = &sc.fx.ex;
+  peer one(sc.fx, at(3, 50001), 11), two(sc.fx, at(4, 50002), 12);
+  sc.fx.ex.spawn(dial(sc.fx, one));
+  sc.fx.ex.spawn(dial(sc.fx, two));
+  REQUIRE(sc.fx.run_until([&] { return one.app.requests[0].done && two.app.requests[0].done; }));
+  (void)sc.fx.run_until([] { return false; }, time::milliseconds(100));
+  sc.stop_server();
+  // Both have acknowledged their GOAWAY, and are closed in the same moment.
+  (void)sc.fx.run_until([] { return false; }, time::milliseconds(50));
+  REQUIRE(sc.ep.live() == 2);
+  sc.ss.each = time::milliseconds(1);
+  REQUIRE(sc.fx.run_until([&] { return sc.served; }));
+  CHECK_EQ(sc.ss.taken_back, 0u);
+  CHECK_EQ(sc.stats.acknowledged_closes, 2u);
+  (void)sc.fx.run_until([] { return false; }, time::milliseconds(100));
+  CHECK(one.conn.state() != quic::conn_state::established);
+  CHECK(two.conn.state() != quic::conn_state::established);
+  CHECK_EQ(one.conn.close_reason().code, h3::code(h3::error_code::no_error));
+  CHECK_EQ(two.conn.close_reason().code, h3::code(h3::error_code::no_error));
+}
+
+#ifdef SENDS_TOGETHER
+TEST_CASE("http3 server: a stop ends with the last datagram on its way, though its client has gone "
+          "and another has had the slot") {
+  buffered_handler h;
+  std::array<quic::closed_connection, 2> records;
+  scenario<buffered_handler, alloc::default_pool, 1, slow_socket> sc(
+      h, {.latency = time::milliseconds(5)}, 1, drain_config(drain), nullptr, nullptr, records);
+  sc.ss.ex = &sc.fx.ex;
+  peer one(sc.fx, at(3, 50001), 11), two(sc.fx, at(4, 50002), 12);
+  sc.fx.ex.spawn(dial(sc.fx, one));
+  REQUIRE(sc.fx.run_until([&] { return one.app.requests[0].done; }));
+  (void)sc.fx.run_until([] { return false; }, time::milliseconds(100));
+  sc.ss.stuck_port = 50001;
+  sc.ss.stuck_for = time::seconds(3);
+  poke(sc);
+  const time::instant stuck_until = sc.fx.ex.now() + sc.ss.stuck_for;
+  (void)sc.fx.run_until([] { return false; }, time::milliseconds(1));
+  REQUIRE(sc.server.datagram_driver().sends_pending());
+  one.conn.close(0);
+  sc.srv->conn[0].close(0);         // (the client's driver sleeps)
+  sc.fx.ex.spawn(dial(sc.fx, two)); // the record takes the closed one's place
+  REQUIRE(sc.fx.run_until([&] { return two.app.requests[0].done; }, time::seconds(1)));
+  CHECK_EQ(sc.ep.statistics().retired, 1u);
+  sc.stop_server();
+  REQUIRE(sc.server.datagram_driver().sends_pending());
+  REQUIRE(sc.fx.run_until([&] { return sc.served; }));
+  CHECK_EQ(sc.ss.taken_back, 0u);
+  CHECK(sc.fx.ex.now() == stuck_until);
+}
+#endif
 
 TEST_CASE("http3 server: a connection whose handshake ends after the stop is closed") {
   // One connection is open (its request running), so serve drains; a second client, whose

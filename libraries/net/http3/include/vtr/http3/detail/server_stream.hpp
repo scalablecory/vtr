@@ -230,7 +230,7 @@ public:
       written_ += data.size();
       co_return true;
     }
-    if (!s.h3.respond_data(r_->stream, data, false))
+    if (!s.h3.respond_data(r_->stream, data, false, more_follows))
       co_return fail();
     written_ += data.size();
     self_->wake(s);
@@ -254,15 +254,20 @@ public:
     co_return true;
   }
   // Any of the writes with a level of its own (the others are io::more: more of this response
-  // comes). What is written goes to QUIC at once with every level; io::flush then does what
-  // flush() does. The end is finish(): `| io::end` does not compile. Mirrored in http's
-  // detail/server_response.hpp and http2's detail/server_stream.hpp: change all three.
+  // comes). What is written goes to QUIC at once with every level. io::more may wait there, for
+  // what makes its datagram full, for as long as the rounds of the ready tasks bring more of it
+  // (server.hpp, "Rounds"); io::write has all that waits go in the connection's next turn, and
+  // io::flush does what flush() does. The end is finish(): `| io::end` does not compile. Mirrored
+  // in http's detail/server_response.hpp and http2's detail/server_stream.hpp: change all three.
   template <class Bytes>
   vtr::task<bool> write(Bytes bytes, io::write_level level) {
     const bool written = co_await write(std::move(bytes));
-    if (!written || level != io::flush)
+    if (!written || level == io::more)
       co_return written;
-    co_return co_await flush();
+    if (level == io::flush)
+      co_return co_await flush();
+    send_now();
+    co_return true;
   }
   // As write(span): the bytes are copied.
   vtr::task<bool> write(vtr::lease piece) {
@@ -284,6 +289,8 @@ public:
       co_return false;
     const session& s = *r_->owner;
     std::uint64_t left = owed(*r_);
+    if (left != 0)
+      send_now();
     time::instant until = self_->timers_->now() + self_->cfg_->write_timeout;
     while (!lost() && (s.in_turn || left != 0)) {
       {
@@ -336,6 +343,15 @@ private:
     failed_ = true;
     return false;
   }
+  // What the server writes to QUIC with while the response goes on.
+  static constexpr io::write_level more_follows = takes_rounds ? io::more : io::flush;
+  // What waits in QUIC for more, of this response and of the others, goes with the next turn.
+  void send_now() noexcept {
+    if constexpr (takes_rounds) {
+      r_->owner->h3.send_now(r_->stream);
+      self_->wake(*r_->owner);
+    }
+  }
   // What was written and has not gone never will: the client's reset, an error in the rest of its
   // request, or the connection's end.
   [[nodiscard]] bool lost() const noexcept {
@@ -381,8 +397,8 @@ private:
     return send_head(false);
   }
   bool send_head(bool whole) noexcept {
-    const std::uint16_t refused =
-        self_->send_head(*r_->owner, r_->stream, *this, prepared_, content_length, whole);
+    const std::uint16_t refused = self_->send_head(*r_->owner, r_->stream, *this, prepared_,
+                                                   content_length, whole, more_follows);
     head_sent_ = refused == 0;
     return head_sent_ || refuse_head(refused);
   }

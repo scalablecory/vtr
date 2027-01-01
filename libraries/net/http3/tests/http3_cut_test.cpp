@@ -59,6 +59,7 @@ h3::server_config config_with(io::cancel_source& cut) {
 class narrow_socket {
 public:
   using endpoint_type = socket_t::endpoint_type;
+  static constexpr bool sends_together = several_sends;
   explicit narrow_socket(socket_t below) : below_(std::move(below)) {}
   auto receive_from(lease buffer, io::cancel_token token = {}) {
     return below_.receive_from(std::move(buffer), token);

@@ -92,6 +92,12 @@ Moved word for word from [the open file](../upkeep.md).
     linux-clang keep 1,000. Alone at a 1-minute load of 1 to 2 (2026-12-21): linux-asan
     18.2 s (56.1 s before), linux-gcc 14.3 s, linux-clang 6.8 s. Detail and the open
     gate-load measurement: phase 12g's item.
+- [x] `test_cable_trial.py`'s sweep plays its trials, without a clock (2027-01-01). It had
+      failed three times under load, for two causes: a program that looks every so often
+      missed a short outage, and `cable_trial.py` told of a change after `ip` had
+      returned, behind a quick program's answer. It tells of it before now; a test has an
+      `ip` that is slow on purpose. The one trial that still watches a real cable has it
+      out for 1 s.
 
 ## 2026-12-19 pass after the public-reason diagnostics batch
 

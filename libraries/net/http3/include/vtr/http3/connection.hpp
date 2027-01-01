@@ -69,11 +69,14 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <span>
+#include <utility>
 #include <vtr/arena/arena.hpp>
 #include <vtr/http/parser.hpp>
 #include <vtr/http3/detail/bytes.hpp>
 #include <vtr/http3/frame.hpp>
+#include <vtr/io/write_mode.hpp>
 #include <vtr/qpack/decoder.hpp>
 #include <vtr/qpack/encoder.hpp>
 #include <vtr/quic/connection.hpp>
@@ -256,16 +259,24 @@ public:
   // stream has no offered request whose head is unsent, the connection is closed, the
   // peer reset the stream, or the heap refused: the caller may then answer otherwise
   // (respond) or abandon.
+  // `level` is QUIC's for it and for what its queue still holds later (quic::connection::write);
+  // with io::more the caller says when it waits no longer: send_now, or the response's end.
   static constexpr std::uint64_t unknown_length = ~std::uint64_t{0};
   bool respond_head(quic::stream_id stream, std::uint16_t status,
                     std::span<const http::field> fields,
-                    std::uint64_t content_length = unknown_length, bool end = false) noexcept;
+                    std::uint64_t content_length = unknown_length, bool end = false,
+                    io::write_level level = io::flush) noexcept;
   // Queues `body` as one DATA frame (none when it is empty) and, with `end`, the stream's
   // end. The bytes are copied. False, with nothing changed, when the head has not gone, the
   // stream has ended (a response without content ends with its head: response_ended says
   // so, and its body is the caller's to drop), the connection is closed, the peer reset the
-  // stream, or the heap refused.
-  bool respond_data(quic::stream_id stream, std::span<const std::byte> body, bool end) noexcept;
+  // stream, or the heap refused. `level` as respond_head's.
+  bool respond_data(quic::stream_id stream, std::span<const std::byte> body, bool end,
+                    io::write_level level = io::flush) noexcept;
+  // What the response has queued, and all else that QUIC holds back for more, goes now.
+  void send_now(quic::stream_id stream) noexcept;
+  // Whether QUIC was given octets with io::more since the last call.
+  [[nodiscard]] bool took_more() noexcept { return std::exchange(took_more_, false); }
   // Ends the response with a trailer section (RFC 9114 4.1): `trailers` as one HEADERS
   // frame after the DATA, then the stream's end. Names are sent lowercased; pseudo-header,
   // connection-specific and framing fields are dropped, as respond's are. None (an empty
@@ -384,11 +395,14 @@ private:
   void on_peer_reset(quic::stream_id id) noexcept;
   void critical_closed() noexcept;
   // Output: our three streams and the request streams (src/response.cpp).
+  // `queue` and `flush` give QUIC the level; io::more counts for took_more.
+  std::expected<std::size_t, quic::stream_error>
+  to_quic(quic::stream_id id, std::span<const std::byte> bytes, io::write_mode mode) noexcept;
   bool queue(quic::stream_id id, detail::byte_queue& q, std::span<const std::byte> bytes,
-             bool fin) noexcept;
+             io::write_level level = io::flush) noexcept;
   // Gives QUIC what it takes of `q` now, counted in `out_taken`. False when QUIC has no memory
   // for it (quic::stream_error::no_memory): the stream, or for ours the connection, fails.
-  bool flush(quic::stream_id id, detail::byte_queue& q, bool fin,
+  bool flush(quic::stream_id id, detail::byte_queue& q, io::write_mode mode,
              std::uint64_t& out_taken) noexcept;
   // flush() of a request's response queue, counting what QUIC took (the stall deadline).
   bool flush_out(stream_record& s) noexcept;
@@ -442,6 +456,7 @@ private:
   detail::byte_queue control_out_, encoder_out_, decoder_out_;
   std::uint64_t encoder_written_ = 0; // octets ever queued on the encoder stream (queue())
   bool started_ = false;
+  bool took_more_ = false; // took_more
   // The peer's streams: which critical ones have been opened; the peer's control state.
   bool peer_critical_[3] = {};
   bool have_peer_settings_ = false;

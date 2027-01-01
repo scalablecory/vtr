@@ -67,6 +67,12 @@ struct seat : time::timer_node, place_hook, ready_hook {
   place in = place::none;   // the list that place_hook links it in
   bool session = false;     // the factory made it a TLS session and was not told of its end
   bool live = false;        // its handshake goes on, or it is established (endpoint::live)
+  // The driver's: 1 and the number of the turn whose datagrams are on their way to the socket, 0
+  // without one (detail/together.hpp).
+  std::uint8_t sending = 0;
+  // The driver's: its next turn came while those datagrams were on their way, so it is ready again
+  // with the answer to the last of them.
+  bool again = false;
 };
 
 } // namespace vtr::quic::detail
