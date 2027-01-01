@@ -638,6 +638,7 @@ task<void> run_caused(caused6& r, io::cancel_token t) { co_await r.run(t); }
 struct set_addresses {
   io::ipv4_address v4{};
   std::vector<io::ipv6_address> v6;
+  bool overreport = false; // one test deliberately violates the callback count contract
 };
 } // namespace
 
@@ -660,7 +661,7 @@ TEST_CASE("mdns6: an observer is told the whole set of addresses after each chan
     const auto& v6 = static_cast<set_addresses*>(ctx)->v6;
     const std::size_t k = std::min(out.size(), v6.size());
     std::copy_n(v6.begin(), k, out.begin());
-    return k;
+    return static_cast<set_addresses*>(ctx)->overreport ? v6.size() : k;
   };
   caused6 r(
       *sock, segment.ex, pool,
@@ -669,16 +670,22 @@ TEST_CASE("mdns6: an observer is told the whole set of addresses after each chan
   io::cancel_source stop;
   segment.ex.spawn(run_caused(r, stop.token()));
   // Each change told, then time to probe, announce and serve (or wait).
-  const auto change = [&](io::ipv4_address v4, std::vector<io::ipv6_address> v6) {
+  const auto change = [&](io::ipv4_address v4, std::vector<io::ipv6_address> v6,
+                          bool overreport = false) {
     now.v4 = v4;
     now.v6 = std::move(v6);
+    now.overreport = overreport;
     r.address_changed();
     (void)segment.run_until([] { return false; }, seconds(10));
   };
   change(addr(1), {});
   change(addr(1), {v6(0x2001, 3), v6(0x2001, 1)}); // two gained, listed in record order
-  change(addr(1), {v6(0x2001, 2)});                // one gained, two lost at the same read
-  change(addr(2), {v6(0x2001, 2)});                // a new IPv4 address: gained and lost
+  // Copy only four values, including a duplicate, but return five: the responder must clamp
+  // before sorting and ignore the fifth value without reading or writing beyond the span.
+  change(addr(1), {v6(0x2001, 4), v6(0x2001, 2), v6(0x2001, 3), v6(0x2001, 2), v6(0x2001, 5)},
+         true);
+  change(addr(1), {v6(0x2001, 2)}); // one gained, three lost at the same read
+  change(addr(2), {v6(0x2001, 2)}); // a new IPv4 address: gained and lost
   change({}, {v6(0x2001, 2)});
   change({}, {});
   stop.request_cancel();
@@ -689,8 +696,10 @@ TEST_CASE("mdns6: an observer is told the whole set of addresses after each chan
   want.emplace_back("box: 10.0.0.1 2001:db8:0:1::1 2001:db8:0:1::3; +2001:db8:0:1::1 "
                     "2001:db8:0:1::3; -");
   want.insert(want.end(), round.begin(), round.end());
-  want.emplace_back("box: 10.0.0.1 2001:db8:0:1::2; +2001:db8:0:1::2; -2001:db8:0:1::1 "
-                    "2001:db8:0:1::3");
+  want.emplace_back("box: 10.0.0.1 2001:db8:0:1::2 2001:db8:0:1::3 2001:db8:0:1::4; "
+                    "+2001:db8:0:1::2 2001:db8:0:1::4; -2001:db8:0:1::1");
+  want.insert(want.end(), round.begin(), round.end());
+  want.emplace_back("box: 10.0.0.1 2001:db8:0:1::2; +; -2001:db8:0:1::3 2001:db8:0:1::4");
   want.insert(want.end(), round.begin(), round.end());
   want.emplace_back("box: 10.0.0.2 2001:db8:0:1::2; +10.0.0.2; -10.0.0.1");
   want.insert(want.end(), round.begin(), round.end());

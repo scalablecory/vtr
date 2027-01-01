@@ -796,7 +796,8 @@ On the Windows PC (`uname -r` says `microsoft`):
 - An http connection change that adds a coroutine or changes the body or peer-watch
   frames runs `http_frames` and `http_frames_awaited` on linux-gcc and linux-clang, and
   `hello_web_memory` on linux-clang, whose connection-frame counts are
-  compiler-specific.
+  compiler-specific. A frame added or taken away on a path where a test refuses memory,
+  in any version of HTTP, also runs the users' `*_memory_test`s there.
 - A small old defect in a file you touch (an overlong line, an unclosed file, a stale
   comment) is fixed in its own commit, or in yours when it shares a hunk, named in the
   message. When the brief asks you to keep the change confined, it wins: leave the defect
