@@ -10,6 +10,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 Usage guide unchanged: "The end" there says that open requests have up to five seconds.
 - Fixed: the end cut the answer that says that there is no room, and the reading behind
   it. The end waits for it, up to a second.
+- Changed behaviour: who has sent a part of the password page's form when the server ends
+  gets a 503. The connection closed without a word.
+Usage guide unchanged: it says nothing of a form that is cut.
 - Changed behaviour: over HTTP/2 an event stream whose handler returns at the server's end
   ends as a whole response. Its client saw a reset.
 - Changed behaviour: over HTTP/1.1 the server closed each connection after 1,000 requests,
