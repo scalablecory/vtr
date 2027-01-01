@@ -4,6 +4,11 @@
 
 *66 done: [in full](../done/tools.md).*
 
+- [ ] **A78.** A verdict goes along with an entry that only moved to another file with the
+  same text (17 of 32 lost theirs in the split of `suite.py`, and `done` ended NOT FINISHED
+  twice for it). Beside it `tools/lint/moved_py.py OLD NEW...`: what a split of a Python
+  file lost, added, doubled or changed, one line each. (The suite's split self-review,
+  2027-01-01.)
 - [ ] **A77.** `mutate.py` keeps the output of a failed baseline. (12r servers
   self-review, 2026-12-29.)
 - [ ] **A72.** From the self-review of tools batch 14 (2026-12-25): `mutate.py --compare
