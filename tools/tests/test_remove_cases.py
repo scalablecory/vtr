@@ -51,9 +51,6 @@ ENTRIES = [
 ]
 
 
-def tests(_preset):
-    return {'x_test': [TEST], 'y_test': [OTHER]}
-
 
 class RemoveCases(unittest.TestCase):
     def setUp(self):
@@ -79,6 +76,10 @@ class RemoveCases(unittest.TestCase):
 
     def run_it(self, *args):
         out = io.StringIO()
+
+        def tests(_preset):  # with absolute paths, as the CMake files' reader gives them
+            return {'x_test': [str(self.root / TEST)], 'y_test': [str(self.root / OTHER)]}
+
         with contextlib.redirect_stdout(out):
             status = remove_cases.main([TEST, *args], root=str(self.root), tests=tests)
         return status, out.getvalue()

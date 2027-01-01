@@ -74,7 +74,7 @@ def judge(entry, path, names, left_in, tests):
     if not flt or not any(flt in n for n in names):
         return None
     sources = (tests(entry.get('preset') or 'linux-gcc') or {}).get(entry.get('test')) or ()
-    if path not in sources:
+    if not any(s.endswith('/' + path) for s in sources):  # (they are absolute)
         return None
     return 'stays' if any(flt in n for s in sources for n in left_in(s)) else 'goes'
 
@@ -105,7 +105,7 @@ def main(argv=None, root=ROOT, tests=None):
     tests = tests or specs_of.ctest_tables(root)
 
     def left_in(source):
-        if source == path:
+        if source.endswith('/' + path):
             return left
         return [n for _, n in cmake_tests.case_names(specs_of.text_or_none(root, source) or '')]
 
