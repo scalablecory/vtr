@@ -369,23 +369,23 @@ config, and the end: what was written just before it, and 240 seeds with routers
 servers that go on talking. In QEMU it is `fridge_network_contract_qemu`
 (`examples/fridge`).
 
-`net_every_core_test` (63 cases), on the threads of `net-config-testing`'s `office_cores`:
+`net_every_core_test` (64 cases), on the threads of `net-config-testing`'s `office_cores`:
 one lease, one address of each kind and one answer to a ping for four cores, each of which
 has visitors and can ping others; `net::network`'s contract on all of them at once;
 connections out, by name and to the machine itself; ports that are shared, taken and free
 again, and a free one when nearly all are taken; datagrams of several frames, also in
 another order; a UDP port of all cores (`network`'s suite of one, senders from another
-machine, a core that comes late or leaves, fragments); who else claims the address; a card
-that takes nothing for a while, or for good at the end, or is always full: then neither
-core 0 nor the others have less than half of an equal part, or are without a frame for
-over 2 ms, with passes of one length from 2 us to 1 ms (4 ms with mixed ones: the longest
-was 2.4 ms, and 3.2 ms at a card that tells of 64 sent frames at once); a core without a
-free buffer; another network, and
-a cable that is out; each way to end; and how long each core was busy (`watched_board`).
-In QEMU, on four processors, it is `every_core_qemu` (`examples/every-core`).
-`net_crew_threads_test` (7 cases), with threads that do run at the same time, and under
-ThreadSanitizer: the frames between the cores, the news, who sleeps and is woken, one
-frame round cores without a timer, the ports, several failures at once.
+machine, a core that comes late or leaves, room of its own to send, fragments); who else
+claims the address; a card that takes nothing for a while, or for good at the end, or is
+always full: then neither core 0 nor the others have less than half of an equal part, or
+are without a frame for over 2 ms, with passes of one length from 2 us to 1 ms (4 ms with
+mixed ones: the longest was 2.4 ms, and 3.2 ms at a card that tells of 64 sent frames at
+once); a core without a free buffer; another network, and a cable that is out; each way to
+end; and how long each core was busy (`watched_board`). In QEMU, on four processors, it is
+`every_core_qemu` (`examples/every-core`). `net_crew_threads_test` (7 cases), with threads
+that do run at the same time, and under ThreadSanitizer: the frames between the cores, the
+news, who sleeps and is woken, one frame round cores without a timer, the ports, several
+failures at once.
 
 `net_config_test`: the waits (several waiters, limits, a run that ends or throws), each
 trouble with a server that causes it and its order after another, a lease that ends, an

@@ -1,8 +1,8 @@
 # The card's batch: 0293's step 6, for TCP and UDP
 
-A proposal, with the counts it rests on (2027-01-01). Nothing of it is built. The decision
-is [0293](../../design/decisions/0293-more-write-and-flush.md), items 12, 14, 15 and 19;
-UDP's part is step 3 of [QUIC's
+A design, with the counts it rests on (2027-01-01). Step 2 is built; steps 1, 3 and 4 are
+not. The decision is [0293](../../design/decisions/0293-more-write-and-flush.md), items
+12, 14, 15 and 19; UDP's part is step 3 of [QUIC's
 batches](phase-16-quic-batches.md#3-the-card-told-once-a-turn).
 
 **In short.** The card is told of each frame, where once for a pass of the loop would do.
@@ -225,7 +225,10 @@ no room, or is refused all the same, says `no_buffer_space` and no longer "sent"
 | a datagram of several fragments | room for all of them, or none is made |
 | TCP | as today: refused, taken back, tried again. It may ask first too, which saves making the segment |
 | an awaited flush | waits until the packets are made and the card told; it ends with the connection, as today |
-| the server stops | the farewell asks too; without room until the stop's limit it is not sent, and the client finds out by its timer |
+| the next hop of an IPv4 datagram isn't known, and all places to wait for it are taken | UDP hears `no_buffer_space`. A TCP segment counts as lost and its timer sends it again: taken back, it would hold up every other connection |
+| a card is broken, and never takes a frame again | UDP is told "sent", as over a cable that is out. TCP takes its segments back, and its connections end by their own timers |
+| DNS or NTP asks a server | DNS asks again within the same attempt, and doesn't blame the server. NTP's server goes on to the next question without a pause |
+| the server stops | the stop is bounded by its limit, and no flush says "sent". The farewell to a client does not ask: on a full card it is refused, and that client waits for its own timer |
 | the cable is out | room: the frame is dropped there, as now |
 | core 0 never empties the ring | other cores never have room. Their clients time out; today they lose the same frames and call them sent |
 
