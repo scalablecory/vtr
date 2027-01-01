@@ -486,6 +486,20 @@ and with the kernel's samples, all that the kernel does for the server is one li
 ASP.NET Core is traced on Linux alone: uProf has no names for what .NET compiles while it
 runs.
 
+Below the functions, "THE KERNEL'S PART" says for a request what the system counted:
+sleeps, page faults and io_uring's operations on Linux, reads, writes and other calls on
+Windows. On Linux it then divides that part by system call, in a minute more: how often
+each was made, how long it computed and waited, and what this watching cost the server.
+The shares are of the time in which the calls were watched, so they have that cost in
+them. Below the cost stands by how much one second differed from another before it began:
+a cost that is smaller than this says nothing. For that it needs the numbers of the
+kernel's events, which only an administrator may read. Without them the page says by which
+command they are written down, once for each kernel.
+
+With `--count-operations` vtr on Linux also says what it asked io_uring for, and why it
+entered the kernel each time. It is then another program, `shop_counted`, which the page
+names.
+
 ### How is the page kept fair?
 
 **Who says that it is fair.** The page names each server's versions and settings, and who
@@ -966,7 +980,8 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `load_result_test`: the file of `--result` has what the report said, by `compare.py`'s
   own reading of the percentiles and of which are mostly the tool's delay, tells two
   starts of a server apart, and has no query; it writes over nothing and leaves nothing
-  half done.
+  half done. The times that are mostly the tool's are those of `tests/played_page.cpp`,
+  which makes up two runs and prints and keeps them as the program does.
 - `compare_test`: `compare.py` on made-up results: when it names a difference, that it
   does so for two equal servers in 1 of 126 pages with five starts of each (2,000 pages),
   each reason for no verdict, what stands beside one, and what is wrong with a damaged

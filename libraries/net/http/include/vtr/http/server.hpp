@@ -119,7 +119,7 @@ namespace vtr::http {
 // memory is answered 503 (server_stats::arena_refusals); a head over limits.max_head, 431.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler,
           class Frames = vtr::alloc::default_pool>
-class connection {
+class connection : io::cancel_registration { // on the stop, while run() runs (send_limit)
   static_assert(vtr::frame_allocator_source<Frames>);
   // How a response body is delimited.
   enum class body_kind : std::uint8_t { length, chunked, until_close };
@@ -148,6 +148,7 @@ public:
       s_->close();
       co_return;
     }
+    stop.register_callback(*this, &send_limit::stopped);
     vtr::lease in = conn_pool_->try_acquire();
     if (in.empty()) {
       // No connection buffer: say so (503, from a response buffer) and close gracefully,
@@ -175,6 +176,7 @@ public:
       }
     }
     co_await finish(in, stop); // one call site (see `failure`)
+    this->unregister();
   }
 
   // --- streaming (detail/server_body.hpp, detail/server_response.hpp) -----------------
@@ -184,6 +186,8 @@ public:
   class response_stream; // the response a streaming handler writes
 
 private:
+  class send_limit; // how long one send may take (detail/server_response.hpp)
+  class under_way;  // that one is under way (sending_)
   enum class read_result : std::uint8_t { data, eof, timeout, failed };
 
   static constexpr bool has_stream =
@@ -500,9 +504,9 @@ private:
   void format_head(Put&& put, const response_fields& rs, body_kind kind, std::uint64_t length,
                    bool keep, std::string_view date) const noexcept;
   vtr::task<bool> send(vtr::lease l, io::write_mode o = io::write);
-  // send() of what is held alone. Out of line, so that no caller's frame or code has a copy of
-  // the send. Throws what its frame allocation throws; it stays held then.
-  [[gnu::noinline]] vtr::task<bool> send_held();
+  // send() of what is held alone, or of nothing. Out of line, so that no caller's frame or code has
+  // a copy of the send. Throws what its frame allocation throws; it stays held then.
+  [[gnu::noinline]] vtr::task<bool> send_held(io::write_mode o = io::write);
   vtr::task<bool> send_borrowed(std::span<const std::byte> data, io::write_mode o = io::write);
   vtr::task<bool> send_gather(vtr::lease g, io::write_mode o = io::write);
   static constexpr io::write_mode last_write(bool keep) noexcept {
@@ -534,14 +538,18 @@ private:
   // effect): the head's bytes went with it. Cleared when the request ends.
   bool arena_taken_ = false;
   bool last_ = false;    // the request being served is the connection's last
-  bool abort_ = false;   // a streaming handler threw after its head: finish() resets
+  bool sending_ = false; // a send is under way (under_way)
+  bool kept_ = false;    // the last send was no io::flush: the stream may still keep its bytes
+  bool abort_ = false;   // a streamed answer ended after its head and isn't whole: finish() resets
   bool to_head_ = false; // the request being served is a HEAD, whose answer has no content
+  bool idle_ = false;    // the connection ended while it waited for a request: none is unanswered
   // That request's head for a refusing_handler; null while there is none that could be read.
   struct no_head {};
   [[no_unique_address]]
   std::conditional_t<refusing_handler<Handler>, const request_head*, no_head> refused_{};
-  io::cancel_token stop_{}; // run()'s, for the sends
-  vtr::lease held_;         // responses waiting to leave with the next one
+  io::cancel_token stop_{};     // run()'s, for the sends
+  time::instant sends_until_{}; // when all sends after the stop end; unset until it is known
+  vtr::lease held_;             // responses waiting to leave with the next one
   // A mixed handler's streamed request's stop and peer watch (only a mixed handler's).
   [[no_unique_address]] std::conditional_t<mixed, streamed_watch, not_pulled> watch_{};
 };

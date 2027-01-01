@@ -22,6 +22,13 @@ if(VTR_FREESTANDING)
   return()
 endif()
 vtr_example(NAME shop SOURCES main.cpp DEPS ${shop_deps} net-system)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET shop)
+  # The shop whose rings count what they ask for: only when somebody names it.
+  vtr_example(NAME shop_counted SOURCES main.cpp counted_ring.cpp
+    ${VTR_ROOT}/hal/linux/uring/src/ring.cpp DEPS ${shop_deps} net-system uring)
+  target_compile_definitions(shop_counted PRIVATE VTR_URING_COUNTS)
+  set_target_properties(shop_counted PROPERTIES EXCLUDE_FROM_ALL TRUE)
+endif()
 vtr_test(NAME shop_test SOURCES tests/shop_test.cpp
   DEPS ${shop_deps} web-client network-testing)
 vtr_test(NAME tally_in_image_test SOURCES tests/tally_in_image_test.cpp

@@ -54,6 +54,10 @@
                                                  line, and what bodies, starts, clean-ups,
                                                  other functions and data take in all
                                                  (by_function.py)
+  footprint.py diff --symbols ... --by-component
+                                                 also the difference summed for each component,
+                                                 by the namespace of each symbol's own name
+                                                 (by_component.py)
   footprint.py diff --symbols ... --disasm REGEX [--lines N]
                                                  also what changed in the functions REGEX
                                                  matches (`full_client::handle`: template
@@ -95,6 +99,7 @@ import tempfile
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build_at  # noqa: E402  a past revision's binaries
+import by_component  # noqa: E402  whose namespace a symbol is in
 import by_function  # noqa: E402  a coroutine's pieces as one
 import disasm_diff  # noqa: E402  what changed inside a function
 import merge_base  # noqa: E402  what a branch is compared with
@@ -594,6 +599,18 @@ def with_parts(compare, parts, a, b, *more, **options):
     return rows
 
 
+def with_components(compare, a, b, top=20, ignore=None, match=None, **options):
+    """`compare`, and then a line for each component whose symbols changed (by_component.py), of
+    the names that `ignore` and `match` leave."""
+    rows = compare(a, b, top, ignore, match=match, **options)
+    if rows is not None:
+        before, after = ([(name, size) for name, size in sized_symbols(x) if not (
+            ignore and re.search(ignore, name) or match and not re.search(match, name))]
+            for x in (a, b))
+        print('\n'.join(by_component.lines(before, after, by_component.owners(registry), fold)))
+    return rows
+
+
 def repeat_lines(syms, top=20):
     """The names that `syms`, [(name, bytes)], hold more than once when template arguments are
     left out, the most bytes beyond the largest first: that much one shared body could save."""
@@ -811,6 +828,8 @@ def asked(argv):
     d.add_argument('--by-function', action='store_true',
                    help='with --symbols: a coroutine\'s body, start and clean-up as one line, and '
                         'the bytes of each kind in all')
+    d.add_argument('--by-component', action='store_true',
+                   help='with --symbols: also the difference summed for each component')
     d.add_argument('--all', action='store_true',
                    help='with --symbols: list the zero-byte changes too (only a count differs)')
     d.add_argument('--same', action='store_true',
@@ -881,10 +900,12 @@ def asked(argv):
         def disasm(a, b, name):
             return disasm_diff.show(a, b, args.disasm, fold,
                                     os.path.join(ROOT, 'build', 'disasm', name), args.lines)
-    if (args.by_function or args.part) and not args.symbols:
-        ap.error('--by-function and --part go with --symbols')
+    if (args.by_function or args.by_component or args.part) and not args.symbols:
+        ap.error('--by-function, --by-component and --part go with --symbols')
     if args.symbols:
         compare = function_diff if args.by_function else symbol_diff
+        if args.by_component:
+            compare = functools.partial(with_components, compare)
         if args.part:
             compare = functools.partial(with_parts, compare, args.part)
         if args.b is None:

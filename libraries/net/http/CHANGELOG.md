@@ -4,6 +4,38 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed behaviour: the server's stop cuts no answer. What a handler writes after its
+  stop reaches the client, as over HTTP/2; over io_uring and on Windows it was lost
+  before. A send that is under way at the stop goes on for its own `write_timeout`, and
+  all that is sent after the stop has one `write_timeout` together.
+  New hazard: "The server's end waits for a client that doesn't take its answer", for one
+  `write_timeout` (30 s unless set) and `linger`; the stop ended such a send at once.
+- Added: `server_config::cut`, a token that ends what a stopped server still sends and
+  drains: for a program whose end doesn't wait for that.
+- Fixed: the stop in the middle of a request's body gave the handler `connection_reset`
+  and threw its answer away, and a finished answer whose request was still being discarded
+  was dropped. `body.read()` is `canceled` now, the handler may answer, and the finished
+  answer goes, with `Connection: close`. A handler that hears `canceled` and then neither
+  writes, sets another status nor calls `finish()` is not answered for: its client gets a
+  503, or a cut response when a part has gone (over HTTP/1.0 without a length, a reset).
+- Fixed: a connection that ended with its request at the stop didn't linger, so bytes that
+  the client still sent could turn the close into a reset and lose the answer. All of an
+  answer is handed to TCP before the close too: over TLS the last part was lost when the
+  answer's head had promised to keep the connection. A head that goes after the stop says
+  `Connection: close`.
+- Fixed: the stop ended the reading behind a rejected connection's 503
+  (`lingering_rejections`), which could turn into a reset.
+- Fixed: a response that fails or is given up with `abort()` after its head, over HTTP/1.0
+  without a length, ends with a reset: the client took what it had for the whole.
+- Fixed: after a send whose frame was refused, what a handler wrote long after the stop
+  was lost.
+- No `100 Continue` is sent once the server stops: the body is not read any more.
+- Fixed: `flush()` said true while TCP still kept what an earlier `io::write` gave it, to
+  the end of its turn: a handler that then computed for long held it back. With nothing
+  buffered it makes an empty send with `io::flush` now, unless the last send was one.
+- Added: `vtr/http/testing/room_ends.hpp`, how a response with rooms gets its last bytes
+  out, as a suite that each version of HTTP with rooms runs; `http2` is the first.
+  Usage guide unchanged: it is for tests of a server.
 - Fixed: a finished answer waited for the handler of a pipelined request behind it, for
   good when that handler waited for the client's reaction to the answer. It is sent as
   soon as that handler suspends, and before a streamed request's handler begins (decision

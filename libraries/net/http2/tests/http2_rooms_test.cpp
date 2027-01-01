@@ -1,10 +1,10 @@
 // A response's rooms over HTTP/2 (vtr/http/room.hpp, decision 0294): the shared suite over
 // simulated streams and over the native TCP stack, and what only frames show: how much a client
-// that reads nothing holds, time-outs, refused memory, resets, trailers, and a quiet connection.
+// that reads nothing holds, time-outs, refused memory, resets, and trailers. How the last bytes of
+// a response get out is in http2_rooms_ends_test.cpp.
 #include "pumped_peer.hpp"
 #include "rooms_over.hpp"
 #include <cstdint>
-#include <cstdlib>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -202,12 +202,6 @@ struct frames_site {
       out.write(filled(buf, "twelve bytes"));
     }
   }
-  // Waits for a room and writes nothing into it.
-  template <class Out>
-  vtr::task<void> drops(Out& out) {
-    const http::room unused = co_await out.send_room();
-    rooms += unused ? 1 : 0;
-  }
   void drain() {
     for (lease each = pool->try_acquire(); !each.empty(); each = pool->try_acquire())
       taken.push_back(std::move(each));
@@ -233,23 +227,6 @@ struct frames_site {
       http::slice late = buf.slice(20, 1);
       refused += out.write(std::move(late), io::flush) ? 0 : 1;
       taken.clear();
-    } else if (path == "/changes-its-mind") { // more in line than buffers will come free
-      co_await crumbs(out, 4);
-      co_await when_all(drops(out), drops(out), drops(out), drops(out), drops(out), drops(out));
-    } else if (path == "/gaps") { // 200 bytes, none beside another: a place in the list for each
-      auto buf = co_await out.send_room();
-      for (std::size_t i = 0; buf && i < 200; ++i) {
-        http::slice one = buf.slice(1, 1);
-        one.bytes()[0] = std::byte{'g'};
-        if (!out.write(std::move(one)))
-          break;
-        buf.consume(2);
-      }
-    } else if (path == "/three-full") {
-      for (int i = 0; i < 3; ++i) {
-        auto buf = co_await out.send_room();
-        out.write(filled(buf, std::string(3000, 'f')));
-      }
     } else if (path == "/no-frame") {
       co_await crumbs(out, 4);
       const refused_frames::refuse_nth none(1);
@@ -270,18 +247,6 @@ struct frames_site {
       (void)co_await ex->sleep_for(milliseconds(5));
       buf.consume(5);
       refused += out.write(filled(buf, "nor this")) ? 0 : 1;
-    } else if (path == "/more") {
-      auto buf = co_await out.send_room();
-      out.write(filled(buf, "asked"), io::write);
-      buf.consume(5);
-      (void)co_await ex->sleep_for(milliseconds(10));
-      out.write(filled(buf, " held")); // more: it goes when this handler waits
-      (void)co_await ex->sleep_for(milliseconds(10));
-    } else if (path == "/quiet") {
-      auto buf = co_await out.send_room();
-      out.write(filled(buf, "now"), io::flush);
-      buf = {};
-      (void)co_await ex->sleep_for(seconds(1));
     }
     finished = co_await out.finish();
     ended = ex->now();
@@ -353,15 +318,6 @@ TEST_CASE("rooms: writers in line wait for the same four buffers, and all are to
   CHECK_EQ(g.h.refused, 0);
 }
 
-TEST_CASE("rooms: writers in line that do not use their turn pass it on") {
-  rooms_twin f;
-  peer_stream& s = f.ask("/changes-its-mind");
-  REQUIRE(f.until([&] { return s.ended; }, seconds(1)));
-  CHECK(!s.reset);
-  CHECK_EQ(s.got.size(), 4u * 12);
-  CHECK_EQ(f.h.rooms, 4 + 6);
-}
-
 TEST_CASE("rooms: a client that takes back its request frees all at once, and its other streams "
           "go on") {
   rooms_twin f(0);
@@ -397,57 +353,6 @@ TEST_CASE("rooms: refused memory answers 503 before the head and resets after it
   }
 }
 
-namespace {
-// The general heap behind a connection's arenas, refusing from the `from`th block on.
-struct dry_heap {
-  int taken = 0, held = 0, from = 1 << 30;
-  alloc::arena_memory memory{
-      .take = [](void* ctx, std::size_t bytes, std::size_t) noexcept -> void* {
-        auto& of = *static_cast<dry_heap*>(ctx);
-        if (++of.taken >= of.from)
-          return nullptr;
-        ++of.held;
-        return std::malloc(bytes);
-      },
-      .give =
-          [](void* ctx, void* at, std::size_t, std::size_t) noexcept {
-            --static_cast<dry_heap*>(ctx)->held;
-            std::free(at);
-          },
-      .ctx = this,
-      .keep_spare = false};
-};
-} // namespace
-
-TEST_CASE("rooms: a block refused at any place never ends as a shorter answer that looks whole") {
-  int whole = 0, refused = 0, needed = 1 << 30;
-  for (int from = 1; from <= needed; ++from) {
-    dry_heap heap;
-    {
-      rooms_twin f;
-      f.memory = &heap.memory;
-      heap.from = from;
-      peer_stream& s = f.ask("/gaps");
-      REQUIRE(f.until([&] { return s.ended || f.st.closed; }));
-      if (s.status == 200 && s.ended && !s.reset) {
-        CHECK_EQ(s.got.size(), 200u);
-        needed = from; // it had all that it asked for
-        ++whole;
-      } else {
-        CHECK(s.status != 200); // no head of a page that isn't there
-        CHECK(s.reset || s.status == 503 || s.status == 500 || f.st.closed);
-        ++refused;
-      }
-      f.pass(milliseconds(1));
-      CHECK_EQ(f.resp_pool.in_use(), 0u);
-    }
-    CHECK_EQ(heap.held, 0);
-    REQUIRE(from < 100);
-  }
-  CHECK_EQ(whole, 1);
-  CHECK(refused >= 4); // the list's table grows to 256 places
-}
-
 TEST_CASE("rooms: a refused frame of the wait is out_of_space to the handler, whose answer is "
           "a 500") {
   rooms_twin f(0);
@@ -458,22 +363,6 @@ TEST_CASE("rooms: a refused frame of the wait is out_of_space to the handler, wh
   CHECK_EQ(f.h.refused, 1);
   f.pass(milliseconds(1));
   CHECK_EQ(f.resp_pool.in_use(), 0u);
-}
-
-TEST_CASE("rooms: a slow client gets all when each buffer's worth takes less than write_timeout, "
-          "and the whole more") {
-  sim::legacy::stream_config slow;
-  slow.latency = milliseconds(100);
-  rooms_twin f(1000);
-  f.stream_cfg = slow;
-  f.scfg.write_timeout = seconds(1);
-  peer_stream& s = f.ask("/three-full");
-  const instant asked = f.w.now();
-  REQUIRE(f.until([&] { return s.ended; }));
-  CHECK(!s.reset);
-  CHECK_EQ(s.got.size(), 9000u);
-  CHECK(f.w.now() - asked > milliseconds(1500));
-  CHECK(f.h.finished);
 }
 
 TEST_CASE("rooms: trailers follow the last slice") {
@@ -494,27 +383,4 @@ TEST_CASE("rooms: an answer with a status that HTTP refuses is a 500, and takes 
   CHECK_EQ(s.got, "");
   CHECK_EQ(f.h.refused, 1);
   CHECK_EQ(f.resp_pool.in_use(), 0u);
-}
-
-TEST_CASE("rooms: a slice goes when it is asked for, and one written with more when its handler "
-          "waits") {
-  rooms_twin f;
-  peer_stream& s = f.ask("/more");
-  f.pass(milliseconds(9));
-  CHECK_EQ(s.got, "asked");
-  f.pass(milliseconds(10));
-  CHECK_EQ(s.got, "asked held");
-  CHECK(!s.ended);
-  REQUIRE(f.until([&] { return s.ended; }));
-  CHECK_EQ(s.got, "asked held");
-}
-
-TEST_CASE("rooms: a stream that is quiet after its room is written holds no buffer") {
-  rooms_twin f;
-  peer_stream& s = f.ask("/quiet");
-  f.pass(milliseconds(100));
-  CHECK_EQ(s.got, "now");
-  CHECK(!s.ended);
-  CHECK_EQ(f.resp_pool.in_use(), 0u);
-  REQUIRE(f.until([&] { return s.ended; }));
 }

@@ -59,11 +59,13 @@ def ctest_only(props):
     return next((p for p in CTEST_ONLY if props.get(p)), None)
 
 
-def summary(runs, wanted, loads, load):
-    """'P of N passed; ...' for RUNS, [(passed, seconds)]."""
-    times = [s for _, s in runs]
-    return '%d of %d passed; %.1f / %.1f / %.1f s (min / median / max); load %.1f to %.1f%s' % (
-        sum(ok for ok, _ in runs), wanted, min(times), statistics.median(times), max(times),
+def summary(runs, loads, load):
+    """'P of N passed, S skipped, F failed; ...' for RUNS, [(outcome, seconds)]."""
+    times, many = [s for _, s in runs], collections.Counter(outcome for outcome, _ in runs)
+    others = ''.join(', %d %s' % (many[o], word) for o, word in (
+        ('skip', 'skipped'), ('fail', 'failed')) if many[o])
+    return '%d of %d passed%s; %.1f / %.1f / %.1f s (min / median / max); load %.1f to %.1f%s' % (
+        many['ok'], len(runs), others, min(times), statistics.median(times), max(times),
         min(loads), max(loads), ', %d busy process(es) of ours' % load if load else '')
 
 
@@ -110,26 +112,28 @@ def differing(printed):
 
 def repeat(sides, count, load, keep, loadavg=lambda: os.getloadavg()[0]):
     """Runs each of SIDES, [(label, run)], COUNT times, in turn. run() is (outcome, seconds,
-    log, excerpt), outcome 'ok', 'fail' or 'skip'; keep(log) saves a failed run's log. A
-    side whose test skips is not run again. [(label, passed every time, summary, [line of
-    each run that did not pass])]."""
+    log, excerpt), outcome 'ok', 'fail' or 'skip'; keep(log) saves a failed run's log. A run
+    that skipped counts as neither of the others: a busy computer may judge the next one.
+    [(label, 'ok', 'fail' when a run failed, or 'skip', summary, [line of each run that failed,
+    and one of those that skipped])]."""
     runs = {label: [] for label, _ in sides}
     failed = {label: [] for label, _ in sides}
-    skipped, loads = set(), [loadavg()]
+    loads = [loadavg()]
     with busy(load):
         for i in range(1, count + 1):
             for label, run in sides:
-                if label in skipped:
-                    continue
                 outcome, seconds, log, excerpt = run()
-                runs[label].append((outcome == 'ok', seconds))
+                runs[label].append((outcome, seconds))
                 loads.append(loadavg())
-                if outcome == 'skip':
-                    skipped.add(label)
-                    failed[label].append('run %d SKIPPED (whole or in part), not passed; not '
-                                         'run again' % i)
-                elif outcome != 'ok':
+                if outcome == 'fail':
                     failed[label].append('run %d (%.1f s): %s; log: %s' % (
                         i, seconds, (excerpt or ['no output'])[0].strip()[:160], keep(log)))
-    return [(label, len(runs[label]) == count and all(ok for ok, _ in runs[label]),
-             summary(runs[label], count, loads, load), failed[label]) for label, _ in sides]
+    out = []
+    for label, _ in sides:
+        got = [outcome for outcome, _ in runs[label]]
+        skips = [str(i) for i, outcome in enumerate(got, 1) if outcome == 'skip']
+        said = ['SKIPPED, whole or in part, and not passed: run %s' % ', '.join(skips)] \
+            if skips else []
+        out.append((label, next((o for o in ('fail', 'skip') if o in got), 'ok'),
+                    summary(runs[label], loads, load), failed[label] + said))
+    return out

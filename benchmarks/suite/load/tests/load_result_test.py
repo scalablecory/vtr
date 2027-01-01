@@ -2,7 +2,7 @@
 """The file that load --result leaves: it has what the page said, compare.py reads it, and nothing
 of anybody's is lost or told.
 
-Usage: load_result_test.py LOAD PLAIN_SERVER
+Usage: load_result_test.py LOAD PLAIN_SERVER PLAYED_PAGE
 """
 import json
 import os
@@ -14,7 +14,7 @@ import tempfile
 import time
 import unittest
 
-from running import PROGRAMS, found, greedy_on, load, main, number, on_processors, server
+from running import PROGRAMS, found, load, main, number, server
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '../..'))
 import built  # noqa: E402
@@ -51,14 +51,12 @@ class Result(unittest.TestCase):
         return signs
 
     def test_a_time_that_is_mostly_the_tools_own_has_its_sign_in_both(self):
-        with server(0) as told, on_processors(1), greedy_on(min(os.sched_getaffinity(0))):
-            done = load(told[0], '--connections=128', '--rate=10000', '--runs=2', '--result',
-                        self.name)
-        self.assertEqual(done.returncode, 0, done.stderr)
-        (one,) = self.read()['loads']
-        # P90 by the tool's delay, which half of the requests do not have. P99 has another reason
-        # too: the tool stood still.
-        self.assertEqual(self.times_are_those_of(one, done.stdout), ['P90', 'P99'], done.stdout)
+        for on_time, signs in (600, ['P90', 'P99']), (950, ['P99']), (1000, []):
+            page = subprocess.run([PROGRAMS['played'], self.name, str(on_time)], check=True,
+                                  capture_output=True, text=True, timeout=30).stdout
+            (one,) = self.read()['loads']
+            os.unlink(self.name)
+            self.assertEqual(self.times_are_those_of(one, page), signs, page)
 
     def test_it_has_what_the_page_said(self):
         with server(1000) as told:
@@ -205,4 +203,4 @@ def number_of_first(text, name):
 
 
 if __name__ == '__main__':
-    main()
+    main('played')

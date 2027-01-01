@@ -58,14 +58,14 @@ struct served {
   }
   // A rejected connection's graceful close (server_config::lingering_rejections): the 503,
   // FIN, then input discarded into the reply's own buffer until the client's FIN, an error
-  // or the deadline. `in` and `reply_in` are moved in as run()'s stream is.
+  // or the deadline, which is short: the server's stop cuts none of it, server_config::cut does.
+  // `in` and `reply_in` are moved in as run()'s stream is.
   static vtr::task<void> reject(std::allocator_arg_t, Frames&, Stream&& in, Timers& t,
-                                vtr::lease&& reply_in, const server_config& cfg, server_stats& st,
-                                io::cancel_token stop) {
+                                vtr::lease&& reply_in, const server_config& cfg, server_stats& st) {
     Stream s = std::move(in);
     vtr::lease reply = std::move(reply_in);
     {
-      io::linked_cancel_source src(stop);
+      io::linked_cancel_source src(cfg.cut);
       typename Timers::deadline dl(t, src.source(), t.now() + cfg.reject_timeout + cfg.linger);
       auto w = co_await s.write(std::move(reply), src.token());
       if (w.status && s.shutdown_write()) {
@@ -149,7 +149,7 @@ struct serve_policy {
         // Not admitted, so the spawns above never took `s` (they take it by reference too).
         // NOLINTNEXTLINE(bugprone-use-after-move)
         started = spawn_started(sp, tasks::reject(std::allocator_arg, frames, std::move(s), timers,
-                                                  std::move(reply), cfg, stats, stop));
+                                                  std::move(reply), cfg, stats));
       } catch (const vtr::out_of_space&) {
       }
       if (started)

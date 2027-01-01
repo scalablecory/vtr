@@ -25,6 +25,7 @@ from . import skipping
 from . import spec as specs
 from . import staged
 from . import times
+from . import unproven
 from . import verdicts
 from .warn import merge_base
 import once  # noqa: E402  an option given twice (tools/, which holds this package)
@@ -401,12 +402,14 @@ def run_main(doc, argv, root, held):
               'or test did' % (len(chosen), a.changed))
         if not chosen:
             return 0
-        return specs.check_specs(chosen, root, specs.ctest_tables(root), a.stats,
-                                 with_patch=patch_arg(a, root))
+    elif a.check_spec is not None:
+        chosen = a.check_spec or specs.tracked_specs(root)
     if a.check_spec is not None:
-        return specs.check_specs(a.check_spec or specs.tracked_specs(root), root,
-                                 specs.ctest_tables(root), a.stats,
-                                 with_patch=patch_arg(a, root))
+        status = specs.check_specs(chosen, root, specs.ctest_tables(root), a.stats,
+                                   with_patch=patch_arg(a, root))
+        for line in unproven.to_run(root):
+            print(line)
+        return status
     if a.check and not spec_list:
         ap.error('--check needs --spec')
     if a.compile and a.no_compile:

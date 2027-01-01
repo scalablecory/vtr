@@ -209,8 +209,11 @@ class EmptySelections(unittest.TestCase):
         self.fake_ctest(['executor_test'])
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(run.run_ctest('linux-tsan'), 0)
+        junit = self.calls[-1].index('--output-junit')
+        del self.calls[-1][junit:junit + 2]
         self.assertEqual(self.calls[-1], ['ctest', '--preset', 'linux-tsan'] + run.ctest_jobs() +
-                         ['--no-tests=error'] + run.selection('linux-tsan'))
+                         ['--no-tests=error'] + run.known_skips.JUNIT_OUTPUT +
+                         run.selection('linux-tsan'))
 
     def test_ctest_streamed_prints_and_keeps_the_output(self):
         run.ctest_streamed = self.saved[4]

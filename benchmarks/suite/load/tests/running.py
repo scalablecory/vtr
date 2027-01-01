@@ -13,7 +13,7 @@ import threading
 import time
 import unittest
 
-PROGRAMS = {}  # 'load' and 'server': their paths
+PROGRAMS = {}  # 'load', 'server' and what main() was given: their paths
 UNITS = {'us': 1e-3, 'ms': 1.0, 's': 1e3}
 
 
@@ -226,7 +226,10 @@ def ended(result):
     return 0 if result.testsRun and result.wasSuccessful() else 1
 
 
-def main():
-    """Runs the caller's cases: TEST.py LOAD PLAIN_SERVER [unittest's words]."""
-    PROGRAMS['load'], PROGRAMS['server'] = sys.argv[1:3]
-    sys.exit(ended(unittest.main(argv=sys.argv[:1] + sys.argv[3:], exit=False).result))
+def main(*more):
+    """Runs the caller's cases: TEST.py LOAD PLAIN_SERVER [unittest's words]. `more` names the
+    programs that stand behind these two."""
+    names = 'load', 'server', *more
+    words = 1 + len(names)
+    PROGRAMS.update(zip(names, sys.argv[1:words], strict=True))
+    sys.exit(ended(unittest.main(argv=sys.argv[:1] + sys.argv[words:], exit=False).result))

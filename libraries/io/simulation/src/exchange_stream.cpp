@@ -207,6 +207,10 @@ void exchange_write_ops::issue(exchange_end& e, io::lent_write& op) {
     (void)op.end(io::error::connection_aborted);
     return;
   }
+  if (op.token().requested()) { // canceled before the call: nothing is sent, no end is asked for
+    (void)op.end(io::error::canceled);
+    return;
+  }
   const instant when = e.arrival();
   e.sim->at(when, [&e] { transmit(e); }); // may throw: nothing is linked yet
   op.stream_word = static_cast<std::uint64_t>(when.since_epoch().ns);

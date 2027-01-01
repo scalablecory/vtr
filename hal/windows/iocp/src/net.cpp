@@ -205,8 +205,13 @@ io::result<bool> receive_ops::submit(port& p, op_slot& s, const params_type& soc
 io::result<bool> send_ops::submit(port& p, op_slot& s, const send_params& params) noexcept {
   if (auto ok = writable(*params.socket); !ok)
     return std::unexpected(ok.error());
-  start_native(p, s);
   const auto bytes = s.buffer.bytes();
+  if (bytes.empty() && !params.mode.ends()) {
+    // A flush of no bytes: each write before it ended when Windows had its bytes.
+    s.result = 0;
+    return true;
+  }
+  start_native(p, s);
   ::WSABUF buffer{static_cast<ULONG>(bytes.size()), reinterpret_cast<char*>(bytes.data())};
   return submit_send(p, s, params, &buffer, 1, buffer.len, params.mode.ends());
 }

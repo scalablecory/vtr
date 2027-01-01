@@ -321,8 +321,10 @@ struct plain_server {
   void report_to(const Reports& /*reports*/) noexcept {}
   template <class Listener, class Router>
   vtr::task<void> serve(uring::ring& ring, exec::executor& ex, Listener& listener, Router& router,
-                        alloc::arena_memory& memory, io::cancel_source& stop) {
-    const http::server_config cfg = web_host::server_config();
+                        alloc::arena_memory& memory, io::cancel_source& stop,
+                        io::cancel_token cut) {
+    http::server_config cfg = web_host::server_config();
+    cfg.cut = cut;
     ex.spawn(watch_signals(ring, stop));
     co_await http::serve(listener, ex, ex, conn_pool, resp_pool, router, cfg, stats_, connections_,
                          stop.token(), vtr::default_frames, memory);
@@ -654,9 +656,13 @@ int run_with(Server& server, const Options& options, State&&... state) {
   time.start(ex, stop.token());
   services.start(ex, stop.token());
   names.start(ex, stop.token());
-  exec::run(ex, server.serve(ring, ex, *listener, served.get(), pages.memory(), stop), ring);
-  // The connections end on the stop; the ring must not resume them after the executor.
+  io::cancel_source cut;
+  exec::run(ex, server.serve(ring, ex, *listener, served.get(), pages.memory(), stop, cut.token()),
+            ring);
+  // The connections end on the stop; the ring must not resume them after the executor. Who
+  // pressed Ctrl-C waits this long at most for a client of HTTP/1.1 that takes no answer.
   stop.request_cancel();
+  exec::executor::deadline last_answers(ex, cut, ex.now() + time::seconds(5));
   exec::drain(ex, ring);
   log.flush();
   return 0;

@@ -81,9 +81,10 @@ the lead's messages are lost with it. This file stays.
 - **Keep the documents for the waits:** the plan's lines, the CHANGELOG and the report are
   written while mutations and fuzzing run, not before.
 - **Keep linux-gcc built** while you develop: builds count in the ten minutes.
-- **An entry that did not run is named:** one whose run takes minutes (every QEMU oracle),
-  and one that `--check-spec` reports stale, whose quote you update: the commit message
-  says that it has not run, and the commit after its run names it again with the verdict.
+- **An entry that did not run is named:** one whose run takes minutes (every QEMU oracle):
+  the commit message says that it has not run, and the commit after its run names it again
+  with the verdict. One that `--check-spec` reports stale, whose quote you update, runs
+  before the next commit: a new line near it may do its work now, and it lives.
   "Its tests green" below means the item's tests, not its mutation entries.
 - **What a commit message says of a repair** is held against the names of its tests: a case
   that no test shows (a card that refuses) is not among what was saved.

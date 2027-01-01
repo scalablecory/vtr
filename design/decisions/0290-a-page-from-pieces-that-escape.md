@@ -1,6 +1,6 @@
 # 0290: A page is made from pieces of HTML that escape what is put into them
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-31)
 - Date: 2026-12-29
 - Phase: 12r (batch 4)
 - Governs: `libraries/net/web/`

@@ -808,7 +808,10 @@ batch(const device_caller& device, readings& db, web::body_reader& body, const s
     const auto piece = co_await body.read();
     if (!piece) {
       // The server answers a failed body (reset, timeout, bad framing) with its own
-      // status, as for a pulling route; there is nothing more this handler can store.
+      // status, as for a pulling route; there is nothing more this handler can store. Its own
+      // stop is no fault of the device, which sends the batch again.
+      if (piece.error() == vtr::io::error::canceled)
+        co_return problem_of(503, "Service Unavailable", "the service is stopping");
       co_return problem_of(400, "Bad Request", "the request body failed");
     }
     if (piece->empty())

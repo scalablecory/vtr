@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location('ci_run_select_subject', ROOT / 'tools/ci/run.py')
 run = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(run)
+from ci.history import record  # noqa: E402  run.py found the directory of tools/
 LABELLED = run.labelled  # the real one, which QemuTimeouts patches
 
 
@@ -159,6 +160,7 @@ class Junit(Fixture):
         super().setUp()
         self.units = [('case_1', 'f1'), ('case_2', 'f2')]
         self.statuses = {}  # test: junit status ('run', 'notrun')
+        self.said, self.order = {}, []  # {test: its output}, what ran
         for name, value in (('stage_build', lambda *a, **k: None),
                             ('test_units', lambda preset, select, only=None: self.units),
                             ('run_cmd', self.ctest_run)):
@@ -172,9 +174,10 @@ class Junit(Fixture):
     def ctest_run(self, cmd, log, timeout, cwd=None, env=None):
         junit = cmd[cmd.index('--output-junit') + 1]
         names = Path(cmd[cmd.index('--tests-from-file') + 1]).read_text().split()
-        cases = ''.join('<testcase name="%s" status="%s"/>' % (n, self.statuses[n])
-                        for n in names)
+        cases = ''.join('<testcase name="%s" status="%s"><system-out>%s</system-out></testcase>' % (
+            n, self.statuses[n], self.said.get(n, '')) for n in names)
         Path(junit).write_text('<testsuite>%s</testsuite>' % cases)
+        self.order.append('ctest')
         return 0, False
 
 
@@ -202,6 +205,19 @@ class Interop(Junit):
                                                    '(case_2)'))
         r = self.stage()
         self.assertEqual((r.state, r.note), ('clean', '2 tests unchanged; skipped: case_2'))
+
+    def test_one_that_skipped_a_case_and_ended_with_0_is_skipped(self):
+        self.statuses = {'case_1': 'run', 'case_2': 'run'}
+        self.said = {'case_1': '3 test(s), 0 failed', 'case_2': '3 test(s), 0 failed, 1 skipped'}
+        self.assertEqual(self.stage().note, '2 of 2 tests run, 1 passed, 1 skipped (case_2)')
+        self.assertEqual(self.stage().note, '2 tests unchanged; skipped: case_2')
+
+    def test_what_the_tests_run_on_is_read_before_them(self):
+        self.statuses = {'case_1': 'run', 'case_2': 'run'}
+        with patch.object(record, 'begin', lambda root, preset: self.order.append(preset)), \
+                patch.object(record, 'from_junit', lambda *a: self.order.append('recorded')):
+            self.stage()
+        self.assertEqual(self.order, ['linux-gcc', 'ctest', 'recorded'])
 
     def test_a_changed_components_selection_keeps_the_whole_tree_s_evidence(self):
         self.statuses = {'case_1': 'run', 'case_2': 'run'}

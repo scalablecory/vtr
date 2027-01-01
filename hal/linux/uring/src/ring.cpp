@@ -1,4 +1,5 @@
 #include <vtr/uring/ring.hpp>
+#include <vtr/uring/ring_counts.hpp>
 
 #include <algorithm>
 #include <atomic>
@@ -90,11 +91,43 @@ unsigned load_acquire(unsigned* p) {
 void store_release(unsigned* p, unsigned v) {
   std::atomic_ref<unsigned>(*p).store(v, std::memory_order_release);
 }
+
+// The reason of the calls that are made while it lives (ring_counts.hpp).
+#ifdef VTR_URING_COUNTS
+constinit thread_local enter_reason reason_now = enter_reason::flush;
+class because {
+public:
+  explicit because(enter_reason why) noexcept : before_(reason_now) { reason_now = why; }
+  because(const because&) = delete;
+  because& operator=(const because&) = delete;
+  ~because() { reason_now = before_; }
+
+private:
+  enter_reason before_;
+};
+void count_enter() noexcept {
+  ++counts_of_this_thread().enters[static_cast<std::size_t>(reason_now)];
+}
+void count_submitted(unsigned opcode) noexcept {
+  ring_counts& counts = counts_of_this_thread();
+  ++counts.submitted[static_cast<std::size_t>(reason_now)];
+  ++counts.by_opcode[opcode % counted_opcodes];
+}
+inline constexpr bool counted = true;
+#else
+struct because {
+  explicit constexpr because(enter_reason) noexcept {}
+};
+constexpr void count_enter() noexcept {}
+[[maybe_unused]] constexpr void count_submitted(unsigned) noexcept {}
+inline constexpr bool counted = false;
+#endif
 } // namespace
 
 int ring::enter(unsigned to_submit, unsigned min_complete, unsigned flags, void* arg,
                 std::size_t argsz) noexcept {
   ++stats_.enters;
+  count_enter();
   if (hook_)
     if (const int h = hook_(hook_ctx_, to_submit, flags); h != enter_passthrough)
       return h;
@@ -215,13 +248,16 @@ int ring::register_resource(unsigned opcode, void* arg, unsigned count) noexcept
 }
 
 bool ring::reserve_sqes(unsigned n) noexcept {
-  if (local_tail_ - load_acquire(sq_head_) + n > sq_entries_)
+  if (local_tail_ - load_acquire(sq_head_) + n > sq_entries_) {
+    [[maybe_unused]] const because full(enter_reason::full);
     flush();
+  }
   return local_tail_ - load_acquire(sq_head_) + n <= sq_entries_;
 }
 
 ::io_uring_sqe* ring::sqe() noexcept {
   if (local_tail_ - load_acquire(sq_head_) >= sq_entries_) {
+    [[maybe_unused]] const because full(enter_reason::full);
     flush();
     if (local_tail_ - load_acquire(sq_head_) >= sq_entries_)
       return nullptr;
@@ -247,6 +283,9 @@ void ring::flush() noexcept {
                         (setup_flags_ & IORING_SETUP_DEFER_TASKRUN) ? IORING_ENTER_GETEVENTS : 0u,
                         nullptr, 0);
     if (r > 0) {
+      if constexpr (counted) // they stay readable until their places are taken again
+        for (unsigned i = 0; i < std::min(unsubmitted_, static_cast<unsigned>(r)); ++i)
+          count_submitted(sqes_[(local_tail_ - unsubmitted_ + i) & *sq_mask_].opcode);
       unsubmitted_ -= std::min(unsubmitted_, static_cast<unsigned>(r));
       continue;
     }
@@ -371,6 +410,7 @@ void ring::close_fd(int fd) noexcept {
     close_now(fd);
     return;
   }
+  [[maybe_unused]] const because closing(enter_reason::close);
   fds_[fd].close_pending = true;
   for (; s != nullptr; s = s->payload.fd_next) {
     s->payload.fd_closed = true;
@@ -453,8 +493,11 @@ bool ring::reap() noexcept {
 }
 
 bool ring::poll() noexcept {
-  retry_cancels();
-  flush();
+  {
+    [[maybe_unused]] const because pass(enter_reason::poll);
+    retry_cancels();
+    flush();
+  }
   // Deferred task work (completions not yet posted) or an overflowed CQ: entering posts
   // them. DEFER_TASKRUN is only set with TASKRUN_FLAG (init), so the kernel says when;
   // the flag test is a guard. On the COOP_TASKRUN fallback (no DEFER_TASKRUN) poll never
@@ -462,14 +505,19 @@ bool ring::poll() noexcept {
   // or returns to user space (wait() does), which can add latency to a busy loop.
   if ((setup_flags_ & IORING_SETUP_DEFER_TASKRUN) && (table_.in_use() || pending_internal_) &&
       (!(setup_flags_ & IORING_SETUP_TASKRUN_FLAG) ||
-       (load_acquire(sq_flags_) & (IORING_SQ_TASKRUN | IORING_SQ_CQ_OVERFLOW))))
+       (load_acquire(sq_flags_) & (IORING_SQ_TASKRUN | IORING_SQ_CQ_OVERFLOW)))) {
+    [[maybe_unused]] const because completions(enter_reason::completed);
     enter(0, 0, IORING_ENTER_GETEVENTS, nullptr, 0);
+  }
   return reap();
 }
 
 void ring::wait(time::instant deadline) noexcept {
-  retry_cancels();
-  flush();
+  {
+    [[maybe_unused]] const because sleeping(enter_reason::before);
+    retry_cancels();
+    flush();
+  }
   if (reap())
     return;
   // Deferred submissions or cancels are retried at a bounded rate, not in a spin.
@@ -492,7 +540,10 @@ void ring::wait(time::instant deadline) noexcept {
     ts.tv_nsec = d.ns % 1'000'000'000;
     arg.ts = reinterpret_cast<std::uint64_t>(&ts);
   }
-  enter(0, 1, IORING_ENTER_GETEVENTS | IORING_ENTER_EXT_ARG, &arg, sizeof arg);
+  {
+    [[maybe_unused]] const because asleep(enter_reason::sleep);
+    enter(0, 1, IORING_ENTER_GETEVENTS | IORING_ENTER_EXT_ARG, &arg, sizeof arg);
+  }
   reap();
 }
 
@@ -551,6 +602,12 @@ io::result<bool> submit_send(ring& r, ring::table_type::slot& s, const send_para
   const bool shutdown = p.o.ends();
   s.payload.linked = false;
   s.payload.link_cqes = 0;
+  if (s.buffer.bytes().empty() && !shutdown) {
+    // A flush of no bytes: each write before it ended when the kernel had its bytes.
+    s.payload.zero_copy = false;
+    s.result = 0;
+    return true;
+  }
   // Zero copy: whole-region owned sends only (the lease lives until the notification), not
   // with a linked shutdown, and only where the kernel has it (else an ordinary send).
   const bool zc = p.zero_copy && whole && !shutdown && r.op_supported(IORING_OP_SEND_ZC);

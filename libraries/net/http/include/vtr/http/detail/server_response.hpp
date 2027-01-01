@@ -7,6 +7,58 @@
 
 namespace vtr::http {
 
+// How long one send may take: write_timeout, and server_config::cut ends it at once. The server's
+// stop doesn't: what a handler says when it is told to stop is for the client to have. But all
+// sends after the stop end at one time (sends_until_), or a handler that goes on writing to a
+// client that goes on reading would hold the server's end for good.
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+class connection<Stream, Timers, Handler, Frames>::send_limit {
+public:
+  send_limit(connection& c, io::write_mode o) noexcept
+      : by_cut_(c.cfg_->cut), deadline_(*c.t_, by_cut_.source(), until(c)) {
+    c.kept_ = o.level() != io::flush && !o.ends(); // nothing may follow the end, a flush neither
+    if (c.sends_until_ != time::instant{} && c.sends_until_ <= c.t_->now())
+      by_cut_.source().request_cancel(); // a write that is taken at once would outrun the timer
+  }
+  send_limit(const send_limit&) = delete;
+  send_limit& operator=(const send_limit&) = delete;
+  io::cancel_token token() noexcept { return by_cut_.token(); }
+
+  // The stop: a send that is under way keeps its own time, and the later ones have theirs from
+  // now. Without one, their time begins with the first.
+  static void stopped(io::cancel_registration* self) noexcept {
+    connection& c = *static_cast<connection*>(self);
+    if (c.sending_)
+      c.sends_until_ = c.t_->now() + c.cfg_->write_timeout;
+  }
+
+private:
+  static time::instant until(connection& c) noexcept {
+    const time::instant own = c.t_->now() + c.cfg_->write_timeout;
+    if (!c.stop_.requested())
+      return own;
+    if (c.sends_until_ == time::instant{})
+      c.sends_until_ = own;
+    return c.sends_until_;
+  }
+  io::linked_cancel_source by_cut_;
+  typename Timers::deadline deadline_;
+};
+
+// That a send is under way, until it ends or its frame is refused. An object of its own beside the
+// limit: nothing keeps its address, so an optimized frame has no room for it.
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+class connection<Stream, Timers, Handler, Frames>::under_way {
+public:
+  explicit under_way(connection& c) noexcept : c_(c) { c_.sending_ = true; }
+  under_way(const under_way&) = delete;
+  under_way& operator=(const under_way&) = delete;
+  ~under_way() { c_.sending_ = false; }
+
+private:
+  connection& c_;
+};
+
 // The response of a streaming handler. Set status, content_type, fields and optionally
 // content_length before the first write; the head goes out with the first flush. Writes
 // are coalesced into response buffers and each full buffer is sent before write returns
@@ -86,9 +138,9 @@ public:
   }
   // Gives up on the response: nothing more is sent (a chunked body gets no last chunk,
   // a declared length stays unmet; what is still buffered, the head among it if it has
-  // not gone yet, is dropped) and the connection closes, so the client sees the body cut
-  // short, or no response at all, never a complete one. For a handler whose source failed
-  // midway.
+  // not gone yet, is dropped) and the connection closes, with a reset when only the close ends
+  // the body (HTTP/1.0), so the client sees the body cut short, or no response at all, never a
+  // complete one. For a handler whose source failed midway.
   void abort() noexcept {
     finished_ = true;
     failed_ = true;
@@ -195,10 +247,13 @@ private:
   }
 
 public:
-  // Sends what is buffered (and the head, the first time).
-  // The send carries io::flush: the stream sends at once what it would hold for more bytes.
+  // Sends what is buffered (and the head, the first time) with io::flush. True: all that was
+  // written is on the wire, what earlier sends gave the stream too, so the handler may compute
+  // for long now. What the client's window or the network holds up goes as soon as it can.
   vtr::task<bool> flush() { return send_pending(io::flush); }
-  // Sends what is buffered (and the head, the first time).
+  // Sends what is buffered (and the head, the first time). With io::flush and nothing buffered an
+  // empty send goes, when the stream may still keep bytes of an earlier one (TCP, to the end of
+  // its turn).
   vtr::task<bool> send_pending(io::write_mode o) {
     if (failed_)
       co_return false;
@@ -208,12 +263,10 @@ public:
       if (!started_)
         start();
     }
-    if (pending_.empty())
-      co_return true;
     vtr::lease l = std::move(pending_);
-    if (!finish_head(l))
+    if (!l.empty() && !finish_head(l))
       co_return fail();
-    if (l.size() == 0)
+    if (l.size() == 0 && (o.level() != io::flush || !c_->kept_))
       co_return true;
     if (!co_await c_->send(std::move(l), o))
       co_return fail();
@@ -404,8 +457,9 @@ private:
     put("\r\n");
     return true;
   }
+  // (After the stop no connection is kept, also when a head that went before it said so.)
   [[nodiscard]] bool keep() const noexcept {
-    return keep_ && !close && kind_ != body_kind::until_close;
+    return keep_ && !close && kind_ != body_kind::until_close && !c_->stop_.requested();
   }
   // The handler threw before the head went out (decision 0096 item 19): what it set and
   // buffered is discarded, and the response becomes 500 with an empty body and the
@@ -603,14 +657,12 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::send(vtr::lease l, 
     }
   }
   for (;;) {
-    // Ended by the server's stop as well as by the write deadline: a send to a peer that
-    // does not read would otherwise hold shutdown for write_timeout.
-    io::linked_cancel_source src(stop_);
-    typename Timers::deadline dl(*t_, src.source(), t_->now() + cfg_->write_timeout);
+    send_limit limit(*this, o);
+    const under_way now(*this);
     // The response buffer is not needed afterwards: hand it over where the stream can
     // send it without copying (io::owned_write_stream).
     auto&& f = coroutine_frame_allocator();
-    auto c = co_await io::send_owned(std::allocator_arg, f, *s_, std::move(l), src.token(),
+    auto c = co_await io::send_owned(std::allocator_arg, f, *s_, std::move(l), limit.token(),
                                      held_.empty() ? o : io::more);
     if (!c.status.has_value())
       co_return false;
@@ -621,8 +673,8 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::send(vtr::lease l, 
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
-vtr::task<bool> connection<Stream, Timers, Handler, Frames>::send_held() {
-  return send({}, io::write);
+vtr::task<bool> connection<Stream, Timers, Handler, Frames>::send_held(io::write_mode o) {
+  return send({}, o);
 }
 
 // Borrowed bytes: sent from the caller's memory, which must stay valid until this
@@ -632,13 +684,13 @@ vtr::task<bool>
 connection<Stream, Timers, Handler, Frames>::send_borrowed(std::span<const std::byte> data,
                                                            io::write_mode o) {
   // (Streamed responses only: nothing is held on a streaming connection.)
-  io::linked_cancel_source src(stop_);
-  typename Timers::deadline dl(*t_, src.source(), t_->now() + cfg_->write_timeout);
+  send_limit limit(*this, o);
+  const under_way now(*this);
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast): only read from
   auto l = vtr::lease::borrow({const_cast<std::byte*>(data.data()), data.size()});
   l.commit(static_cast<std::uint32_t>(data.size()));
   auto&& f = coroutine_frame_allocator();
-  auto c = co_await io::write_all(std::allocator_arg, f, *s_, std::move(l), src.token(), o);
+  auto c = co_await io::write_all(std::allocator_arg, f, *s_, std::move(l), limit.token(), o);
   co_return c.status.has_value();
 }
 
@@ -647,10 +699,11 @@ connection<Stream, Timers, Handler, Frames>::send_borrowed(std::span<const std::
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 vtr::task<bool> connection<Stream, Timers, Handler, Frames>::send_gather(vtr::lease g,
                                                                          io::write_mode o) {
-  io::linked_cancel_source src(stop_);
-  typename Timers::deadline dl(*t_, src.source(), t_->now() + cfg_->write_timeout);
+  send_limit limit(*this, o);
+  const under_way now(*this);
   auto&& f = coroutine_frame_allocator();
-  auto c = co_await io::write_all_gather(std::allocator_arg, f, *s_, std::move(g), src.token(), o);
+  auto c =
+      co_await io::write_all_gather(std::allocator_arg, f, *s_, std::move(g), limit.token(), o);
   co_return c.status.has_value();
 }
 
@@ -780,16 +833,25 @@ vtr::task<void> connection<Stream, Timers, Handler, Frames>::finish(vtr::lease& 
       s_->close();
     co_return;
   }
+  // The close drops what the stream still has of an answer that was to keep the connection (TLS
+  // has a part until TCP takes it), and the stop chooses no good moment: so it all goes first.
+  if (kept_ && stop.requested()) {
+    auto leaving = send_held(io::flush | io::end);
+    (void)co_await std::move(leaving);
+  }
   (void)s_->shutdown_write();
+  // The client may have sent more than was read, and the server's stop makes no reset out of its
+  // answer. A connection that waited for a request ends with the stop.
+  const io::cancel_token ends = idle_ ? stop : cfg_->cut;
   const time::instant until = t_->now() + cfg_->linger;
   if (scratch.empty())
     scratch = conn_pool_->try_acquire();
   if (scratch.empty())
     scratch = resp_pool_->try_acquire();
-  read_phase linger = phase(until, stop);
-  while (!scratch.empty() && t_->now() < until && !stop.requested()) {
+  read_phase linger = phase(until, ends);
+  while (!scratch.empty() && t_->now() < until && !ends.requested()) {
     scratch.clear();
-    const auto r = co_await read_more(scratch, linger, stop);
+    const auto r = co_await read_more(scratch, linger, ends);
     if (r != read_result::data)
       break;
   }

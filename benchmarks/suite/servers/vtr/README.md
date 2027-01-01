@@ -40,6 +40,7 @@ table of all calls is at the end of the file.
 | `tally.hpp`, `tally_in_image.hpp` | what all cores have counted together, and the same for an image, whose cores cannot wake each other's programs |
 | `shop.hpp`, `settings.hpp` | the server at its addresses, one to three, and the words that say which |
 | `main.cpp`, `enough_connections.hpp` | the program for Linux and Windows |
+| `counted_ring.cpp` | what makes `shop_counted` of it on Linux, whose rings count their system calls and operations for `../../suite_trace.py --count-operations` |
 | `image_shop.hpp` | the program without an operating system, but for what differs between machines |
 | `counted_board.hpp` | a board that counts how often each core's loop goes round and sleeps |
 | `image.cpp`, `image.py` | the same for a PC with an Intel network card, and what starts it in QEMU |

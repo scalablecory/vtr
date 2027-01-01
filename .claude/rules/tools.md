@@ -35,7 +35,8 @@ standard library already does. Mutation in general is `.claude/rules/tests.md`.
 - **Tests run side by side:** several test files at a time, and beside another worker's
   run. A test looks for a process by something no other run has (its PID), sets the
   signals that it needs, and times nothing by a wall clock that a loaded machine can
-  stretch.
+  stretch. What a thread does every few milliseconds isn't counted: the test asks for each
+  step itself.
 - **Import fixtures own their packages.** Isolate the search path or create a regular
   fixture package, and verify the imported origin. An installed host package must
   not mask a missing fixture module or library.
@@ -53,14 +54,16 @@ standard library already does. Mutation in general is `.claude/rules/tests.md`.
   `precheck` (`tools/early_checks.py`) meets a component with faults planted in it once,
   before and after: `tools/plant.py precheck i2s` plants a missing frame budget, a guide's
   shape, a header that does not compile alone and a capturing coroutine lambda, and says
-  which were found. A tool's time is measured at two loads.
+  which were found. A tool's time is measured at two loads. A change to what counts as
+  passed is tried on the kept logs of all worktrees, the old judge against the new one.
 - **A limit, a cancel or a kill** of a tool is run for real, at several moments of a run,
   before its tests with stand-ins are written.
 - **A tool that deletes** has a test of what it leaves, and a fresh reader twice: the second
   look is for the repairs of the first.
 - **A new tool's first real result is read down to its raw log.** What looks odd in it is
   explained, or named as unexplained, without a guess at the cause. One that looks for a
-  fault runs first on a tree that has it: "0 found" says nothing before.
+  fault runs first on a tree that has it: "0 found" says nothing before. One that measures
+  runs first on a program whose numbers are known, with its own cost beside them.
 - **A planted fault** has its expected message written down first; look for that text, not
   for `[FAIL]`, and see in the whole log that no other check prints it. Ask the check
   itself about it before the tool that runs the check, and plant one at a time: a second
@@ -69,6 +72,8 @@ standard library already does. Mutation in general is `.claude/rules/tests.md`.
   ticked.
 - **A check of "the change"** has a test for a merge that is not committed yet: what the
   merge brings is not its author's.
+- **A count that is the difference of two looks** says what happens when one of them finds
+  nothing: "0 before" credits the program with all it did since its start.
 - **That a message is absent** proves something only beside a control in which the same
   command prints it.
 - **A tool that selects** ends with "M of N", and names what it left out with a reason, also

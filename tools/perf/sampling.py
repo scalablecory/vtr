@@ -37,39 +37,57 @@ class CannotWatch(Exception):
     """The text is for a person."""
 
 
-class Thread:
-    """One thread's samples."""
+def opened(kind, config, tid, period=0, has=0, flags=0):
+    """A file for one event of one thread, without what the kernel does for it. `has` is what a
+    sample has."""
+    # struct perf_event_attr up to its field `config2`: type, size, config, period, what a sample
+    # has, no format, flags, no wake-up for each record: nobody waits for one, and each is an
+    # interrupt.
+    about = struct.pack('=IIQQQQQII', kind, 72, config, period, has, 0,
+                        NO_KERNEL | NO_HYPERVISOR | flags, 0, 0).ljust(72, b'\0')
+    call = ctypes.CDLL(None, use_errno=True).syscall
+    call.restype = ctypes.c_long
+    file = call(NUMBERS[os.uname().machine], about, tid, -1, -1, 1 << 3)
+    if file < 0:
+        raise OSError(ctypes.get_errno(), os.strerror(ctypes.get_errno()))
+    return file
 
-    def __init__(self, tid):
-        # struct perf_event_attr up to its field `config2`: type, size, config, period, what a
-        # sample has, no format, flags, a wake-up that nobody waits for.
-        about = struct.pack('=IIQQQQQII', SOFTWARE, 72, TASK_CLOCK, PERIOD, IP | TID, 0,
-                            NO_KERNEL | NO_HYPERVISOR, 1, 0).ljust(72, b'\0')
-        call = ctypes.CDLL(None, use_errno=True).syscall
-        call.restype = ctypes.c_long
-        self.file = call(NUMBERS[os.uname().machine], about, tid, -1, -1, 1 << 3)
-        if self.file < 0:
-            raise OSError(ctypes.get_errno(), os.strerror(ctypes.get_errno()))
+
+class Ring:
+    """What the kernel writes of an event. It closes the event's file too."""
+
+    def __init__(self, file, pages):
+        self.file = file
         try:
-            self.ring = mmap.mmap(self.file, (1 + PAGES) * mmap.PAGESIZE)
+            self.ring = mmap.mmap(file, (1 + pages) * mmap.PAGESIZE)
         except OSError:
-            os.close(self.file)
+            os.close(file)
             raise
 
-    def take(self):
-        """[address, ...] of the samples since the last look, and how many the ring lost."""
+    def raw(self):
+        """The records since the last look."""
         head, = struct.unpack_from('=Q', self.ring, HEAD)
         tail, = struct.unpack_from('=Q', self.ring, TAIL)
-        size = PAGES * mmap.PAGESIZE
-        start = tail % size
         whole = self.ring[mmap.PAGESIZE:]
+        start = tail % len(whole)
         data = (whole[start:] + whole[:start])[:head - tail]
         struct.pack_into('=Q', self.ring, TAIL, head)
-        return parsed(data)
+        return data
 
     def close(self):
         self.ring.close()
         os.close(self.file)
+
+
+class Thread(Ring):
+    """One thread's samples."""
+
+    def __init__(self, tid):
+        super().__init__(opened(SOFTWARE, TASK_CLOCK, tid, PERIOD, IP | TID), PAGES)
+
+    def take(self):
+        """[address, ...] of the samples since the last look, and how many the ring lost."""
+        return parsed(self.raw())
 
 
 def parsed(data):

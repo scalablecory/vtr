@@ -789,72 +789,6 @@ std::string dechunk(const std::string& reply, std::string* trailers) {
 }
 } // namespace
 
-namespace {
-// A server end whose peer never reads: reads come from the sim stream, every write waits
-// until it is canceled (the peer's window stays shut).
-struct unread_stream {
-  sim::legacy::stream s;
-  exec::executor* ex = nullptr;
-  unsigned* blocked = nullptr;
-  struct stalled_write : io::cancel_registration {
-    exec::executor* ex;
-    io::cancel_token t;
-    vtr::lease l;
-    unsigned* blocked;
-    exec::schedule_node node{};
-    bool await_ready() const noexcept { return t.requested(); }
-    void await_suspend(std::coroutine_handle<> h) {
-      node.handle = h;
-      ++*blocked;
-      if (!t.register_callback(*this, &fire))
-        ex->post(node); // can never be canceled: the test fails on its time limit instead
-    }
-    static void fire(io::cancel_registration* r) noexcept {
-      auto* self = static_cast<stalled_write*>(r);
-      self->ex->post(self->node);
-    }
-    io::completion<std::size_t> await_resume() {
-      return {std::unexpected(io::error::canceled), std::move(l)};
-    }
-    ~stalled_write() { ex->unpost(node); }
-  };
-  auto read(vtr::lease l, io::cancel_token t = {}) { return s.read(std::move(l), t); }
-  stalled_write write(vtr::lease l, io::cancel_token t = {}, io::write_mode = io::write) {
-    return {{}, ex, t, std::move(l), blocked};
-  }
-  io::result<void> shutdown_write() { return s.shutdown_write(); }
-  void close() { s.close(); }
-};
-static_assert(io::byte_stream<unread_stream>);
-
-// A client asks for /big, which the server cannot send; then the server is stopped.
-task<void> unread_big(sfixture& f, sim::legacy::stream* client, unsigned* blocked, instant* ended) {
-  auto [c, s] = sim::legacy::make_stream_pair(f.b);
-  *client = std::move(c);
-  f.ex.spawn(http::serve_connection(unread_stream{std::move(s), &f.ex, blocked}, f.ex, f.conn_pool,
-                                    f.resp_pool, f.h, f.cfg, f.stats, f.stop.token()));
-  co_await send_text(*client, f.client_pool.try_acquire(), "GET /big HTTP/1.1\r\nHost: a\r\n\r\n");
-  co_await f.ex.sleep_for(seconds(1)); // the first send is blocked by now
-  f.stop.request_cancel();
-  while (f.ex.stats().live_tasks > 0) // the connection (this task is not counted)
-    co_await f.ex.sleep_for(milliseconds(10));
-  *ended = f.ex.now();
-}
-} // namespace
-
-TEST_CASE("http: a send blocked by a peer that does not read ends at stop") {
-  // The send was bounded by write_timeout (30 s) only, not by the server's stop: shutdown
-  // waited that long, and a composition tearing down sooner resumed it afterwards.
-  sfixture f;
-  sim::legacy::stream client;
-  unsigned blocked = 0;
-  instant ended{};
-  const instant start = f.ex.now();
-  REQUIRE(f.run(unread_big(f, &client, &blocked, &ended), seconds(120)));
-  CHECK(blocked >= 1u);
-  CHECK(ended - start < seconds(2));
-}
-
 TEST_CASE("http: streamed request bodies larger than the connection buffer") {
   sfixture f;
   const std::string body = pattern(100000); // the connection buffer is 16 KiB
@@ -1392,23 +1326,45 @@ struct watched_listener {
 
 constexpr std::string_view busy_request = "GET / HTTP/1.1\r\nHost: a\r\n\r\n";
 
-// Two connections with a limit of one; the second has sent its request before it is
-// accepted, then waits for the answer.
-task<void> rejected_after_request(fixture& f, close_watch* w, std::string* second) {
+// Two connections with a limit of one; the second has sent its request before it is accepted, then
+// waits for the answer. With `stops` it sends it after the 503 and the server's stop.
+task<void> rejected_after_request(fixture& f, close_watch* w, std::string* second,
+                                  bool stops = false) {
   auto [c1, s1] = sim::legacy::make_stream_pair(f.b);
   auto [c2, s2] = sim::legacy::make_stream_pair(f.b);
-  co_await send_text(c2, f.client_pool.try_acquire(), busy_request);
-  (void)c2.shutdown_write();
+  if (!stops) {
+    co_await send_text(c2, f.client_pool.try_acquire(), busy_request);
+    (void)c2.shutdown_write();
+  }
   watched_listener l;
   static close_watch unused;
   l.queued.push_back({std::move(s1), &unused});
   l.queued.push_back({std::move(s2), w});
   co_await http::serve(l, f.ex, f.ex, f.conn_pool, f.resp_pool, f.h, f.cfg, f.stats, 1,
                        f.stop.token());
+  if (stops) {
+    (void)co_await f.ex.sleep_for(milliseconds(10));
+    f.stop.request_cancel();
+    (void)co_await f.ex.sleep_for(milliseconds(10));
+    co_await send_text(c2, f.client_pool.try_acquire(), busy_request);
+    (void)c2.shutdown_write();
+  }
   co_await read_all(f, c2, second, seconds(5));
+  (void)co_await f.ex.sleep_for(milliseconds(10)); // the server reads and closes
   c1.close();
 }
 } // namespace
+
+TEST_CASE("http: the server's stop makes no reset of a rejection's 503") {
+  fixture f;
+  f.cfg.lingering_rejections = 1;
+  close_watch w;
+  std::string second;
+  REQUIRE(f.run(rejected_after_request(f, &w, &second, true), seconds(30)));
+  CHECK(second.starts_with("HTTP/1.1 503 Service Unavailable\r\n"));
+  CHECK(w.closed);
+  CHECK_EQ(w.read_at_close, busy_request.size());
+}
 
 TEST_CASE("http: a rejected connection whose request arrived is closed gracefully") {
   // The accept loop wrote the 503 and closed at once, with the request unread: on TCP

@@ -54,6 +54,9 @@ tests take a minute, and are of no use before the repair. -k waits for all.
   deps         tools/check-deps/check_deps.py    for C++ and CMake files: what each library
                                                  includes and names, and a changed .cpp that
                                                  nothing builds
+  release      tools/check-release/check_release.py --of    the release step of each component
+                                                 that has a changed public header: a sentence
+                                                 on ownership, a hazard's name, the guide
   boards       tools/boards.py check             the board pages, for code of a component; a
                                                  change of the plan alone leaves it to deps
   tool-tests   tools/tool_tests.py --of          the tests that import or name a changed
@@ -151,6 +154,9 @@ CHECKS = (
     ('usage', ['tools/usage/usage.py', 'check'], shows_usage),
     ('lines', ['tools/lint/added_lines.py', '{rev}'], lambda f: True),
     ('deps', ['tools/check-deps/check_deps.py', '--commit', '{files}'], is_cxx),
+    ('release', ['tools/check-release/check_release.py', 'build/linux-gcc', '{of}'],
+     lambda f: '/include/' in f and f.endswith(('.hpp', '.h')) and
+     f.startswith(('libraries/', 'hal/', 'platforms/'))),
     ('boards', ['tools/boards.py', 'check'], shows_on_boards),
     ('tool-tests', ['tools/tool_tests.py', '{of}'], for_tool_tests),
 )

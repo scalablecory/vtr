@@ -37,9 +37,9 @@ the wait (items 3 and 4) was step 7, whose design is at the end: it isn't built 
    serves the connection; a head that goes after the stop starts it anew, so a response
    has at least that long, and the streams that had not begun can prolong it once each:
    streams open at the stop times `write_timeout` at most. A refusal's page counts as a
-   response here. The loop's end refuses all posts, also one made later. HTTP/1.1 has the
-   same rule with its `linger`, for its server stops a handler only after the last answers
-   had their time.
+   response here. The loop's end refuses all posts, also one made later. HTTP/1.1 gets the
+   same rule and the same time for handlers with rooms (phase-16-details.md, "The stop,
+   one rule").
 
 ## States and events
 

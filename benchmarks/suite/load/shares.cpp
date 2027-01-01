@@ -42,6 +42,7 @@ struct finding {
   bool servers = false;
   std::uint32_t seconds = 0; // how long a run has to be; 0: as long as was asked for
   std::optional<double> moves = std::nullopt; // steady_rate::spread, when enough looks said it
+  std::optional<kept::busy_tool> tool = std::nullopt; // when this program was the reason
 };
 
 // Each look for a share is made here, so none is left out when `full` has to be believed.
@@ -166,6 +167,11 @@ finding too_little(std::uint32_t wanted, const bench& on, const outcome& last, c
                   : "") +
              ": give it more --threads, or processors that the server does not use");
     out.missing = "the tool was busy";
+    out.tool = {.threads = busy,
+                .busiest_thread =
+                    static_cast<double>(last.seen.busiest_thread.ns) / (1e9 * last.seconds),
+                .rate = full.most,
+                .server_share = share};
     break;
   case load::limit::elsewhere:
     if (load::nobody_was_full(why, {.machine = on.machine,
@@ -361,6 +367,7 @@ int measure_shares(const load::options& what, const bench& on) {
       use.before = on.before;
       on.loads->push_back(load::kept::of(at, on.threads, {}, use, "", {}));
       on.loads->back().missing = found.missing;
+      on.loads->back().tool_was_busy = found.tool;
     }
     result.asked = wanted;
     all.push_back(std::move(result));

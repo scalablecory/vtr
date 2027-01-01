@@ -11,8 +11,11 @@ import re
 import sys
 import time
 
-from . import snapshot as snapshots
-from . import store
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+import known_skips  # noqa: E402  tools/known_skips.py
+
+from . import snapshot as snapshots  # noqa: E402
+from . import store  # noqa: E402
 
 _warned = []
 
@@ -217,7 +220,7 @@ def junit_cases(path):
     for c in cases:
         status, fail = c.get('status'), c.find('failure')
         if status == 'run' and fail is None:
-            outcome = 'passed'
+            outcome = 'skipped' if known_skips.junit_skipped(c) else 'passed'
         elif status in ('notrun', 'disabled') or c.find('skipped') is not None:
             outcome = 'skipped'
         else:

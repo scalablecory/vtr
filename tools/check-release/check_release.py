@@ -374,16 +374,36 @@ def chosen(manifest, everywhere, only):
             [n for n in only if n not in names and n not in kinds])
 
 
+def with_public_headers(files, component_of):
+    """The names of the components that have one of `files` as a public header. An application has
+    no release check (gate.component_steps)."""
+    found = {component_of(f) for f in files if '/include/' in f and f.endswith(('.hpp', '.h'))
+             and f.startswith(('libraries/', 'hal/', 'platforms/'))}
+    return sorted(name for name, _ in found - {None})
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter,
                                  epilog=__doc__.split('\n\n', 1)[1])
     ap.add_argument('build', help='a configured build directory (for its manifest)')
     ap.add_argument('--only', nargs='*', default=None)
+    ap.add_argument('--of', nargs='+', metavar='FILE', help='only the components that have one of '
+                    'the FILEs as a public header (commit_checks.py)')
     ap.add_argument('--guides', action='store_true', help='also what `tools/usage/usage.py '
                     'check` does, of every guide: with one reading of the presets for both')
     ap.add_argument('-v', '--verbose', action='store_true', help='also list passing components')
     a = ap.parse_args()
+    if a.of:
+        import gate  # it is not needed otherwise
+        a.only = with_public_headers(a.of, lambda f: gate.component_of(f, str(ROOT)))
+        if not a.only:
+            print('check_release: no component has one of these files as a public header')
+            return
+        if not (pathlib.Path(a.build) / 'vtr-manifest.json').is_file():
+            print('[note] not checked, since %s is not configured: tools/check.py gate %s --only '
+                  'release' % (a.build, ','.join(a.only)))
+            return
     if not (pathlib.Path(a.build) / 'vtr-manifest.json').is_file():
         name = pathlib.PurePath(a.build).name
         ap.error('%s is no configured build directory. %s' % (a.build, (

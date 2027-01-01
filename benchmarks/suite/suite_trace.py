@@ -11,9 +11,11 @@
 It starts fresh databases and the server, warms it up, finds the rate, and asks for that many
 requests a second while ten seconds are collected. The folder then has:
 
-  page.txt         the functions, the longest first, and below them what the load tool measured
+  page.txt         the functions, the longest first, what the kernel did for a request, and below
+                   them what the load tool measured
   functions.csv    all functions, with their seconds of processor time
-  load.json, .txt  the load during which they were collected; counters-SET has one of its own
+  load.json, .txt  the load during which they were collected; counters-SET has one of its own, and
+                   so have the system calls (calls.json)
   trace.json       the program, the commit, the rate, the processors and how busy the computer was
   profile/         what uProf or VTune itself wrote
 
@@ -22,15 +24,22 @@ how fast the server is.
 
 --with takes `uprof` (Windows), `vtune` or `samples` (Linux). `samples` needs nothing installed and
 no rights: the kernel notes once for each millisecond of a thread where it is. What the kernel does
-for the server is one line with it, and with uProf.
+for the server is one line with it, and with uProf. Below the functions stands what the system
+counts of that part, for a request. On Linux it's then divided by system call too, in a minute
+more, where the kernel gives the numbers of its events (tools/perf/calls.py says how).
+
+--count-operations, for vtr on Linux, takes the same shop built to count (`shop_counted`): what it
+asked io_uring for and why it entered the kernel, for a request (tools/perf/ring_counts.py).
 """
 import argparse
 import concurrent.futures
 import contextlib
 import csv
+import dataclasses
 import functools
 import hashlib
 import json
+import math
 import os
 import re
 import shlex
@@ -49,7 +58,10 @@ import suite_page
 import suite_rows
 
 sys.path.insert(0, os.path.join(suite.ROOT, 'tools/perf'))
+import calls  # noqa: E402
+import kernel_side  # noqa: E402
 import lock  # noqa: E402
+import ring_counts  # noqa: E402
 import sampling  # noqa: E402
 import uprof  # noqa: E402
 import vtune  # noqa: E402
@@ -99,6 +111,9 @@ def asked_for(words):
                         choices=list(win_counters.SETS),
                         help='Windows: count these too, under a load of their own: ' +
                              ', '.join(win_counters.SETS))
+    parser.add_argument('--count-operations', action='store_true',
+                        help='vtr on Linux: what its rings are asked for, and why it enters the '
+                             'kernel, by a program that is built to count that')
     parser.add_argument('--seconds', type=seconds_of, default=10, help='to collect (default: 10)')
     parser.add_argument('--warm-up', type=seconds_of,
                         help='seconds of full load before (default: 10, and 120 for aspnet, which '
@@ -141,6 +156,9 @@ class Trace:
         if said.windows:
             suite.take_windows()
         self.row = programs.of_row(said.server, said.scenario, windows=said.windows)
+        if said.count_operations:
+            self.row = dataclasses.replace(self.row, program=self.row.program + '_counted',
+                                           target=self.row.target + '_counted')
         self.program = os.path.join(suite.ROOT, self.row.program)
         self.by = said.by or self.usual()
         self.division = suite.Division(said.division,
@@ -173,6 +191,8 @@ class Trace:
         if said.windows and said.server == 'aspnet':
             raise suite.Cannot('uProf has no names for what .NET compiles while it runs. On Linux '
                                'they are there: leave out --windows')
+        if said.count_operations and (said.server != 'vtr' or said.windows):
+            raise suite.Cannot('--count-operations is for vtr on Linux: only its rings count')
         if said.counters and not said.windows:
             raise suite.Cannot('--counters needs --windows. VTune has cycles and instructions by '
                                'itself, and WSL has no counters')
@@ -206,11 +226,12 @@ class Trace:
         if self.said.scenario in programs.TECHEMPOWER:
             return database.COLD
         part = 0.2 if self.said.scenario == 'logout' else COLD
-        seconds = self.said.warm_up + 30 + (1 + len(self.said.counters)) * self.load_seconds()
+        seconds = self.said.warm_up + 30 + (1 + len(self.said.counters)) * self.load_seconds() + (
+            0 if self.said.windows else self.load_seconds(calls.seconds_for(self.said.seconds)))
         return max(database.COLD, int(60_000 * part * len(self.division.server) * seconds))
 
-    def load_seconds(self):
-        return LEAD + self.said.seconds + SLACK
+    def load_seconds(self, collecting=None):
+        return LEAD + math.ceil(collecting or self.said.seconds) + SLACK
 
     @contextlib.contextmanager
     def running(self):
@@ -227,6 +248,8 @@ class Trace:
             if self.said.server == 'aspnet' and self.by == 'samples':
                 # Else what .NET compiles while it runs has no names.
                 shop.environment['DOTNET_PerfMapEnabled'] = '1'
+            if self.said.count_operations:
+                shop.environment[ring_counts.VARIABLE] = self.path('ring-counts')
             try:
                 shop.start()
                 os.sched_setaffinity(0, self.division.tool)
@@ -283,12 +306,12 @@ class Trace:
         print('at %d requests a second, %s' % (rate, why), flush=True)
         return rate, why
 
-    def during(self, shop, name, rate, collect):
-        """collect(over)'s answer and the load during which it collected; it calls over() when
-        that is done."""
+    def during(self, shop, name, rate, collect, seconds=None):
+        """collect(over)'s answer and the load during which it collected, for the usual time or
+        `seconds`; it calls over() when that is done."""
         ended = []
         with concurrent.futures.ThreadPoolExecutor(1) as beside:
-            load = beside.submit(self.load, shop, name, self.load_seconds(),
+            load = beside.submit(self.load, shop, name, self.load_seconds(seconds),
                                  *(['--rate', str(rate)] if rate else []))
             here = os.sched_getaffinity(0)
             # The profiler is not to take the load tool's processors.
@@ -297,8 +320,8 @@ class Trace:
                 time.sleep(LEAD)
                 got = collect(lambda: ended.append(load.done()))
             except BaseException:
-                print('stopping: the load runs out first, in %d s at most' % self.load_seconds(),
-                      file=sys.stderr, flush=True)
+                print('stopping: the load runs out first, in %d s at most'
+                      % self.load_seconds(seconds), file=sys.stderr, flush=True)
                 raise
             finally:
                 os.sched_setaffinity(0, here)
@@ -308,9 +331,42 @@ class Trace:
                                'or --seconds too long')
         return got, found
 
+    def pid(self, shop):
+        return shop.server.there()[1] if self.said.windows else shop.server.pid
+
+    def profile(self, shop, over):
+        """(functions()'s answer, what the system counted of the server meanwhile)."""
+        pid, look = self.pid(shop), (
+            kernel_side.of_windows if self.said.windows else kernel_side.now)
+        counted = ([functools.partial(ring_counts.now, self.path('ring-counts'))]
+                   if self.said.count_operations else [])
+        looks = [[look(pid), *(count() for count in counted)]]
+
+        def done():
+            looks.append([look(pid), *(count() for count in counted)])
+            over()
+        found = self.functions(shop, done)
+        took = kernel_side.between(looks[0][0], looks[1][0])
+        if counted:
+            took['its rings'] = ring_counts.between(looks[0][1], looks[1][1])
+        return found, took
+
+    def by_call(self, shop, rate):
+        """What of the page is about the server's system calls, and all that was found."""
+        if self.said.windows:
+            return [], None
+        try:
+            known = calls.numbers()
+        except calls.CannotName as why:
+            return ['not divided by system call: %s' % why], None
+        seconds = calls.seconds_for(self.said.seconds)
+        print('looking at its system calls, for %d s at most' % seconds, flush=True)
+        found, load = self.during(shop, 'calls', rate, functools.partial(
+            calls.watch, self.pid(shop), self.said.seconds, known), seconds)
+        return calls.lines(found, answered(load), rate is not None), found
+
     def functions(self, shop, over):
-        folder, pid = self.path('profile'), (
-            shop.server.there()[1] if self.said.windows else shop.server.pid)
+        folder, pid = self.path('profile'), self.pid(shop)
         name, seconds = os.path.basename(self.program), self.said.seconds
         if self.by == 'uprof':
             os.mkdir(folder)
@@ -362,21 +418,25 @@ class Trace:
             rate, about['rate is'] = self.rate(shop, warm)
             about['rate'] = rate
             print('collecting for %d s' % self.said.seconds, flush=True)
-            (times, functions), load = self.during(
-                shop, 'load', rate, functools.partial(self.functions, shop))
+            ((times, functions), took), load = self.during(
+                shop, 'load', rate, functools.partial(self.profile, shop))
+            by_call, about['system calls'] = self.by_call(shop, rate)
             tables = []
             for label in self.said.counters:
                 print('counting: %s' % label, flush=True)
                 counts, other = self.during(shop, 'counters-' + label, rate,
                                             functools.partial(self.count, label))
                 tables.append((label, counts, other))
-        about['processor time'] = times
+        about['processor time'], about['the system counted'] = times, took
+        kernel = [*kernel_side.lines(took, answered(load)),
+                  *(ring_counts.lines(took['its rings'], answered(load) * took['seconds'])
+                    if 'its rings' in took else []), *by_call]
         suite.keep_json(self.path('trace.json'), about)
         with open(self.path('functions.csv'), 'w', encoding='utf-8', newline='') as f:
             out = csv.writer(f)
             out.writerow(['Function', 'CPU Time', 'Module'])
             out.writerows((name, '%.4f' % seconds, module) for name, seconds, module in functions)
-        text = '\n'.join(page(about, times, functions, load, tables)) + '\n'
+        text = '\n'.join(page(about, times, functions, kernel, load, tables)) + '\n'
         with open(self.path('page.txt'), 'w', encoding='utf-8') as f:
             f.write(text)
         print('\n%s\nAll of it is in %s' % (text, self.folder))
@@ -402,8 +462,13 @@ def short(name):
     return text if len(text) <= WIDE else text[:WIDE // 2] + ' ... ' + text[-WIDE // 2:]
 
 
-def page(about, times, functions, load, tables):
-    """Its lines. `tables` has (set, counts, the load meanwhile)."""
+def answered(load):
+    """Right answers a second."""
+    return load['runs'][0]['done_in_time'] / load['asked']['seconds']
+
+
+def page(about, times, functions, kernel, load, tables):
+    """Its lines. `kernel` has those about its part, `tables` (set, counts, the load meanwhile)."""
     whole = sum(seconds for _, seconds, _ in functions)
     lines = ['%s, %s by %s on %s, %s' % (
         suite_page.TITLES[about['server']], about['scenario'], suite_page.WAYS[about['way']],
@@ -424,6 +489,7 @@ def page(about, times, functions, load, tables):
             100 * sum(each[1] for each in left) / whole, sum(each[1] for each in left), len(left)))
     if times.get('lost'):
         lines.append('%d samples were lost' % times['lost'])
+    lines += ['', "THE KERNEL'S PART", *kernel]
     lines += ['', 'THE LOAD MEANWHILE, a little longer at both ends', *load['report'].splitlines()]
     for label, counts, other in tables:
         done = other['runs'][0]

@@ -424,6 +424,8 @@ page that asks for the password takes another 5,344 from the pool while it is an
 - `web_server_end_test` (12 cases): the end with idle, half-sent, running, pipelined and
   streaming requests, with a handler that takes no notice, by both ways at once, and by a
   Ctrl-C as soon as the server says that it serves.
+- `web_server_last_word_test` (4 cases): what an HTTP/1.1 handler says at the stop arrives
+  with the answer's end, over TLS and native TCP, behind text that the client hasn't read.
 - `web_server_password_test` (25 cases): who gets in and what a stranger gets, learns and
   costs, the page's form, a program's own form, caches, what stays in the file, the lines.
 - `web_server_sign_in_test` (17 cases): each way to say the password, the cookie, the
@@ -493,6 +495,8 @@ page that asks for the password takes another 5,344 from the pool while it is an
   `examples/every-core`. `web_server_machine_h3_test` (4 cases): the same machine over
   HTTP/3, whose clients are on another one: with frames lost, a crowd that stays and asks
   again at once, a burst that the machine's rings do not hold, a core whose server ends.
+- `web_server_flush_test` (1 case): a handler's `flush()` over HTTP/1.1 that says true has
+  given the bytes of the write before it to a `net::machine`'s card.
 - `web_server_units_test` (18 cases): what an answer is on its way to the card, counted on
   a `net::machine`: HTTP/2 frames, TLS records, TCP segments, notifications, beside the
   numbers that decision 0293 is to reach; 1, 4 and 16 pipelined requests over HTTP/1.1,
