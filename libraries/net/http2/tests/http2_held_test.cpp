@@ -474,6 +474,9 @@ TEST_CASE("h2 held: a flush takes along what the loop holds for the next round")
   CHECK_EQ(f.h.went_at_flush, 1u);
   REQUIRE(sizes.size() == 3u);
   CHECK_EQ(sizes[1], 17 * piece_frame); // and the next ones wait for each other again
+  held_twin beside; // a stream that brings bytes in each round changes nothing of that
+  (void)writes_for(beside, {"/busy-flushes", "/busy"});
+  CHECK_EQ(beside.h.went_at_flush, 1u);
 }
 
 TEST_CASE("h2 held: a flush of slices, or a slice with io::write or io::flush, takes along what "
