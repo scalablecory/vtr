@@ -250,17 +250,20 @@ streaming response is copied into `resp_pool` buffers, one in flight at a time: 
 that fills a buffer returns once the connection has taken it, and one with `io::write` or
 `io::flush` once the connection has all that was written. What was written with
 `io::more`, the default, goes in the connection's next turn, when the handler waits for
-something, and needs no flush. Several tasks may write: they stand in line, and a write
-longer than the room left in the buffer may have another's bytes between its parts. A
-write that finds the pool empty returns false, counted in `no_response_buffer`: the stream
-is answered 503 when the handler returns if its head has not gone out, else reset
-(INTERNAL_ERROR) at once. Its head goes out with the first piece, so a handler that writes
-and then waits has sent it: with content-length only if the handler declared one, and a
-throw after it resets the stream. A handler that returns without a wait has its length,
-and its last DATA frame ends the stream. A response without a body (HEAD, 204, 304) has
-ended with its head: a write after it returns false, so a page without an end stops. A
-write after `finish()` returns false too. The handler's task frame is from
-`alloc::default_pool` as an awaited one's, its body_reader and response_stream in it.
+something, and needs no flush. While handlers that are ready to run bring more with each
+turn, their bytes go together, those of 17 turns at most, so that packets are full; an
+answer's end, a `write` or a `flush` of any of them ends that at once. Several tasks may
+write: they stand in line, and a write longer than the room left in the buffer may have
+another's bytes between its parts. A write that finds the pool empty returns false,
+counted in `no_response_buffer`: the stream is answered 503 when the handler returns if
+its head has not gone out, else reset (INTERNAL_ERROR) at once. Its head goes out with the
+first piece, so a handler that writes and then waits has sent it: with content-length only
+if the handler declared one, and a throw after it resets the stream. A handler that
+returns without a wait has its length, and its last DATA frame ends the stream. A response
+without a body (HEAD, 204, 304) has ended with its head: a write after it returns false,
+so a page without an end stops. A write after `finish()` returns false too. The handler's
+task frame is from `alloc::default_pool` as an awaited one's, its body_reader and
+response_stream in it.
 
 An awaited handler's task frame comes from `alloc::default_pool`, not from the request's
 arena: the handler may take the arena and give it back while its task still runs. No frame

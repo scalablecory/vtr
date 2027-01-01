@@ -93,6 +93,23 @@ void server_connection<Stream, Timers, Handler, Storage>::reset_response(stream_
   c.sent = wake_.outlived = true;
 }
 
+// What handlers write with io::more goes together for as long as each round of the ready tasks
+// brings more of it. The wait ends with the first round that brings nothing, with most_rounds, with
+// a full buffer (left_), and at once when something else is to go (hurry). When no task is ready it
+// does not begin: nobody is there to bring more before the core sleeps. What fills packets on its
+// own (passed_on) goes before the round, and the layer below keeps its tail for what comes.
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+bool server_connection<Stream, Timers, Handler, Storage>::another_round() noexcept {
+  if constexpr (takes_rounds) {
+    if (left_ || told_.hurry || told_.rounds == most_rounds || !told_.gathers || !t_->has_ready())
+      return false;
+    told_.gathers = false;
+    ++told_.rounds;
+    return true;
+  }
+  return false;
+}
+
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 void server_connection<Stream, Timers, Handler, Storage>::take_posts() noexcept {
   for (std::size_t word = 0; word < std::size(told_.bits); ++word)
@@ -106,37 +123,43 @@ template <io::byte_stream Stream, io::timer_service Timers, class Handler, class
 void server_connection<Stream, Timers, Handler, Storage>::take_post(stream_ctx& c) noexcept {
   if (c.id == 0 || !c.run.task || c.run.ended)
     return;
-  pulled_state& q = c.body;
-  if (q.reset && !c.sent)
+  pulled_state& body = c.body;
+  if (body.reset && !c.sent)
     reset_response(c);
-  if (c.sent || c.answered || c.run.orphaned || q.out == nullptr || q.answer != 0) {
+  if (c.sent || c.answered || c.run.orphaned || body.out == nullptr || body.answer != 0) {
     shut_writer(c); // reset, ended, or to be answered otherwise when its handler has returned
     return;
   }
   if constexpr (roomy)
     if (take_slices(c))
       return;
-  while (q.posting || q.held) {
-    if (!q.head_sent && !take_head(c))
+  while (body.posting || body.held) {
+    if (!body.head_sent && !take_head(c))
       return;
     if (c.resp.size() != 0)
-      return;                                          // the piece before it is still being sent
-    if (q.posting && q.posted.size() == 0 && !q.end) { // a flush: the head is out
-      took(q, false);
+      return; // the piece before it is still being sent
+    if (body.posting && body.posted.size() == 0 && !body.end) { // a flush: the head is out
+      took(body, false);
       continue;
     }
-    if (q.posting) {
-      c.resp = std::move(q.posted);
-      q.end_after = q.end;
-      if (q.end)
+    if (body.posting) {
+      // A full buffer is posted by a write, whatever its level; any other by a flush or the end.
+      if (body.end || body.posted.tailroom() != 0)
+        hurry();
+      else
+        told_.gathers = true;
+      c.resp = std::move(body.posted);
+      body.end_after = body.end;
+      if (body.end)
         keep_trailers(c);
-      c_->set_pending(c.id, c.resp.size(), q.end);
-      took(q, false);
+      c_->set_pending(c.id, c.resp.size(), body.end);
+      took(body, false);
       return;
     }
-    q.held = false;
-    if (q.out->pending_.size() != 0) {
-      c.resp = std::move(q.out->pending_);
+    body.held = false;
+    told_.gathers = true;
+    if (body.out->pending_.size() != 0) {
+      c.resp = std::move(body.out->pending_);
       c_->set_pending(c.id, c.resp.size(), false);
     }
   }

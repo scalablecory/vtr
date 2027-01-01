@@ -19,7 +19,8 @@ connection's loop has the bytes.
 3. **The level below.** `io::more` when something is left that may go now, else
    `io::write`. Left is: a stream, a head, an answer or a control frame that found no room
    in the output buffer; and a piece that went whole with more behind it while both
-   windows are open. The write inside the receive loop is `io::more`.
+   windows are open. The write inside the receive loop is `io::more`. Before an
+   `io::write` the tasks that are ready may have a round ("The rounds").
 4. **What is owed.** A write with `io::more` owes one with `io::write`, and the loop makes
    it before every other wait, also without bytes. `io::write_all` writes nothing for no
    bytes, so the loop calls the stream's `write` itself.
@@ -71,7 +72,8 @@ text began goes back when the loop takes its bytes.
 | the loop's write | the layer below | `write_timeout` | TLS and TCP complete an `io::more` themselves |
 | a handler in a post | the loop's turn with the piece before it sent | `write_timeout` | the loop taking it; the loop's end |
 | a handler in line | the post before it | the same, from its own start | the loop taking that; who leaves the line, destroyed too, calls the next |
-| TLS's held bytes | the loop's next write | the loop's pass | what is owed, before every other wait |
+| TLS's held bytes, and the loop's own | the loop's next write | 16 rounds | what is owed, before every other wait |
+| the loop, in a round | the tasks that are ready | one turn of each | the executor; it is in the same queue |
 
 ## What changed for a program
 
@@ -90,11 +92,47 @@ text began goes back when the loop takes its bytes.
 
 ## What the segments say
 
-`web_server_units_test`, eight streams that write 20 pieces of 50 bytes, over TLS, before
-and after: with a pause between the pieces 6 and 21 segments; without one 6 and 21 too,
-and 49 and 52 for 64 streams. So with eight busy streams a pass is a segment of 472 bytes,
-as with `io::write`: each pass is a turn of its own, and no later one joins it. An answer
-of 200 KiB goes in 144 segments instead of 145.
+`web_server_units_test`, 8 and 64 streams that write 20 pieces of 50 bytes with
+`io::more`, over TLS, as records and segments:
+
+| | Before the states | Without the rounds | With them |
+|---|---|---|---|
+| 8 streams, no pause | 3, 6 | 21, 21 | 4, 8 |
+| 64 streams, no pause | 17, 49 | 18, 52 | 18, 49 (the last alone is short) |
+| 8 streams, a pause after each piece | 3, 6 | 21, 21 | 21, 21 |
+
+An answer of 200 KiB goes in 144 segments instead of 145.
+
+## The rounds
+
+**Why eight busy streams sent a segment for each pass,** from a run that noted each
+write's level and whether tasks were ready: each was an `io::write` with the handlers
+ready behind the loop. At `look_behind` none of them had written again, so nothing was
+left and the connection redeemed what it owed. Neither the pass's end nor the write's
+completion wakes the handlers: they had yielded, and stood in the ready queue the whole
+time. So TLS and TCP did what they were told.
+
+**What the loop does now** (`another_round`). Instead of an `io::write` it lets all that
+is ready run once, and takes the marks again. It does so when the pass brought bytes that
+were written with `io::more`, and nothing that may not wait: an end, a `write` or `flush`
+of a handler, a control frame. It stops at the first round that brings nothing. From 4,096
+bytes on, what is there goes down with `io::more` before the round, so a full packet
+doesn't wait; kept until the output buffer was full, 64 streams took 51 segments and not
+49, in as many records.
+
+**The bound.** Let a byte be in the output buffer, or with the layer below after an
+`io::more`. Each pass ends with a write without `io::more`, which lets it go, or with one
+round. Only that write sets the count of rounds back, and with 16 there is no further one.
+So the byte waits for 16 rounds at most, each of which runs each task that is ready once.
+No timer and no peer is waited for, and no size is in the argument. A packet's filling
+alone would be no bound: a handler that brings one byte each time brings 10 with the frame
+head, and would hold another's bytes for 145 rounds. With 16, streams that together bring
+90 bytes a round fill their packets.
+
+**What it costs.** 24 to 74 instructions for the streamed answers below, and nothing for
+an answer that ends in its first pass. A core with no ready task makes no round, so a lone
+event stream pays none. `http2` names no executor: a timer service that has `has_ready()`
+and `yield()` gives rounds, and another gives none.
 
 ## What the states cost
 

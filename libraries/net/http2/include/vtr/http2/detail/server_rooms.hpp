@@ -137,6 +137,7 @@ void server_connection<Stream, Timers, Handler, Storage>::response_stream::give_
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 void server_connection<Stream, Timers, Handler, Storage>::response_stream::ask_to_send() noexcept {
   rooms().ask();
+  s_->hurry();
   s_->tell(*c_);
 }
 
@@ -202,6 +203,7 @@ bool server_connection<Stream, Timers, Handler, Storage>::take_slices(stream_ctx
   const std::uint64_t left = c.resp.size() + q.rooms.bytes();
   if (left == 0)
     return !q.posting;
+  told_.gathers = true; // what a flush asked for has said that it is in a hurry (ask_to_send)
   // finish(): the last piece ends the stream, and the handler's task need not wait. A post with
   // bytes of its own (failure_response's, whose list is closed) waits until those in front of it
   // have gone.

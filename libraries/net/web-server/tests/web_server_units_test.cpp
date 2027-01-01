@@ -568,11 +568,12 @@ constexpr writers_counted tls_one_flushes{{176, 21, 21, 23}, 2, 0, 11656, 168, 0
 // The stream that paused writes its last fifteen pieces alone.
 constexpr writers_counted tls_one_quiet{{176, 37, 37, 39}, 2, 0, 13064, 168, 0, 50};
 constexpr writers_counted tls_quiet_among_writes{{176, 37, 37, 39}, 2, 0, 13064, 168, 0, 50};
-// Without a pause. A handler that is ready to run is no bytes (decision 0293, item 12), so a record
-// holds what one pass brought: 472 bytes of eight streams, 3,776 of 64.
-constexpr writers_counted busy_8_more{{176, 21, 21, 22}, 1, 0, 11656, 168, 0, 50};
+// Without a pause, so each round of the ready tasks brings more: with io::more the rounds go
+// together (decision 0293, item 12). Eight streams bring 472 bytes in each, and a packet is cut
+// short twice: after the 17 rounds that wait at most, and at the end. With 64 only the last is.
+constexpr writers_counted busy_8_more{{176, 4, 8, 8}, 0, 6, 10424, 168, 0, 50};
 constexpr writers_counted busy_8_write{{176, 21, 21, 22}, 1, 0, 11656, 168, 0, 50};
-constexpr writers_counted busy_64_more{{514, 18, 52, 52}, 0, 47, 74246, 450, 50, 700};
+constexpr writers_counted busy_64_more{{450, 18, 49, 49}, 0, 48, 73472, 386, 50, 750};
 constexpr writers_counted busy_64_write{{1408, 22, 60, 61}, 1, 47, 82908, 1344, 0, 50};
 constexpr writers_counted clear_more{{176, 0, 21, 23}, 2, 0, 11194, 168, 0, 50};
 constexpr writers_counted clear_write{{176, 0, 21, 23}, 2, 0, 11194, 168, 0, 50};

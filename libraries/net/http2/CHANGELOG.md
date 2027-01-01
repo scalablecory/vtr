@@ -20,6 +20,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   nothing does (`io::write`), so TLS and TCP can fill their records and segments
   (decision 0293, step 4). A streamed answer costs 74 to 206 instructions more, and eight
   at once 1,224 to 2,292, at most 1.4 %. A connection has 24 bytes more.
+- Streaming handlers that are ready again at once share packets: the connection lets the
+  ready tasks run again, up to 16 times, before it sends what they wrote with `io::more`.
+  Eight of them that write 50 bytes each time take 8 segments and not 21.
 - The documented size of a connection's state is 109,168 bytes now. The 108,392 and
   108,456 given before left out the 752 bytes of its `connection`.
 - `connection::next_stream()` looks at the first of the streams that can send, not at

@@ -20,6 +20,8 @@ namespace {
 // The pages. What each does stands beside its path.
 struct held_site {
   exec::executor* ex = nullptr;
+  const layer_log* layer = nullptr;
+  std::size_t went_at_flush = 0; // writes of the connection in the round after a flush
   int returned = 0;
   int turns = 0;           // writes of the endless pages
   bool said = true;        // what the last write or flush of a page answered
@@ -66,6 +68,17 @@ struct held_site {
         said = co_await out.write(std::string(1000, 'e'));
         if (path == "/endless-slow")
           co_await pause(milliseconds(1));
+      }
+    } else if (path.starts_with("/busy")) { // a piece in each round of the ready tasks
+      for (int i = 0; i < (path == "/busy-short" ? 5 : 40); ++i) {
+        (void)co_await out.write(std::string(50, 'b'));
+        co_await ex->yield();
+        if (path == "/busy-flushes" && i == 9) { // what the loop has already
+          const std::size_t before = layer->writes.size();
+          (void)co_await out.flush();
+          co_await ex->yield();
+          went_at_flush = layer->writes.size() - before;
+        }
       }
     } else if (path == "/refused") { // a status that HTTP hasn't, seen when the head goes
       out.status = 600;
@@ -122,6 +135,7 @@ struct held_site {
 struct held_twin : stream_fixture<held_site, 16384> {
   explicit held_twin(std::uint32_t window = 65535, duration latency = microseconds(50)) {
     holds = true;
+    h.layer = &layer;
     stream_cfg.latency = latency;
     connect();
     http2::config offers;
@@ -308,6 +322,70 @@ TEST_CASE("h2 held: bytes behind a piece that ends with its window wait for the 
   CHECK_EQ(f.empty_writes(), 0);
   for (const auto& each : f.layer.writes)
     CHECK(each.level == io::write); // nothing could go at once behind any of them
+}
+
+namespace {
+
+// The sizes of the connection's writes while it answers `paths`, asked for together, and a PING
+// before them if `ping`.
+std::vector<std::size_t> writes_for(held_twin& f, std::initializer_list<const char*> paths,
+                                    bool ping = false) {
+  f.pass(milliseconds(1));
+  const std::size_t before = f.layer.writes.size();
+  if (ping) {
+    const std::byte opaque[8]{};
+    f.peer->used += http2::write_ping(f.peer->spare().data(), opaque, false);
+  }
+  std::vector<peer_stream*> asked;
+  for (const char* const path : paths)
+    asked.push_back(&open(f.st, "GET", path, 0));
+  CHECK(
+      f.until([&] { return std::ranges::all_of(asked, [](auto* each) { return each->ended; }); }));
+  for (const peer_stream* each : asked) {
+    CHECK(!each->reset);
+    CHECK_EQ(each->got, std::string(each->got.size(), 'b'));
+  }
+  std::vector<std::size_t> sizes;
+  for (std::size_t i = before; i < f.layer.writes.size(); ++i)
+    sizes.push_back(f.layer.writes[i].bytes);
+  return sizes;
+}
+constexpr std::size_t piece_frame = 9 + 50;
+
+} // namespace
+
+TEST_CASE("h2 held: the pieces of a handler that is ready again in each round go together, those "
+          "of 17 rounds at most") {
+  held_twin f;
+  const std::vector<std::size_t> sizes = writes_for(f, {"/busy"});
+  REQUIRE(sizes.size() == 3u);
+  CHECK_EQ(sizes[1], 17 * piece_frame);
+  CHECK_EQ(sizes[2], 6 * piece_frame + 9); // the last of 40, and the end
+}
+
+TEST_CASE("h2 held: an answer's end does not wait for the next piece of a busy stream") {
+  held_twin f;
+  const std::vector<std::size_t> sizes = writes_for(f, {"/busy", "/busy-short"});
+  REQUIRE(sizes.size() == 4u);
+  CHECK(sizes[0] < 13 * piece_frame); // both heads, five pieces of each, and one that came then
+  CHECK_EQ(sizes[1], 17 * piece_frame);
+  CHECK_EQ(sizes[3], 9u); // the busy one's end
+}
+
+TEST_CASE("h2 held: a flush takes along what the loop holds for the next round") {
+  held_twin f;
+  const std::vector<std::size_t> sizes = writes_for(f, {"/busy-flushes"});
+  CHECK_EQ(f.h.went_at_flush, 1u);
+  REQUIRE(sizes.size() == 3u);
+  CHECK_EQ(sizes[1], 17 * piece_frame); // and the next ones wait for each other again
+}
+
+TEST_CASE("h2 held: the answer to a PING does not wait for the next piece of a busy stream") {
+  held_twin f;
+  const std::vector<std::size_t> sizes = writes_for(f, {"/busy"}, true);
+  REQUIRE(sizes.size() == 4u);
+  CHECK(sizes[0] < 3 * piece_frame); // the PING's answer, the head and the first piece
+  CHECK_EQ(sizes[1], 17 * piece_frame);
 }
 
 TEST_CASE("h2 held: streams that write in one turn share one write, and heads that find no room "

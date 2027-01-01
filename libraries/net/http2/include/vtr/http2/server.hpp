@@ -807,10 +807,26 @@ private:
   // stream may hold until then. What it was promised is redeemed by the next io::write, which goes
   // also when out_ is empty.
   vtr::task<bool> flush(io::write_level level);
+  // The timers are an executor, which can let all ready tasks run first. Else another_round is no.
+  static constexpr bool takes_rounds = streamed && requires(Timers& t) {
+    { t.has_ready() } -> std::convertible_to<bool>;
+    t.yield();
+  };
+  static constexpr std::uint8_t most_rounds = 16; // in which 80 bytes each fill a packet
+  static constexpr std::size_t passed_on = 4096;  // two full packets, which go with io::more
+  // In place of a write that would leave a packet short: whether the loop lets every task that is
+  // ready run once more, for a handler among them may bring more bytes (detail/server_posts.hpp).
+  [[nodiscard]] bool another_round() noexcept;
+  // Something was written that waits for no other bytes: an end, a flush, a control frame.
+  void hurry() noexcept {
+    if constexpr (streamed)
+      told_.hurry = true;
+  }
   // Whether what was received ends inside something that is to come in one go.
   [[nodiscard]] bool amid_head() const noexcept;
   vtr::task<read_result> read_more(io::cancel_token stop, bool stopping);
   vtr::task<void> finish(bool goaway);
+  void clear_slots() noexcept; // at the end, when no handler runs
 
   Stream* s_;
   Timers* t_;
@@ -835,9 +851,13 @@ private:
   // loop waits for anything else. `left_`: something that could go now found no room in out_, or
   // stands behind a piece that just went, so the next write is io::more; cleared by each write.
   bool owes_ = false, left_ = false;
-  // The slots that take_posts looks at next, a bit for each.
+  // What streaming handlers wrote and the loop has not sent.
   struct told_slots {
-    std::uint64_t bits[(slots::count + 63) / 64]{};
+    std::uint64_t bits[(slots::count + 63) / 64]{}; // the slots that take_posts looks at next
+    // For another_round, since the last write without io::more: bytes that may wait for others came
+    // since the last round; something that may not wait was written; the rounds waited.
+    bool gathers = false, hurry = false;
+    std::uint8_t rounds = 0;
   };
   struct nobody_told {};
   [[no_unique_address]] std::conditional_t<streamed, told_slots, nobody_told> told_{};

@@ -182,6 +182,7 @@ bool server_connection<Stream, Timers, Handler, Storage>::write_head(
 // The response ended: a request still sending is told to stop (RFC 9113 8.1).
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 void server_connection<Stream, Timers, Handler, Storage>::response_done(stream_ctx& c) noexcept {
+  hurry();
   const std::uint32_t id = c.id;
   if (!c.request_done && c_->find(id))
     c_->reset(id, error_code::no_error);
@@ -199,7 +200,10 @@ void server_connection<Stream, Timers, Handler, Storage>::response_done(stream_c
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 void server_connection<Stream, Timers, Handler, Storage>::fill_output() noexcept {
-  out_.commit(static_cast<std::uint32_t>(c_->write_control(out_.spare())));
+  const std::size_t control = c_->write_control(out_.spare());
+  out_.commit(static_cast<std::uint32_t>(control));
+  if (control != 0)
+    hurry();
   for (;;) {
     const std::uint32_t id = c_->next_stream();
     if (id == 0)

@@ -218,8 +218,13 @@ server_connection<Stream, Timers, Handler, Storage>::serve_until(io::cancel_toke
       }
       fill_output();
       if (out_.size() > 0 || owes_) { // before every other wait: what is owed can't be forgotten
-        if (!co_await flush(left_ ? io::more : io::write))
+        const bool again = another_round();
+        if ((!again || out_.size() >= passed_on) &&
+            !co_await flush(again || left_ ? io::more : io::write))
           break;
+        if constexpr (takes_rounds)
+          if (again)
+            co_await t_->yield();
         continue; // windows or room may allow more now
       }
       if constexpr (tasked)
@@ -296,15 +301,20 @@ server_connection<Stream, Timers, Handler, Storage>::serve_until(io::cancel_toke
     while (wake_.running != 0)
       co_await handlers_done{this};
   }
+  clear_slots();
+  c_ = nullptr;
+  if (refused) [[unlikely]]
+    raise<vtr::out_of_space>(errc::no_buffer_space); // for the caller to count
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+void server_connection<Stream, Timers, Handler, Storage>::clear_slots() noexcept {
   for (auto& x : ctx_) {
     if constexpr (tasked)
       if (x.run.task)
         x.run.task.destroy(); // ended: its frame holds the response, the arena outlives it
     x.clear();
   }
-  c_ = nullptr;
-  if (refused) [[unlikely]]
-    raise<vtr::out_of_space>(errc::no_buffer_space); // for the caller to count
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
@@ -349,6 +359,11 @@ vtr::task<bool> server_connection<Stream, Timers, Handler, Storage>::flush(io::w
   } while (left != 0);
   out_.clear();
   owes_ = sent && level == io::more;
+  if constexpr (streamed)
+    if (!owes_) {
+      told_.gathers = told_.hurry = false;
+      told_.rounds = 0;
+    }
   if constexpr (tells_streams) {
     if (sent)
       told_written();

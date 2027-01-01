@@ -262,6 +262,7 @@ public:
   vtr::task<bool> flush() {
     if (failed_)
       co_return false;
+    s_->hurry(); // also for what the loop has taken and not sent
     if constexpr (roomy) {
       text_ = {};
       // `resp` may hold a slice that nobody has asked for yet: behind one that was cut. A closed
