@@ -146,11 +146,12 @@
 - [ ] **B88.** `check.py build` and `footprint.py diff` wait, with a line that says so, while
   another `ninja` runs in the same build directory: two at once lost the record of a link, and
   the diff failed with "still out of date". (Hyper-V lanes 1 to 4 self-review, 2026-12-31.)
-- [ ] **B89.** `check.py done` adds up the parts that passed at the same commit, so that a run
-  its budget stopped goes on instead of starting again. Its tests do so since B95, and its
-  mutation entries by their proofs. Open: the checks before the tests (without a build,
-  quoted test cases, `precheck`, users compiled) are noted as one, `front`, so all four run
-  again when one of them failed or was stopped. (Write levels 3 self-review, 2026-12-31.)
+- [x] **B89.** `check.py done` adds up the parts that passed at the same files, so that a run
+  its budget stopped goes on instead of starting again: its tests since B95, its mutation
+  entries by their proofs, and the four checks before the tests (without a build, quoted
+  test cases, `precheck`, users compiled) each by itself. Three of the four read the whole
+  tree, so after any repair they run again; "users compiled" reads code alone, and runs
+  again only when the code changed. (Write levels 3 self-review, 2026-12-31.)
 - [x] **B95.** A result in the shared store gets the fingerprint of its own checkout's
   inputs, when it is recorded (`tools/ci/history/record.py`), or `''` when that cannot be
   told: no row stays open. Before, whoever asked next filled in all open rows by the input

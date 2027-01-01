@@ -5,7 +5,9 @@ plan/rules.md, "A finished feature waits 10 minutes at most for its tests").
   1. The tests that failed the last time. Then, side by side and for FRONT seconds at most,
      `merge.py check`, what needs no build and the tool tests that name a changed tool, the test
      cases that matrices quote, and `precheck` of the changed components. Then the sources of
-     other components that include a changed header, compiled without being built.
+     other components that include a changed header, compiled without being built. Each of these
+     four that passed is not made again while the files are the same: the last one while the
+     code is, so after a repair of a document too.
   2. Tests that read a changed file, on linux-gcc, in the order of STEPS, the quick ones first in
      each step. A changed file that no test there reads brings in the tests of its component on
      another preset that is configured here.
@@ -54,6 +56,11 @@ STOP = history.STOP_GRACE  # what is running gets this long to end, inside the t
 PRICED = 150  # tests whose build is priced, the first by their order: 14 s for 200
 TRY = 10  # new seeds for a test at first
 NOT_FINISHED = 3
+
+# The checks before the tests: {its name: whether it reads code alone}.
+USERS_COMPILED = 'users compiled'
+BEFORE = {'checks without a build': False, 'quoted test cases': False, 'precheck': False,
+          USERS_COMPILED: True}
 
 STEPS = ('failed', 'sizes', 'own', 'killers', 'component', 'users')
 MUST = ('failed', 'own')  # without these a feature is not finished
@@ -303,6 +310,21 @@ def allowance(rows, branch):
     return min(TOTAL, max(AGAIN, total - spent)), spent, total
 
 
+def passed_before(rows, tree, code):
+    """The checks of BEFORE that passed in one of the noted runs `rows` at the files of now: `tree`
+    is the content of all, `code` that of the code. A run of an older done.py noted `front` alone,
+    that all four had passed or had nothing to do, and that still says so to one."""
+    return {what for what, of_code in BEFORE.items() if any(
+        r.get('passed', {}).get(what) == (code if of_code else tree) or
+        r['front'] and r['tree'] == tree for r in rows)}
+
+
+def price_before(known):
+    """The seconds that the checks of BEFORE without `known` may take: three run side by side."""
+    return FRONT * bool(BEFORE.keys() - known - {USERS_COMPILED}) + \
+        USERS * (USERS_COMPILED not in known)
+
+
 # -- the run
 
 class Run:
@@ -353,16 +375,20 @@ class Run:
             'passed, but %d skipped, for which this machine lacks something' % said.count(
                 '[SKIP] test') if skips else 'passed'), flush=True)
 
-    def front(self, names):
+    def front(self, names, known):
+        """Runs the checks of BEFORE that need no list of sources, side by side, but for those
+        of `known`: the names of those that ran."""
         jobs = [('checks without a build', ['merge.py', 'check']),
                 ('quoted test cases', ['compliance/compliance.py', 'cases'])]
         if names:
             jobs.append(('precheck', ['check.py', 'precheck', ','.join(names)]))
+        jobs = [job for job in jobs if job[0] not in known]
         threads = [threading.Thread(target=self.script, args=(*job, FRONT)) for job in jobs]
         for t in threads:
             t.start()
         for t in threads:
             t.join()
+        return [what for what, _ in jobs]
 
     def seeds(self, tests):
         """Seeds that nobody ran for each of the programs `tests`: TRY of them, which tell what a
@@ -397,9 +423,9 @@ def outcomes(db, root, since):
         'ORDER BY at, id', (since, 'done', os.path.realpath(root))))
 
 
-def run(root, c, db, r, front):
-    """Runs the choice `c`: (the picks and entries that have no result, whether the checks of
-    `front` passed)."""
+def run(root, c, db, r, known):
+    """Runs the choice `c`: (the picks and entries that have no result, the checks of BEFORE that
+    passed, now or as `known`, and whether none of them is left)."""
     started = time.time()
 
     def tests(what, wanted, seconds):
@@ -412,13 +438,15 @@ def run(root, c, db, r, front):
     def failed(it):
         return c.steps[it.key] == 'failed'
     tests('failed tests', failed, r.left())  # a repair is for these
-    before = len(r.failed + r.unreached)
-    if front:
-        r.front(c.names)
-        if any(f.endswith(('.hpp', '.h')) for f in c.code) and c.names:
-            r.script('users compiled', ['header_users.py', ','.join(c.names), '--sources',
-                                        '--limit', str(USERS)], USERS + 20)
-    front = len(r.failed + r.unreached) == before
+    if known:
+        print('done: passed before at these files: ' + ', '.join(w for w in BEFORE if w in known))
+    ran = r.front(c.names, known)
+    if any(f.endswith(('.hpp', '.h')) for f in c.code) and c.names and \
+            USERS_COMPILED not in known:
+        r.script(USERS_COMPILED, ['header_users.py', ','.join(c.names), '--sources',
+                                  '--limit', str(USERS)], USERS + 20)
+        ran.append(USERS_COMPILED)
+    bad = {what for what in ran if what in r.failed + r.unreached}
     c.fit(r.left())  # what the checks before took is known now
     tests('tests', lambda it: not failed(it), r.left() - min(c.mutations, r.left() / 2))
     by_spec, end = {}, time.monotonic() + MUTATIONS
@@ -431,7 +459,8 @@ def run(root, c, db, r, front):
     if c.picks:
         r.seeds(c.searches(root))
     got = outcomes(db, root, started)
-    return [it for it in c.picks + c.late if got.get(it.key, 'notrun') == 'notrun'], front
+    return ([it for it in c.picks + c.late if got.get(it.key, 'notrun') == 'notrun'],
+            known | set(ran) - bad, not bad)
 
 
 def tell_end(c, r, missing, seconds, spent, total, out=print):
@@ -471,24 +500,25 @@ def cmd_done(args, root=check.ROOT):
         root, 'rev-parse', '--abbrev-ref', 'HEAD').strip()
     rows, tree = runs_of(root, notes, branch), merge_state.content(root)
     seconds, spent, total = allowance(rows, branch)
-    front = not any(r['tree'] == tree and r['front'] for r in rows)
+    code = merge_state.content(root, True)
+    known = passed_before(rows, tree, code)
     db = store.connect(store.default_path(root))
-    c = Choice(root, db, seconds - (time.monotonic() - began) - STOP - front * (FRONT + USERS),
-               rows)
+    c = Choice(root, db, seconds - (time.monotonic() - began) - STOP - price_before(known), rows)
     tell_choice(c, print)
     if args.plan:
         print('done --plan: ran nothing; a run now has %s, and the choice took %d s of it' % (
             minutes(seconds), time.monotonic() - began))
         return 0
     r = Run(root, began + seconds)
-    missing, front = run(root, c, db, r, front)
+    missing, passed, front = run(root, c, db, r, known)
     took = time.monotonic() - began
     status = tell_end(c, r, missing, took, spent, total)
     with open(notes, 'a', encoding='utf-8') as f:
         f.write(json.dumps({
             'at': time.time(), 'branch': branch, 'seconds': took, 'tree': tree,
             'head': merge_state.out(root, 'rev-parse', 'HEAD').strip(),
-            'front': front, 'left': c.left}) + '\n')
+            'front': front, 'left': c.left,
+            'passed': {what: code if BEFORE[what] else tree for what in passed}}) + '\n')
     if c.code:  # what `merge.py push` asks for
         merge_state.save(root, 'tested', merge_state.content(root, True),
                          {'done': 'passed' if not status else 'failed'}, add=True)
