@@ -1,0 +1,6 @@
+GET /
+  200, Content-Length: 100
+  To pay              9.90
+  coffee              3.20
+  bread               4.10
+  two eggs            2.60

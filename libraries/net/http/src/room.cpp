@@ -234,8 +234,7 @@ void room_list::pass_over(slice s, io::write_level level, std::uint64_t written)
     due_ = true;
 }
 
-void room_list::going() noexcept {
-  due_ = false;
+void room_list::look_again() noexcept {
   while (for_going_ != nullptr)
     call_first(for_going_);
 }
@@ -302,6 +301,12 @@ room_waiter::room_waiter(room_list& list, room_line line) noexcept : list_(&list
   while (*end != nullptr)
     end = &(*end)->next_;
   *end = this;
+}
+
+void room_waiter::again() noexcept {
+  VTR_ASSERT(called_);
+  called_ = false;
+  next_ = std::exchange(list_->line(line_), this);
 }
 
 room_waiter::~room_waiter() {

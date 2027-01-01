@@ -15,7 +15,8 @@
 // same time. A response without a body (HEAD, 204, 304) takes a buffer's worth, sends its head,
 // and then gives empty rooms, so a page without an end finds one.
 //
-// Who has rooms: a streaming handler whose signature asks for them, over HTTP/2 only for now.
+// Who has rooms: a streaming handler whose signature asks for them, over HTTP/1.1 and HTTP/2, and
+// not over HTTP/3 yet.
 //
 //   vtr::task<void> stream(const http::request_head& request, auto& body,
 //                          http::room_stream auto& out);  // this one has them
@@ -243,6 +244,8 @@ public:
   // takes a room or its coroutine was destroyed: a turn is never lost.
   ~room_waiter();
   [[nodiscard]] bool called() const noexcept { return called_; }
+  // One that was called finds that it has to wait still: back to the line's front.
+  void again() noexcept;
   io::cancel_source* source = nullptr; // what ends its wait, while it waits
 
 private:
@@ -275,6 +278,10 @@ public:
   // Whether send_room() need not wait.
   [[nodiscard]] bool has_room() const noexcept { return for_room_ == nullptr && !full(); }
   [[nodiscard]] bool full() const noexcept { return held_ >= most_held; }
+  // Buffers on their way: with a piece in here, or taken and not yet let go.
+  [[nodiscard]] std::uint32_t held() const noexcept { return held_; }
+  // Whether any of its buffers is out: in somebody's hand, or on its way.
+  [[nodiscard]] bool lends() const noexcept { return blocks_ != nullptr; }
   // How many buffers were sent so far, modulo 2^32: who waits in line sees that the client reads.
   [[nodiscard]] std::uint32_t sent() const noexcept { return sent_; }
 
@@ -293,7 +300,15 @@ public:
   [[nodiscard]] bool due() const noexcept { return due_; }
   void ask() noexcept { due_ = true; }
   // The layer below knows of all that is in here: not due, and who flushes is called.
-  void going() noexcept;
+  void going() noexcept {
+    due_ = false;
+    look_again();
+  }
+  // Who flushes is called, and what is in here stays as due as it was.
+  void look_again() noexcept;
+  // Calls the next in line for a room though no buffer was sent: for a server whose reason to let
+  // it wait has gone.
+  void call_next() noexcept;
   // The oldest piece, now the caller's: its buffer is held until the lease goes.
   [[nodiscard]] vtr::lease take() noexcept;
 
@@ -320,9 +335,8 @@ private:
     return which == room_line::room ? for_room_ : for_going_;
   }
   static void call_first(room_waiter*& line) noexcept;
-  void call_next() noexcept; // the next in line for a room, when there is one for it
-  void sent_one() noexcept;  // the last piece of a buffer went
-  void disown() noexcept;    // rooms, slices and leases that are still out belong to nobody
+  void sent_one() noexcept; // the last piece of a buffer went
+  void disown() noexcept;   // rooms, slices and leases that are still out belong to nobody
   void clear() noexcept;
 
   alloc::page_supply* memory_ = nullptr;

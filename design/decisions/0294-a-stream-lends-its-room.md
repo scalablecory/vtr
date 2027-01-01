@@ -8,9 +8,9 @@
 
 A handler awaits a buffer, fills slices of it in any order, and writes them. **The order
 of the writes is the order of the body.** The first step is HTTP/2 alone and changes no
-layer below. Nothing of this is built; the contract was compiled and run in a model
-(Evidence). How the bytes get to the card with fewer copies is a matter of its own, which
-this doesn't need: `plan/adhoc/phase-16-copies.md`.
+layer below. HTTP/2 and HTTP/1.1 (steps 1 and 2) are built; the contract was compiled and
+run in a model before (Evidence). How the bytes get to the card with fewer copies is a
+matter of its own, which this doesn't need: `plan/adhoc/phase-16-copies.md`.
 
 ## Context
 
@@ -220,11 +220,11 @@ over the list) isn't offered: it would hold a whole answer in memory.
   debited at the frame. `flush` wakes the loop, as `flush()` does, and the slice goes at
   the handler's next wait; before a long computation the handler awaits `flush()` (0293,
   item 3).
-- **HTTP/1.1.** Today nobody sends there but the handler. For a handler with rooms **the
-  connection sends**, as HTTP/2's loop does: it starts the handler, has control again when
-  the handler first suspends, sends what is written, and waits for a write or the end. (A
-  second task that sends was the first plan. It needs a queue for every other write of the
-  connection, and a wake for each small answer.) The whole design:
+- **HTTP/1.1.** Without rooms nobody sends there but the handler. For a handler with rooms
+  **the connection sends**, as HTTP/2's loop does: it starts the handler, has control
+  again when the handler first suspends, sends what is written, and waits for a write or
+  the end. (A second task that sends was the first plan. It needs a queue for every other
+  write of the connection, and a wake for each small answer.) The whole design:
   [phase-16-details.md](../../plan/adhoc/phase-16-details.md), "Rooms over HTTP/1.1".
   - **The handler never writes to the stream,** so there are no two writers, which are a
     panic in our TCP (`stack.cpp:87`). `100 Continue` is asked of the connection.
@@ -236,6 +236,10 @@ over the list) isn't offered: it would hold a whole answer in memory.
   - `100 Continue` isn't sent once the final head has gone. Held answers to earlier
     requests go in front. HEAD and 204 count slices and drop them. `abort()` drops the
     list and closes when the send under way has ended. Trailers go with `finish()`.
+  - The stop cuts none of its sends at once, and gives them one `write_timeout` together,
+    as over HTTP/2.
+  - A refused frame of the handler's own is its 500. A refused frame of the connection
+    itself ends the connection without an answer, as for every handler.
   - A handler that takes no rooms is run as today, and pays nothing.
 - **HTTP/3.** The slices are copied into the stream's ring, as text is today; `send_room`
   waits beside `write_window`.
@@ -313,8 +317,11 @@ copies, or keeps the program's buffers until the acknowledgment. Not checked: hy
 
 | Question | Measurement |
 |---|---|
-| What does a small HTTP/1.1 answer pay for its handler's own task? (It posts no wake.) | step 2 |
 | How fast is a file on a real line and disk, where processors count too? | with step 3, over `web-server` |
+
+What step 2 answered (2027-01-01): a small answer over HTTP/1.1 costs 4,771 instructions
+in a room and 4,002 as text, server and all (`http_bench`, 16 bytes, linux-clang). A
+handler without rooms costs no more than before.
 
 What step 1 answered (2026-12-31):
 

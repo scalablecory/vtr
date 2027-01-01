@@ -25,10 +25,21 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `Connection: close`.
 - Fixed: the stop ended the reading behind a rejected connection's 503
   (`lingering_rejections`), which could turn into a reset.
+- Fixed: over HTTP/1.0 without a length, an answer that a refused coroutine frame ended
+  closed in good order, so the client took the part for the whole: a reset now. And one
+  that its handler had ended with `finish()` is no longer reset when the rest of the
+  request's body doesn't come.
+  Usage guide unchanged: no program does anything for it.
+- Fixed: a streaming handler that threw before its head went out was not answered with its
+  500 when the rest of the request's body then didn't come or couldn't be read: the client
+  got a reset.
 - Fixed: a response that fails or is given up with `abort()` after its head, over HTTP/1.0
   without a length, ends with a reset: the client took what it had for the whole.
 - Fixed: after a send whose frame was refused, what a handler wrote long after the stop
   was lost.
+- Changed: how a server's connection ends is one type, `detail::connection_ending`, with a
+  test of its own; nothing behaves differently.
+  Usage guide unchanged: no program sees it.
 - No `100 Continue` is sent once the server stops: the body is not read any more.
 - Fixed: `flush()` said true while TCP still kept what an earlier `io::write` gave it, to
   the end of its turn: a handler that then computed for long held it back. With nothing
@@ -57,10 +68,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Added: `http::room` and `http::slice` (`room.hpp`, decision 0294). A streaming handler
   whose `stream` takes `http::room_stream auto& out` asks its response for a buffer
   (`co_await out.send_room()`), fills parts of it in any order, and writes them in the
-  order that the body has. Over HTTP/2 only: for HTTP/1.1 it has a second `stream` that
-  takes `http::plain_stream auto& out`, and without one its server does not compile and
-  says so. A handler that takes any `auto& out` is served as before.
-  Usage guide unchanged: `http2`'s has rooms, since only its responses give them.
+  order that the body has. Over HTTP/1.1 and HTTP/2; for HTTP/3 it has a second `stream`
+  that takes `http::plain_stream auto& out`, and without one its server does not compile
+  and says so. A handler that takes any `auto& out` is served as before, and costs as
+  much. Over HTTP/1.1 a small answer is one send with its `Content-Length`. A response
+  pool has two buffers for each response with rooms that is under way, or it can be
+  answered 503. The usage guide has a bill whose total stands first (`http_bill`).
+- Changed: servers over several kinds of stream in one program share the coroutine that
+  starts a handler's awaiter: `hello_web` is 816 bytes smaller on KVM.
+  Usage guide unchanged: no program sees it.
 - Changed behaviour: a server ends no connection for the number of its requests, unless it
   is told to: `server_config::max_requests_per_connection` is `http::no_limit`, and was
   1000. Who counted on that sets it.

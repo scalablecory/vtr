@@ -192,6 +192,17 @@ between two per request:
   nothing of it went out. `out.stop()` is the
   token a handler waiting on a source of its own awaits with: the server's stop, and for a
   mixed handler's request (below) the peer's drop too.
+- **Rooms** (decision 0294), for a streaming or mixed handler whose `stream` takes
+  `http::room_stream auto& out`: `co_await out.send_room()` lends a response buffer, parts
+  of it are filled in any order and written with `out.write(slice, level)`. Over HTTP/1.1
+  the connection's own coroutine sends while the handler runs: what is written goes when
+  the handler waits, up to a buffer's worth in one send and, without a length, as one
+  chunk; a handler that never waits makes one send with its `Content-Length`. At most four
+  buffers of a response are on their way, and `send_room()` waits for one of them, or
+  behind other writers. It gives an empty room when nobody reads any further, and when the
+  pool is empty while nothing of this response is on its way: 503, or a cut answer. A
+  refused frame of the handler's own is its 500; one of the connection itself ends the
+  connection without an answer, as for every handler.
 - **Mixed** (`mixed_handler`, decision 0117 item 1): an awaited handler that also has
   `stream()` and `bool streams(const request_head&) const noexcept` is asked once the
   head is parsed; a request it claims takes the streaming path, the others the awaited (or
@@ -243,6 +254,11 @@ Footprint gate: `http_footprint`, `m1_footprint_linux`, `m1_footprint_tap`, `m1_
   `body_reader` (part of `server.hpp`).
 - `include/vtr/http/detail/server_response.hpp`: the response side: `response_stream`,
   head formatting, sends and graceful close (part of `server.hpp`).
+- `include/vtr/http/detail/server_rooms.hpp`: the response of a handler that takes rooms
+  (`room_response`), and who waits for what in it; `detail/server_rooms_send.hpp` beside
+  it: how the connection sends what such a handler wrote (parts of `server.hpp`).
+- `include/vtr/http/detail/server_ending.hpp`: how a connection ends: until when its sends
+  may go on after the server's stop, and what its close does (part of `server.hpp`).
 - `include/vtr/http/detail/server_accept.hpp`: `serve()`'s connection tasks and its
   admission, the policy of `io::accept_loop` (part of `server.hpp`).
 - `include/vtr/http/client.hpp`: `client`, one request at a time on a kept-alive
@@ -517,14 +533,20 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   `http_bodies_test`), bodies the client ends early (10 cases of `http_cut_test`), a ready
   answer in front of a handler that waits (14 cases of `http_held_test`, one over random
   pipelines), `100 Continue` (2 cases of `http_expect_test`), what a stopped server still
-  sends and until when (28 cases of `http_stop_test`), arenas and budgets, handler
-  failures and refused frames.
+  sends and until when (28 cases of `http_stop_test`; 5 of `http_ending_test`, without a
+  connection), how a response with rooms gets its last bytes out (29 cases of
+  `http_rooms_ends_test`, the suite that `http2` runs too) and what it puts on the wire
+  (17 cases of `http_rooms_test`; 4 of `http_rooms_random_test`, over random connections,
+  native TCP and TLS), the same with a short pool, refused frames and a body that fails
+  (16 cases of `http_rooms_short_test`, some over native TCP or TLS) and over real streams
+  (2 cases of `http_rooms_streams_test`, 1 of `http_rooms_linux_test`), arenas and
+  budgets, handler failures and refused frames.
 - The client and `pipelined_client` over scripted streams and the simulator.
 - Coroutine frames against `tests/frames.json` and `tests/frames_awaited.json`.
 - Real peers: curl, Python and raw pipelining (`http_interop`), nginx and Python's
   http.server for the pipelined client; the M1 web app's tests on TAP and QEMU.
 - Six fuzz targets; mutations in `tests/mutations.json` and `tests/pipeline_mutations.json`.
-- The usage guide's examples compare their output (`http_first_runs` and three more).
+- The usage guide's examples compare their output (`http_first_runs` and four more).
 
 ## Benchmarks
 `benchmarks/http_bench.cpp`, linux-clang (optimized), i7-4810MQ at 2.8 GHz, 2026-12-07
@@ -718,6 +740,11 @@ about 29 on `release()`'s short path for a room held alone).
 | request round trip in memory, minimal GET, keep-alive | 6,505.3 | 6,439.3 (-1.0%) |
 | request round trip in memory, minimal GET, keep-alive, prepared head | 3,139.2 | 3,106.2 (-1.1%) |
 | request round trip in memory, 480-byte browser GET, keep-alive | 8,043.2 | 8,018.2 (-0.3%) |
+
+2027-01-01, AMD Ryzen 9 5950X, linux-clang, instructions per request (`tools/perf/insn.py
+build/linux-clang/vtr/http/http_bench --filter "round trip"`, which no load changes): a
+streaming handler's answer of 16 bytes is 4,002.2 as text and 4,771.2 in a room, one send
+each.
 
 The NEON scans (2026-12-09) have no numbers yet: qemu-user emulates them, which says
 nothing about an Arm core; the phase-14 Arm hosts measure them (`http_bench` on AArch64).

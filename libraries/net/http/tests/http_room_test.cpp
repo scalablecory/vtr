@@ -375,9 +375,12 @@ TEST_CASE("room: all who flush are called when what is written goes, and nobody 
   }
   f.list.ask();
   CHECK(f.list.due() && !one.called());
+  f.list
+      .look_again(); // who flushes looks, and what was asked for while a send went stays asked for
+  CHECK(f.list.due());
+  CHECK(one.called() && two.called() && !for_room.called());
   f.list.going();
   CHECK(!f.list.due());
-  CHECK(one.called() && two.called() && !for_room.called());
   const room_waiter late(f.list, http::detail::room_line::going);
   CHECK(!late.called());
   f.list.abandon();
