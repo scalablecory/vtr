@@ -296,6 +296,21 @@ can't ask, this is decided again.
 it), and passing it on in net-config. `next_datagram` needs no change: the buffer that it
 lends already bounds the datagram.
 
+**Judged by another QUIC** (2027-01-01): curl 8.24.0 with ngtcp2 1.26.0 against a
+`web::serve` with `web::h3{}`, on Linux over loopback in a network of its own, the sizes
+taken from a capture, one run of each. Every body of 2,000,000 bytes was right, both ways.
+
+| The server | Download: its datagrams | of 1,444 | Upload: its datagrams | largest |
+|---|---|---|---|---|
+| `web::h3{}` | 1,014 | 986 | 751 | 1,200 |
+| `web::h3_in_small_datagrams{}` | 1,299 | 0 (1,287 of 1,200) | 746 | 1,200 |
+| `web::h3{}`, loopback's MTU 1,400 | 1,651 | 0 (1,639 of 1,200) | 910 | 1,200 |
+
+In an upload the server sends acknowledgments and a short answer, so it asks for no larger
+ones. With the MTU of 1,400 no larger one is in the capture, which fits a system that
+refuses it at the send: a probe lost on the way was not tried with curl. Neither h3spec
+nor the interop runner is installed here, and neither has judged it.
+
 **Built** (2027-01-01) in quic (`larger_datagrams`), with `never_fragment()` on Linux's
 and Windows' sockets. All simulated, 2 MB or 200 KB from the server:
 

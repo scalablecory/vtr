@@ -102,7 +102,8 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
 - `include/vtr/quic/testing/packets.hpp`: testing support (hosted): `seal_packet`, a
   protected packet built by hand with any frames, for a misbehaving peer holding the keys.
 - `fuzz/connection_fuzz.cpp`: `quic_connection_fuzz`, 1-RTT packets sealed with the
-  double's keys into an established client or server (key updates included).
+  double's keys into an established client or server (key updates included), also into a
+  server whose datagrams are larger ones (`larger_datagrams`).
 - `fuzz/on_demand_fuzz.cpp`: `quic_on_demand_fuzz`, the same packets and writes for a
   connection with 0 to 4 rings and for one with fixed storage, which must stay alike.
 - `src/connection.cpp`: connection setup, receiving (packets, frames, TLS) and the
