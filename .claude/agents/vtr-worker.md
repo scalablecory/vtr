@@ -603,6 +603,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   other in the same turn.
 - After rewiring code that mutation entries quote, run `mutate.py --check-spec` on the
   spec right after the edit, before its commit: a moved line makes its entry stale.
+- A tool's new mode runs once for real before its mutation entries are written: 14 of 15
+  were killed for a form that its first real run threw out.
 - Run an end-to-end test the brief names (`hello_web_qemu`, a twin) at the first build of
   the code it covers, not only after the gates: a boot takes 25 s, and a defect it finds
   after an hour of gates costs the hour.

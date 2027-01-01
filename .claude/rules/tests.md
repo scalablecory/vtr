@@ -525,6 +525,7 @@ event comes first.
 
 The repair of a test that fails on a busy machine is shown by making the machine slow on
 purpose (a delay in the fake, a longer build): the old test fails with it, the new passes.
+First read its message for the order of events: the tool may be wrong, and not the time.
 
 No "..." in an expected output stands over a number that changes from run to run: find
 what changes it, and let the peer order its writes. In a test that refuses memory, what
