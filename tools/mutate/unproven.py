@@ -16,6 +16,7 @@ from . import spec as specs
 from . import times
 from . import verdicts
 from .apply import Tree
+from .warn import merge_base
 
 GOOD = ('killed', 'expected')
 SKIPS = 'its oracle skips on this machine'
@@ -76,6 +77,21 @@ def unproven(root, base, save=None):
     last = on_this_machine([m for *_, m in entries], root, save)
     return [(spec, index, last.get(i)) for i, (spec, index, _) in enumerate(entries)
             if last.get(i) not in GOOD], len(entries)
+
+
+def to_run(root):
+    """What `--check-spec` says of them, a line for each spec, since commit_checks.py shows only
+    lines with [note]: a new entry, or one whose text is newer than its last run."""
+    base, run = merge_base.with_main(root)[0], {}
+    try:
+        found = unproven(root, base)[0] if base else ()
+    except (OSError, ValueError):  # a spec that is no JSON, which the check itself tells
+        return []
+    for spec, index, verdict in found:
+        if verdict != SKIPS:
+            run.setdefault(spec, []).append(index)
+    return ['[note] no run has passed an entry with this text; run it: tools/mutate.py --spec %s '
+            '--only %s' % (spec, specs.ranges(indices)) for spec, indices in run.items()]
 
 
 def on_this_machine(entries, root, save=None):

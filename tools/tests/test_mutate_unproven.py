@@ -67,6 +67,24 @@ class Branch(unittest.TestCase):
             '    tools/mutate.py --spec a_mutations.json --only 1-2; '
             'tools/mutate.py --spec b_mutations.json --only 0'])
 
+    def test_check_spec_asks_for_a_run_of_a_text_newer_than_its_verdict(self):
+        mutate_tree.git(self.root, 'update-ref', 'refs/remotes/origin/main', self.base)
+
+        def notes(*args):
+            p = self.run_tool('--check-spec', *args)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            return [l for l in p.stdout.splitlines() if l.startswith('[note]')]
+        self.assertEqual(notes(), [])  # main's never ran either, and is not this branch's
+        self.specs(a=[entry('old'), entry('one')])
+        asks = ['[note] no run has passed an entry with this text; run it: tools/mutate.py '
+                '--spec a_mutations.json --only 1']
+        self.assertEqual(notes(), asks)
+        self.run_tool('--spec', 'a_mutations.json', '--only', '1')
+        self.assertEqual(notes(), [])
+        self.specs(a=[entry('old'), dict(entry('one'), **{'from': 'alpha here'})])
+        self.assertEqual(notes(), asks)
+        self.assertEqual(notes('--changed', self.base), asks)
+
     def test_one_whose_oracle_skips_here_is_a_note_whatever_the_mark(self):
         skip = 'python3 -c "import unittest; T = type(\'T\', (unittest.TestCase,), dict(' \
                'test_x=unittest.skip(\'no\')(lambda s: 0))); unittest.main()"'
