@@ -18,6 +18,7 @@ import control  # noqa: E402
 import hv_run  # noqa: E402
 import relay  # noqa: E402
 
+RELAY = pathlib.Path(ROOT, 'build/databases-relay')
 START = 120  # seconds until it has said its address; its disk is copied first
 END = 60  # seconds from the word to end until Hyper-V has deleted it
 ALONE = 600 + END  # the same for one that nobody can tell (machine.PATIENCE)
@@ -39,7 +40,8 @@ class Machine:
         self.key = os.path.join(os.path.abspath(folder), 'key')
         self.seconds, self.machine, self.way = seconds, machine, None
         self.runner = hv_run.MACHINES[machine][0]
-        self.relay = relay.build(pathlib.Path(folder).absolute())
+        # Not into `folder`: another checkout's run may be starting the one that is there.
+        self.relay = relay.build(RELAY)
         self.log = tempfile.TemporaryFile()
         self.earlier = set(self.runs('*'))
         words = [sys.executable, os.path.join(ROOT, 'tools/hyperv/hv_run.py'),

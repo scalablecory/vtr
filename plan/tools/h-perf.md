@@ -160,11 +160,11 @@
   has a result, it ends with 2 and prints no table; `count_runs_test` holds that, on
   played files. It gives the numbers of step 9's run again from its files; a new run on
   Hyper-V has not been made with it since it moved. (13g step 9 self-review, 2026-12-31.)
-- [ ] **H84.** A new worktree finds the disk of the databases' machine without a link
+- [x] **H84.** A new worktree finds the disk of the databases' machine without a link
   made by hand: `machine/place.py` looks in the checkout's own `build/databases-machine`
-  alone, and `suite_check.py --databases` refuses to start. The main checkout's folder,
-  found by `git rev-parse --git-common-dir`, could be the second place. A link into
-  another worktree breaks when that one is removed. (13g step 9 self-review, 2026-12-31.)
+  and then in the main checkout's (`git rev-parse --git-common-dir`). A link whose target
+  is gone counts as no disk. When neither has it, both are named, with the command that
+  makes it in the main checkout. (13g step 9 self-review, 2026-12-31.)
 
 Done:
 
