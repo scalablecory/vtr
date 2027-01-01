@@ -160,8 +160,11 @@
   ten, say), and what to put into a run's note. (The same.)
 - [ ] **B93.** `mutate.py` prints, beside a survivor, the callers of the function that it
   changed: the question is which of them no test came through. (The same.)
-- [ ] **B94.** `readme_image.py measure` takes a page with conflict markers in the lines that
-  it writes itself, and writes them anew: done by hand three times in one batch. (Write
+- [x] **B94.** `readme_image.py measure` takes a page with conflict markers in the lines that
+  it writes itself, and writes them anew. It did so before: a merge of two changed copies
+  of the showcase, with and without the base's lines, came out as the page. Nobody knew,
+  so its help says it now and a test holds it. New is that a conflict outside those lines
+  is refused with its line; before, it said "rewritten" and left the markers. (Write
   levels 4 self-review, 2026-12-31.)
 
 Done:
