@@ -120,6 +120,7 @@ Footprint gate: `http2_footprint`, `http2_only_footprint`, `http1_only_footprint
   `io::byte_stream` and an `io::timer_service`.
 - `include/vtr/http2/server.hpp`: `serve`, `serve_connection` and `server_connection`,
   the server over a byte stream with http's buffered, awaited and streaming handler kinds.
+- `include/vtr/http2/server_stats.hpp`: `server_stats`, what the server counts.
 - `include/vtr/http2/rounds.hpp`: `gives_rounds`, whether a timer service lets the
   handlers that are ready run once more before the connection writes.
 - `include/vtr/http2/detail/server_impl.hpp`: the server's connection loop: its
