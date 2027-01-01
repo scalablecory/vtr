@@ -1,4 +1,4 @@
-# Self-review: tools B88, B89's rest, B90, B93 and B96
+# Self-review: tools B88, B89's rest, B90, B93, B96 and B97
 
 - **Date:** 2026-12-31. **Branch:** `hv-lanes`, from `ac6532f84` (B96) on.
 - **Merge:** written before it, as the lead asked for one report with this file in it.
@@ -28,7 +28,9 @@ as passed, came from asking who else reads ctest's status.
   other. Listing the callers of `stale_steps` showed it. They share a turn now.
 - `callers.py` answered "too many" for 42 of 120 entries tried. With the component's own
   calls first it is 9.
-- Of 65 new mutation entries four did not do their work at first (three survived, one
+- B97 made one call of two in `cli.py` and broke the quotes of three old entries, which
+  are two now. Both ran again before the commit, and B97's own note named them.
+- Of 67 new mutation entries four did not do their work at first (three survived, one
   hung), each time because a case or a line of the fixture was missing, not the code.
 - The refusal of a disabled test said only that ctest never runs it. I had written here
   that five tests run nowhere, and looked before I left it: each has a twin in a network
