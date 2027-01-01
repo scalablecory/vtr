@@ -10,6 +10,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   each. A wrapper around a stream sees a read that begins under one request and ends with
   the next one's bytes, and one that is under way beside an answer's write.
   Usage guide unchanged: a program sees none of it.
+- Fixed: over a stream whose reads nobody may give up (`io::stream_as_byte_stream` of an
+  exchange stream panics), a refused frame ended a connection whose handler waited, and
+  the program with it. The connection's read ends first now, and then the failure goes on.
+  Usage guide unchanged: a program sees none of it.
+- Fixed: the server's stop flushes the last answer before it cancels the connection's
+  read. Over TLS, a read that waits for room behind that answer took its end along when it
+  was canceled.
+  Usage guide unchanged: a program sees none of it.
 - Fixed: a connection whose task was destroyed while a read filled its buffer (the watch
   beside a waiting handler, a body's reader, the drain behind a last answer) gave that
   buffer back to its pool at once, and the system could still write into it when another

@@ -181,8 +181,8 @@ std::string names_in(std::string_view went) {
 }
 
 // Up to eight requests that come in pieces, at any time; answers that the system takes at any time;
-// and an end at any time. Forgiven: a reset and the stop may leave out the last requests; a client
-// that closes in the middle of one gets no answer to it.
+// and an end at any time. Forgiven: a reset may leave out the last requests, and the stop those
+// that no handler had; a client that closes in the middle of one gets no answer to it.
 template <class Handler>
 void any_connection(sim::trial& trial, std::reference_wrapper<cells> seen) {
   const auto below = [&](std::uint32_t n) {
@@ -263,6 +263,9 @@ void any_connection(sim::trial& trial, std::reference_wrapper<cells> seen) {
   trial.must(want.starts_with(got), "the answers are the requests', in their order");
   if (act == last_act::nothing || act == last_act::closes)
     trial.must(got == came, "each request that came whole is answered: {}", came);
+  if (act == last_act::stops)
+    trial.must(std::ranges::count(got, '/') == static_cast<std::ptrdiff_t>(one.handler.calls),
+               "each handler that ran before the stop has its answer");
   all.all_whole += got == want;
   all.cut_between += act >= last_act::resets && got.size() < came.size();
   one.serving.reset();
@@ -468,6 +471,53 @@ TEST_CASE("http kept read: the server's stop ends a quiet connection at once") {
   CHECK(one.ended());
   CHECK_EQ(one.answers(), 1u);
 }
+TEST_CASE("http kept read: an answer that nobody takes ends at its time, or at the cut, and the "
+          "read with it") {
+  for (const bool cuts : {false, true}) {
+    io::cancel_source cut;
+    kept_twin<waits_h> one;
+    one.cfg.cut = cut.token();
+    one.cfg.write_timeout = milliseconds(200);
+    one.answer_on_its_way();
+    REQUIRE(one.on.reading);
+    if (cuts)
+      cut.request_cancel();
+    one.run_for(milliseconds(cuts ? 5 : 190));
+    CHECK_EQ(one.ended(), cuts);
+    one.run_for(milliseconds(50));
+    CHECK(one.ended());
+    CHECK(!one.on.writing);
+    CHECK_EQ(one.on.cancels, 1u);
+    CHECK(one.on.kept.empty());
+    one.serving.reset();
+    one.check_all_back();
+  }
+}
+TEST_CASE("http kept read: a connection that goes while its read is being ended leaves it the "
+          "buffer") {
+  { // behind the last answer
+    kept_twin<waits_h> one;
+    one.answer_on_its_way();
+    one.stop.request_cancel();
+    one.on.writes_wait = false;
+    one.on.take_write();
+    REQUIRE(!one.ended());
+    REQUIRE(one.on.reading);
+    one.serving.reset();
+    one.check_kept();
+  }
+  { // in front of an error, which may need that buffer
+    kept_twin<waits_h> one(get("/600"));
+    one.begin();
+    (void)one.world.run_until([&] { return one.handler.calls == 1 && one.ended(); },
+                              milliseconds(5)); // nobody tells the read of its cancellation
+    REQUIRE(!one.ended());
+    REQUIRE(one.on.reading);
+    CHECK(one.on.went.empty());
+    one.serving.reset();
+    one.check_kept();
+  }
+}
 TEST_CASE("http kept read: a cut alone leaves a quiet connection its idle time") {
   io::cancel_source cut;
   kept_twin<waits_h> one;
@@ -565,9 +615,8 @@ TEST_CASE("http kept read: with any one block refused, a connection's answers ar
   each(std::type_identity<pulls_h>{});
   each(std::type_identity<mixes_h>{});
 }
-TEST_CASE(
-    "http kept read: where a refused block ends run(), no read resumes the connection that is "
-    "still there") {
+TEST_CASE("http kept read: a refused block ends the read, and then run(), and leaves the "
+          "connection's read to nobody") {
   // As a server's task, which catches the refusal and closes the stream beside the connection.
   unsigned under_way = 0;
   for (std::size_t nth = 0; nth < 30; ++nth) {
@@ -588,9 +637,14 @@ TEST_CASE(
     (void)one.world.run_until([&] { return run->handle().done() || one.on.poll(); },
                               milliseconds(5));
     const bool refused = run->handle().done();
-    run.reset(); // ended by the refusal, or given up here
+    if (refused) {
+      CHECK(!one.on.reading);
+      CHECK(run->handle().promise().failure != nullptr); // the refusal goes on
+      under_way += one.on.cancels;
+    }
+    run.reset(); // where nothing ended it: given up here, and the connection is still there
     CHECK(!one.on.reading);
-    under_way += refused && !one.on.kept.empty() ? 1 : 0;
+    CHECK_EQ(one.on.kept.empty(), refused);
     one.on.kept.reset();
     one.check_all_back();
   }

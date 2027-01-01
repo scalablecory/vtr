@@ -180,6 +180,12 @@ public:
     }
     stop.register_callback(*this, &send_limit::stopped);
     vtr::lease in = conn_pool_->try_acquire();
+    [[maybe_unused]] own_room room(frames_.get(), in);
+    if constexpr (lends_room)
+      room_ = &room;
+    // No read of the watch outlives `in` and `room`: where the end of this task leaves one under
+    // way, it is given up before them, and `room` leaves `in` to the system.
+    [[maybe_unused]] std::conditional_t<watches_peer, no_watch_left, lends_nothing> watched(this);
     if (in.empty()) {
       // No connection buffer: say so (503, from a response buffer) and close gracefully,
       // rather than close at once with the request unread (a reset, at the client a read
@@ -191,19 +197,22 @@ public:
       // allocator at the first request and kept until the connection ends, so a kept-alive
       // connection allocates no frame per request at this level.
       request_frames frames(frames_.get());
-      [[maybe_unused]] own_room room(frames_.get(), in);
-      if constexpr (lends_room)
-        room_ = &room;
-      // No read of the watch outlives `in` and `room`: where a throw, or the end of this task,
-      // leaves one under way, it is given up before them, and `room` leaves `in` to the system.
-      [[maybe_unused]] const std::conditional_t<watches_peer, no_watch_left, lends_nothing> gone(
-          this);
       for (std::uint32_t left = cfg_->max_requests_per_connection; left > 0 && !stop.requested();
            left -= left != no_limit ? 1u : 0u) {
         // The last request this connection may carry is answered with Connection: close
         // (RFC 9112 9.6), so the client does not send another into the closing connection.
         last_ = left == 1;
-        const bool keep = co_await one_request(std::allocator_arg, frames, in, stop);
+        bool keep = false;
+        if constexpr (watches_peer) {
+          try {
+            keep = co_await one_request(std::allocator_arg, frames, in, stop);
+          } catch (...) { // a refused frame, as a rule: the read is ended first (below)
+            watched.fails();
+            break;
+          }
+        } else {
+          keep = co_await one_request(std::allocator_arg, frames, in, stop);
+        }
         // A handler that asks is told each response is written whole (an event log ends
         // the request when the transport has sent those bytes); others pay nothing.
         if constexpr (requires(Handler& h) { h.response_written(); })
@@ -213,12 +222,25 @@ public:
         if constexpr (streaming || mixed)
           ending_.answered();
       }
-      // A kept read ends here, whatever ended the loop: a send that failed, or the stop behind an
-      // answer. What it brings is discarded with the rest, in finish().
-      if constexpr (watches_peer)
-        co_await read_ended{watch_.peer};
     }
-    co_await finish(in, stop); // one call site (see `failure`)
+    // One call site (see `failure`).
+    if constexpr (watches_peer) {
+      if (!watched.failed) {
+        try {
+          co_await finish(in, stop);
+        } catch (...) {
+          watched.fails();
+        }
+      }
+      if (watched.failed) [[unlikely]] {
+        // A stream may allow nobody to give up a read of it that waits (an exchange stream
+        // panics). So the read ends first, which takes no frame, and then the throw goes on.
+        co_await read_ended{watch_.peer, true};
+        std::rethrow_exception(std::move(watched.failed));
+      }
+    } else {
+      co_await finish(in, stop);
+    }
     this->unregister();
   }
 
@@ -517,6 +539,7 @@ private:
   // request. As pause_watch, without a frame: only the connection's own end gives this wait up.
   struct read_ended {
     peer_watch& kept;
+    bool after_failure = false; // the first counts: one of the watch's own is dropped
     [[nodiscard]] bool await_ready() noexcept {
       if (!kept.task.valid())
         return true;
@@ -527,7 +550,7 @@ private:
       kept.task.handle().promise().continuation = closing;
     }
     void await_resume() {
-      if (const vtr::task<void> ended = std::move(kept.task); ended.valid())
+      if (const vtr::task<void> ended = std::move(kept.task); ended.valid() && !after_failure)
         ended.handle().promise().rethrow_failure();
     }
   };
@@ -573,13 +596,20 @@ private:
     std::conditional_t<mixed, std::optional<io::linked_cancel_source>, no_stop> stop{};
     peer_watch peer;
   };
-  // At its end the watch is gone, and a read of it given up.
+  // For run(). At its end the watch is gone, and a read of it given up.
   struct no_watch_left {
     connection* of;
+    std::exception_ptr failed{}; // what ends run(), while the watch's read is ended
     explicit no_watch_left(connection* c) noexcept : of(c) {}
     no_watch_left(const no_watch_left&) = delete;
     no_watch_left& operator=(const no_watch_left&) = delete;
     ~no_watch_left() { of->watch_.peer.task = {}; }
+    // In a catch: keeps the exception. The watch forgets what lay in the frames that it ended.
+    void fails() noexcept {
+      failed = std::current_exception();
+      of->watch_.peer.dropped = nullptr;
+      of->watch_.peer.reader = nullptr;
+    }
   };
   // The watch for a request whose handler is about to run; no read of it is under way.
   peer_watch& watch_request(vtr::lease& in, io::cancel_source& dropped, std::size_t consumed,

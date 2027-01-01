@@ -119,10 +119,18 @@ What each test covers, the evidence behind the README's Verification.
   go on.
 - `tests/http_abandoned_read_test.cpp` (`http_abandoned_read_test`, 8 cases): a connection
   whose task is destroyed while it reads (quiet, beside a handler, for a body, behind its
-  last answer) or sends an answer from its own buffer, and one that each refused block
-  ends, over a stream that keeps the lease as a system does: the buffer is back in its
-  pool, and the memory with the allocator, only when the stream gives the lease back. And
-  a handler that gives up a read of the body and goes on: one connection ends.
+  last answer) or sends an answer from its own buffer, over a stream that keeps the lease
+  as a system does: the buffer is back in its pool, and the memory with the allocator,
+  only when the stream gives the lease back. One that each refused block ends gives up no
+  read. And a handler that gives up a read of the body and goes on: one connection ends.
+- `tests/http_kept_read_test.cpp` (`http_kept_read_test`, 22 cases): the read that waits
+  beside a handler and is the next request's, over the same stream: what it saves, when it
+  is not kept, what comes or ends while the answer is on its way, and random connections.
+- `tests/http_kept_read_streams_test.cpp` (`http_kept_read_streams_test`, 3 cases): the
+  same over an exchange stream with each block refused, and over TLS: the count of reads,
+  and a stop while the read waits for room behind a large answer.
+- `tests/http_kept_read_linux_test.cpp` (`http_kept_read_linux_test`, 2 cases): the count
+  of reads over io_uring's sockets, as byte streams and as exchange streams.
 - `tests/http_late_reset_test.cpp` (`http_late_reset_test`, 7 cases): an HTTP/1.0 answer
   cut behind a whole one, for rooms and text: the whole one arrives, over sweeps of its
   size on slow TLS and on native TCP, also at a client that has closed its side; the

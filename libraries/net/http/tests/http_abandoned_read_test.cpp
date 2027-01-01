@@ -68,10 +68,11 @@ void check_kept(std::string_view request) {
 }
 
 // The same with each block that the connection asks for refused in its turn, the one for the read's
-// owner among them. Returns how many of the refusals left a read to the system.
+// owner among them. A connection that ends by that gives up no read: a stream may not allow it.
+// Returns how many such ends canceled one that waited.
 template <class Handler>
 unsigned each_refused(std::string_view request) {
-  unsigned left = 0;
+  unsigned ended = 0;
   for (std::size_t nth = 0;; ++nth) {
     REQUIRE(nth < 100);
     one_connection<Handler> one(request);
@@ -87,13 +88,15 @@ unsigned each_refused(std::string_view request) {
     const bool refused = one.frames.refused != 0;
     const bool by_refusal = refused && one.serving && one.ended();
     one.serving.reset();
-    left += by_refusal && !one.on.kept.empty() ? 1 : 0;
+    ended += by_refusal && one.on.cancels != 0 ? 1 : 0;
+    if (by_refusal)
+      CHECK(one.on.kept.empty());
     if (one.on.kept.empty())
       one.check_all_back();
     else
       one.check_kept();
     if (!refused)
-      return left;
+      return ended;
   }
 }
 
@@ -201,8 +204,8 @@ TEST_CASE("http abandoned read: a body's reader keeps the buffer") {
 TEST_CASE("http abandoned read: the linger behind a last answer keeps the buffer") {
   check_kept<plain_h>(last);
 }
-TEST_CASE("http abandoned read: a connection that a refused block ends, the owner's too, keeps the "
-          "buffer for its read") {
+TEST_CASE("http abandoned read: a connection that a refused block ends, the owner's too, ends its "
+          "read first") {
   // The frame that ends the watch is refused, and the watch still reads. Clang has none there.
   const unsigned waiting = each_refused<waiting_h>(get), mixed = each_refused<mixed_h>(get);
   if (!vtr::testing::elides_awaited_frames) {

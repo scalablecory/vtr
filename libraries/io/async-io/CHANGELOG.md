@@ -11,8 +11,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Added: `testing/keeping_stream.hpp`, a stream that keeps the lease of an operation whose
   task was destroyed until the test gives it back, as a system does.
   Usage guide unchanged: it is for tests.
-- `testing/keeping_stream.hpp`: its peer can send while a read waits, close and reset, and
-  it counts reads and cancels.
+- `testing/keeping_stream.hpp`: its peer can send while a read waits, close and reset, it
+  counts reads and cancels, and a write that waits hears its token.
   Usage guide unchanged: a stream for tests has no place in it.
 - The contract of both forms of stream says what a write does whose token was requested
   before it began: it is `canceled` and sends nothing, whatever its mode, and one without

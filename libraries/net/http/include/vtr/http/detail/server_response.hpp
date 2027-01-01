@@ -832,14 +832,23 @@ vtr::task<void> connection<Stream, Timers, Handler, Frames>::finish(vtr::lease& 
   // class the M1 composition provides.)
   held_ = {};
   const auto how = ending_.how(stop.requested());
-  if (how == detail::connection_ending::close::reset)
-    co_return; // the destructor's
+  const bool cuts = how == detail::connection_ending::close::reset;
   if (how == detail::connection_ending::close::flush_first) {
     auto leaving = send_held(io::flush | io::end);
     (void)co_await std::move(leaving);
   }
   if constexpr (requires { s_->no_more_requests(); })
-    s_->no_more_requests();
+    if (!cuts)
+      s_->no_more_requests();
+  // A kept read ends here, whatever ended run()'s loop: a send that failed, or the stop behind an
+  // answer. What it brings is discarded with the rest. Behind the flush: a TLS read that waits
+  // for room behind the answer ends the output when it is canceled.
+  if constexpr (watches_peer)
+    co_await read_ended{watch_.peer};
+  if constexpr (lends_room)
+    room_->leave(); // the reads below take the whole buffer, where no read has a part of it
+  if (cuts)
+    co_return; // the destructor's
   // A reset that waits says nothing of an end before it: the client would take that for the end of
   // the answer that was cut.
   bool resets = false;
