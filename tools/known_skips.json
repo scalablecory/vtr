@@ -1,4 +1,11 @@
 {
+  "any computer": {
+    "kernel": "",
+    "skips": [
+      {"test": "^load_(machine_share|server_cpu)_test$", "reason": "^the computer is busy: ",
+       "why": "a busy computer judges no share"}
+    ]
+  },
   "windows-pc": {
     "kernel": "microsoft",
     "skips": [

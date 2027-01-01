@@ -801,9 +801,9 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `tests/`: `stub_server.hpp`, `stub_http2.hpp` and `stub_http3.hpp` are servers on a
   made-up network, `plain_server.cpp` and `http3_server.cpp` on the system's sockets, all
   with a set delay. `http3_runs.hpp` makes whole runs against the third, and `running.py`
-  starts the last two and the program. `little_shop.hpp` answers the shop's calls, and
-  `little_databases.py` stands in for its databases. `little_suite.py` is the real suite
-  over programs that only wait.
+  starts the last two and the program, and knows when the computer was too busy to judge.
+  `little_shop.hpp` answers the shop's calls, and `little_databases.py` stands in for its
+  databases. `little_suite.py` is the real suite over programs that only wait.
 - `fuzz/answers_fuzz.cpp`, `fuzz/http2_fuzz.cpp`, `fuzz/http3_fuzz.cpp`: what a server
   says is judged the same in one piece and in three.
 - `fuzz/http3_wire_fuzz.cpp`: whatever a server of HTTP/3 says on which stream and in
@@ -882,20 +882,22 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   (1.3 and 1.5 us) has a bound only where the processor does not count.
 - `load_warm_up_test`: the program against a server that becomes faster after 3 seconds;
   and that it says so when it stood still itself, with and without a rate.
+- `load_shares_test` (11 cases): the whole search for a share without a server, each look
+  played: how many looks a machine gets that is full or waits, of what length and with how
+  many connections, and what is said after them; the connections that a program takes that
+  waits; the length of a run that the looks chose; and the exit status.
 - `load_server_cpu_test`: the same for the server's processors: one working thread among
-  idle ones, a child that answers, another program on this program's processor, the length
-  of a run that the looks chose, and the connections that a server took that waits for 20
-  ms.
+  idle ones, a child that answers, and another program on this program's processor.
 - `load_no_share_test`: the servers for which there is no rate for a share: a process
   apart, one that does not get to the share, one that only falls behind, another program
   on its processors, and threads that choose other processors.
 - `load_machine_share_test`: the rate for a share of a made-up machine with two cores,
   whose process the program cannot see, answers that come too late, a server that says
-  nothing of cores, and the longer look: at a machine that waits, that waits at first,
-  that has one full core, that falls silent, and of which some connections are silent,
-  also in a look that is made again; and the exit status after wrong answers.
-  `load_machine_times_test` (5 cases): which answers are believed, and what a machine did
-  between two of them.
+  nothing of cores, connections that are silent in a look that is made again, and the exit
+  status after wrong answers. A case of this test or of `load_server_cpu_test` that fails
+  while other programs have the processors is skipped, and the test says so, with the load
+  (`running_test`): that is no pass. `load_machine_times_test` (5 cases): which answers
+  are believed, and what a machine did between two of them.
 - `load_scenario_program_test`: `--scenario` against a small server in Python: one of
   unknown sources is refused; the sessions that are used once go on in the next run, also
   after one that was broken off, differ between two at once, or run out; and one that
