@@ -28,12 +28,19 @@ then chose the small version that is described here.
         of its answer**, without a stop and without any KeyUpdate: up to what TLS holds
         (`plain` and `out`), once `http` has handed all of it over. Seen in the simulator
         over ordinary TLS: 12 KB of 44,000 to 47,000 bytes came. `connection::finish`
-        waits for the client's end, which is there already, and then closes the stream;
-        TCP's close sends what it has, TLS's drops it. These lines are older than the
-        quiet connection. `openssl s_client` with its input from a file does this. To be
-        shown by the case "over TLS the server's stop leaves an answer whole" without its
-        stop, from 44,000 bytes up. A repair to consider: `finish` waits until the stream
-        has sent all, `write_timeout` at most.
+        (`http/detail/server_response.hpp`) waits for the client's end, which is there
+        already, and then closes the stream; TCP's close sends what it has, TLS's drops
+        it. These lines are older than the quiet connection. A client that sends its
+        request from a file and then ends its side does this. **The case:** the twin of
+        `http_kept_read_streams_test`, "over TLS the server's stop leaves an answer whole",
+        with four changes: no `update_key`, no `request_cancel`, sizes from 24,000 to
+        62,000 (those up to what `plain`, `out` and the pipe hold fail, larger ones are
+        still being written when the end comes), a pipe of 1,000 bytes as there. The
+        client reads three records, ends its side, waits 20 ms, then reads all. In a
+        test of slow clients that isn't about this, the client keeps its side open. Not
+        looked at: HTTP/2, HTTP/3, a real socket, and a client over plain TCP whose
+        transport isn't the system's. A repair to consider: `finish` waits until the
+        stream has sent all, `write_timeout` at most, with a stop's `cut` ending it.
 - [x] The stream contract has a read that waits through many writes, on every stream
       (`read_through_writes`, in both suites): the simulated streams, native TCP,
       `uring::tcp_stream` and `tcp_exchange_stream`, IOCP, RIO, TLS and the two UARTs. None
@@ -63,26 +70,16 @@ then chose the small version that is described here.
   - [ ] An alert or a KeyUpdate that fits the small `in` wakes the connection, which takes
         its 64 KiB for it. What a record holds is known only when it is opened, and that
         needs the large part today.
+  - [ ] The table of "What came back" on Windows, over http and https: not taken. Counted
+        there is only the price of a give-back (a 64 KiB run 3.79 us alone, 2.20 us each
+        when 16 go in one call).
   - [ ] With `web::h2` in the clear, a client that connects and says nothing holds the
         16 KiB for its first bytes until `times::silence`.
-  - [ ] **Before it goes to main** (branch `worktree-agent-af94f42031dee2048`, from
-        1fa5fedd1 on, stopped on 2027-01-01 with its code, tests and mutation entries
-        done), in this order:
-        1. The heap's two tests on linux-clang, linux-asan, linux-tsan and windows-clang,
-           tls-stream's and http's changed ones on linux-asan: they have run on linux-gcc
-           only since their last change, or since the last free has one push.
-        2. Not run yet: the component sets of allocators, tls-stream, http and web-server
-           (linux-gcc, windows-clang); frames and `*_runs`; `tls_stream_abandoned_test`,
-           `http_abandoned_read_test`, `http_kept_read*`; the 32-bit probes; the
-           kvm-x86_64 lists; `gate ... --only release,lint`; `ci.sh deps`;
-           `mutate.py --unproven`.
-        3. `hello_web`'s bytes at the last code, kvm-x86_64 and qemu-aarch64 (+240 and +0
-           of .text at 6c4b75cee, less is expected), the footprint gates,
-           `readme_image.py measure --build --check`.
-        4. The table of "What came back" once more on Linux, http and https: it is from
-           before the repairs of 6c4b75cee. On Windows too, if that takes ten minutes.
-        5. `origin/main` merged (`mutate.py --union` for web-server's spec; coro's part of
-           decision 0295 comes after this), `check.py done`, the report.
+  - [x] `hello_web` is 144 bytes of .text larger on kvm-x86_64 and none on qemu-aarch64:
+        the page heap's free, which no longer walks its free runs at each empty chunk.
+  - [ ] `web_server_memory_test` turns the quiet time off: its clients wait for seconds
+        while memory is short, and a connection that then finds none for its small room
+        ends the program, as decision 0295 says. The test goes with that decision's batch.
 - [ ] Then HTTP/2's connection, 81 KB for each, the largest of all: one decoding room for
       each core, and places for streams as they come ("HTTP/2's connection").
 - [ ] HTTP/2, only once its three conditions have an answer ("HTTP/2, not with this").

@@ -3,6 +3,7 @@
 // length field at 0, 1, its maximum and maximum + 1, the RFC 8446 4.2 rules (duplicates,
 // contexts, pre_shared_key last), and reassembly across and within records.
 #include "vectors.hpp"
+#include <algorithm>
 #include <cstring>
 #include <string>
 #include <vector>

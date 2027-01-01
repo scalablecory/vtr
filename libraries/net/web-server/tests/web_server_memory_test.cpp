@@ -23,6 +23,10 @@ namespace {
 // More steps than any request here has.
 constexpr std::size_t too_many_steps = 200;
 
+// A client here hears nothing more for seconds while memory is short, and a connection that
+// finds none for its small room then ends the program (decision 0295).
+constexpr web::times never_quiet{.quiet = {}};
+
 // How often each end was seen.
 struct seen {
   int answered = 0, refused = 0, closed = 0;
@@ -172,11 +176,14 @@ void refuses_each(std::size_t count) {
     for (std::size_t n = 1; more; ++n) {
       REQUIRE(n < too_many_steps);
       short_scene<refused_block> at(request, all, n, count);
-      play<noting_api>(at, [](short_scene<refused_block>& on) -> task<void> {
-        (void)co_await on.sleep(1_ms);
-        co_await ask(on.net, on.request, on.shortage, *on.all);
-        on.stop();
-      });
+      play<noting_api>(
+          at,
+          [](short_scene<refused_block>& on) -> task<void> {
+            (void)co_await on.sleep(1_ms);
+            co_await ask(on.net, on.request, on.shortage, *on.all);
+            on.stop();
+          },
+          never_quiet);
       more = at.shortage.reached;
     }
     CHECK(all.answered >= 1);
@@ -210,7 +217,7 @@ TEST_CASE("web server: without a page for its buffers a request is refused, and 
           co_await ask(on.net, on.request, on.shortage, *on.all);
           on.stop();
         },
-        web::times{.quiet = {}});
+        never_quiet);
     CHECK_EQ(all.refused + all.closed, 1);
   }
 }
@@ -247,7 +254,8 @@ TEST_CASE("web server: with a password, a stranger who gets no memory is told at
         const std::string_view file = "k7qm-x3fd-9tzp\n";
         const auto bytes = std::as_bytes(std::span(file));
         at.net.files()["house.password"].bytes.assign(bytes.begin(), bytes.end());
-        play<noting_api>(at, knocks, web::password{.kept = web::kept_in("house.password")});
+        play<noting_api>(at, knocks, web::password{.kept = web::kept_in("house.password")},
+                         never_quiet);
         more = at.shortage.reached;
       }
       CHECK(all.answered >= 1);
