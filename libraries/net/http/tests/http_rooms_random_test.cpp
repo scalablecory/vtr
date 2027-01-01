@@ -616,7 +616,8 @@ void random_run<Rooms, Mixed, Size>::go() {
   client = &site->send("");
   site->ex.spawn(asks());
   disturb();
-  bench.must(ends_in(seconds(5000)), "the answers and their handlers end");
+  // (Sooner than the hour after which a lost wake is made good.)
+  bench.must(ends_in(seconds(3000)), "the answers and their handlers end");
   const bool refused = refusal && refusal->refused() != 0;
   seen.refused += refused;
   bool open = true;
