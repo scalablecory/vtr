@@ -905,5 +905,6 @@ TEST_CASE("web server units: an event to a hundred connections of HTTP/1.1 leave
   CHECK_EQ(got.took.ns, 0);
 }
 TEST_CASE("web server units: an event that is flushed has left when the flush says so") {
+  CHECK(over_h1("/news-now", 1).gone);
   CHECK(over_h2("/news-now", 1).gone);
 }
