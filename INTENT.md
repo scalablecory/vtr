@@ -43,11 +43,8 @@ processing, color processing and a GPSDO, which is what those libraries are for.
 - **Arenas, pools and heaps are balanced,** each used where it is the right one: an arena
   for what dies together, such as one request's data; a pool for things of one size that
   are reused constantly, such as coroutines and I/O buffers; a heap for the rest.
-- **When memory runs out, the system crashes.** The owner, 2027-01-01: "The system should
-  crash when it runs out of memory. If you tell me that anything is handled any
-  differently, by any sort of error handling beyond a log message attempt, then you are
-  failing at your goal." The system is configured so that it does not happen, by limiting
-  the work that is let in.
+- **Then the system crashes** (decision 0295 has the owner's words). It is configured so
+  that this does not happen, by limiting the work that is let in.
 
 ## Limits
 

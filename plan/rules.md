@@ -79,9 +79,7 @@ plan item gets one of these words only when all of the following hold:
 3. **Every failure of every resource is handled and tested.** For each thing the code
    acquires or waits on (pool buffer, queue slot, timer, socket operation, device
    register): what happens when it is exhausted, fails once, fails forever, or is
-   cancelled at each `co_await`. Memory is the exception: when it runs out the program
-   crashes, and nothing handles it or tests that something survives it (the owner,
-   2027-01-01; decision 0295). A drop has a counter. Retries and device waits follow
+   cancelled at each `co_await`. Memory is the exception (decision 0295). A drop has a counter. Retries and device waits follow
    `CLAUDE.md`'s "Failures are not timeouts"; exhaustion and timers follow "Resource
    policies" below.
 4. **Evidence is a test that fails without the behaviour.** The row or item names the
@@ -144,8 +142,7 @@ that does that kind of work, not the next number (13h and 13j run before 11 and 
 In [plan/rules-memory.md](rules-memory.md), with the owner's directions on memory, limits and
 bodies; read it before a design that holds a buffer, a table or a limit:
 
-- out of memory is a crash; what a full queue or a configured limit gives; arming a timer
-  cannot fail;
+- what a full queue or a configured limit gives; arming a timer cannot fail;
 - an arena for each request or response, of one type; frames without buffers;
 - pools do not limit, they take pages on demand; protocol limits do; resources grow;
 - sizes that depend on the machine are run-time values, and servers are ready for tens of

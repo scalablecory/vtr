@@ -18,9 +18,7 @@ a broken invariant panics (`VTR_ASSERT`, but once behind a loop over a fixed arr
 in it: Clang unrolls the loop, with a panic for each turn); an outcome the caller's control flow handles,
 input a peer can send at line rate, a configured limit or a full queue (answered at once,
 never waited out) and cancellation are values; everything else throws one of the eight
-kinds. **Memory running out is none of these: it panics** where memory is handed out, after
-an attempt to log it (the owner, 2027-01-01; decision 0295). Write no check, `catch`,
-fallback, `Throws:` line or test for it, and don't copy the older ones. Where the choice is not
+kinds. Memory running out is not classified here (decision 0295). Where the choice is not
 obvious, the comment says which class it is and why. The example, from the end of the
 handler-boundary paragraph of `libraries/net/http/include/vtr/http/server.hpp`'s header
 comment:

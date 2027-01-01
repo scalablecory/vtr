@@ -94,7 +94,7 @@ Each says what checks it; "not checked" means only review does.
   toolchain's runtime when hosted and the in-tree one in an image. A failure throws a
   `vtr/core/failure.hpp` kind; outcomes, input a peer sends at line rate, a configured
   limit or full queue (answered at once, never waited out) and cancellation stay values;
-  contract violations and memory running out panic; interrupt
+  contract violations panic; interrupt
   handlers, completion callbacks and the executor loop are `noexcept` (how:
   `.claude/rules/errors.md`). Code written before the kinds landed returns failures as
   values until 13j's E9 converts it. Checked: `freestanding_link_probe` and

@@ -40,8 +40,7 @@ native-stack tables.
 - **2. Only configured protocol limits bound work.** Connections, streams, header and body
   sizes, windows and timeouts are run-time configuration, enforced by the protocol and
   server code (`plan/rules.md`, "Pools do not limit; protocol limits do").
-- **3. Exhaustion fails at once.** *Replaced by 0295 (the owner, 2027-01-01): out of memory
-  is a crash.* Out of memory is a value for the one operation that met
+- **3. Exhaustion fails at once.** *Replaced by decision 0295.* Out of memory is a value for the one operation that met
   it (`no_buffer_space`, a refusal, a 503, RST_STREAM), never a wait or a retry loop; a
   coroutine frame that cannot be allocated fails its spawn, not the process. Amends 0096
   item 4.4: `no_buffer_space` is no longer exhaustion the caller waits out.

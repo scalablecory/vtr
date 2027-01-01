@@ -7,16 +7,8 @@ A part of [rules.md](rules.md), with the same rank, moved out of it word for wor
 
 One policy each, so that components do not choose locally.
 
-- **Out of memory is a crash** (the owner, 2027-01-01; decision 0295). "The system should
-  crash when it runs out of memory. If you tell me that anything is handled any
-  differently, by any sort of error handling beyond a log message attempt, then you are
-  failing at your goal." What hands out memory (the page source and heap, a pool, an
-  arena, the general heap, `operator new`, a coroutine's frame) panics when it has none,
-  with a message that says what was asked for. Nobody above it sees an empty lease, a null
-  block, `no_buffer_space`, `bad_alloc` or a refused spawn for that reason, and no design,
-  test or README has a row for it. Older code still does
-  ([what goes, and when](adhoc/phase-16-out-of-memory.md)): don't extend or copy it.
-- **Full, and not memory** (Claude's reading of the same): a bounded queue's `push`
+- **Memory that runs out:** decision 0295.
+- **What is full, and not memory:** a bounded queue's `push`
   returns `false`; an I/O operation that finds a full ring, card or socket completes with
   a value; a full volume throws `out_of_space`; a configured limit is answered by its
   protocol (a 503, a 413). The caller counts each one it absorbs and, if it retries,
@@ -52,9 +44,8 @@ One policy each, so that components do not choose locally.
   maximum header size, body size, flow-control windows), which are configured and
   enforced by the protocol and server code. No per-protocol fixed cache sized to a guess
   (HTTP/2's frame cache, 12g (c)).
-- **Resources grow** (the owner, 2026-12-21; decision 0124, whose answer to running out was
-  replaced on 2027-01-01, above): no part of the library waits for a free buffer, slot or
-  frame. Operation tables, buffer rings and per-load tables grow from the page provider
+- **Resources grow** (the owner, 2026-12-21; decision 0124): no part of the library waits
+  for a free buffer, slot or frame. Operation tables, buffer rings and per-load tables grow from the page provider
   like pools; nothing has a ceiling or compile-time size of its own that load can reach.
   Review every design
   against this, not only its cost: a wait, a retry loop or a compile-time size is a red
