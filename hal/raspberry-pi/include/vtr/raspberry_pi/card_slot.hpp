@@ -84,7 +84,7 @@ public:
   // done interrupts nobody.
   [[nodiscard]] time::instant next_deadline() noexcept;
 
-  static constexpr time::duration busy_period = time::milliseconds(1);
+  using host_type::busy_period;
 
 private:
   Board* board_;

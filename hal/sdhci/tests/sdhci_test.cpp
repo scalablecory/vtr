@@ -419,14 +419,15 @@ TEST_CASE("sdhci: a read canceled after blocks arrived gives the lease back as i
   CHECK_EQ(out.buffer.size(), 0u); // the blocks that came before the cancel trimmed off
 }
 
-TEST_CASE("sdhci: a Command Inhibit that never clears fails init at the command limit") {
+TEST_CASE("sdhci: a Command Inhibit that never clears fails init at inhibit_limit") {
   model::options mo;
   mo.inhibit_sticks = true;
   fixture g({}, mo, {}, false);
   REQUIRE(g.ok);
   auto r = g.init();
   REQUIRE(!r.has_value());
-  CHECK(r.error() == io::error::timed_out);
+  CHECK(r.error() == io::error::io_failure); // the host's: the card would wait longer
+  CHECK_EQ(g.drv.stats().inhibit_timeouts, 1u);
   CHECK_EQ(g.dev.commands, 0u); // nothing was written over the inhibit
 }
 
@@ -458,6 +459,25 @@ TEST_CASE("sdhci: a Command Inhibit that never clears fails a request at inhibit
   CHECK(w.status.error() == io::error::io_failure);
   CHECK_EQ(g.drv.stats().inhibit_timeouts, 1u);
   CHECK_EQ(g.dev.commands, 0u);
+}
+
+TEST_CASE("sdhci: a card that lets go after a while is seen soon, though nothing tells it") {
+  fixture f;
+  REQUIRE(f.up);
+  const time::instant start = f.world.now();
+  f.dev.hold_busy(time::clock_ref(f.clock), start + time::microseconds(300));
+  CHECK(f.read(7).status.has_value());
+  CHECK(f.world.now() >= start + time::microseconds(300)); // it did wait for the card
+  CHECK(f.world.now() <= start + time::milliseconds(1));
+}
+
+TEST_CASE("sdhci: reads of a card that is free wait for no timer") {
+  fixture f;
+  REQUIRE(f.up);
+  const time::instant start = f.world.now();
+  CHECK(f.read(40, 1).status.has_value());
+  CHECK(f.read(41, 3).status.has_value());
+  CHECK(f.world.now() == start);
 }
 
 TEST_CASE("sdhci: the interrupt line rises with a completed command and falls when handled") {

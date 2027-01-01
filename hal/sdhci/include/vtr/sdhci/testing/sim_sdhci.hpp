@@ -14,6 +14,7 @@
 //    read out as 128 words), Buffer Write Ready when the buffer is empty for the next
 //    block, Transfer Complete after the last block (Block Count Enable) and at the end
 //    of an R1b command's busy; data CRC and data timeout errors from the card's faults;
+//    a card that holds its data line on its own, without an interrupt (hold_busy);
 //  - Normal and Error Interrupt Status latch only what Status Enable allows and clear by
 //    writing 1; the Error Interrupt summary bit is the OR of the error bits.
 // Every rule the driver breaks is recorded in `violations`: a command written while Command Inhibit
@@ -52,6 +53,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <optional>
 #include <span>
 #include <type_traits>
 #include <utility>
@@ -62,6 +64,7 @@
 #include <vtr/sd/testing/sim_card.hpp>
 #include <vtr/sdhci/sdhci.hpp>
 #include <vtr/sdhci/testing/bounce_dma.hpp>
+#include <vtr/time/time.hpp>
 
 namespace vtr::sdhci::testing {
 
@@ -113,8 +116,16 @@ public:
   std::uint32_t clock_divider() const noexcept;
   std::uint32_t clock_hz() const noexcept;
   bool high_speed() const noexcept { return high_speed_; }
+  // The card holds DAT0 until `clock` says `end`, and nothing tells that it let go: Command
+  // Inhibit (DAT) is clear at the next look.
+  void hold_busy(time::clock_ref clock, time::instant end) noexcept {
+    holder_ = clock;
+    held_until_ = end;
+  }
   // Command Inhibit (DAT): a data transfer or a busy the controller still runs.
-  bool dat_busy() const noexcept { return dat_active_ || busy_end_; }
+  bool dat_busy() const noexcept {
+    return dat_active_ || busy_end_ || (holder_ && holder_->now() < held_until_);
+  }
   bool four_bit() const noexcept;
 
   // One action of the controller: a pending command answered, a block moved, a busy
@@ -176,6 +187,8 @@ private:
   bool dma_ = false, last_piece_ = false;
   std::uint64_t line_at_ = 0, piece_at_ = 0;
   std::uint32_t piece_left_ = 0;
+  std::optional<time::clock_ref> holder_; // hold_busy's clock and its end
+  time::instant held_until_{};
 #if defined(VTR_BARRIER_TRACE)
   barrier::doorbell_check command_check_;
 #endif
