@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- An events route's code is there once for each version of HTTP, where one event and a list
+  of them had a function each: 4,528 bytes less in `hello_web` for x86-64.
+  Usage guide unchanged: nothing that a handler calls changed.
 - Changed behaviour: an event of an events route, and the stream's head, leave behind the
   other handlers that are ready (`io::write`), not each by itself. When one change wakes
   100 listeners on connections of their own, the server on Linux sends their events with 4
