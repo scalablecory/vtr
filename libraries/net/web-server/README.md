@@ -492,6 +492,8 @@ page that asks for the password takes another 5,344 from the pool while it is an
   `examples/every-core`. `web_server_machine_h3_test` (4 cases): the same machine over
   HTTP/3, whose clients are on another one: with frames lost, a crowd that stays and asks
   again at once, a burst that the machine's rings do not hold, a core whose server ends.
+- `web_server_flush_test` (1 case): a handler's `flush()` over HTTP/1.1 that says true has
+  given the bytes of the write before it to a `net::machine`'s card.
 - `web_server_units_test` (14 cases): what an answer is on its way to the card, counted on
   a `net::machine`: HTTP/2 frames, TLS records, TCP segments, notifications, beside the
   numbers that decision 0293 is to reach; 1, 4 and 16 pipelined requests over HTTP/1.1,

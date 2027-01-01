@@ -9,6 +9,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   bytes neither flushes nor ends the output. The stream suite has the case
   `precanceled_write`, and the exchange suite's `precanceled` asks for more modes.
   Usage guide unchanged: its programs give no write a token that was requested.
+- The write levels' suite asks more of a flush of no bytes: with a lease that has no
+  memory, and through `write_owned`.
 - Fixed: `write_all_gather` on a stream without `write_gather` gives every range but the
   last with `io::more`, not `io::write`: a chunk of HTTP/1.1 over TLS is one record, not
   three. After an error nothing more may be written to the stream.

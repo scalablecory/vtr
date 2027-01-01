@@ -151,7 +151,8 @@ auto stream_state<Conn, Inner, Frames, Hook>::run_write(vtr::lease buffer, io::c
   std::size_t done = 0;
   for (;;) {
     const std::size_t k = std::min(data.size() - done, plain_.size() - plain_len_);
-    std::memcpy(plain_.data() + plain_len_, data.data() + done, k);
+    if (k != 0) // a flush of no bytes may come with a lease without memory
+      std::memcpy(plain_.data() + plain_len_, data.data() + done, k);
     plain_len_ += k;
     done += k;
     if (k != 0 || data.empty()) { // canceled before it took a byte, it changes nothing

@@ -14,9 +14,10 @@ namespace vtr::http {
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 class connection<Stream, Timers, Handler, Frames>::send_limit {
 public:
-  explicit send_limit(connection& c) noexcept
+  send_limit(connection& c, io::write_mode o) noexcept
       : by_cut_(c.cfg_->cut), deadline_(*c.t_, by_cut_.source(), until(c)) {
     c.sending_ = true; // each send clears it: a pointer for a destructor here costs every frame
+    c.kept_ = o.level() != io::flush && !o.ends(); // nothing may follow the end, a flush neither
     if (c.sends_until_ != time::instant{} && c.sends_until_ <= c.t_->now())
       by_cut_.source().request_cancel(); // a write that is taken at once would outrun the timer
   }
@@ -233,10 +234,13 @@ private:
   }
 
 public:
-  // Sends what is buffered (and the head, the first time).
-  // The send carries io::flush: the stream sends at once what it would hold for more bytes.
+  // Sends what is buffered (and the head, the first time) with io::flush. True: all that was
+  // written is on the wire, what earlier sends gave the stream too, so the handler may compute
+  // for long now. What the client's window or the network holds up goes as soon as it can.
   vtr::task<bool> flush() { return send_pending(io::flush); }
-  // Sends what is buffered (and the head, the first time).
+  // Sends what is buffered (and the head, the first time). With io::flush and nothing buffered an
+  // empty send goes, when the stream may still keep bytes of an earlier one (TCP, to the end of
+  // its turn).
   vtr::task<bool> send_pending(io::write_mode o) {
     if (failed_)
       co_return false;
@@ -246,12 +250,10 @@ public:
       if (!started_)
         start();
     }
-    if (pending_.empty())
-      co_return true;
     vtr::lease l = std::move(pending_);
-    if (!finish_head(l))
+    if (!l.empty() && !finish_head(l))
       co_return fail();
-    if (l.size() == 0)
+    if (l.size() == 0 && (o.level() != io::flush || !c_->kept_))
       co_return true;
     if (!co_await c_->send(std::move(l), o))
       co_return fail();
@@ -641,7 +643,7 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::send(vtr::lease l, 
     }
   }
   for (;;) {
-    send_limit limit(*this);
+    send_limit limit(*this, o);
     // The response buffer is not needed afterwards: hand it over where the stream can
     // send it without copying (io::owned_write_stream).
     auto&& f = coroutine_frame_allocator();
@@ -668,7 +670,7 @@ vtr::task<bool>
 connection<Stream, Timers, Handler, Frames>::send_borrowed(std::span<const std::byte> data,
                                                            io::write_mode o) {
   // (Streamed responses only: nothing is held on a streaming connection.)
-  send_limit limit(*this);
+  send_limit limit(*this, o);
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast): only read from
   auto l = vtr::lease::borrow({const_cast<std::byte*>(data.data()), data.size()});
   l.commit(static_cast<std::uint32_t>(data.size()));
@@ -683,7 +685,7 @@ connection<Stream, Timers, Handler, Frames>::send_borrowed(std::span<const std::
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 vtr::task<bool> connection<Stream, Timers, Handler, Frames>::send_gather(vtr::lease g,
                                                                          io::write_mode o) {
-  send_limit limit(*this);
+  send_limit limit(*this, o);
   auto&& f = coroutine_frame_allocator();
   auto c =
       co_await io::write_all_gather(std::allocator_arg, f, *s_, std::move(g), limit.token(), o);

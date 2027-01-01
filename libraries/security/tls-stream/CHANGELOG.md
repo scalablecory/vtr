@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Fixed: a write of no bytes whose lease has no memory copied from a null pointer.
+Usage guide unchanged: none of its programs writes nothing.
+
 - Fixed: a write whose token was requested before it began is `canceled` with nothing
   taken, and the output goes on. Its bytes were taken and sent, and one with `io::flush`
   or `io::end` said `canceled` and ended the output besides.

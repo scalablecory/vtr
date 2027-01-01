@@ -20,6 +20,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Fixed: a connection that ended with its request at the stop didn't linger, so bytes that
   the client still sent could turn the close into a reset and lose the answer.
 - No `100 Continue` is sent once the server stops: the body is not read any more.
+- Fixed: `flush()` said true while TCP still kept what an earlier `io::write` gave it, to
+  the end of its turn: a handler that then computed for long held it back. With nothing
+  buffered it makes an empty send with `io::flush` now, unless the last send was one.
 - Added: `vtr/http/testing/room_ends.hpp`, how a response with rooms gets its last bytes
   out, as a suite that each version of HTTP with rooms runs; `http2` is the first.
   Usage guide unchanged: it is for tests of a server.

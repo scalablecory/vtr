@@ -113,8 +113,10 @@ What each test covers, the evidence behind the README's Verification.
   connection lingers and while it waits for a request.
 - `tests/http_expect_test.cpp` (`http_expect_test`, 2 cases): `100 Continue` goes ahead of
   an answer that is written and not sent, and never behind the answer's head.
-- `tests/http_levels_test.cpp` (`http_levels_test`, 3 cases): which writes of a streamed
+- `tests/http_levels_test.cpp` (`http_levels_test`, 5 cases): which writes of a streamed
   response wait for more of it, and how `io::write` and `io::flush` reach the stream; a
+  flush with nothing buffered makes an empty send behind each kind of write, none behind a
+  flush, and harms nothing behind the response's end; a
   whole answer goes with `io::write`, one that closes the connection too, and so does a
   head longer than its room with no body behind it (GET and HEAD).
 - `tests/http_room_test.cpp` (`http_room_test`, 21 cases, one of them in a Debug build

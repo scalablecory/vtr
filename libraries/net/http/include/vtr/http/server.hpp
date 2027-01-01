@@ -538,6 +538,7 @@ private:
   bool arena_taken_ = false;
   bool last_ = false;    // the request being served is the connection's last
   bool sending_ = false; // a send is under way (send_limit)
+  bool kept_ = false;    // the last send was no io::flush: the stream may still keep its bytes
   bool abort_ = false;   // a streaming handler threw after its head: finish() resets
   bool to_head_ = false; // the request being served is a HEAD, whose answer has no content
   // That request's head for a refusing_handler; null while there is none that could be read.

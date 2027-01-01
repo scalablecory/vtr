@@ -548,8 +548,8 @@ auto connection<Stream, Timers, Handler, Frames>::respond_awaited(vtr::lease& in
       // What the handler left of the body is read and discarded, so the next request can be
       // found; a body that failed replaces the handler's response (a throw's 500 stands).
       body_reader& body = *b.pulled.reader;
-      if (body.stopped_ && !threw && rs.untouched() && rs.body_size() == 0)
-        co_return reply::none(ds.detached, false);
+      if (body.stopped_ && rs.untouched() && rs.body_size() == 0) // (a throw's 500 stands)
+        (void)body.fail(io::error::canceled, 0, ""); // not answered for (body_reader's comment)
       const bool drained = co_await body.drain();
       if (body.error_ && (!threw || body.cut())) {
         // Answered by its status (400 for a client that closed before the body's end, over
@@ -825,7 +825,7 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr:
       out.replace_with_error();
   } else if (body.stopped_ && out.untouched() && !out.finished_ && !out.started_ &&
              out.pending_.empty()) {
-    co_return false; // the close says it (body_reader's comment)
+    (void)body.fail(io::error::canceled, 0, ""); // not answered for (body_reader's comment)
   }
   failure error{};
   bool keep = !out.failed_;

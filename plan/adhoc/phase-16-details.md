@@ -980,6 +980,12 @@ to it in the place of the stop, so it costs a connection nothing. `web-server` g
 its own (`last_answers` after its end began); the Linux hosts of the web applications
 request it after 5 s. HTTP/2 there still has the whole `write_timeout`.
 
+**A flush behind bytes that went below without one,** built with these repairs, for text:
+the connection notes whether its last send was `io::flush`. If it wasn't, a flush that
+finds nothing buffered makes an empty send with `io::flush`, for TCP keeps the tail of a
+plain write to its turn's end. Behind a flush it makes none. Rooms take the same bit
+(build 3).
+
 **A waiting stream holds no buffer.** While a handler waits for an event and all that it
 wrote has gone, the response holds none of the pool's buffers:
 

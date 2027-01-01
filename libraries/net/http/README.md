@@ -174,7 +174,8 @@ between two per request:
   gather write, `io::write_all_gather`, which is one send on a stream with `write_gather`
   and three on one without). A response after which the connection closes goes out with
   `io::end` on its last send (over TCP the FIN rides on the last segment); a handler's
-  `flush()` passes `io::flush` (sends of full buffers do not); `http_test` counts the
+  `flush()` passes `io::flush` (sends of full buffers do not), with nothing buffered as an
+  empty send behind one that TCP may still keep; `http_test` counts the
   sends per response. A write takes a level too (`write(piece, io::flush)`); without one
   it is `io::more`. `100 Continue` goes out only when the handler first reads, and not
   once the answer's head has gone, where it would be a part of the body; an unread body is

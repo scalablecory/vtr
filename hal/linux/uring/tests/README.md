@@ -11,11 +11,12 @@ qemu-user).
   retried in a spin; cancels sent later when the submission queue is full; shutdown writes
   that need two SQEs, to a reset peer, and abandoned; zero-copy sends, abandoned and
   canceled; a persistent submission error panicking with its message.
-- `uring_levels_test` (4 cases): eight connections that write in one turn share one system
+- `uring_levels_test` (5 cases): eight connections that write in one turn share one system
   call, and with `io::flush` each has its own before the write returns, for plain, owned
   and gathered writes, with `io::end` and without; a flush takes other connections' writes
   along; one that the kernel has no room for goes with the next poll; the same on an
-  exchange stream, whose flush of no bytes lets the write before it go.
+  exchange stream, whose flush of no bytes lets the write before it go; one of no bytes on
+  a plain stream ends in the call, without a system call.
 - `uring_descriptor_test` (8 cases): a stream closed with operations in flight keeps its
   descriptor until their terminal completions, the next socket never shut down by a stale
   linked shutdown; several receives on one socket each ended by close; at once with none;
