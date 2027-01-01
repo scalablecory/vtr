@@ -287,14 +287,11 @@ and where the next read writes. It refuses to give the buffer back while it is l
 | The client ends, or resets | the connection ends | the same | |
 | The server stops | the same, at once | the same: the small read has the same token | the request is answered, as one that came just before the stop |
 | The idle time ends | it is later than "quiet", always | the connection ends, without a 408 | the head's time has begun |
-| The pool has no buffer | | | **new:** a 503 and the close, as for a connection that is accepted then |
 | The connection is destroyed | `lent_room` keeps the buffer | `lent_room` keeps the small room | nothing is under way |
-| The block is refused | the buffer stays; the connection waits as today | | |
 
-**What is new for a program:** a connection that was accepted can be told later that there
-is no memory. Today its buffer is its own until it ends. With `paged_buffer_pool` that
-comes only when the page heap is empty, and requests are refused there already. With a
-fixed pool sized for its connections it can't come, since no more are admitted.
+Out of memory has no row: the program panics (decision 0295), and a pool with no buffer is
+that too. So a handler with `quiet_after()` needs a pool that grows, or a fixed one with a
+buffer for each connection that `max_connections` lets in.
 
 **What `http`'s step alone does not give back:** TLS's block (the next heading), HTTP/2's
 connection (the one after it), and the native stack's rings (`phase-16-copies.md`, step
@@ -304,9 +301,11 @@ A).
 
 The block is taken apart in two. **What stays, some 5 KiB:** the connection (keys,
 sequence numbers, secrets, the transport; 3,995 bytes today), and small rooms: 256 bytes
-to read into, 512 to send from, 256 of text to seal. **What goes, 53,770 bytes:** `in` and
+to read into, 256 to send from, 64 of text to seal. **What goes, 53,770 bytes:** `in` and
 `out` (16,645 each), `plain` (4,096), and the room for a handshake message in several
-records (16,384). Nothing that a busy connection does changes: it has both parts.
+records (16,384). Nothing that a busy connection does changes: it has both parts. Pages
+come in powers of two, so that is 8 KiB and 64, and the small `in` has 2 KiB, since there
+is room: most requests after a pause then come in one read.
 
 **Who says that it is quiet.** `http` does, by a new optional call of a stream after its
 own read has ended: "nobody reads now; give back what you can". TLS has no clock of its
@@ -314,6 +313,12 @@ own, so there is one time limit and not two. The call never waits and never fail
 something below is in the way, nothing is given back, and it isn't asked again until the
 next pause. Every wrapper in between passes it on (the legacy form, `web-server`'s watched
 stream, TLS's handle), and one that lacks it is refused when it is compiled.
+
+**The stream is asked before its read is ended.** A read of TLS can have nothing to read
+and wait for room in `out`, behind an answer that a slow client is still taking; to end
+that read ends the pump's write, and so cuts the answer. That was so at the idle time
+only, after 30 s, and would be so after one. So `can_rest()` is asked at the quiet time's
+end, and where it says no, the read is left alone until the idle time.
 
 | In the block between two records | Where | At the call |
 |---|---|---|
@@ -334,13 +339,7 @@ part is taken, they are copied to its front, and all goes on. A KeyUpdate alone 
 too, and the large part then stays until the next pause or the idle time: nobody can make
 the server take it more often than once for each of their records.
 
-**When there is no memory for the large part.** The connection still has keys and its
-small rooms, so it isn't silent: the read fails with `no_buffer_space`, `http` answers as
-it does without a buffer of its own, and that 503 of some 200 bytes goes out through the
-small rooms, with the `close_notify` behind it. (A record may be small: nothing in TLS's
-writing asks for a large room.) The request was not read and can't be, so `http` doesn't
-drain: a client that is still sending may see a reset in place of the 503. That is said in
-the README, and is what closing without a word would always give.
+With no memory for the large part the program panics (decision 0295).
 
 **When the connection is destroyed while it is quiet,** the small read may still write
 into its room. So the owner of reads that are given up (`input_owner`) lies in the part
@@ -360,9 +359,8 @@ none is given up (an exchange stream panics then):
 | The call | none; asserted | |
 | Quiet | one, of `http`'s next read | the small `in` |
 | Bytes came | none: it has ended | |
-| The large part is taken, the small `in` copied to its front, the small one wiped | none | |
+| The large part is taken, the small `in` copied to its front | none | |
 | The rest of the record | one | the large `in`, behind the front |
-| The large part is refused | none; the connection ends | |
 
 So the exchange happens in one place, where a transport read has ended with bytes and
 before the next begins, and nothing is awaited in it.
@@ -370,10 +368,9 @@ before the next begins, and nothing is awaited in it.
 **What must fit in the small `out` at once.** Its lower limit is there already
 (`stream_state::min_out`, 236 bytes): a record that is written whole or not at all needs
 24 bytes (an alert, a `close_notify`) or 27 (the answer to a KeyUpdate), and 128 bytes are
-always kept free for one. Text needn't fit: it goes through `plain` in pieces of 256
-bytes, each a record of its own, and the writer waits for the pump between them. So a
-larger `Retry-After`, or a program's own refusal with its heads, takes more records and
-not more room. A case sends one of 4 KB.
+always kept free for one. Text needn't fit: what a program writes while the small rooms
+are there goes in small pieces, each a record of its own. `http` writes nothing then but
+the 408 of a server that closes after the idle time without one, so that is rare.
 
 ### HTTP/2's connection: a batch of its own, right after
 

@@ -343,12 +343,14 @@ now), so a refused frame leaves the stream with the accept loop. `spawn_started`
 (`resting_handler`): once that time has passed since the last answer, or since the accept,
 without a byte from the client. It waits on, until `idle_timeout`, with 256 bytes in the
 small block that a read beside a handler needs too (taken now where the handler is a plain
-function; if it is refused, the connection keeps its buffer until the next pause). When
-something comes it takes a buffer and moves those bytes into it. With none in the pool the
-client gets the 503 in plain form, from those 256 bytes when `resp_pool` is empty as well.
-So a server with such a handler can accept more connections than it has buffers, and then
-refuses requests and not connections. A client that asks more often than that pays
-nothing; after each pause there is one read and one cancel more.
+function). When something comes it takes a buffer and moves those bytes into it. A client
+that asks more often than that pays nothing; after each pause there is one read and one
+cancel more. A stream with memory of its own gives that back too, if it can do without
+(`resting_stream`: a `tls::stream` with room for it); while it can't, for an answer that
+the client takes slowly, the connection keeps both.
+
+The program panics when it is out of memory at such a moment, and when `conn_pool` has no
+buffer. So that pool grows, or has one for each connection that `max_connections` lets in.
 
 Coroutine frames: every frame of the server's own coroutines (the connection, each
 request, reads, sends, the streaming body reader and response writer) comes from the
@@ -594,7 +596,7 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   connection destroyed while it reads (9 cases of `http_abandoned_read_test`), the read
   that outlives its request (25 cases of `http_kept_read_test`, two random; 4 of
   `http_kept_read_streams_test`, over TLS and an exchange stream, and 2 of
-  `http_kept_read_linux_test`), a quiet connection without its buffer (14 cases of
+  `http_kept_read_linux_test`), a quiet connection without its buffer (13 cases of
   `http_quiet_test`), arenas and budgets, handler failures and refused frames.
 - The client and `pipelined_client` over scripted streams and the simulator.
 - Coroutine frames against `tests/frames.json` and `tests/frames_awaited.json`.

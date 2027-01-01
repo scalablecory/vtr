@@ -18,10 +18,22 @@ public:
   read_phase(const read_phase&) = delete;
   // Nothing is armed or registered with `stop` until the first call.
   void arm() noexcept {
-    if (!armed_)
+    if (armed_)
+      return;
+    if constexpr (asks_stream)
+      armed_.emplace(*t_, at_, stop_, asked_, idle_);
+    else
       armed_.emplace(*t_, at_, stop_);
   }
+  // This phase ends only if `stream` can rest then, and else at `idle`. Before arm().
+  void asks(const Stream& stream, time::instant idle) noexcept
+    requires(asks_stream)
+  {
+    asked_ = &stream;
+    idle_ = idle;
+  }
   void hear(io::cancel_token stop) noexcept { stop_ = stop; } // before arm()
+  [[nodiscard]] time::instant until() const noexcept { return at_; }
   // The token for a read; arm() first.
   io::cancel_token token() noexcept { return armed_->src.token(); }
   // Starts the next phase (one object serves the idle wait and then the head, which
@@ -29,6 +41,8 @@ public:
   void restart(time::instant at) noexcept {
     armed_.reset();
     at_ = at;
+    if constexpr (asks_stream)
+      asked_ = nullptr;
   }
 
 private:
@@ -38,10 +52,37 @@ private:
     io::linked_cancel_source src;
     typename Timers::deadline dl;
   };
+  // The same for a stream that is asked first. A read of TLS may wait behind an answer that the
+  // client takes slowly, and ending such a read would cut the answer.
+  struct armed_and_asks : io::cancel_registration {
+    armed_and_asks(Timers& t, time::instant at, io::cancel_token stop, const Stream* stream,
+                   time::instant idle) noexcept
+        : src(stop), timers(&t), asked(stream), until(idle), dl(t, over, at) {
+      (void)over.token().register_callback(*this, &is_over);
+    }
+    ~armed_and_asks() { this->unregister(); }
+    static void is_over(io::cancel_registration* self) noexcept {
+      auto& it = *static_cast<armed_and_asks*>(self);
+      if (it.asked == nullptr || it.asked->can_rest())
+        it.src.source().request_cancel();
+      else
+        it.later.emplace(*it.timers, it.src.source(), it.until);
+    }
+    io::linked_cancel_source src;
+    Timers* timers;
+    const Stream* asked; // null: nobody
+    time::instant until;
+    io::cancel_source over; // the time is
+    typename Timers::deadline dl;
+    std::optional<typename Timers::deadline> later{};
+  };
+  struct nobody {};
   Timers* t_;
   time::instant at_;
   io::cancel_token stop_;
-  std::optional<armed> armed_;
+  [[no_unique_address]] std::conditional_t<asks_stream, const Stream*, nobody> asked_{};
+  [[no_unique_address]] std::conditional_t<asks_stream, time::instant, lends_nothing> idle_{};
+  std::optional<std::conditional_t<asks_stream, armed_and_asks, armed>> armed_;
 };
 
 // The request body, pulled by a streaming handler. Each piece is borrowed from the

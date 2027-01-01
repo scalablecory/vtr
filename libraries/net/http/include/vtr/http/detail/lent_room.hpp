@@ -93,13 +93,15 @@ public:
   }
 
   // The buffer goes back to its pool, and `in` is the small room from here on, until it is given
-  // another lease. What the buffer held is lost. False, with nothing changed, when there is no
-  // memory for the block or a read still has the room.
+  // another lease. What the buffer held is lost. False, with nothing changed, when a read still has
+  // the room, or the buffer is the smaller one. Panics when there is no memory for the block.
   bool rest() noexcept
     requires(Small != 0)
   {
-    if (!has_block() || owner_->lent)
+    if (lent() || in_->capacity() < Small)
       return false;
+    if (!has_block()) [[unlikely]]
+      vtr::panic("http: out of memory for a quiet connection");
     owner_->lent = true;
     *in_ = vtr::lease::lend(std::span<std::byte>(owner_->small.bytes), *owner_);
     return true;

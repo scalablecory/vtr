@@ -35,7 +35,7 @@ struct counts_reads : S {
   unsigned* reads;
 };
 
-// `times` requests, each after the answer to the one before (and `pause` on `ex`, if it is given),
+// `times` requests, each after the answer to the one before, and `pause` on `ex` where it is given,
 // and then the end. Returns the bytes of all the answers' bodies.
 template <class S>
 vtr::task<std::size_t> asks_by_turns(S& way, vtr::buffer_pool& buffers, int times,

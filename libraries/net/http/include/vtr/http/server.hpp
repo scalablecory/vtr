@@ -130,8 +130,6 @@ vtr::task<void> wait_for(std::allocator_arg_t, Frames&, Answer& answer) {
 }
 } // namespace detail
 
-inline vtr::lease busy_reply(vtr::lease reply) noexcept; // below, with the accept loop's
-
 // `Frames` is where the connection's coroutine frames come from (its own, not a streaming
 // handler's): any allocator of the family (decision 0040), the default pool by default. A
 // stateful one is referenced and must outlive the connection (see the README for frames
@@ -288,6 +286,7 @@ private:
   // Whether a read may fill the connection's buffer behind a request that a handler has
   // (detail/lent_room.hpp): the watch's, or the body's reader's. Or one into the small room.
   static constexpr bool rests = resting_handler<Handler>;
+  static constexpr bool asks_stream = rests && resting_stream<Stream>;
   static constexpr bool lends_room = watches_peer || has_stream || rests;
   // A quiet connection reads into so many bytes: more than most first records and lines of a
   // request, and nothing beside what a connection holds besides.
@@ -439,8 +438,8 @@ private:
     const time::duration quiet = h_->quiet_after();
     return quiet > time::duration{} ? std::min(idle, t_->now() + quiet) : idle;
   }
-  // A buffer in place of the small room, with what came there; false when the pool has none.
-  bool wake(vtr::lease& in) noexcept
+  // A buffer in place of the small room, with what came there. Panics when the pool has none.
+  void wake(vtr::lease& in) noexcept
     requires(rests);
   // Parses the located head in `in` into the request's arena (arena_): the head's bytes are
   // copied there and parsed, so the head and its field entries live with the arena. The
@@ -804,20 +803,19 @@ bool spawn_started(Spawner& sp, vtr::task<void> work) {
 }
 
 // The busy 503 (RFC 9110 15.6.4) an accept loop answers a connection it cannot serve
-// with, in `reply`, which is empty of bytes; an empty lease when it doesn't fit there.
-inline vtr::lease busy_reply(vtr::lease reply) noexcept {
+// with, in a buffer from `pool`; empty when the pool has none it fits in.
+inline vtr::lease busy_reply(buffer_pool& pool) noexcept {
   static constexpr std::string_view busy = "HTTP/1.1 503 Service Unavailable\r\n"
                                            "Content-Length: 0\r\n"
                                            "Retry-After: 1\r\n"
                                            "Connection: close\r\n\r\n";
+  vtr::lease reply = pool.try_acquire(0);
   if (reply.capacity() < busy.size())
     return {};
   std::memcpy(reply.append(static_cast<std::uint32_t>(busy.size())).data(), busy.data(),
               busy.size());
   return reply;
 }
-// The same in a buffer from `pool`; empty when the pool has none it fits in.
-inline vtr::lease busy_reply(buffer_pool& pool) noexcept { return busy_reply(pool.try_acquire(0)); }
 namespace detail {
 // Puts the head of a busy 503 in front of its body in `reply`, whose type `type` is; empties
 // it when there is no room (src/response.cpp).

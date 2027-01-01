@@ -129,14 +129,14 @@ What each test covers, the evidence behind the README's Verification.
   is not kept, what comes or ends while the answer is on its way, that a client which
   leaves then touches no frame that has ended, and random connections.
 - `tests/http_kept_read_streams_test.cpp` (`http_kept_read_streams_test`, 4 cases): the
-  same over an exchange stream with each block refused, for each kind of handler, and over
-  TLS: the count of reads, and a stop while a large answer is written and the read waits
-  for room behind it.
-- `tests/http_quiet_test.cpp` (`http_quiet_test`, 14 cases): the connection that gives its
+  same over an exchange stream with each block refused, and quiet between its requests,
+  and over TLS: the count of reads, and a stop while a large answer is written and the
+  read waits for room behind it.
+- `tests/http_quiet_test.cpp` (`http_quiet_test`, 13 cases): the connection that gives its
   buffer back while nobody asks anything, over the same stream: when it does and when it
   never does, each way in which the wait ends, the next request whole whatever its pieces,
-  the 503 when there is no buffer then, its small room after its destruction, and the
-  slabs of 200 such connections.
+  a stream with memory of its own, which is asked first, its small room after its
+  destruction, and the slabs of 200 such connections.
 - `tests/http_kept_read_linux_test.cpp` (`http_kept_read_linux_test`, 2 cases): the count
   of reads over io_uring's sockets, as byte streams and as exchange streams.
 - `tests/http_late_reset_test.cpp` (`http_late_reset_test`, 7 cases): an HTTP/1.0 answer

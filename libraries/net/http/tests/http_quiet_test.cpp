@@ -52,12 +52,6 @@ struct mixes_h : waits_h {
     (void)co_await out.write(std::string_view("done"));
   }
 };
-// Writes the body of what the server refuses.
-struct refuses_h : ready_h {
-  void refusal_response(const http::request_head*, std::string_view, http::response& rs) noexcept {
-    (void)rs.write("no room in this house");
-  }
-};
 static_assert(http::resting_handler<waits_h> && !http::resting_handler<exec::executor>);
 
 constexpr std::string_view get = "GET / HTTP/1.1\r\nHost: a\r\n\r\n";
@@ -252,45 +246,117 @@ TEST_CASE("http quiet: the client's end, its reset and the server's stop end the
   }
 }
 
-TEST_CASE("http quiet: a request that finds no buffer after the pause gets a 503, also when there "
-          "is no other buffer either") {
-  const auto each = [](auto kind, std::string_view body, std::string_view without) {
-    for (const bool answers : {true, false}) {
-      quiet_twin<typename decltype(kind)::type> one;
-      one.fall_quiet();
-      const std::size_t sent = one.on.went.size();
-      const lease all = one.conn_pool.try_acquire();
-      const lease other = answers ? lease{} : one.resp_pool.try_acquire();
-      one.comes(get);
-      const std::string_view said = std::string_view(one.on.went).substr(sent);
-      CHECK(said.starts_with("HTTP/1.1 503 Service Unavailable\r\n"));
-      CHECK(said.find("Connection: close\r\n") != said.npos);
-      CHECK(said.ends_with(answers ? body : without));
-      CHECK(one.ended());
-      CHECK_EQ(one.stats.no_buffer, 1u);
-      one.serving.reset();
-      CHECK_EQ(one.frames.in_use(), 0u);
+namespace {
+
+// A stream with memory of its own (http::resting_stream), which may have a use for it.
+struct asked_wire {
+  keeping_wire on;
+  bool can = true;
+  unsigned rests = 0;
+  bool beside_a_read = false; // it was told to rest while a read was under way
+};
+class asked_stream : public keeping_stream {
+public:
+  explicit asked_stream(asked_wire& of) noexcept : keeping_stream(of.on), of_(&of) {}
+  [[nodiscard]] bool can_rest() const noexcept { return of_->can; }
+  void rest() noexcept {
+    ++of_->rests;
+    of_->beside_a_read = of_->beside_a_read || of_->on.reading;
+  }
+
+private:
+  asked_wire* of_;
+};
+static_assert(http::resting_stream<asked_stream> && !http::resting_stream<keeping_stream>);
+
+template <class Handler>
+struct asked_twin : quiet_twin<Handler> {
+  asked_wire below;
+  // The base's `on` stays unused: the wire is `below`'s.
+  void begin() {
+    below.on.comes = get;
+    this->serving.emplace(http::serve_connection(
+        asked_stream(below), this->world.ex, this->conn_pool, this->resp_pool, this->handler,
+        this->cfg, this->stats, this->stop.token(), this->frames, this->memory));
+    this->serving->handle().resume();
+  }
+  void run_for(duration limit) {
+    const instant end = this->world.w.now() + limit;
+    while (!this->ended() && this->world.w.now() < end) {
+      (void)this->world.run_until([&] { return this->ended() || below.on.poll(); },
+                                  milliseconds(1));
+      this->world.w.wait(std::min(end, this->world.w.now() + milliseconds(1)));
     }
-  };
-  each(std::type_identity<ready_h>{}, "\r\n\r\nno connection buffer\n", "\r\n\r\n");
-  each(std::type_identity<waits_h>{}, "\r\n\r\nno connection buffer\n", "\r\n\r\n");
-  each(std::type_identity<refuses_h>{}, "\r\n\r\nno room in this house", "\r\n\r\n");
+  }
+};
+
+template <class Handler>
+void check_asked() {
+  asked_twin<Handler> one;
+  one.cfg.idle_timeout = seconds(10);
+  one.begin();
+  one.run_for(milliseconds(1100)); // it can: its read has ended first
+  CHECK_EQ(one.below.rests, 1u);
+  CHECK(!one.below.beside_a_read);
+  CHECK(one.gave_back());
+  one.below.can = false; // now it can't
+  one.below.on.comes = get;
+  one.run_for(milliseconds(5));
+  const unsigned reads = one.below.on.reads, cancels = one.below.on.cancels;
+  one.run_for(milliseconds(9900));
+  CHECK_EQ(one.below.rests, 1u);
+  CHECK(!one.gave_back());
+  CHECK_EQ(one.below.on.reads, reads); // the read that waits was left alone
+  CHECK_EQ(one.below.on.cancels, cancels);
+  CHECK(!one.ended());
+  one.run_for(milliseconds(120)); // the idle time still ends it
+  CHECK(one.ended());
 }
 
-TEST_CASE("http quiet: behind that 503 the connection drains what still comes, with the room that "
-          "it has") {
-  quiet_twin<ready_h> one;
-  one.cfg.linger = seconds(1);
-  one.fall_quiet();
-  const lease all = one.conn_pool.try_acquire();
-  one.comes(get);
-  CHECK(!one.ended());
-  const std::string more(10'000, 'm');
-  one.comes(more);
-  CHECK(one.on.comes.empty());
-  one.on.closed = true;
-  one.run_for(milliseconds(5));
-  CHECK(one.ended());
+} // namespace
+
+namespace {
+// A stream that ends its reads by itself, as a server's does at the server's end.
+struct own_end {
+  keeping_wire on;
+  io::cancel_source end;
+};
+class ends_itself : public keeping_stream {
+public:
+  explicit ends_itself(own_end& of) noexcept : keeping_stream(of.on), of_(&of) {}
+  auto read(lease room, io::cancel_token stop = {}) {
+    (void)stop; // (neither time nor stop comes first here)
+    return keeping_stream::read(std::move(room), of_->end.token());
+  }
+
+private:
+  own_end* of_;
+};
+} // namespace
+
+TEST_CASE("http quiet: a read that its stream ended is the end, and no quiet time") {
+  for (const auto at : {milliseconds(5), milliseconds(999)}) {
+    quiet_twin<ready_h> one;
+    own_end below;
+    below.on.comes = get;
+    one.serving.emplace(http::serve_connection(ends_itself(below), one.world.ex, one.conn_pool,
+                                               one.resp_pool, one.handler, one.cfg, one.stats,
+                                               one.stop.token(), one.frames, one.memory));
+    one.serving->handle().resume();
+    (void)one.world.run_until([] { return false; }, at);
+    CHECK(below.on.reading);
+    below.end.request_cancel();
+    CHECK(below.on.poll());
+    CHECK(one.ended());
+    CHECK_EQ(below.on.reads, 2u);
+  }
+}
+
+TEST_CASE("http quiet: a stream with memory of its own is asked first, and told when no read is "
+          "under way") {
+  check_asked<ready_h>();
+  check_asked<waits_h>();
+  check_asked<streams_h>();
 }
 
 TEST_CASE("http quiet: the system may write into the small room after the connection has gone") {
@@ -308,23 +374,6 @@ TEST_CASE("http quiet: the system may write into the small room after the connec
   };
   each(std::type_identity<ready_h>{});
   each(std::type_identity<waits_h>{});
-}
-
-TEST_CASE("http quiet: without memory for the small room the connection waits on with its "
-          "buffer") {
-  quiet_twin<ready_h> one; // (which has no other use for the block)
-  one.begin();
-  one.run_for(milliseconds(5));
-  one.frames.refuse_after = 0;
-  one.frames.refusals = 1;
-  one.run_for(milliseconds(1100));
-  CHECK_EQ(one.frames.refused, 1u);
-  CHECK(!one.gave_back());
-  CHECK(!one.ended());
-  one.comes(get);
-  CHECK_EQ(one.answers(), 2u);
-  one.run_for(milliseconds(1100)); // the next pause has it
-  CHECK(one.gave_back());
 }
 
 TEST_CASE("http quiet: the pages of many quiet connections go back, in whatever order they fall "

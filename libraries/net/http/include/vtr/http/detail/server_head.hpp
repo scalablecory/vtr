@@ -90,6 +90,8 @@ connection<Stream, Timers, Handler, Frames>::one_request(std::allocator_arg_t, r
   if constexpr (rests)
     idle_ = std::exchange(idle, quiet_at(idle));
   read_phase head_phase = phase(idle, stop);
+  if constexpr (asks_stream)
+    head_phase.asks(*s_, idle_);
   const bool kept = keeps_read();        // what `in` holds is the last request then, until read_in
   bool waiting = kept || in.size() == 0; // for the first byte, under the idle timeout
   if (waiting) {
@@ -114,16 +116,19 @@ connection<Stream, Timers, Handler, Frames>::one_request(std::allocator_arg_t, r
       break;
     }
     if constexpr (rests) {
-      if (r == read_result::timeout && t_->now() < idle_) { // quiet, for the first time
-        (void)room_->rest(); // without memory for its block the buffer stays
+      // Quiet, for the first time; not when the stream itself canceled the read, as at a server's
+      // end.
+      if (r == read_result::timeout && head_phase.until() < idle_ &&
+          t_->now() >= head_phase.until()) {
+        if (room_->rest()) {
+          if constexpr (asks_stream)
+            s_->rest();
+        }
         head_phase.restart(idle_);
         continue;
       }
-      if (r == read_result::data && room_->resting() && !wake(in)) {
-        ++stats_->no_buffer;
-        error = {503, "no connection buffer"};
-        break;
-      }
+      if (r == read_result::data && room_->resting())
+        wake(in);
     }
     if (r != read_result::data) {
       ending_.without_request(waiting);
@@ -173,17 +178,16 @@ connection<Stream, Timers, Handler, Frames>::one_request(std::allocator_arg_t, r
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
-bool connection<Stream, Timers, Handler, Frames>::wake(vtr::lease& in) noexcept
+void connection<Stream, Timers, Handler, Frames>::wake(vtr::lease& in) noexcept
   requires(rests)
 {
   vtr::lease buffer = conn_pool_->try_acquire();
-  if (buffer.tailroom() < in.size())
-    return false;
   const auto came = in.bytes();
+  if (buffer.tailroom() < came.size()) [[unlikely]]
+    vtr::panic("http: out of memory for a connection that was quiet");
   std::memcpy(buffer.append(static_cast<std::uint32_t>(came.size())).data(), came.data(),
               came.size());
   in = std::move(buffer);
-  return true;
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>

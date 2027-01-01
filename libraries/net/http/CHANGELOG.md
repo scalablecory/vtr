@@ -6,9 +6,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - Added: a handler with `quiet_after()` (`http::resting_handler`) has connections that
   give their read buffer back when nobody has asked anything for that time, and wait on
-  with 256 bytes. `http::default_quiet` is one second. A request that finds no buffer
-  after such a pause gets a 503. A handler without the member costs nothing and changes
-  nothing.
+  with 256 bytes. `http::default_quiet` is one second. A stream that holds memory of its
+  own (`http::resting_stream`) is asked for it then. A handler without the member costs
+  nothing and changes nothing.
 - Changed behaviour: the read that waits beside an awaited handler is no longer canceled
   at the handler's end when the connection goes on with nothing left to read. It waits
   while the answer goes out and is the next request's, which saves a cancel and a read for
