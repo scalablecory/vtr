@@ -205,7 +205,8 @@ private:
   // --- the connection's side (detail/server_rooms_send.hpp) ---------------------------------
   // Whether there is something to send while the handler waits.
   [[nodiscard]] bool has_news() const noexcept {
-    return news_ || owes_continue_ || !c_->held_.empty() || !rest_.empty() || !rooms_.empty();
+    return news_ || owes_continue_ || !c_->held_.empty() || !rest_.empty() || !rooms_.empty() ||
+           (this->finished_ && !over_); // a last chunk that had no place behind the body
   }
   // Whether a part of the answer has been asked to go, or has gone: it doesn't wait for the rest
   // of the request's body.
@@ -233,8 +234,8 @@ private:
   http::detail::room_list rooms_;
   http::room text_; // the room that text goes into, while it gathers
   vtr::lease rest_; // the list's oldest slice, when a send had no place for all of it
-  // The handler's stop, and its body reader's. Set before the handler starts.
-  mutable std::optional<io::linked_cancel_source> quit_;
+  // The handler's stop, and its body reader's, which has it. Set before the handler starts.
+  io::linked_cancel_source* quit_ = nullptr;
   io::cancel_source* idle_ = nullptr; // ends the connection's wait, while it waits
   // Counts of the body's bytes: `put_` in all, `written_` (the base's) in a send that was begun.
   // A flush's count is one more, for the head: what has gone is then 1 + written_, or 0.

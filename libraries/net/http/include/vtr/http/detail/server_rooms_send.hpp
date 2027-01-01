@@ -75,8 +75,7 @@ vtr::task<void> connection<Stream, Timers, Handler, Frames>::serve_rooms(
     const request_head& head, body_reader& body, room_response& out) noexcept {
   // The handler's stop is also the failure of a send, which the handler doesn't see: its reads and
   // its waits end then.
-  out.quit_.emplace(body.stop_);
-  body.hear(out.quit_->token());
+  out.quit_ = body.own_stop();
   try {
     return out.send_all(run_with_rooms(head, body, out));
   } catch (...) {

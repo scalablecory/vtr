@@ -18,7 +18,7 @@ namespace {
 namespace ends = vtr::http::testing::room_ends;
 
 // One request's answer, as the client has it so far, with the bytes of its connection.
-struct wire_answer {
+struct answer_bytes {
   int status = 0;
   int heads = 0; // head and trailer sections
   bool ended = false;
@@ -27,12 +27,20 @@ struct wire_answer {
   std::string got, length, trailers;
 
   std::string raw;
-  bool head = false; // of a HEAD
-  sim::legacy::stream client;
-  io::cancel_source stop_reading;
+  bool head = false;  // of a HEAD
+  int continues = 0;  // `100 Continue`s in front of it
+  std::string behind; // what follows a whole answer: the next one's, with looked_at()
+  static answer_bytes looked_at(std::string raw) {
+    answer_bytes one;
+    one.raw = std::move(raw);
+    one.look();
+    return one;
+  }
 
   // Looks at all that came, from its beginning: slow, and plain.
   void look() {
+    for (; raw.starts_with("HTTP/1.1 100 Continue\r\n\r\n"); ++continues)
+      raw.erase(0, 25);
     const std::size_t at = raw.find("\r\n\r\n");
     heads = at == std::string::npos ? 0 : 1;
     if (heads == 0)
@@ -42,11 +50,15 @@ struct wire_answer {
     length = field(top, "\r\nContent-Length: ");
     const bool chunked = field(top, "\r\nTransfer-Encoding: ") == "chunked";
     std::string_view rest = std::string_view(raw).substr(at + 4);
-    if (head || status == 204 || status == 304)
+    if (head || status == 204 || status == 304) {
+      behind = rest;
       return settle(true);
+    }
     if (!chunked && !length.empty()) {
       const std::size_t size = std::strtoull(length.c_str(), nullptr, 10);
       got = rest.substr(0, size);
+      if (rest.size() >= size)
+        behind = rest.substr(size);
       return settle(rest.size() >= size);
     }
     if (!chunked) { // the close ends it
@@ -77,6 +89,7 @@ struct wire_answer {
       rest.remove_prefix(line + 2);
     }
     heads = trailers.empty() ? 1 : 2;
+    behind = rest.substr(2);
     settle(true);
   }
   bool broken = false; // the connection ended with a reset
@@ -93,6 +106,11 @@ private:
     ended = whole || closed;
     reset = ended && !whole;
   }
+};
+// The same with the client's end of its connection.
+struct wire_answer : answer_bytes {
+  sim::legacy::stream client;
+  io::cancel_source stop_reading;
 };
 
 // A streaming handler as a mixed one, whose client is watched while it runs (mixed_handler).
@@ -144,7 +162,7 @@ struct over_http1_of {
     sim::stream_config pipe;
     std::list<wire_answer> all;
 
-    // `more` stands behind the request line: fields, and what follows the head.
+    // Opens a connection and sends `text` on it: one request, or several.
     wire_answer& send(std::string text, bool head = false) {
       auto [client, server] = sim::legacy::make_stream_pair(this->b, pipe);
       wire_answer& one = all.emplace_back();
@@ -155,6 +173,8 @@ struct over_http1_of {
       this->ex.spawn(writes(one, std::move(text)));
       return one;
     }
+    // The same client sends more.
+    void also(wire_answer& one, std::string text) { this->ex.spawn(writes(one, std::move(text))); }
     wire_answer& ask(const char* path, const char* method = "GET") {
       return send(std::string(method) + " " + path + " HTTP/1.1\r\nHost: a\r\n\r\n",
                   std::string_view(method) == "HEAD");
@@ -188,9 +208,7 @@ struct over_http1_of {
     }
     std::uint32_t held() { return this->resp_pool.in_use(); }
     std::uint32_t connections() { return serving; }
-
-  private:
-    std::uint32_t serving = 0;
+    // One connection's task.
     task<void> serves(sim::legacy::stream server) {
       ++serving;
       alloc::arena_memory own{};
@@ -199,6 +217,9 @@ struct over_http1_of {
                                       vtr::default_frames, memory != nullptr ? *memory : own);
       --serving;
     }
+
+  private:
+    std::uint32_t serving = 0;
     static task<void> sleep(exec::executor& on, duration time) {
       (void)co_await on.sleep_for(time);
     }

@@ -270,10 +270,13 @@ private:
       return out_->send_continue();
     return c_->send_raw("HTTP/1.1 100 Continue\r\n\r\n");
   }
-  // Another stop than the constructor's, before the first read.
-  void hear(io::cancel_token stop) noexcept {
-    stop_ = stop;
-    phase_.hear(stop);
+  // For a handler with rooms, before the first read: a stop that the constructor's stop requests,
+  // and the response too, which ends before this reader.
+  io::linked_cancel_source* own_stop() noexcept {
+    own_stop_.emplace(stop_);
+    stop_ = own_stop_->token();
+    phase_.hear(stop_);
+    return &*own_stop_;
   }
   // The body ended whole: a take_arena() asked for takes effect now.
   void finish() noexcept {
@@ -354,7 +357,10 @@ private:
   std::size_t kept_ = 0;                     // trailer bytes kept behind the head
   std::size_t raw_;                          // first byte not yet processed
   std::size_t pend_from_ = 0, pend_len_ = 0; // trailer bytes from the last feed
-  read_phase phase_;                         // the body timeout, for every read of the body
+  struct no_own_stop {};
+  [[no_unique_address]] std::conditional_t<roomy, std::optional<io::linked_cancel_source>,
+                                           no_own_stop> own_stop_{}; // outlives phase_
+  read_phase phase_; // the body timeout, for every read of the body
   io::cancel_token stop_;
   // The request's peer watch, while the handler runs; empty for a streaming-only handler.
   [[no_unique_address]]

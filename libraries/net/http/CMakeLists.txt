@@ -49,6 +49,8 @@ vtr_test(NAME http_levels_test SOURCES tests/http_levels_test.cpp DEPS http exec
 vtr_test(NAME http_room_test SOURCES tests/http_room_test.cpp DEPS http arena pools)
 vtr_test(NAME http_ending_test SOURCES tests/http_ending_test.cpp DEPS http)
 vtr_test(NAME http_stop_test SOURCES tests/http_stop_test.cpp DEPS http executor simulation)
+vtr_test(NAME http_rooms_test SOURCES tests/http_rooms_test.cpp
+  DEPS http executor simulation REFUSES_NTH)
 vtr_test(NAME http_rooms_ends_test SOURCES tests/http_rooms_ends_test.cpp
   DEPS http executor simulation REFUSES_NTH)
 vtr_test(NAME http_prepared_test SOURCES tests/http_prepared_test.cpp DEPS http)
