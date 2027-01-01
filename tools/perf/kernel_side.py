@@ -20,6 +20,7 @@ import uprof
 
 RING = 'anon_inode:[io_uring]'
 AROUND = 1 << 32  # where a ring's numbers begin again
+ASKED = 100  # times, a millisecond apart, until a ring's numbers are given up
 SWITCHES = {'voluntary_ctxt_switches': 'sleeps', 'nonvoluntary_ctxt_switches': 'put aside'}
 WINDOWS = {'ReadOperationCount': 'reads', 'WriteOperationCount': 'writes',
            'OtherOperationCount': 'others', 'ReadTransferCount': 'bytes read',
@@ -40,17 +41,26 @@ def switches_of(pid):
     return found
 
 
+def ring_of(path):
+    """(operations taken by the kernel, completed) of the ring whose `fdinfo` is at `path`. While
+    the kernel works on a ring it tells nothing of it, so this asks again for a tenth of a second.
+    None: it never told, as a kernel that leaves these numbers out."""
+    for _ in range(ASKED):
+        with open(path, encoding='utf-8') as f:
+            told = dict(re.findall(r'^(SqHead|CqTail):\s+(\d+)$', f.read(), re.M))
+        if len(told) == 2:
+            return int(told['SqHead']), int(told['CqTail'])
+        time.sleep(0.001)
+    return None
+
+
 def rings_of(pid):
-    """{descriptor: (operations taken by the kernel, completed)} of its io_uring rings."""
+    """{descriptor: ring_of()'s answer} of its io_uring rings."""
     found = {}
     for name in os.listdir('/proc/%d/fd' % pid):
         with contextlib.suppress(FileNotFoundError):
-            if os.readlink('/proc/%d/fd/%s' % (pid, name)) != RING:
-                continue
-            with open('/proc/%d/fdinfo/%s' % (pid, name), encoding='utf-8') as f:
-                told = dict(re.findall(r'^(SqHead|CqTail):\s+(\d+)$', f.read(), re.M))
-            if len(told) == 2:  # a kernel that tells less of a ring tells nothing here
-                found[int(name)] = int(told['SqHead']), int(told['CqTail'])
+            if os.readlink('/proc/%d/fd/%s' % (pid, name)) == RING:
+                found[int(name)] = ring_of('/proc/%d/fdinfo/%s' % (pid, name))
     return found
 
 
@@ -92,6 +102,10 @@ def between(then, later):
                          for tid, its in later['threads'].items())
     took['threads that ended'] = len(set(then['threads']) - set(later['threads']))
     took['rings'] = len(later['rings'])
+    took['rings that told nothing'] = len({ring for its in (then, later) for ring, told
+                                           in its['rings'].items() if told is None})
+    if took['rings that told nothing']:
+        return took
     for place, name in enumerate(('operations', 'completions')):
         took[name] = sum((its[place] - then['rings'].get(ring, (0, 0))[place]) % AROUND
                          for ring, its in later['rings'].items())
@@ -122,7 +136,10 @@ def lines(took, rate):
     if took['threads that ended']:
         out.append('%d threads ended meanwhile, and their sleeps are not counted'
                    % took['threads that ended'])
-    if took['rings']:
+    if took['rings that told nothing']:
+        out.append('io_uring: not counted, since the kernel told nothing of %d of its rings'
+                   % took['rings that told nothing'])
+    elif took['rings']:
         out.append('io_uring: %s operations and %s completions for a request, %s operations for '
                    'each sleep; which ones, only the server knows' % (
                        each(took['operations'], requests), each(took['completions'], requests),

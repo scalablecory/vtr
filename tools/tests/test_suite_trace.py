@@ -217,7 +217,9 @@ class Runs(Fake):
         self.assertIn('for a request: a thread slept', page)
         self.assertIn('not divided by system call: no numbers here', page)
         told = json.loads((folder / 'trace.json').read_text())
-        self.assertGreater(told['the system counted']['own code'], 0)
+        # Asking for the time is a system call: all of the 50 ms may fall to the kernel's side.
+        self.assertGreater(told['the system counted']['own code'] +
+                           told['the system counted']['kernel'], 0)
         self.assertIsNone(told['system calls'])
 
     def test_with_them_the_calls_are_watched_under_a_load_of_their_own(self):

@@ -75,8 +75,33 @@ class Counted(unittest.TestCase):
                  'threads': {1: {'sleeps': 8, 'put aside': 1}, 3: {'sleeps': 2, 'put aside': 4}}}
         self.assertEqual(kernel_side.between(then, later), {
             'seconds': 2, 'kernel': 1, 'own code': 0.5, 'page faults': 4, 'sleeps': 5,
-            'put aside': 4, 'threads that ended': 1, 'rings': 2, 'operations': 13,
-            'completions': 20})
+            'put aside': 4, 'threads that ended': 1, 'rings': 2, 'rings that told nothing': 0,
+            'operations': 13, 'completions': 20})
+        # One that told nothing at the begin would have all that it ever did in these seconds.
+        for side in then, later:
+            took = kernel_side.between(*({**its, 'rings': {**its['rings'], 4: None}}
+                                         if its is side else its for its in (then, later)))
+            self.assertNotIn('operations', took)
+            self.assertEqual(kernel_side.lines(took, 1)[-1], 'io_uring: not counted, since the '
+                             'kernel told nothing of 1 of its rings')
+
+    def test_a_ring_that_the_kernel_works_on_is_asked_again(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, '3')
+
+            def busy(until):
+                Path(path).write_text('pos:\t0\n', encoding='utf-8')
+                waits = []
+
+                def sleep(seconds):
+                    waits.append(seconds)
+                    if len(waits) == until:
+                        Path(path).write_text('SqHead:\t7\nSqTail:\t9\nCqTail:\t5\n',
+                                              encoding='utf-8')
+                with mock.patch.object(kernel_side.time, 'sleep', sleep):
+                    return kernel_side.ring_of(path), len(waits)
+            self.assertEqual(busy(3), ((7, 5), 3))
+            self.assertEqual(busy(None), (None, kernel_side.ASKED))
 
     def test_windows_tells_reads_and_writes_and_the_page_what_it_does_not(self):
         def said(reads):
@@ -98,7 +123,7 @@ class Counted(unittest.TestCase):
     def test_all_is_told_for_a_request(self):
         took = {'seconds': 10, 'own code': 1, 'kernel': 3, 'sleeps': 500, 'put aside': 20,
                 'page faults': 1, 'threads that ended': 0, 'rings': 1, 'operations': 3000,
-                'completions': 2000}
+                'completions': 2000, 'rings that told nothing': 0}
         self.assertEqual(kernel_side.lines(took, 100), [
             '4.000 ms of processor time for a request, 75 % of it in the kernel',
             'for a request: a thread slept 0.5 times and was put aside for others 0.02 times, '
