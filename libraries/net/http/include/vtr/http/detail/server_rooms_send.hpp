@@ -7,14 +7,19 @@
 //
 //   | table | the slices' leases | room for the head | size line | short slices ... | chunk's end |
 //
-// At most a buffer's worth goes at once, so a slow client has write_timeout for each.
+// At most a buffer's worth goes at once, so a slow client has write_timeout for each, and for an
+// answer to an earlier request that was held for this one.
 //
 // Nothing of a send is refused behind the head: the writes are this coroutine's own, without a
 // frame for each, and when the pool has no buffer for a front, a slice goes without one, its size
 // line from static text. So an answer that has begun needs no memory beside what its handler has.
+// A stream whose writes have frames of their own (TLS) can refuse one: the answer is then a 503
+// when nothing of it had gone, and is cut when something had, or when a held answer went with it.
 #pragma once
 
 #include <bit>
+#include <optional>
+#include <vtr/core/failure.hpp>
 #include <vtr/http/server.hpp> // IWYU pragma: keep
 // Its class first.
 #include <vtr/http/detail/server_rooms.hpp>
@@ -69,7 +74,10 @@ struct connection<Stream, Timers, Handler, Frames>::room_response::send_plan {
   io::write_mode now_mode = io::more;
   way how = way::bytes;
   bool by_range = false;
-  bool begun = false; // past a held answer to an earlier request
+  bool begun = false;  // the front or the table has been given to `now`
+  bool alone = false;  // `now` is a held answer to an earlier request, and nothing of this one
+  bool renews = false; // `now` has a write_timeout of its own
+  bool made = false;   // a write with bytes of this send was made, or a held answer is in it
   std::uint32_t at_range = 0;
   std::uint32_t left = 0;
 
@@ -189,35 +197,46 @@ connection<Stream, Timers, Handler, Frames>::room_response::send_all(vtr::task<v
       continue;
     sending_ = next.sends;
     if (next.sends) {
-      send_limit limit(*c_, next.mode);
+      std::optional<send_limit> limit;
       const under_way now(*c_);
-      bool went = true;
+      bool went = true, refused = false;
       try {
         while (went && next_write(next)) {
+          if (!limit || std::exchange(next.renews, false))
+            limit.emplace(*c_, next.alone ? io::more : next.mode);
           if constexpr (io::gather_write_stream<Stream>) {
             if (next.how == send_plan::way::table) {
-              auto c =
-                  co_await c_->s_->write_gather(std::move(next.now), limit.token(), next.now_mode);
+              auto op = c_->s_->write_gather(std::move(next.now), limit->token(), next.now_mode);
+              next.made = true;
+              auto c = co_await std::move(op);
               went = took(next, c);
               continue;
             }
           }
           if constexpr (io::owned_write_stream<Stream>) {
             if (next.how == send_plan::way::owned) {
-              auto c =
-                  co_await c_->s_->write_owned(std::move(next.now), limit.token(), next.now_mode);
+              auto op = c_->s_->write_owned(std::move(next.now), limit->token(), next.now_mode);
+              next.made = true;
+              auto c = co_await std::move(op);
               went = took(next, c);
               continue;
             }
           }
-          auto c = co_await c_->s_->write(std::move(next.now), limit.token(), next.now_mode);
+          auto op = c_->s_->write(std::move(next.now), limit->token(), next.now_mode);
+          next.made = !next.alone;
+          auto c = co_await std::move(op);
           went = took(next, c);
         }
+      } catch (const vtr::out_of_space&) { // or a frame of the write's own was refused
+        went = false;
+        refused = !next.made && !next.alone && !head_gone_;
       } catch (...) { // the stream's failure
         went = false;
       }
+      if (refused)
+        head_sent_ = false; // nothing of the answer went
       if (!went)
-        fail_all(trouble::lost);
+        fail_all(refused ? trouble::memory : trouble::lost);
     }
     sending_ = false;
     if (!failed_)
@@ -244,13 +263,16 @@ bool connection<Stream, Timers, Handler, Frames>::room_response::next_write(
     if (next.table || next.by_range || held.tailroom() < next.bytes.size()) {
       next.now = std::move(held);
       next.how = way::bytes;
-      return true;
+      return next.alone = true;
     }
+    next.made = true;
     if (next.bytes.size() != 0)
       std::memcpy(held.append(next.bytes.size()).data(), next.bytes.bytes().data(),
                   next.bytes.size());
     next.bytes = std::move(held);
   }
+  if (std::exchange(next.alone, false))
+    next.renews = true;
   if (next.by_range) {
     const auto skip = [&] { // the front's own range is empty when it holds nothing
       while (next.at_range < next.count && next.ranges[next.at_range].size == 0)
@@ -277,7 +299,9 @@ bool connection<Stream, Timers, Handler, Frames>::room_response::next_write(
   next.begun = true;
   next.now = std::move(next.bytes);
   next.now_mode = next.mode;
-  next.how = next.table ? way::table : way::owned;
+  // A stream may keep an owned buffer until the client has acknowledged it: not the pool's last,
+  // which the handler's next room needs sooner.
+  next.how = next.table ? way::table : pool_is_empty() ? way::bytes : way::owned;
   return true;
 }
 
@@ -531,6 +555,8 @@ bool connection<Stream, Timers, Handler, Frames>::room_response::without_front(
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 void connection<Stream, Timers, Handler, Frames>::room_response::note_sent(
     send_plan& went) noexcept {
+  if (rooms_.held() == 0) // who waits for this send's end has no buffer to wait for
+    rooms_.call_next();   // (it looks when this coroutine waits again)
   if (went.continues) {
     owes_continue_ = false;
     rooms_.look_again(); // what is written stays as due as it was
@@ -559,8 +585,6 @@ void connection<Stream, Timers, Handler, Frames>::room_response::note_sent(
   if (this->head_only_)
     rooms_.close();
   rooms_.going();
-  if (rooms_.held() == 0) // who waited for the head has no buffer to wait for
-    rooms_.call_next();
 }
 
 } // namespace vtr::http

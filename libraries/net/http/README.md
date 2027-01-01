@@ -192,6 +192,17 @@ between two per request:
   nothing of it went out. `out.stop()` is the
   token a handler waiting on a source of its own awaits with: the server's stop, and for a
   mixed handler's request (below) the peer's drop too.
+- **Rooms** (decision 0294), for a streaming or mixed handler whose `stream` takes
+  `http::room_stream auto& out`: `co_await out.send_room()` lends a response buffer, parts
+  of it are filled in any order and written with `out.write(slice, level)`. Over HTTP/1.1
+  the connection's own coroutine sends while the handler runs: what is written goes when
+  the handler waits, up to a buffer's worth in one send and, without a length, as one
+  chunk; a handler that never waits makes one send with its `Content-Length`. At most four
+  buffers of a response are on their way, and `send_room()` waits for one of them, or
+  behind other writers. It gives an empty room when nobody reads any further, and when the
+  pool is empty while nothing of this response is on its way: 503, or a cut answer. A
+  refused frame of the handler's own is its 500; one of the connection itself ends the
+  connection without an answer, as for every handler.
 - **Mixed** (`mixed_handler`, decision 0117 item 1): an awaited handler that also has
   `stream()` and `bool streams(const request_head&) const noexcept` is asked once the
   head is parsed; a request it claims takes the streaming path, the others the awaited (or
@@ -525,16 +536,17 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   sends and until when (28 cases of `http_stop_test`; 5 of `http_ending_test`, without a
   connection), how a response with rooms gets its last bytes out (29 cases of
   `http_rooms_ends_test`, the suite that `http2` runs too) and what it puts on the wire
-  (17 cases of `http_rooms_test`; 2 of `http_rooms_random_test`, over random connections),
-  the same with a short pool, refused frames and a body that fails (10 cases of
-  `http_rooms_short_test`) and over real streams (2 cases of `http_rooms_streams_test`, 1
-  of `http_rooms_linux_test`), arenas and budgets, handler failures and refused frames.
+  (17 cases of `http_rooms_test`; 4 of `http_rooms_random_test`, over random connections,
+  native TCP and TLS), the same with a short pool, refused frames and a body that fails
+  (15 cases of `http_rooms_short_test`, some over native TCP or TLS) and over real streams
+  (2 cases of `http_rooms_streams_test`, 1 of `http_rooms_linux_test`), arenas and
+  budgets, handler failures and refused frames.
 - The client and `pipelined_client` over scripted streams and the simulator.
 - Coroutine frames against `tests/frames.json` and `tests/frames_awaited.json`.
 - Real peers: curl, Python and raw pipelining (`http_interop`), nginx and Python's
   http.server for the pipelined client; the M1 web app's tests on TAP and QEMU.
 - Six fuzz targets; mutations in `tests/mutations.json` and `tests/pipeline_mutations.json`.
-- The usage guide's examples compare their output (`http_first_runs` and three more).
+- The usage guide's examples compare their output (`http_first_runs` and four more).
 
 ## Benchmarks
 `benchmarks/http_bench.cpp`, linux-clang (optimized), i7-4810MQ at 2.8 GHz, 2026-12-07

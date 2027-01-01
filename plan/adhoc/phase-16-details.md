@@ -85,6 +85,38 @@ reading, and not proven: Windows counts 0 out of order, and the driver has one r
 keeps the order. It does not go with the rate: the run with 3 answered 32,452 requests a
 second at most, that with 137 answered 43,486.
 
+## What is left of an HTTP/3 request
+
+What is left of a request is flat. Its largest parts in user code, of some 37,900
+instructions under callgrind before the two changes that are done above the item: QPACK's
+encoder 3,900 (1,300 of them gone), a field's text 1,600, QUIC's stream frames 1,200,
+GHASH 1,100, the GCM tag 1,000, HTTP/3's response head 900, AES 800, `connection::send`
+800, the driver 750, Huffman decoding 700.
+
+## An answer beside an unread upload
+
+On the native TCP stack one direction of a connection stands still, for minutes, while the
+other direction's window is shut: a server that answers while it leaves a long upload
+unread. Found on 2026-12-31 by `http`'s random test of rooms over that stack, and seen
+again with two bare streams in the simulator: 2 ms of latency, nothing lost, windows of 8
+KiB. A writes 26,000 bytes to B, which reads nothing for a while; B writes 18,000 bytes to
+A, 300 each second, and A reads at once. A should have them all at 59.0 s:
+
+| B reads nothing for | A has all at |
+|---|---|
+| 10 s | 59.0 s |
+| 60 s | 77.0 s |
+| 600 s | 481.2 s |
+
+Supposed and not counted: after A's probe of the shut window its acknowledgments carry a
+sequence number behind that window, B drops them, and sends again with a growing wait.
+First count the ACKs that B drops, which can show that wrong. Then look at both sides:
+what a receiver with a shut window accepts (an ACK, a window update, a RST; RFC 9293
+3.10.7.4), and what number a sender's ACKs carry after its probe. Each against Linux's TCP
+as the peer, over TAP, in both roles. The two streams become a case of `netstack`'s tests.
+Until then `http_rooms_random_test` keeps its uploads over this stack below the window
+(`most_body` in `rooms_below.hpp`).
+
 ## The shop's memcached
 
 `memcached`: a `put` for a key that cannot be there yet. The shop's sign-in asks for a key
@@ -441,6 +473,11 @@ delays a lone answer isn't one.
   - [ ] `exchange_stream`, the simulated end of `io::stream`, doesn't report bytes that
         were promised by `io::more` and never redeemed; `sim::stream` does. rio's stream
         has no contract suite for the levels: it isn't a `byte_stream`.
+  - [ ] A TLS stream whose output ended (a frame of its pump was refused) closes its
+        transport although its last write there said `io::more`: `sim::stream` panics,
+        since who stops on purpose calls `abort()`. Seen with seed 829 of the random test
+        of rooms over TLS when it refused frames; over TCP the bytes would go with the
+        close.
   - [ ] iocp's contract fixture gets a `told` hook with 0293's step 5, so that
         `flush_is_now` and `more_is_held` are asked there too.
   - [ ] A compile-fail test: `| io::end` is refused on a response write.
@@ -585,10 +622,22 @@ delays a lone answer isn't one.
           examples run on `http2` itself. With step 3.
     - [x] New mutation entries for the rooms and for the signature's checks, after the
           reader's findings.
-  - [ ] Step 2, HTTP/1.1: while the handler runs, the connection alone writes to the
-        stream. A small answer keeps its Content-Length and its one send. Its first commit
-        moves the cases for a response's ends (`http2_rooms_ends_test`) into a suite that
-        every version runs. The design, not built: "Rooms over HTTP/1.1" below.
+  - [x] Step 2, HTTP/1.1: while the handler runs, the connection alone writes to the
+        stream. A small answer keeps its Content-Length and its one send. The cases for a
+        response's ends are a suite that both versions run
+        (`vtr/http/testing/room_ends.hpp`). The design and its ends: "Rooms over HTTP/1.1"
+        below. Two fresh readings of the code, ten findings, all repaired, each with a
+        test that was red before.
+    - [ ] An answer that was held goes lost with a refused frame, over TLS alone, when it
+          was given to the write that was refused: the connection ends without either
+          answer. The lease has to stay with the connection until the write exists.
+    - [ ] Text over HTTP/1.1, older than rooms: a handler that writes and then flushes
+          (or fills a buffer) before its end, and a refused frame of that first send (two
+          on GCC): the connection ends without an answer, where rooms give a 503. Seen on
+          2026-12-31 with `each_refused` of `http_rooms_short_test.cpp` and a handler
+          `write("sm"); flush(); write("all")`. Behind the head such a frame cuts the
+          answer. Rooms await the stream's writes in the loop itself; the same in
+          `response_stream`'s sends changes the frames and the bytes of every program.
     - [x] Repaired: a text handler that sent its head and then read the body of a client
           that waits for `100 Continue` sent that line in the middle of its answer
           (`http_expect_test`). By reading: HTTP/3 answers 100 at the request's head and
@@ -801,9 +850,10 @@ The log's side: a connection with an answer on its way has one small coroutine t
 
 ### Rooms over HTTP/1.1 (0294, step 2)
 
-A design; nothing of it is built or run. "Today" was read in the code of the branch that
-brings 0293's levels to HTTP/1.1, and of main at 0ca134f52. Names of tests are of tests to
-be written. A fresh reader has read it, and what they found is in it.
+Built, in `detail/server_rooms.hpp` and `detail/server_rooms_send.hpp` of `http`. This is
+the design that it follows: "today" is main at 0ca134f52, before it. The names of tests
+are a part of a case's name in `http_rooms_test.cpp`, `http_rooms_short_test.cpp` and the
+suite of ends.
 
 **The choice that the rest follows from: the connection itself is the pass.** 0294 has a
 second task that writes while the handler runs. Here the handler gets the task, and the
@@ -1104,6 +1154,9 @@ the connection has had control before.
 | `Expect`, body never read | no `100`; the answer closes | the same | `expect unread` |
 | Refused buffer, entry or frame | 503; 500 for a frame of the handler's own, as with text | an entry or a frame: cut. A buffer: cut when the handler asks for one and nothing of its own is on its way; a send goes on without (trailers need one) | `when any frame is refused`, `ends whole without another buffer` |
 | Refused frame of the connection itself (its reads, a request's own) | connection ends without an answer, as with text | | `http_failure_test` |
+| Refused frame of a write, over a stream whose writes have one (TLS) | 503. But the connection ends without an answer when an earlier answer that was held went with that write, since a 503 would be taken for it, and when it was a frame of TLS's own pump (two), since the stream has then ended | cut | `over TLS, whose write has a frame` |
+| A room asked for while the pool has one buffer | lent at once when nothing is asked to go and nothing is being sent: the handler may still choose its status. Two rooms in hand before the first write, in a pool of two, are a 503 | waits for what of its own is on its way | `before the status is chosen`, `while an earlier answer is on its way` |
+| A slow client, and a held answer in front | `write_timeout` for the held answer, and again for this one | the same for each send | `a write_timeout of its own` |
 | `finish()` by the handler | needs one wake, since its answer is the truth about the send; still one send with its length | the same | `finish asks` |
 
 "Cut" is what the table "What a cut is" says: a client must not take what it has for the

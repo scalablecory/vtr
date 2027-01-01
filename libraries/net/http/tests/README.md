@@ -119,11 +119,14 @@ What each test covers, the evidence behind the README's Verification.
 - `tests/http_rooms_ends_test.cpp` (`http_rooms_ends_test`, 29 cases): the suite
   `vtr/http/testing/room_ends.hpp` over HTTP/1.1 (`tests/rooms_twin.hpp`), for a streaming
   handler and for a mixed one.
-- `tests/http_rooms_short_test.cpp` (`http_rooms_short_test`, 10 cases): rooms when
-  something runs short: two buffers for a handler with slices and text, a pool that is
-  empty under a long answer, each frame refused in its turn, a request's body that fails
-  behind a refused handler or a throw; and a status that changes between the writes, an
-  answer given up before it began.
+- `tests/http_rooms_short_test.cpp` (`http_rooms_short_test`, 15 cases): rooms when
+  something runs short: two buffers for a handler with slices and text, also on native
+  TCP, which keeps what it sent until it is acknowledged; a pool that is empty under a
+  long answer, before the status is chosen, or while an earlier answer is on its way; each
+  frame refused in its turn, over TLS too; the `write_timeout` of an answer that was held;
+  a request's body that fails behind a refused handler or a throw; and a status that
+  changes between the writes, an answer given up before it began. `tests/rooms_below.hpp`
+  has the native stack and TLS below the server and its client.
 - `tests/http_rooms_streams_test.cpp` (`http_rooms_streams_test`, 2 cases) and
   `tests/http_rooms_linux_test.cpp` (`http_rooms_linux_test`, 1 case): the suite
   `vtr/http/testing/rooms.hpp` over HTTP/1.1 on simulated, native and io_uring streams
@@ -135,12 +138,13 @@ What each test covers, the evidence behind the README's Verification.
   one held in front of another, `Expect`, a request body that is not read, trailers
   without a place, a flush of nothing, two writers over a stream that holds `io::more`,
   and a connection that is destroyed under a send.
-- `tests/http_rooms_random_test.cpp` (`http_rooms_random_test`, 2 cases): random pipelined
+- `tests/http_rooms_random_test.cpp` (`http_rooms_random_test`, 4 cases): random pipelined
   requests answered by random writers, with rooms and with text, over a random stream and
   a pool of one to six buffers, with a stop, a client that leaves or takes nothing, a body
   that doesn't come, and a refused frame: every answer whole, or one that the client can
-  tell isn't, for a reason that is there, and `finish()` says which. 1,500 connections
-  each; 30,000 of each passed once on linux-gcc.
+  tell isn't, for a reason that is there and with the status of its handler, and
+  `finish()` says which. 1,500 connections each, and with rooms 200 over native TCP and
+  200 over TLS, without refused frames there (the short test has them).
 - `tests/http_expect_test.cpp` (`http_expect_test`, 2 cases): `100 Continue` goes ahead of
   an answer that is written and not sent, and never behind the answer's head.
 - `tests/http_levels_test.cpp` (`http_levels_test`, 5 cases): which writes of a streamed

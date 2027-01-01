@@ -303,6 +303,12 @@ room_waiter::room_waiter(room_list& list, room_line line) noexcept : list_(&list
   *end = this;
 }
 
+void room_waiter::again() noexcept {
+  VTR_ASSERT(called_);
+  called_ = false;
+  next_ = std::exchange(list_->line(line_), this);
+}
+
 room_waiter::~room_waiter() {
   if (called_) { // out of the line already
     if (line_ == room_line::room)

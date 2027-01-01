@@ -52,9 +52,9 @@ vtr_test(NAME http_stop_test SOURCES tests/http_stop_test.cpp DEPS http executor
 vtr_test(NAME http_rooms_test SOURCES tests/http_rooms_test.cpp
   DEPS http executor simulation REFUSES_NTH)
 vtr_test(NAME http_rooms_random_test SOURCES tests/http_rooms_random_test.cpp
-  DEPS http executor simulation REFUSES_NTH)
+  DEPS http executor netstack simulation tls-connect REFUSES_NTH)
 vtr_test(NAME http_rooms_short_test SOURCES tests/http_rooms_short_test.cpp
-  DEPS http executor simulation REFUSES_NTH)
+  DEPS http executor netstack simulation tls-connect REFUSES_NTH)
 vtr_test(NAME http_rooms_streams_test SOURCES tests/http_rooms_streams_test.cpp
   DEPS http netstack executor simulation)
 vtr_test(NAME http_rooms_linux_test SOURCES tests/http_rooms_linux_test.cpp
@@ -105,6 +105,8 @@ vtr_example(NAME http_count_test SOURCES examples/http_count_test.cpp examples/w
   simulation OUTPUT examples/http_count_test.out)
 vtr_example(NAME http_report SOURCES examples/http_report.cpp DEPS http uring executor pools
   OUTPUT examples/http_report.out DRIVER examples/http_report.py)
+vtr_example(NAME http_bill SOURCES examples/http_bill.cpp DEPS http uring executor pools
+  OUTPUT examples/http_bill.out DRIVER examples/http_bill.py)
 vtr_example(NAME http_fetch SOURCES examples/http_fetch.cpp DEPS http uring executor pools arena
   OUTPUT examples/http_fetch.out DRIVER examples/http_fetch.py)
 # The interop tests' servers and client, and the footprint gates' program (http's own, and

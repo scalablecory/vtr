@@ -16,6 +16,18 @@
 //   the connection    a write, a flush, an end: whatever calls wake()
 // None hears the server's stop: what a stopped handler writes is still sent, until all sends after
 // the stop are over (connection_ending).
+//
+// Who stands in the line for a room, and who calls it. Standing there asks for nothing: what is
+// waited for is on its way already, or was asked to go, so each of these comes.
+//   four buffers are on their way                     a buffer's release (room_list::sent_one)
+//   the pool is short, a buffer is on its way         the same
+//   ... a send is under way, with no buffer or a      the send's end (note_sent), whatever it sent:
+//       held answer's, or `100 Continue`              the head, a held answer alone, the 100
+//   ... the head is asked for, and not gone           the end of the head's send
+//   nobody reads the body, and the head is asked for  the same
+//   somebody is in front                              that one, when it has its room or leaves
+//   any of them, and the response ends or fails       room_list::close()
+// One that is called and finds the pool short still goes back to the line's front.
 #pragma once
 
 #include <vtr/http/server.hpp> // IWYU pragma: keep
@@ -136,12 +148,16 @@ private:
   // A body that nobody reads gets no room behind what was asked to go: its head goes first.
   [[nodiscard]] bool nobody_reads() const noexcept { return dropped() && rooms_.due(); }
   // Whether who asks for a room waits for a send first, since the pool has one buffer at most. The
-  // head needs one, so it goes before the response takes its second. Behind it a send can do
-  // without, and gives back what it has: then this is so while anything is on its way.
+  // head needs one, so once it is asked for it goes before the response takes its second: not
+  // sooner, for the handler may still choose its status. Behind it a send can do without, and gives
+  // back what it has: then this is so while anything is on its way.
   [[nodiscard]] bool tight() const noexcept {
-    if (rooms_.held() == 0 && !sending_ && (head_gone_ || !rooms_.lends()))
+    if (rooms_.held() == 0 && !sending_ && (head_gone_ || !news_ || !rooms_.lends()))
       return false;
     const vtr::lease one = this->resp_pool().try_acquire();
+    return pool_is_empty();
+  }
+  [[nodiscard]] bool pool_is_empty() const noexcept {
     return this->resp_pool().stats().cached_bytes == 0 && this->resp_pool().try_acquire().empty();
   }
   // A room now; empty when the response takes no more or its memory refused (it then failed).
@@ -304,23 +320,22 @@ http::room connection<Stream, Timers, Handler, Frames>::room_response::next_room
   return lent;
 }
 
-// Four buffers are on their way, or the pool is short: waits until one is sent. All that they hold
-// is written, so the connection sends it. Nobody reads the body, or the pool has one buffer left:
-// waits until the head has gone.
+// Waits in line (the table at the top of this file).
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 vtr::task<http::room> connection<Stream, Timers, Handler, Frames>::room_response::wait_for_room() {
   http::detail::room_waiter turn(rooms_);
-  wake(); // for a head with nothing behind it yet
-  {
-    io::cancel_source woken;
-    turn.source = &woken;
-    while (!turn.called())
-      co_await io::pause_until(*c_->t_, c_->t_->now() + long_wait, woken.token());
-    turn.source = nullptr;
+  for (;;) {
+    {
+      io::cancel_source woken;
+      turn.source = &woken;
+      while (!turn.called())
+        co_await io::pause_until(*c_->t_, c_->t_->now() + long_wait, woken.token());
+      turn.source = nullptr;
+    }
+    if (takes_no_more() || !tight())
+      break;
+    turn.again(); // nobody behind it finds more
   }
-  // Its turn has come, and it keeps it while the pool is short: nobody behind it finds more.
-  while (!takes_no_more() && tight())
-    co_await next_send();
   co_return next_room();
 }
 

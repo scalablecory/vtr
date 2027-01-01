@@ -2,6 +2,7 @@
 // its handler changes its mind: each coroutine frame refused in its turn, from before the handler
 // starts; a pool that others empty in the middle of an answer; two buffers for everything; a status
 // that changes between the writes. Over simulated streams with a virtual clock.
+#include "rooms_below.hpp"
 #include "rooms_twin.hpp"
 #include <optional>
 #include <string>
@@ -105,20 +106,78 @@ struct short_site {
           put(out, buf, "slice ");
       }
       flushed = co_await out.flush();
-    } else if (path == "/both-empty") { // nothing is written when the second is asked for
-      auto buf = co_await out.send_room();
-      wrote += "text";
-      (void)co_await out.write(std::string_view("text"));
-      put(out, buf, " slice");
     } else {
       co_return false;
     }
     co_return true;
   }
 
-  task<void> stream(const http::request_head& head, auto&, http::room_stream auto& out) {
+  // Handlers that choose their status after they have asked for room.
+  task<void> says_404(auto& out) {
+    auto buf = co_await out.send_room();
+    if (!buf)
+      co_return;
+    out.status = 404;
+    put(out, buf, "none");
+  }
+  static task<void> reads(auto& in) {
+    for (bool more = true; more;) {
+      const auto piece = co_await in.read();
+      more = piece.has_value() && !piece->empty();
+    }
+  }
+  task<bool> late_status(std::string_view path, auto& in, auto& out) {
+    if (path == "/late-two") { // has a room, and asks for a second
+      auto first = co_await out.send_room();
+      auto second = co_await out.send_room();
+      if (!second)
+        co_return true;
+      out.status = 404;
+      put(out, first, "no");
+      put(out, second, "ne");
+    } else if (path == "/late-waits") { // looks for it in a database first
+      co_await pause(milliseconds(2));
+      co_await says_404(out);
+    } else if (path == "/late-reads") {
+      co_await vtr::when_all(reads(in), says_404(out));
+    } else {
+      co_return false;
+    }
+    co_return true;
+  }
+  // Text in short pieces, with a pause behind each, beside a room that stays in hand.
+  task<bool> pieces(std::string_view path, auto& out) {
+    if (path == "/full") {
+      auto buf = co_await out.send_room();
+      put(out, buf, sized(3500, 'a'));
+      co_return true;
+    }
+    if (path != "/pieces")
+      co_return false;
+    auto buf = co_await out.send_room();
+    for (int i = 0; i < 3; ++i) { // copied behind the head, in the other buffer: over a segment
+      put(out, buf, sized(900, 'a'));
+      buf.consume(1);
+    }
+    co_await pause(milliseconds(1));
+    for (int i = 0; i < 30; ++i) {
+      wrote += sized(50, 'A');
+      if (!co_await out.write(std::string_view(sized(50, 'A')), io::write))
+        co_return true;
+      co_await pause(milliseconds(1));
+    }
+    put(out, buf, "slice ");
+    flushed = co_await out.flush();
+    co_return true;
+  }
+
+  task<void> stream(const http::request_head& head, auto& in, http::room_stream auto& out) {
     const std::string path(head.target);
     bool known = co_await changes(path, out);
+    if (!known)
+      known = co_await late_status(path, in, out);
+    if (!known)
+      known = co_await pieces(path, out);
     if (!known)
       known = co_await waits(path, out);
     if (!known)
@@ -133,9 +192,11 @@ struct short_site {
 };
 // The same with a whole answer for /plain, which can be held for the answer behind it.
 struct short_mixed : short_site {
-  bool streams(const http::request_head& head) const noexcept { return head.target != "/plain"; }
-  task<void> operator()(const http::request&, http::response& rs) {
-    (void)rs.write("plain");
+  bool streams(const http::request_head& head) const noexcept {
+    return !head.target.starts_with("/plain");
+  }
+  task<void> operator()(const http::request& rq, http::response& rs) {
+    (void)rs.write(rq.path() == "/plain-full" ? std::string_view(sized(3500, 'a')) : "plain");
     co_return;
   }
 };
@@ -179,7 +240,7 @@ using site = over_http1_of<4096>::twin<short_site>;
 // Writes `text` to the server and has the `nth` frame from there on refused: the client takes none
 // behind this, and the server has not looked yet.
 template <class Twin>
-task<void> arms(Twin& f, wire_answer& one, std::string text, std::size_t nth,
+task<void> arms(Twin& f, typename Twin::answer_type& one, std::string text, std::size_t nth,
                 std::optional<refused_frames::refuse_nth>& refusal) {
   lease piece = f.client_pool.try_acquire();
   std::memcpy(piece.append(static_cast<std::uint32_t>(text.size())).data(), text.data(),
@@ -192,13 +253,13 @@ task<void> arms(Twin& f, wire_answer& one, std::string text, std::size_t nth,
 // the client has at the connection's end, or when `done`. Not for a frame of the connection itself
 // (its reads, the coroutine of a request), whose refusal ends it without an answer, whatever its
 // handler is: server_stats::frame_refusals counts those. Returns how many were refused.
-template <class Site>
+template <class Site, class Below = simulated_below>
 std::size_t each_refused(const std::string& request, auto&& ready, auto&& done, auto&& ended) {
   for (std::size_t nth = 1; nth < 100; ++nth) {
     std::optional<refused_frames::refuse_nth> refusal; // after the twin's end, no frame is refused
-    typename over_http1_of<4096>::template twin<Site> f(ends::options{});
+    typename over_http1_of<4096, 1, false, Below>::template twin<Site> f(ends::options{});
     ready(f);
-    wire_answer& s = f.send("");
+    auto& s = f.send("");
     f.pass(milliseconds(1)); // the connection waits for a request
     f.ex.spawn(arms(f, s, request, nth, refusal));
     REQUIRE(f.until([&] { return f.connections() == 0 || done(f, s); }, seconds(30)));
@@ -226,7 +287,7 @@ TEST_CASE("http rooms: a status that changes between the writes loses none of th
     REQUIRE(f.until([&] { return s.ended; }));
     CHECK(!s.reset);
     CHECK_EQ(s.status, 200);
-    CHECK_EQ(s.got, "ab");
+    REQUIRE(s.got == "ab"); // (what loses a byte sends for ever in the last of these)
     CHECK_EQ(f.h.flushed, std::string_view(path) == "/changes-flush");
   }
 }
@@ -347,16 +408,109 @@ TEST_CASE("http rooms: an answer that has begun ends whole without another buffe
   }
 }
 
+// Takes buffers of the server's until `left` are free.
+template <class Twin>
+std::vector<lease> leaves(Twin& f, std::uint32_t left) {
+  std::vector<lease> others;
+  while (f.held() + left < 8)
+    others.push_back(f.resp_pool.try_acquire());
+  return others;
+}
+
 TEST_CASE("http rooms: two buffers are enough for a handler that writes slices and text") {
-  for (const char* const path : {"/both", "/both-empty"}) {
+  for (const char* const path : {"/both", "/pieces"}) {
     site f(ends::options{});
-    std::vector<lease> others;
-    while (others.size() < 6)
-      others.push_back(f.resp_pool.try_acquire());
+    const auto others = leaves(f, 2);
     wire_answer& s = f.ask(path);
     REQUIRE(f.until([&] { return s.ended; }));
     CHECK(!s.reset);
     CHECK_EQ(s.status, 200);
     CHECK(s.got == f.h.wrote);
   }
+}
+
+TEST_CASE("http rooms: two buffers are enough on the native TCP stack too, which keeps what it is "
+          "given until the client has acknowledged it") {
+  for (const char* const path : {"/both", "/pieces"}) {
+    over_http1_of<4096, 1, false, native_below>::twin<short_site> f(ends::options{});
+    const auto others = leaves(f, 2);
+    auto& s = f.ask(path);
+    REQUIRE(f.until([&] { return s.ended; }));
+    CHECK(!s.reset);
+    CHECK_EQ(s.status, 200);
+    CHECK(s.got == f.h.wrote);
+  }
+}
+
+TEST_CASE("http rooms: a room asked for before the status is chosen sends no head") {
+  for (const std::uint32_t left : {1u, 2u, 3u}) {
+    site f(ends::options{});
+    const auto others = leaves(f, left);
+    wire_answer& s = f.ask("/late-two");
+    REQUIRE(f.until([&] { return s.ended; }));
+    CHECK_EQ(s.status, left == 3 ? 404 : 503);
+  }
+  for (const std::uint32_t left : {1u, 2u}) { // while `100 Continue` is on its way
+    site f({.takes = 5, .latency = milliseconds(10)});
+    const auto others = leaves(f, left);
+    wire_answer& s = f.send("POST /late-reads HTTP/1.1\r\nHost: a\r\nContent-Length: 2\r\n"
+                            "Expect: 100-continue\r\n\r\n");
+    REQUIRE(f.until([&] { return s.continues == 1; }));
+    f.also(s, "ok");
+    REQUIRE(f.until([&] { return s.ended; }));
+    CHECK_EQ(s.status, left == 2 ? 404 : 503);
+  }
+}
+
+TEST_CASE("http rooms: a room asked for while an earlier answer is on its way sends no head") {
+  over_http1_of<4096>::twin<short_mixed> f({.takes = 250, .latency = milliseconds(10)});
+  const auto others = leaves(f, 2);
+  wire_answer& s = f.send(get("/plain-full") + get("/late-waits"));
+  const auto second = [&] { return answer_bytes::looked_at(s.behind); };
+  REQUIRE(f.until([&] { return s.closed || (s.ended && second().ended); }));
+  CHECK_EQ(s.got.size(), 3500u);
+  CHECK_EQ(f.stats.batched, 1u); // it was held
+  CHECK_EQ(second().status, 404);
+  CHECK_EQ(second().got, "none");
+}
+
+TEST_CASE("http rooms: an answer that was held has a write_timeout of its own") {
+  over_http1_of<4096>::twin<short_mixed> f(
+      {.takes = 250, .latency = milliseconds(20), .write_timeout = seconds(1)});
+  wire_answer& s = f.send(get("/plain-full") + get("/full"));
+  const auto second = [&] { return answer_bytes::looked_at(s.behind); };
+  REQUIRE(f.until([&] { return s.closed || (s.ended && second().ended); }));
+  CHECK(!s.broken);
+  CHECK_EQ(s.got.size(), 3500u);
+  CHECK_EQ(second().got.size(), 3500u);
+  CHECK(f.now() - instant{} > seconds(1)); // both together
+}
+
+TEST_CASE("http rooms: over TLS, whose write has a frame of its own, a refused frame is answered "
+          "too") {
+  const auto ready = [](auto&) {};
+  int pages = 0, silent = 0;
+  const std::size_t count = each_refused<short_site, secure_below>(
+      get("/small"), ready, [](auto&, const auto& s) { return s.ended; },
+      [&](const auto& s, bool refused) {
+        pages += s.status == 503;
+        silent += s.status == 0;
+        CHECK(refused ? s.status == 0 || s.status >= 500 || s.got == "small" : s.got == "small");
+      });
+  CHECK(count > 0);
+  CHECK(pages > 0);
+  CHECK(silent <= 2); // two frames start what sends TLS's records, without which it has ended
+  // An answer that was held for this one can go with the refused write: then the connection ends,
+  // for the page would be taken for that answer.
+  const auto second = [](const auto& s) { return answer_bytes::looked_at(s.behind); };
+  int pages_behind = 0;
+  CHECK(each_refused<short_mixed, secure_below>(
+            get("/plain") + get("/late-waits"), ready,
+            [&](auto&, const auto& s) { return s.ended && second(s).ended; },
+            [&](const auto& s, bool refused) {
+              CHECK(s.status != 503);
+              CHECK(s.got == "plain" || refused);
+              pages_behind += second(s).status == 503;
+            }) > 0);
+  CHECK(pages_behind > 0);
 }

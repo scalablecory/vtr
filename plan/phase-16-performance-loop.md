@@ -44,6 +44,8 @@ costs that no trace asks for stay in 12k, 12j and 17.
         ([numbers](adhoc/phase-16-details.md#the-shops-image-with-10000-connections-by-http2)).
   - [ ] Once in six runs on Hyper-V the image stood still for 0.2 s
         ([detail](adhoc/phase-16-details.md#one-standstill-of-02-s)).
+  - [ ] The native TCP stack's answer stalls during an unread upload
+        ([detail](adhoc/phase-16-details.md#an-answer-beside-an-unread-upload)).
   - [ ] Coalesced, batched writes
         ([detail](adhoc/phase-16-details.md#writes-in-the-largest-packets-and-in-batches);
         io_uring's system calls for a request: [proposal](adhoc/phase-16-enters.md)).
@@ -63,11 +65,8 @@ costs that no trace asks for stay in 12k, 12j and 17.
           ones; how long one core takes for them is to be measured first. The design, its
           rules and its test: `plan/adhoc/quic-timers-and-backlog.md`.
   - [x] An ended stream costs no packet: (done: plan/done/phase-16-performance-loop.md)
-  - [ ] What is left of a request is flat. Its largest parts in user code, of some 37,900
-        instructions under callgrind before those two changes: QPACK's encoder 3,900
-        (1,300 of them gone), a field's text 1,600, QUIC's stream frames 1,200, GHASH
-        1,100, the GCM tag 1,000, HTTP/3's response head 900, AES 800, `connection::send`
-        800, the driver 750, Huffman decoding 700.
+  - [ ] What is left of a request is flat
+        ([its parts](adhoc/phase-16-details.md#what-is-left-of-an-http3-request)).
   - [ ] A client that is asked rarely acknowledges each answer in a packet of its own, the
         third turn: the client's choice (RFC 9000 13.2.1).
   - [ ] A QUIC server's slots are all there from the start, and their number is a limit

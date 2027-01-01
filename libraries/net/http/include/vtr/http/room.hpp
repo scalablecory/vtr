@@ -244,6 +244,8 @@ public:
   // takes a room or its coroutine was destroyed: a turn is never lost.
   ~room_waiter();
   [[nodiscard]] bool called() const noexcept { return called_; }
+  // One that was called finds that it has to wait still: back to the line's front.
+  void again() noexcept;
   io::cancel_source* source = nullptr; // what ends its wait, while it waits
 
 private:

@@ -70,8 +70,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   (`co_await out.send_room()`), fills parts of it in any order, and writes them in the
   order that the body has. Over HTTP/1.1 and HTTP/2; for HTTP/3 it has a second `stream`
   that takes `http::plain_stream auto& out`, and without one its server does not compile
-  and says so. A handler that takes any `auto& out` is served as before, and costs as much.
-  Usage guide unchanged: `http2`'s has rooms, since only its responses give them.
+  and says so. A handler that takes any `auto& out` is served as before, and costs as
+  much. Over HTTP/1.1 a small answer is one send with its `Content-Length`. A response
+  pool has two buffers for each response with rooms that is under way, or it can be
+  answered 503. Usage guide: a short section, which points to `http2`'s for the whole
+  example.
 - Changed behaviour: a server ends no connection for the number of its requests, unless it
   is told to: `server_config::max_requests_per_connection` is `http::no_limit`, and was
   1000. Who counted on that sets it.
