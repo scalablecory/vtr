@@ -235,8 +235,8 @@ public:
       if (watched.failed) [[unlikely]] {
         // A stream may allow nobody to give up a read of it that waits (an exchange stream
         // panics). So the read ends first, which takes no frame, and then the throw goes on.
-        co_await read_ended{watch_.peer, true};
-        std::rethrow_exception(std::move(watched.failed));
+        co_await read_ended_too{{watch_.peer}};
+        watched.goes_on();
       }
     } else {
       co_await finish(in, stop);
@@ -539,7 +539,6 @@ private:
   // request. As pause_watch, without a frame: only the connection's own end gives this wait up.
   struct read_ended {
     peer_watch& kept;
-    bool after_failure = false; // the first counts: one of the watch's own is dropped
     [[nodiscard]] bool await_ready() noexcept {
       if (!kept.task.valid())
         return true;
@@ -550,9 +549,13 @@ private:
       kept.task.handle().promise().continuation = closing;
     }
     void await_resume() {
-      if (const vtr::task<void> ended = std::move(kept.task); ended.valid() && !after_failure)
+      if (const vtr::task<void> ended = std::move(kept.task); ended.valid())
         ended.handle().promise().rethrow_failure();
     }
+  };
+  // The same behind a failure, which counts: one of the read's own is dropped.
+  struct read_ended_too : read_ended {
+    void await_resume() noexcept { this->kept.task = {}; }
   };
   // The result of a kept read that has ended: what came is at the front of `in` then. Without a
   // byte it is `failed`, whatever ended it: who waits for a request then closes, in silence.
@@ -610,6 +613,8 @@ private:
       of->watch_.peer.dropped = nullptr;
       of->watch_.peer.reader = nullptr;
     }
+    // Throws it. (Here, so that the argument of the call has no place in run()'s frame.)
+    [[noreturn]] void goes_on() { std::rethrow_exception(std::move(failed)); }
   };
   // The watch for a request whose handler is about to run; no read of it is under way.
   peer_watch& watch_request(vtr::lease& in, io::cancel_source& dropped, std::size_t consumed,

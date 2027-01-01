@@ -77,7 +77,7 @@ calls.
   the work of ending a read and beginning one.
 - No time is promised: what a call costs beside its work was not measured.
 - **What it costs in size** (with the two repairs of the connection's end):
-  `hello_web.efi`, which has the server twice, over TCP and TLS, 6,704 bytes of code on
+  `hello_web.efi`, which has the server twice, over TCP and TLS, 6,592 bytes of code on
   x86-64 and 6,144 on Arm. `web_app_uefi` and `hello_minimal`, whose handlers don't
   wait: 0. A request's instructions, for a handler that is ready at once: between 1 fewer
   and 2 more of some 4,000 (`http_bench`, 24 cases).
