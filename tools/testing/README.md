@@ -23,6 +23,10 @@ are registered with `vtr_test` (`cmake/`); run them through `tools/check.py test
 - `include/vtr/testing/own_stack.hpp`: `own_stack`, a stack a call runs on that is searched
   afterwards for copies of a secret (Linux without a sanitizer; tested by
   `testing_own_stack_test`, used by `crypto_aes_gcm_test` and `crypto_ecdsa_stack_test`).
+- `include/vtr/testing/cpu_aes.hpp`: `cpu_aes<crypto::cpu_features>()`, what the processor
+  here has for AES-GCM, asked by CPUID itself so that it links for Windows too (used by
+  `crypto_aes_gcm_test`, and by benchmarks and fuzz targets of `crypto`, `tls` and
+  `quic`).
 - `include/vtr/testing/much_faster.hpp`: `much_faster(quick, slow)`, whether one call takes
   less than a third of another's time, for a test that an answer is kept and not asked for
   again (used by `net_linux_test`, `net_windows_test` and `hyperv_board_test`).

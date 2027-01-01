@@ -53,6 +53,16 @@ The first checks what the example links against its dependencies; the second tha
 plaintext HTTP client and server (`hosted_http_client`) link no TLS: no state machine,
 record layer, adapter or X.509 code, so no TLS per-connection state either.
 
+## Files
+
+- `include/vtr/tls_stream/stream.hpp`: the stream, its state and the pump's hook.
+- `include/vtr/tls_stream/input_owner.hpp`: `input_owner`, who owns `in` while the system
+  still has a read that nobody waits for.
+- `include/vtr/tls_stream/stream_pages.hpp`: `stream_pages`, a connection in one block of
+  pages, wiped when it goes.
+- `include/vtr/tls_stream/detail/stream_state.hpp`: the state's bodies (part of
+  `stream.hpp`).
+
 ## Ownership, cancellation, allocation
 
 No heap. The caller owns the connection, its configuration and the buffers, and they
@@ -63,25 +73,39 @@ something to send; it refers to the state until its transport write completes, s
 otherwise). Received records are opened in place in `in` and copied into the read's
 lease; nothing is borrowed across a call.
 
+The system may have a read of the transport when the state goes: its reader's task was
+destroyed while it waited. `in` then has to stay until that read has ended, which an
+`input_owner` beside it tells (`stream_buffers::owner`). `stream_pages` does that for a
+connection in a block of pages: keys and plaintext are wiped when the connection goes,
+`in` when the read has ended, and then the pages go back.
+
 Cancellation: a read's token cancels its transport read (the stream stays usable, as the
 contract requires). A write's token, while the write waits for the transport, cancels the
 pump's transport write: part of a record may have gone, so the output ends (later writes
 throw `state_conflict` (`canceled`)). One whose token was requested before it began takes
 nothing, and the output goes on. The handshake takes a token (a deadline is the
-caller's: the HTTPS example's is 10 s). A read or handshake waiting for room in `out` (the
-transport has not taken what the connection must send first: a flight, or the answers to
-a peer's KeyUpdates while that peer does not read) observes its token in the same way:
-the pump's transport write is canceled, the operation completes with `canceled`, and the
-output ends; a failed handshake waiting for its alert to go out ends the wait and throws
-the failure. So a peer that floods KeyUpdate requests and never reads holds a connection
-only until the caller's timeout.
+caller's: the HTTPS example's is 10 s).
+
+A read may have to wait for room in `out`: the transport has not taken what the connection
+must send first, such as the answers to a peer's KeyUpdates while that peer does not read.
+It reads the transport meanwhile, and a cancellation ends that read: the operation
+completes with `canceled`, and the output stays whole. A failure of the transport, or its
+end, is told once the records that came before it have been read. When `in` is full, the
+transport's input has ended or failed, or an earlier read was abandoned, there is nothing
+to read, and then the cancellation cancels the pump's transport write and the output
+ends. A handshake that waits for room ends so too; a failed
+one that waits for its alert to go out ends the wait and throws the failure. So a peer
+that floods KeyUpdate requests and never reads holds a connection only until the caller's
+timeout.
 
 Frames: the state's coroutines take their frames from `Frames` (decision 0040, the default
 pool by default); each pump start also takes a starter frame from the default pool. When a
 frame of the pump is refused (memory is out), the stream is broken and its operations
 throw `out_of_space` (`no_space`): what was queued is never sent, and the transport's
 output ends. A read or write that is refused a frame of its own throws the same and took
-nothing, and the stream goes on. Waiting for the pump takes no frame. Whoever gives up
+nothing, and the stream goes on. A write that waits for the pump takes no frame for that.
+A read that waits for room in `out` does, and an operation of the transport: when either
+is refused, the read throws `out_of_space`, and the stream goes on. Whoever gives up
 then after an `io::more` calls `abort()`, not `close()`.
 
 ### Errors
@@ -127,7 +151,7 @@ pool (a borrowed view is not touched after the throw); the values are its outcom
   prior shutdown the peer sees no close_notify (a truncation). `abort()` closes through
   the transport's `abort()` (a TCP reset): no close_notify and no alert, and what
   `plain` and `out` hold is dropped, so the peer's reads throw rather than end. The HTTP
-  server aborts a response whose handler threw after its head (decision 0096 item 19),
+  server aborts a cut response that only the close would end (decision 0096 item 19),
   through `io::legacy_stream<tls::stream<...>>`, which keeps `abort()`.
 
 ## Limits and frames
@@ -145,8 +169,9 @@ pool (a borrowed view is not touched after the throw); the values are its outcom
 ## Known hazards
 
 - **A transport read abandoned** (its read's awaiter destroyed while waiting, not
-  canceled) may still write into `in`: later reads throw `io_failure`, and the
-  buffers must outlive the transport's completion as the async-io rules require.
+  canceled) may still write into `in`: later reads throw `io_failure`, and without a
+  `stream_buffers::owner` who holds `in` has to keep it until the transport has ended the
+  read, which nothing tells.
 - **close() without a shutdown ends like an abort**: the peer sees the transport end
   without close_notify. The HTTP server shuts down first unless it aborts.
 - **A promise that nobody keeps stands for good.** What was written with `io::more` waits
@@ -179,6 +204,8 @@ inside the first read or write (the composition runs `handshake()` and bounds it
   record, over a transport that splits records).
 - `tls_stream_levels_test` (12 cases): what `io::more` holds back from the transport, what
   lets go of it, below TLS too, and what doesn't: a new key, a canceled write.
+- `tls_stream_abandoned_test` (2 cases): a stream that goes while the system has a read of
+  its transport; what is wiped then, and when its pages go back.
 - `tls_stream_refused_test`: each frame of a connection's life refused in its turn; that
   connection fails, without a panic or an endless wait.
 - `hello_web_delivery`, `hello_web_events_h2_twin`, `hello_web_events_twin`

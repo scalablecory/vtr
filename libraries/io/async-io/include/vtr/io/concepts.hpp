@@ -134,7 +134,7 @@ concept converted_stream =
 
 // A byte stream that can end abortively: the peer learns the stream failed, rather than
 // reading an end of stream that would make what it got look complete (decision 0096 item
-// 19: the HTTP server aborts a response whose handler threw after its head went out).
+// 19: the HTTP server aborts a cut response that only the close would end, over HTTP/1.0).
 //  abort(): releases the stream as close() does, but tells the peer it failed (TCP: a
 //    reset, RFC 9293 3.10.5's ABORT): unsent data is dropped; the peer's reads return
 //    what had arrived before the reset, then fail with error::connection_reset, never

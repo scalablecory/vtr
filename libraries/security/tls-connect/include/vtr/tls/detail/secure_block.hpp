@@ -34,7 +34,9 @@
 #include <vtr/tls/exact_certificate.hpp>
 #include <vtr/tls/provider.hpp>
 #include <vtr/tls/record.hpp>
+#include <vtr/tls_stream/input_owner.hpp>
 #include <vtr/tls_stream/stream.hpp>
+#include <vtr/tls_stream/stream_pages.hpp>
 #include <vtr/x509/certificate.hpp>
 #include <vtr/x509/error.hpp>
 #include <vtr/x509/hostname.hpp>
@@ -178,18 +180,21 @@ private:
   std::int64_t ends_ = std::numeric_limits<std::int64_t>::min();
 };
 
-// The connection: its buffers, its keys and its stream over `Stream`. It never moves.
+// The connection: its buffers, its keys and its stream over `Stream`. It never moves. It lies in
+// `pages`, which wipe it: what was sent and heard passed through it in the clear.
 template <io::converted_stream Stream, tls_provider Provider = default_provider>
 class secure_block {
 public:
   using client_type = tls::client<Provider, remembering_authenticator>;
   using state_type = stream_state<client_type, Stream>;
+  using pages = stream_pages<secure_block>;
 
-  // `name` is a host name or an address, of at most x509's longest.
-  secure_block(exec::executor& loop, crypto::hmac_drbg chance, clock_ref clock,
-               const remembering_authenticator& checks, Stream below, std::string_view name,
-               std::span<const std::string_view> alpn, crypto::cpu_features cpu) noexcept
-      : loop_(&loop), chance_(std::move(chance)), checks_(checks),
+  // For `pages`. `name` is a host name or an address, of at most x509's longest.
+  secure_block(input_owner& owner, std::span<std::byte> in, exec::executor& loop,
+               crypto::hmac_drbg chance, clock_ref clock, const remembering_authenticator& checks,
+               Stream below, std::string_view name, std::span<const std::string_view> alpn,
+               crypto::cpu_features cpu) noexcept
+      : owner_(&owner), loop_(&loop), chance_(std::move(chance)), checks_(checks),
         client_({.random = chance_,
                  .clock = clock,
                  .authenticator = checks_,
@@ -198,7 +203,8 @@ public:
                  .request_tickets = false,
                  .cpu = cpu},
                 messages_),
-        state_(client_, std::move(below), {.in = in_, .out = out_, .plain = plain_}) {}
+        state_(client_, std::move(below),
+               {.in = in, .out = out_, .plain = plain_, .owner = &owner}) {}
 
   // The frames that the end needs, made while there is still somebody to tell when there are
   // none. Throws: out_of_space, or what the frames' allocator throws.
@@ -239,16 +245,7 @@ public:
   [[nodiscard]] const remembering_authenticator& checks() const noexcept { return checks_; }
   [[nodiscard]] exec::executor& loop() const noexcept { return *loop_; }
 
-  // Ends the block and leaves zeros in its place: what was sent and heard passed through it in
-  // the clear.
-  static void destroy(secure_block* one) noexcept {
-    one->~secure_block();
-    crypto::wipe({reinterpret_cast<std::byte*>(one), sizeof(secure_block)});
-  }
-  static void free(secure_block* one) noexcept {
-    destroy(one);
-    alloc::pages::deallocate(one, sizeof(secure_block), alignof(secure_block));
-  }
+  static void free(secure_block* one) noexcept { pages::free(pages::of(*one->owner_)); }
 
 private:
   struct link : io::cancel_registration {
@@ -288,6 +285,7 @@ private:
     return client_.cipher_suite() == 0 ? connect_error::not_tls : connect_error::broken;
   }
 
+  input_owner* owner_; // its pages
   exec::executor* loop_;
   crypto::hmac_drbg chance_;
   remembering_authenticator checks_;
@@ -299,9 +297,9 @@ private:
   io::cancel_source late_;
   link link_{this};
   std::optional<exec::executor::deadline> limit_;
-  // A record as large as they can be, in and out; small writes until they are sealed; and a
+  // A record as large as they can be, as `in` is too; small writes until they are sealed; and a
   // message of the handshake in several records, of which a chain of certificates is the largest.
-  std::byte in_[max_record], out_[max_record], plain_[4096], messages_[16384];
+  std::byte out_[max_record], plain_[4096], messages_[16384];
 };
 
 // Owns a block, and lets it go as it has to.
@@ -339,25 +337,26 @@ make_block(exec::executor& loop, Entropy& entropy, clock_ref clock,
            std::span<const std::string_view> alpn, crypto::cpu_features cpu) {
   using block = secure_block<Stream, Provider>;
   // The pages come in powers of two.
-  static_assert(sizeof(block) <= 65536, "a secure connection no longer fits 64 KiB");
+  static_assert(sizeof(typename block::pages) <= 65536,
+                "a secure connection no longer fits 64 KiB");
   if (!x509::reference_identity::from_host(name) ||
       name.size() > x509::reference_identity::max_dns_length + 1)
     raise_error(connect_error::bad_name);
   auto chance = crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(entropy)});
   if (!chance)
     raise_error(connect_error::no_random_numbers);
-  void* const room = alloc::pages::allocate(sizeof(block), alignof(block));
+  auto* const room = block::pages::make(loop, std::move(*chance), clock, checks, std::move(below),
+                                        name, alpn, cpu);
   if (room == nullptr)
     raise_error(connect_error::no_memory);
-  auto* const made = ::new (room)
-      block(loop, std::move(*chance), clock, checks, std::move(below), name, alpn, cpu);
+  block& made = room->inside();
   try {
-    made->prepare_the_end();
+    made.prepare_the_end();
   } catch (...) {
-    block::free(made);
+    block::free(&made);
     throw;
   }
-  return block_owner<Stream, Provider>(made);
+  return block_owner<Stream, Provider>(&made);
 }
 
 // secure_stream::finish. A read of what the server still says, and its goodbye.

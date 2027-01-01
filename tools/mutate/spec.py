@@ -497,19 +497,18 @@ def stats_lines(counts):
 
 def entries_since(spec, entries, rev, root):
     """The entries of `spec` not in its copy at `rev` (every one if it had none)."""
-    rel = os.path.relpath(os.path.abspath(spec), root)
+    old = entries_at(os.path.relpath(os.path.abspath(spec), root), rev, root)
+    return [m for m in entries if m not in old]
+
+
+def entries_at(rel, rev, root):
+    """The entries of the spec `rel` (from `root`) at `rev`; none where it had no such spec."""
     p = subprocess.run(['git', 'show', '%s:%s' % (rev, rel)], cwd=root, capture_output=True,
                        text=True)
-    return new_entries(entries, p.stdout if p.returncode == 0 else None)
-
-
-def new_entries(entries, old_text):
-    """The entries not in `old_text` (a spec's earlier JSON, or None when it had none)."""
     try:
-        old = json.loads(old_text) if old_text is not None else []
+        return json.loads(p.stdout) if p.returncode == 0 else []
     except ValueError:
-        old = []
-    return [m for m in entries if m not in old]
+        return []
 
 
 def parse_only(text, count, new=None, branch=None):

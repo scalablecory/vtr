@@ -1,0 +1,11 @@
+[
+ {"file": "tools/lint/moved_py.py", "why": "a changed function counts as new and lost", "from": "            if texts:\n", "to": "            if False:\n", "cmd": "python3 -m unittest -q -f tools/tests/test_moved_py.py"},
+ {"file": "tools/lint/moved_py.py", "why": "a statement that is there twice passes", "from": "            if text in texts:\n", "to": "            if text in was[name]:\n", "cmd": "python3 -m unittest -q -f tools/tests/test_moved_py.py"},
+ {"file": "tools/lint/moved_py.py", "why": "a statement that is lost is not told", "from": "        out += ['lost:    ' + name for _ in texts]\n", "to": "", "cmd": "python3 -m unittest -q -f tools/tests/test_moved_py.py"},
+ {"file": "tools/lint/moved_py.py", "why": "the comment above a statement is not compared", "from": "rows[first - 1].startswith('#') and not", "to": "False and not", "cmd": "python3 -m unittest -q -f tools/tests/test_moved_py.py"},
+ {"file": "tools/lint/moved_py.py", "why": "each file's own imports count as new", "from": "isinstance(node, (ast.Import, ast.ImportFrom))", "to": "False", "cmd": "python3 -m unittest -q -f tools/tests/test_moved_py.py"},
+ {"file": "tools/lint/moved_py.py", "why": "a file that is no Python ends in a traceback", "from": "(OSError, SyntaxError)", "to": "OSError", "cmd": "python3 -m unittest -q -f tools/tests/test_moved_py.py"},
+ {"file": "tools/lint/moved_py.py", "why": "a difference passes", "from": "return 1 if differs else 0", "to": "return 0", "cmd": "python3 -m unittest -q -f tools/tests/test_moved_py.py"},
+ {"file": "tools/lint/moved_py.py", "why": "the first line of a script is a comment of its first statement", "from": " and not rows[first - 1].startswith('#!')", "to": "", "cmd": "python3 -m unittest -q -f tools/tests/test_moved_py.py"},
+ {"file": "tools/lint/moved_py.py", "why": "a decorator is not compared", "from": "*(d.lineno for d in getattr(node, 'decorator_list', ()))", "to": "", "cmd": "python3 -m unittest -q -f tools/tests/test_moved_py.py"}
+]

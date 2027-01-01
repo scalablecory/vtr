@@ -2,17 +2,21 @@
 // the TCP of a net::machine and over TLS on it: the client reads nothing for a while, so the
 // answer's end still waits in TCP or in TLS when the handler has returned; and the client may have
 // asked again meanwhile, which nobody reads any more. (http_stop_test has every kind of handler,
-// over pipes that take each write at once.)
+// over pipes that take each write at once.) And what the system may still write when a secure
+// connection has gone.
 #include "two_machines.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vtr/allocators/pages.hpp>
 #include <vtr/http/server.hpp>
 #include <vtr/io/legacy.hpp>
 #include <vtr/io/stream_util.hpp>
+#include <vtr/io/testing/keeping_stream.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/tls/connect.hpp>
@@ -140,7 +144,42 @@ void arrives(bool secure, std::size_t before, bool waits, asked how) {
   CHECK(got.ends_with("\r\n0\r\n\r\n"));
 }
 
+task<void> gives_a_handshake_up(world& on, io::testing::keeping_wire& wire) {
+  const web::https<> option{};
+  web::detail::secure_end<web::kept_nowhere> end(option);
+  static constexpr std::string_view names[] = {"10.0.0.50"};
+  co_await end.begin(on.server, names, [](std::string_view) {});
+  {
+    const auto line = end.open(io::testing::keeping_stream(wire));
+    const auto shakes = [](auto& state) -> task<void> { (void)co_await state.handshake(); };
+    const auto shaking = shakes(line->state());
+    shaking.handle().resume();
+    REQUIRE(wire.reading);
+  }
+  on.served = true;
+}
+task<void> waits_for_it(world& on) {
+  while (!on.served)
+    (void)co_await on.client.loop().sleep_for(time::milliseconds(100));
+}
+
 } // namespace
+
+TEST_CASE("web server last word: a secure connection that goes while the system reads for it "
+          "leaves the read its memory") {
+  world here;
+  io::testing::keeping_wire wire;
+  here.run(gives_a_handshake_up(here, wire), waits_for_it(here));
+  REQUIRE(!wire.kept.empty());
+  const std::span<std::byte> room = wire.kept.spare();
+  std::ranges::fill(room, std::byte{0xee}); // on linux-asan: it is memory still
+  // And nobody else's.
+  constexpr std::size_t size = 65536;
+  void* const other = alloc::pages::allocate(size);
+  const auto* const from = static_cast<const std::byte*>(other);
+  CHECK((room.data() < from || room.data() >= from + size));
+  alloc::pages::deallocate(other, size);
+}
 
 TEST_CASE("web server last word: over TLS it arrives with the answer's end, behind text that the "
           "client has not read yet") {

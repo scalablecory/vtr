@@ -172,6 +172,9 @@ TEST_CASE("uring exchange: a shutdown write ends the output after its bytes; rea
 TEST_CASE("uring exchange: a canceled read loses nothing") {
   CHECK(exchange_case("cancel_read_local"));
 }
+TEST_CASE("uring exchange: a read waits through many writes of its own end") {
+  CHECK(exchange_case("read_through_writes"));
+}
 TEST_CASE("uring exchange: a canceled token cancels a read and a write before they start") {
   CHECK(exchange_case("precanceled"));
   CHECK(exchange_case("cancel_queued_write"));

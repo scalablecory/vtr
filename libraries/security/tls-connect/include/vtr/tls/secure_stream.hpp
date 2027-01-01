@@ -36,7 +36,8 @@ template <io::converted_stream Stream, tls_provider Provider = default_provider>
 class secure_stream {
 public:
   // The bytes of one connection, but for the frames of the calls that wait.
-  static constexpr std::size_t memory = sizeof(detail::secure_block<Stream, Provider>);
+  static constexpr std::size_t memory =
+      sizeof(typename detail::secure_block<Stream, Provider>::pages);
 
   // For tls::over, which has shaken hands.
   explicit secure_stream(detail::block_owner<Stream, Provider> made) noexcept

@@ -12,11 +12,7 @@
 #include <vtr/crypto/sha2.hpp>
 #include <vtr/crypto/x25519.hpp>
 #include <vtr/random/entropy.hpp>
-#if defined(__aarch64__) && defined(__linux__)
-#include <sys/auxv.h>
-#elif defined(__x86_64__)
-#include <cpuid.h>
-#endif
+#include <vtr/testing/cpu_aes.hpp>
 
 using namespace vtr;
 
@@ -83,28 +79,12 @@ BENCHMARK("crypto: hkdf-sha-256 expand of 32 bytes (one TLS traffic key)", n) {
 // instructions runs nothing (its line reads 0): the portable path is not what these name.
 namespace {
 
-crypto::cpu_features host_aes() {
-#if defined(__x86_64__)
-  // CPUID itself: __builtin_cpu_supports needs the compiler's runtime library, which a
-  // Windows program does not link.
-  unsigned a = 0, b = 0, c = 0, d = 0;
-  const bool leaf = __get_cpuid(1, &a, &b, &c, &d) != 0, aes = leaf && (c & bit_AES) != 0,
-             clmul = leaf && (c & bit_PCLMUL) != 0 && (c & bit_SSSE3) != 0;
-#elif defined(__aarch64__) && defined(__linux__)
-  const unsigned long hw = getauxval(AT_HWCAP);
-  const bool aes = (hw & (1ul << 3)) != 0, clmul = (hw & (1ul << 4)) != 0; // AES, PMULL
-#else
-  const bool aes = false, clmul = false;
-#endif
-  return {.aes = aes, .clmul = clmul};
-}
-
 std::byte sealed[sizeof data + 16];
 
 // `text` bytes sealed (and, with Open, opened) under `aad` bytes of additional data.
 template <class Aead, bool Open>
 void aead_loop(std::uint64_t n, std::size_t text, std::size_t aad) {
-  const crypto::cpu_features cpu = host_aes();
+  const auto cpu = vtr::testing::cpu_aes<crypto::cpu_features>();
   if (!cpu.aes || !cpu.clmul)
     return;
   const std::span<const std::byte> bytes(data);

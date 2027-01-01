@@ -250,6 +250,8 @@ Footprint gate: `http_footprint`, `m1_footprint_linux`, `m1_footprint_tap`, `m1_
   `server.hpp`).
 - `include/vtr/http/detail/server_head.hpp`: the connection's reads, the request head, and
   buffered and streamed requests (part of `server.hpp`).
+- `include/vtr/http/detail/server_watch.hpp`: the watch for a client that goes while a
+  handler runs (part of `server.hpp`).
 - `include/vtr/http/detail/server_body.hpp`: the streamed request body: `read_phase` and
   `body_reader` (part of `server.hpp`).
 - `include/vtr/http/detail/server_response.hpp`: the response side: `response_stream`,
@@ -257,6 +259,8 @@ Footprint gate: `http_footprint`, `m1_footprint_linux`, `m1_footprint_tap`, `m1_
 - `include/vtr/http/detail/server_rooms.hpp`: the response of a handler that takes rooms
   (`room_response`), and who waits for what in it; `detail/server_rooms_send.hpp` beside
   it: how the connection sends what such a handler wrote (parts of `server.hpp`).
+- `include/vtr/http/detail/lent_room.hpp`: who owns a connection's buffer while a read
+  fills it behind a request that a handler has (part of `server.hpp`).
 - `include/vtr/http/detail/server_ending.hpp`: how a connection ends: until when its sends
   may go on after the server's stop, and what its close does (part of `server.hpp`).
 - `include/vtr/http/detail/server_accept.hpp`: `serve()`'s connection tasks and its
@@ -347,6 +351,19 @@ so a connection holds at most its call depth at once. `serve()` allocates the co
 outermost frame (which holds its state) from the resource too; `serve_connection()` uses
 the default for that one.
 
+**A connection's task may be destroyed while it reads.** That abandons the read, and the
+system may write into the connection's buffer until it has ended, so the buffer goes back
+to its pool only then. Declare the pools and the allocator of the frames before the
+executor's backend, or run the loop until it is idle, before they go. A connection that
+reads beside a handler takes one small block from that allocator for this, at the first
+such read; a refusal is a refused frame.
+
+It may not be destroyed while it writes, where the answer is sent from memory that the
+connection doesn't own: what a handler gave to `write_borrowed` has to outlive the send,
+and a handler with rooms gives their slices back to the pool at once, on a stream that
+has neither `write_gather` nor copies. And over `tls-stream` a connection is canceled and
+waited for, in place of being destroyed: that stream's own sender has to end first.
+
 ### Arenas
 Every request and response has an arena. What a head needs beyond the read buffer goes
 there: a copy of the head's bytes, its field entries, the trailers and their entries.
@@ -396,7 +413,16 @@ alive:
 | Thrown | Response | Connection |
 |---|---|---|
 | By a buffered or awaited handler, or a streaming one before its head went out | what it wrote and set is discarded: `500 Internal Server Error`, `Content-Length: 0`, the server's own fields; `what()` never reaches the client | kept by the usual rules: a streamed body is drained first, and a client still waiting for `100 Continue` gets `Connection: close` |
-| By a streaming handler after its head went out | none: no last chunk | reset when the stream is an `io::abortable_stream` (native TCP, io_uring TCP, the simulator), closed otherwise; pipelined requests behind it are not served |
+| By a streaming handler after its head went out | none: no last chunk, or fewer bytes than its `Content-Length` | closed in good order, since that shows the cut; over HTTP/1.0 without a length, where only the close ends the body, reset when the stream is an `io::abortable_stream` (native TCP, io_uring TCP, the simulator) and closed otherwise; pipelined requests behind it are not served |
+
+A reset can take along what the client hasn't read yet. So when whole answers went before
+the cut one on the same connection, the server waits before the reset, reading and
+discarding what the client still sends: for `linger`, also when the client has closed its
+side; a client that reset ends it at once. A connection's first answer is reset at once
+(`http_late_reset_test`).
+
+A stream with a `void no_more_requests() noexcept` is told when this wait or an ordinary
+close begins: what is read from it then is no request.
 
 A handler of any kind may answer its failures before the head itself (decision 0105): a
 member
@@ -504,6 +530,12 @@ compile-time choice: a server whose handler has none carries no code for it.
   `write_timeout` together, from the stop, or from the first of them when none was under
   way. Then the connection lingers for `linger`. A program that doesn't wait so long
   requests `server_config::cut` some time after the stop.
+- **A reset can take the answer before it along, from a client slower than `linger`.** An
+  answer that only the close ends (HTTP/1.0 without a length) is cut by a reset, which
+  waits `linger` for the whole answers before it on that connection. A pipelining client
+  that hasn't received them by then loses their rest. The server doesn't ask its stream
+  what the client has acknowledged. A coroutine frame refused to the connection itself, or
+  `server_config::cut`, resets without the wait.
 - **Trailers on an unflushed stream are dropped.** A streamed response finished before
   its first flush goes out with a Content-Length, so trailers added to it are not sent.
 - **Pipelined receives wait in order, without their own deadline.** A `receive()` waits
@@ -539,7 +571,9 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   (17 cases of `http_rooms_test`; 4 of `http_rooms_random_test`, over random connections,
   native TCP and TLS), the same with a short pool, refused frames and a body that fails
   (16 cases of `http_rooms_short_test`, some over native TCP or TLS) and over real streams
-  (2 cases of `http_rooms_streams_test`, 1 of `http_rooms_linux_test`), arenas and
+  (2 cases of `http_rooms_streams_test`, 1 of `http_rooms_linux_test`), a cut answer
+  behind a whole one (7 cases of `http_late_reset_test`, over TLS and native TCP), a
+  connection destroyed while it reads (8 cases of `http_abandoned_read_test`), arenas and
   budgets, handler failures and refused frames.
 - The client and `pipelined_client` over scripted streams and the simulator.
 - Coroutine frames against `tests/frames.json` and `tests/frames_awaited.json`.

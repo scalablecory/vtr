@@ -60,7 +60,9 @@
 #include <vtr/tls/provider.hpp>
 #include <vtr/tls/record.hpp>
 #include <vtr/tls/server.hpp>
+#include <vtr/tls_stream/input_owner.hpp>
 #include <vtr/tls_stream/stream.hpp>
+#include <vtr/tls_stream/stream_pages.hpp>
 #include <vtr/web/cores_error.hpp>
 #include <vtr/web/detail/given_identity.hpp>
 #include <vtr/web/detail/kept_file.hpp>
@@ -161,7 +163,7 @@ private:
 };
 
 // The server's end of one TLS connection over `Below`: keys, buffers and state, in one block of
-// pages, which is wiped when it goes. It does not move. Before it goes, `state().quiesce()` has
+// `pages`, which is wiped when it goes. It does not move. Before it goes, `state().quiesce()` has
 // ended.
 template <io::converted_stream Below>
 class secure_line {
@@ -170,10 +172,13 @@ class secure_line {
 public:
   using state_type = tls::stream_state<server_type, first_look<Below>>;
 
-  // `who` is an own_identity or a given_identity, which outlives it, as `protocols` does: a list of
-  // what the client is offered, or nothing for HTTP/1.1 alone.
+  using pages = tls::stream_pages<secure_line>;
+
+  // For `pages`. `who` is an own_identity or a given_identity, which outlives it, as `protocols`
+  // does: a list of what the client is offered, or nothing for HTTP/1.1 alone.
   template <class Identity, class... Protocols>
-  secure_line(crypto::hmac_drbg& chance, const Identity& who, crypto::cpu_features cpu, Below below,
+  secure_line(tls::input_owner& owner, std::span<std::byte> in, crypto::hmac_drbg& chance,
+              const Identity& who, crypto::cpu_features cpu, Below below,
               const Protocols&... protocols) noexcept
       : server_({.random = chance,
                  .clock = tls::clock_ref(clock_),
@@ -183,17 +188,11 @@ public:
                  .cpu = cpu},
                 messages_),
         state_(server_, first_look<Below>(std::move(below), no_tls_),
-               {.in = in_, .out = out_, .plain = plain_}) {}
+               {.in = in, .out = out_, .plain = plain_, .owner = &owner}) {}
 
   [[nodiscard]] state_type& state() noexcept { return state_; }
   // The connection of a client that spoke plain HTTP, once `state()` is closed.
   [[nodiscard]] std::optional<Below>& no_tls() noexcept { return no_tls_; }
-
-  static void free(secure_line* one) noexcept {
-    one->~secure_line();
-    crypto::wipe({reinterpret_cast<std::byte*>(one), sizeof(secure_line)});
-    alloc::pages::deallocate(one, sizeof(secure_line), alignof(secure_line));
-  }
 
 private:
   static std::span<const std::string_view> offered() noexcept { return secure_protocols; }
@@ -206,23 +205,25 @@ private:
   std::optional<Below> no_tls_;
   server_type server_;
   state_type state_;
-  // A record as large as they can be, in and out; small writes until they are sealed; and a
+  // A record as large as they can be, as `in` is too; small writes until they are sealed; and a
   // first message of the client that comes in several records, which is over 1 KiB today.
-  std::byte in_[tls::max_record], out_[tls::max_record], plain_[4096], messages_[16384];
+  std::byte out_[tls::max_record], plain_[4096], messages_[16384];
 };
 
 // Owns a line.
 template <io::converted_stream Stream>
 class line_owner {
+  using pages = typename secure_line<Stream>::pages;
+
 public:
-  explicit line_owner(secure_line<Stream>* one) noexcept : line_(one) {}
+  explicit line_owner(pages* one) noexcept : pages_(one) {}
   line_owner(const line_owner&) = delete;
   line_owner& operator=(const line_owner&) = delete;
-  ~line_owner() { secure_line<Stream>::free(line_); }
-  secure_line<Stream>* operator->() const noexcept { return line_; }
+  ~line_owner() { pages::free(pages_); }
+  secure_line<Stream>* operator->() const noexcept { return &pages_->inside(); }
 
 private:
-  secure_line<Stream>* line_;
+  pages* pages_;
 };
 
 // Who a server is, as a file keeps it for this start (detail/kept_file.hpp).
@@ -282,14 +283,13 @@ protected:
   // only one. Throws: out_of_space; `below` is closed then.
   template <class Identity, io::converted_stream Stream, class... Protocols>
   line_owner<Stream> open_as(const Identity& who, Stream below, const Protocols&... protocols) {
-    using line_type = secure_line<Stream>;
+    using pages = typename secure_line<Stream>::pages;
     // The pages come in powers of two.
-    static_assert(sizeof(line_type) <= 65536, "a secure connection no longer fits 64 KiB");
-    void* const room = alloc::pages::allocate(sizeof(line_type), alignof(line_type));
+    static_assert(sizeof(pages) <= 65536, "a secure connection no longer fits 64 KiB");
+    auto* const room = pages::make(*chance_, who, cpu_, std::move(below), protocols...);
     if (room == nullptr)
       raise<out_of_space>(errc::no_buffer_space);
-    return line_owner<Stream>(::new (room)
-                                  line_type(*chance_, who, cpu_, std::move(below), protocols...));
+    return line_owner<Stream>(room);
   }
   // For web::h3, once the server has begun (vtr/web/detail/over_quic.hpp).
   [[nodiscard]] crypto::hmac_drbg& chance() noexcept { return *chance_; }

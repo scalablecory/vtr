@@ -110,25 +110,23 @@ auto stream_state<Conn, Inner, Frames, Hook>::run_read(vtr::lease buffer, io::ca
       co_return done{std::size_t{0}, std::move(buffer)};
     if (in_error_)
       co_return done{std::unexpected(*in_error_), std::move(buffer)};
-    switch (advance()) {
-    case next::progressed:
-    case next::data:
-    case next::closed:
-    case next::failed:
+    const next found = advance();
+    if (found != next::need_input && found != next::need_room)
       continue; // handled at the top
-    case next::need_room:
+    // While it waits for room in `out`, it reads on, where that is possible (fill_input).
+    const bool for_room = found == next::need_room;
+    const bool nothing_to_read = in_ended_ || in_failed_ || reading_ || in_len_ == in_.size();
+    if (for_room && (nothing_to_read || token.requested())) {
       if (!token.requested())
         co_await wait_for_pump(token, reader_wait_);
       if (token.requested())
         co_return done{std::unexpected(io::error::canceled), std::move(buffer)};
       continue;
-    case next::need_input:
-      if (auto r = co_await fill_input(token); !r) {
-        if (in_error_)
-          continue; // the stream's own end (truncation)
-        co_return done{std::unexpected(r.error()), std::move(buffer)};
-      }
-      continue;
+    }
+    if (auto r = co_await fill_input(token, for_room); !r) {
+      if (in_error_)
+        continue; // the stream's own end (truncation)
+      co_return done{std::unexpected(r.error()), std::move(buffer)};
     }
   }
 }
@@ -310,9 +308,12 @@ auto stream_state<Conn, Inner, Frames, Hook>::advance() noexcept -> next {
   return next::progressed;
 }
 
-// Reads more of the transport into `in`. A transport EOF here is a truncation.
+// A read that waits for room in `out` needs something that a cancellation can end: a token's
+// callback can't resume it, and ending the pump's write would cut what was written. So it
+// reads the transport, until there may be room (the pump cancels room_wait_), something came
+// or `token` is canceled. What comes waits in `in`, and an end is told once that has been read.
 template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
-auto stream_state<Conn, Inner, Frames, Hook>::fill_input(io::cancel_token token)
+auto stream_state<Conn, Inner, Frames, Hook>::fill_input(io::cancel_token token, bool for_room)
     -> vtr::task<io::outcome<void>> {
   if (in_len_ == in_.size()) { // cannot happen: a record fits; the connection refuses more
     in_error_ = io::error::message_too_long;
@@ -322,18 +323,35 @@ auto stream_state<Conn, Inner, Frames, Hook>::fill_input(io::cancel_token token)
     in_error_ = io::error::io_failure;
     co_return std::unexpected(io::error::io_failure);
   }
-  if constexpr (read_wait_hook<Hook>) // decision 0244 amendment A4
+  if (!for_room && in_failed_)
+    co_return std::unexpected(*std::exchange(in_failed_, std::nullopt));
+  struct room_guard {
+    std::optional<io::linked_cancel_source>& wait;
+    ~room_guard() { wait.reset(); } // also when the read is abandoned
+  } guard{room_wait_};
+  if (for_room) {
+    token = room_wait_.emplace(token).token();
+  } else if constexpr (read_wait_hook<Hook>) { // decision 0244 amendment A4
     hook_.reading(read_wait_now());
-  reading_ = true;
-  auto c = co_await transport_read(vtr::lease::borrow(in_.subspan(in_len_)), token);
-  reading_ = false;
-  if (!c.status)
-    co_return std::unexpected(c.status.error());
-  if (*c.status == 0) {
+  }
+  if (!in_ended_) {
+    reading_ = true;
+    auto c = co_await transport_read(rest_of_in(), token);
+    reading_ = false;
+    if (!c.status) {
+      if (!for_room)
+        co_return std::unexpected(c.status.error());
+      if (c.status.error() != io::error::canceled) // by whom, the caller sees
+        in_failed_ = c.status.error();
+      co_return io::outcome<void>{};
+    }
+    in_len_ += *c.status;
+    in_ended_ = *c.status == 0;
+  }
+  if (in_ended_ && !for_room) {
     in_error_ = io::error::connection_reset; // no close_notify: truncated (6.1)
     co_return std::unexpected(io::error::connection_reset);
   }
-  in_len_ += *c.status;
   co_return io::outcome<void>{};
 }
 
@@ -489,7 +507,9 @@ auto stream_state<Conn, Inner, Frames, Hook>::pump() -> vtr::task<void> {
       alert_pending_ = false; // the alert is out; nothing more is sent (6.2)
       break;
     }
-    detail::wake(reader_wait_); // room in `out`
+    if (room_wait_) // room in `out`
+      room_wait_->source().request_cancel();
+    detail::wake(reader_wait_);
     detail::wake(writer_wait_);
   }
   if (out_error_) {
@@ -502,6 +522,8 @@ auto stream_state<Conn, Inner, Frames, Hook>::pump() -> vtr::task<void> {
       transport_shutdown();
   }
   pump_running_ = false;
+  if (room_wait_)
+    room_wait_->source().request_cancel();
   // Nothing of the state is touched after the first resume: a woken coroutine may end
   // the state's life (quiesce()).
   auto w = std::exchange(writer_wait_, {});

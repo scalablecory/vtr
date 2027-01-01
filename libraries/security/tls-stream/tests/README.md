@@ -41,7 +41,10 @@ an `io::abortable_stream`. Then:
 - a read that must wait for room in `out` (the client's data fills `out` to its reserve
   while the transport takes nothing; its answer to the peer's KeyUpdate request takes the
   reserve) returns `canceled` when its token is canceled, and `update_key()` with no room
-  returns false;
+  returns false; what was written, and a write after it, arrive whole, as they do when
+  that read is abandoned; with room it goes on, before the output's rest has gone, and
+  neither the peer's end nor a failed output meanwhile loses what had come; behind that
+  end or a full `in` a cancellation still ends the read, and the output;
 - a handshake canceled while its flight waits returns false; a failed handshake canceled
   while its alert waits throws the alert's kind;
 - a record read through a small lease, and a KeyUpdate request answered by the reading
@@ -58,6 +61,13 @@ write redeems below; a write larger than the buffer completes; `io::end` and
 `shutdown_write()` let go of what waits; a new key, ours or an answer to the peer's,
 leaves it waiting; an alert goes at once; a promise doesn't hold back the write before it;
 a write canceled before it took a byte changes nothing.
+
+## tls_stream_abandoned_test
+
+Two cases over a stream that keeps the lease of a read whose task was destroyed: the
+server's state and keys are wiped at once, the pages are nobody else's and can be written
+until that lease goes, and they are there again after it; without such a read, or after one
+that was canceled, they go at once.
 
 ## tls_stream_refused_test
 

@@ -116,7 +116,9 @@ Every header is in `include/vtr/io/`; the library is header-only.
   `testing/packet_contract.hpp`, `testing/segmentation_contract.hpp`,
   `testing/block_contract.hpp`, `testing/clock_contract.hpp`: the contract suites every
   implementation's tests run (the stream's cases about a token are in
-  `testing/detail/stream_cancel_cases.hpp`).
+  `testing/detail/stream_cancel_cases.hpp`, those about refused calls in
+  `testing/detail/stream_misuse_cases.hpp`, the one about a read that waits through many
+  writes in `testing/detail/stream_waiting_read_cases.hpp`).
 - `testing/write_level_contract.hpp`: the suite of the write levels (`io::more`,
   `io::write`, `io::flush`) and of the end, for byte streams.
 - `testing/socket_source_contract.hpp`, `testing/stream_source_contract.hpp`: the suites
@@ -129,6 +131,8 @@ Every header is in `include/vtr/io/`; the library is header-only.
 - `testing/send_ring.hpp`: `io::send_ring`, one lease used as a ring of slices lent to
   outstanding writes, for that suite.
 - `testing/scripted_stream.hpp`: a byte-stream test double driven one operation at a time.
+- `testing/keeping_stream.hpp`: a stream that keeps the lease of an operation whose task
+  was destroyed, as io_uring does, until the test gives it back.
 - `testing/failing.hpp`: I/O objects whose every operation fails at once, to test that a
   retry loop suspends on failure (`failing_block_device` and `failing_packet_device`
   among them).
@@ -147,7 +151,7 @@ detected by generation and ignored.
 - The block device's durability model (decision 0051) is in the concept's comment.
 - `abortable_stream` refines `byte_stream` with `abort() noexcept`: the peer's reads fail
   with `connection_reset`, never end of stream (TCP's reset; decision 0096 item 19, for
-  the HTTP server's response whose handler threw after its head). Native TCP, io_uring's
+  the HTTP server's cut response that only the close would end). Native TCP, io_uring's
   TCP socket and the simulated stream have it; the contract's `abort_resets_peer` and
   `abort_before_read` cases are no-ops for a stream without it.
 - `testing/scripted_stream.hpp` is a test double, not an implementation of the

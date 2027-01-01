@@ -14,7 +14,14 @@ What fails after the loop is listed apart: a test that asks there for a sum over
 
 A loop that is not of that form, a source that does not build and a loop that no process reached are
 said to be not looked at, and nothing passes (exit 2). A `sim::search` needs no copy:
-VTR_SEEDS=301-30000 runs those seeds, VTR_SEED=6 one. Exit 0: every seed passed; 1: some failed."""
+VTR_SEEDS=301-30000 runs those seeds, VTR_SEED=6 one. Exit 0: every seed passed; 1: some failed.
+
+`tools/more_seeds.py TEST --seed N[,N] --at REV [--case TEXT] [-p PRESET]`: whether a fault that a
+`sim::search` of TEST found at a seed is new. TEST is built here and in a temporary worktree of REV
+with the files of today's test folder in the place of its own, and today's `vtr_test` of it
+(tools/build_at.py). Each seed has a line that says which rule broke. Exit 0: REV breaks none at
+these seeds; 1: it does; 2: not looked at, as when a run reached no search or REV's libraries
+cannot compile today's test."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import os
@@ -159,20 +166,23 @@ def run(command, where, what):
             l.replace(ROOT + '/', '') for l in (errors or p.stderr.splitlines()[-10:])[:10])))
 
 
-def one_seed(exe, words, seed, limit):
-    """(whether it passed, whether the loop was reached, the line that says why not)."""
-    mark = '%s.%d' % (exe, seed)
-    env = dict(os.environ, VTR_MORE_SEEDS_SEED=str(seed), VTR_MORE_SEEDS_MARK=mark)
+def played(exe, words, env, limit):
+    """Runs the program: (the process, what it printed, whether it had to be ended)."""
     p = subprocess.Popen([exe, *words], cwd=os.path.dirname(exe), env=env, text=True,
                          errors='replace', stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, start_new_session=True)
-    late = False
     try:
-        out = p.communicate(timeout=limit)[0]
+        return p, p.communicate(timeout=limit)[0], False
     except subprocess.TimeoutExpired:
-        late = True
         os.killpg(p.pid, signal.SIGKILL)  # its children too: they hold the pipe
-        out = p.communicate()[0]
+        return p, p.communicate()[0], True
+
+
+def one_seed(exe, words, seed, limit):
+    """(whether it passed, whether the loop was reached, the line that says why not)."""
+    mark = '%s.%d' % (exe, seed)
+    p, out, late = played(exe, words, dict(
+        os.environ, VTR_MORE_SEEDS_SEED=str(seed), VTR_MORE_SEEDS_MARK=mark), limit)
     reached = os.path.exists(mark)
     if reached:
         os.unlink(mark)
@@ -220,6 +230,98 @@ def report(found, path, loop):
     return 1 if bad else 0
 
 
+def searched(exe, words, seed, limit):
+    """What the program's `sim::search`es say of `seed`: (False, which rule broke), (True, '') or,
+    when none of them looked at it, (None, why). Not its exit status: a test may ask afterwards
+    for a sum over all its seeds."""
+    env = {k: v for k, v in os.environ.items() if k != 'VTR_SEEDS'}
+    p, out, late = played(exe, words, dict(env, VTR_SEED=str(seed)), limit)
+    broken = re.search(r'^seed %d (breaks the rule .*)$' % seed, out, re.M)
+    if broken:
+        return False, broken.group(1)
+    if late:
+        return False, 'still ran after %g s' % limit
+    rows = [r.strip() for r in out.splitlines() if r.strip()]
+    if 'in the run of seed %d:' % seed in out:
+        return False, 'ends the program: %s' % rows[0]
+    if 'seed %d keeps every rule' % seed in out:
+        return True, ''
+    return None, '%s (exit %d)' % (rows[-1] if rows else 'no output', p.returncode)
+
+
+def registered(target, today, there):
+    """The text of a CMakeLists.txt, `there`, with the test as `today`'s registers it: with the
+    libraries that it needs now, and also when it is newer than `there`."""
+    call = re.compile(r'^[ \t]*vtr_test\(NAME %s\s[^()]*\)' % re.escape(target), re.M)
+    now = call.search(today)
+    if not now:  # a loop makes its name
+        return there
+    if call.search(there):
+        return call.sub(lambda _: now.group(), there)
+    return '%s\n%s\n' % (there, now.group())
+
+
+def at_revision(target, folder, rev, preset):
+    """The program `target` of the commit `rev`, with the files of today's `folder`, its tests, in
+    the place of its own. Built as CMake says: a link of our own would leave out what a test
+    asks of the libraries (REFUSES_NTH)."""
+    import build_at  # Linux only
+    out = os.path.join(ROOT, 'build', 'more_seeds', '%s-%s-at' % (preset, target))
+    shutil.rmtree(out, ignore_errors=True)  # as in make()
+    os.makedirs(out)
+    try:
+        with build_at.worktree(rev, ROOT) as (sha, tree):
+            there = os.path.join(tree, folder)
+            os.makedirs(there, exist_ok=True)
+            for each in os.scandir(os.path.join(ROOT, folder)):
+                if each.is_file():
+                    shutil.copy2(each.path, there)
+            lists = [os.path.join(root, os.path.dirname(folder), 'CMakeLists.txt')
+                     for root in (ROOT, tree)]
+            if all(map(os.path.isfile, lists)):
+                texts = []
+                for path in lists:
+                    with open(path, encoding='utf-8') as f:
+                        texts.append(f.read())
+                with open(lists[1], 'w', encoding='utf-8') as f:
+                    f.write(registered(target, *texts))
+            build_at.in_worktree(check, sha, preset, [target], out, tree)
+    except build_at.Failed as why:
+        raise Bad('%s with today\'s %s: %s' % (target, folder, '\n    '.join(
+            [why.why, *why.excerpt]))) from why
+    return os.path.join(out, target)
+
+
+def compare(a):
+    """--at: the seeds of `a` with the tree's code and with that of a.at; the exit status."""
+    build_dir = os.path.join(ROOT, 'build', a.preset)
+    if not check.build(a.preset, [a.place]):
+        raise Bad('%s does not build' % a.place)
+    program = linked.Program(build_dir, a.place)
+    unit = program.sources[0]  # the test's own: a library compiled into it comes after
+    folder = os.path.relpath(os.path.dirname(os.path.join(unit['directory'], unit['file'])), ROOT)
+    exes = {'here': os.path.join(build_dir, program.output),
+            'at ' + a.at: at_revision(a.place, folder, a.at, a.preset)}
+    broke = dict.fromkeys(exes, 0)
+    for seed in a.seed:
+        for where, exe in exes.items():
+            holds, said = searched(exe, [a.case] if a.case else [], seed, a.timeout)
+            if holds is None:
+                raise Bad('seed %d %s: no search tried it: %s' % (seed, where, said))
+            broke[where] += not holds
+            print('    seed %d %s: %s' % (seed, where, said or 'keeps every rule'), flush=True)
+    here, there = broke.values()
+    print('%s more_seeds %s: %d of %d seeds break a rule here, %d at %s' % (
+        '[FAIL]' if there else '[ok]', a.place, here, len(a.seed), there, a.at))
+    return 1 if there else 0
+
+
+def seeds_of(text):
+    if not re.fullmatch(r'\d+(,\d+)*', text):
+        raise argparse.ArgumentTypeError('not numbers with commas between them: %s' % text)
+    return [int(n) for n in text.split(',')]
+
+
 def positive(text):
     value = int(text)
     if value < 1:
@@ -227,11 +329,24 @@ def positive(text):
     return value
 
 
+def usable(preset):
+    """Refuses a preset whose programs cannot be built and run here now."""
+    if not preset.startswith('linux-') or preset not in check.preset_names():
+        raise Bad('%s is not a preset whose programs run here (linux-*)' % preset)
+    why = held.refusal(ROOT)  # it would build a mutant
+    if why:
+        raise Bad(why)
+    if not check.ensure_configured(preset):
+        raise Bad('%s cannot be configured' % preset)
+
+
 def main(argv):
     ap = argparse.ArgumentParser(prog='more_seeds.py', description=__doc__, allow_abbrev=False,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('place', metavar='FILE:LINE')
-    ap.add_argument('--seeds', type=positive, default=300, help='how many (300)')
+    ap.add_argument('place', metavar='FILE:LINE|TEST')
+    ap.add_argument('--at', metavar='REV', help='compare with this commit, at the seeds of --seed')
+    ap.add_argument('--seed', type=seeds_of, metavar='N[,N]', help='the seeds for --at')
+    ap.add_argument('--seeds', type=positive, help='how many (300)')
     ap.add_argument('--first', type=int, help="the first seed (the loop's own, else 1)")
     ap.add_argument('-p', '--preset', default='linux-gcc')
     ap.add_argument('--target', help='the program, for a source that several have')
@@ -240,24 +355,26 @@ def main(argv):
     ap.add_argument('-j', '--jobs', type=positive, default=min(4, processors.build_jobs()))
     ap.add_argument('--timeout', type=positive, default=60, help='seconds for one seed (60)')
     a = once.refuse_two(ap).parse_args(argv)
+    if bool(a.at) != bool(a.seed):
+        ap.error('--at REV and --seed N go together')
+    if a.at and (a.seeds or a.first is not None or a.target):
+        ap.error('--seeds, --first and --target are for a loop, FILE:LINE, and not for --at')
+    a.seeds = a.seeds or 300
     path, _, line = a.place.rpartition(':')
     try:
+        if a.at:
+            usable(a.preset)
+            return compare(a)
         if not path or not line.isdigit():
             raise Bad('say FILE:LINE')
         full = os.path.normpath(os.path.join(ROOT, path))
         path = os.path.relpath(full, ROOT)
         if path.startswith('..') or not os.path.isfile(full):
             raise Bad('no such file in the tree: %s' % path)
-        if not a.preset.startswith('linux-') or a.preset not in check.preset_names():
-            raise Bad('%s is not a preset whose programs run here (linux-*)' % a.preset)
         with open(full, encoding='utf-8') as f:
             loop = Loop(f.read(), int(line))
         loop.line = int(line)
-        why = held.refusal(ROOT)  # it would build a mutant
-        if why:
-            raise Bad(why)
-        if not check.ensure_configured(a.preset):
-            raise Bad('%s cannot be configured' % a.preset)
+        usable(a.preset)
         build_dir = os.path.join(ROOT, 'build', a.preset)
         target = source_target(build_dir, path, a.target, ROOT)
         if not check.build(a.preset, [target]):  # the libraries that it links
