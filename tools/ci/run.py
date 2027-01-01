@@ -98,6 +98,7 @@ import time
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import build_turn  # noqa: E402
 import known_skips  # noqa: E402
 from ci import cost, dependents, scope, stale, tidy_contracts  # noqa: E402
 from mutate import held  # noqa: E402
@@ -318,9 +319,22 @@ class Ledger:
 
 def run_cmd(cmd, log, timeout, cwd=ROOT, env=None):
     """Runs cmd, appending its output to log. Returns (status, timed_out). The whole
-    process group is stopped at the timeout."""
+    process group is stopped at the timeout. A build of a preset waits for another one's in
+    the same directory first, in this time; without a turn it counts as timed out."""
     if timeout <= 0:
         return None, True
+    if cmd[:3] == ['cmake', '--build', '--preset']:
+        began = time.monotonic()
+        with build_turn.turn(os.path.join(ROOT, 'build', cmd[3]),
+                             min(timeout, build_turn.BOUND)) as late:
+            if late:
+                print('[FAIL] build %s: %s' % (cmd[3], late), flush=True)
+                return None, True
+            return run_now(cmd, log, timeout - (time.monotonic() - began), cwd, env)
+    return run_now(cmd, log, timeout, cwd, env)
+
+
+def run_now(cmd, log, timeout, cwd, env):
     with open(log, 'a') as out:
         out.write('$ %s\n' % ' '.join(cmd))
         out.flush()

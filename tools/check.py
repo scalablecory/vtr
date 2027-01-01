@@ -44,11 +44,13 @@ Every step prints one status line, `[ok]` or `[FAIL]`. A failure adds a short ex
 first distinct compiler errors, failed checks, or the tail of the output) and the path of
 the full log under build/logs/. A build's line says what ninja did (`N steps` or `up to
 date`), and fails when a dry run still finds a compile or link of a named target out of
-date. The exit status is 0 only if every step passed; it is 2 when nothing was built or run
-(a refusal, wrong usage) and 1 for a failure. A test that this machine is known to skip
-(tools/known_skips.json) is `[SKIP]` with the reason, and `test` ends with 4 when nothing else
-kept it from passing; any other skip is a failure. An option that takes one value and is given two
-is a usage error (tools/once.py): several presets go with a comma. The output is already short:
+date. While another ninja builds in the same directory a build waits, ten minutes at most,
+and a `[note]` says for whom (tools/build_turn.py). The exit status is 0 only if every step
+passed; it is 2 when nothing was built or run (a refusal, wrong usage) and 1 for a failure. A
+test that this machine is known to skip (tools/known_skips.json) is `[SKIP]` with the reason,
+and `test` ends with 4 when nothing else kept it from passing; any other skip is a failure. An
+option that takes one value and is given two is a usage error (tools/once.py): several presets
+go with a comma. The output is already short:
 don't filter it through grep or tail (a filter once hid a failure).
 
 TEST is a ctest name (`check.py list` finds them), exact; several are separated by commas.
@@ -415,6 +417,20 @@ def gcc_cross_tidy_args(preset):
 def build(preset, targets, keep_going=False):
     if not ensure_configured(preset):
         return False
+    with build_turn.turn(os.path.join(ROOT, 'build', preset)) as late:
+        if late:
+            return no_turn('build ' + preset, late)
+        return build_now(preset, targets, keep_going)
+
+
+def no_turn(what, why):
+    """Says that `what` was not done because of another ninja (build_turn.turn), and is False."""
+    print('[FAIL] %s: %s: wait until it has ended, and give this command again' % (what, why))
+    failures.note(what, why)
+    return False
+
+
+def build_now(preset, targets, keep_going):
     cmd = ['cmake', '--build', '--preset', preset]
     for t in targets:
         cmd += ['--target', t]
@@ -510,7 +526,10 @@ def stale_steps(preset, targets, build_dir=None):
     Empty when up to date. `build_dir` (default build/<preset>) is for the tests."""
     build_dir = build_dir or os.path.join(ROOT, 'build', preset)
     cmd = ['ninja', '-C', build_dir, '-n', '-d', 'explain'] + list(targets)
-    p = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+    with build_turn.turn(build_dir, reads=True) as late:  # what one is making is not stale
+        if late:
+            return [late]
+        p = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
     if p.returncode != 0:
         last = (p.stdout + p.stderr).strip().splitlines() or ['exit %d' % p.returncode]
         return ['ninja -n failed: ' + last[-1][:200]]
@@ -1052,8 +1071,11 @@ def refreshed(preset):
     """Regenerates build/<preset>'s ninja files if a CMake file changed: until then ninja and
     ctest know only the old targets, tests and labels, so nothing is chosen from them before.
     False when CMake fails, which it says."""
-    st, _, _ = run(['cmake', '--build', '--preset', preset, '--target', 'build.ninja'],
-                   log_path(preset + '-refresh'))
+    with build_turn.turn(os.path.join(ROOT, 'build', preset)) as late:
+        if late:
+            return no_turn('build %s build.ninja' % preset, late)
+        st, _, _ = run(['cmake', '--build', '--preset', preset, '--target', 'build.ninja'],
+                       log_path(preset + '-refresh'))
     # From the preset, for a cache variable that it gained (as `build` does).
     return st == 0 or configure(preset)
 
@@ -2040,6 +2062,7 @@ def lint_tidy(files):
 
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import build_turn  # noqa: E402  one ninja at a time in a build directory
 import registry  # noqa: E402  cmake/registry.json
 import cmake_tests  # noqa: E402  test names without a configure
 import own_tests  # noqa: E402  which tests are a component's
