@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: the driver made datagrams for a network card that had no place for them, and the
+  connection took them for sent. It asks a socket that can say so (`room_to_send()`) before it
+  makes one; without room the connection keeps its turn.
+- Fixed: a client's driver that found no buffer, or no room, for a datagram waited for its
+  connection's next timer, which knows nothing of it. It tries again after 1 ms, doubling to
+  16, as the server's does.
+Usage guide unchanged: both are the driver's, and no call of it changes.
 - Fixed: `stop_sending` did nothing for a stream that had arrived whole, and who then read
   no more kept its place for good, so the peer could open one less. It drops the stream's
   bytes now.

@@ -508,6 +508,15 @@ TEST_CASE("sim: packet contract: an 802.1Q-tagged frame of the MTU is carried wh
   print(r);
   CHECK(r.ok());
 }
+TEST_CASE("sim: packet contract: a port takes as many frames as it says it has room for") {
+  for (const std::uint32_t places : {3u, 1000u}) {
+    packet_fixture f;
+    f.seg.config().tx_queue = places;
+    auto r = io::testing::run_packet_case(f, "room_is_kept");
+    print(r);
+    CHECK(r.ok());
+  }
+}
 TEST_CASE("sim: packet contract: a failed port's receives and transmits throw io_failure") {
   packet_fixture f;
   auto r = io::testing::run_packet_case(f, "failed_device_throws");

@@ -46,6 +46,7 @@ template <io::datagram_socket Socket, io::timer_service Timers, class Frames>
 template <class Handler>
 vtr::task<void> driver<Socket, Timers, Frames>::run(connection& c, Handler& handler,
                                                     io::cancel_token stop) {
+  time::duration hold = time::milliseconds(1); // as serve's
   while (!stop.requested() && c.state() != conn_state::closed) {
     handler(c);
     send_end sent = send_end::more;
@@ -59,10 +60,16 @@ vtr::task<void> driver<Socket, Timers, Frames>::run(connection& c, Handler& hand
         sent = send_end::held;
       }
     }
-    const time::instant at = c.next_timeout();
+    time::instant at = c.next_timeout();
     if (at <= timers_->now()) {
       c.on_timeout(timers_->now());
       continue;
+    }
+    if (sent != send_end::held) {
+      hold = time::milliseconds(1);
+    } else if (timers_->now() + hold < at) { // no timer of the connection's knows of it
+      at = timers_->now() + hold;
+      hold = hold < longest_hold ? hold * 2 : hold;
     }
     vtr::lease in;
     const wait_result r = co_await waiting(*this, at, in, stop);
@@ -176,7 +183,11 @@ vtr::task<void> driver<Socket, Timers, Frames>::serve(endpoint& ep, Handler& han
 template <io::datagram_socket Socket, io::timer_service Timers, class Frames>
 vtr::lease driver<Socket, Timers, Frames>::next_datagram(connection& c, endpoint_type& to,
                                                          send_end& ended) noexcept {
-  vtr::lease out = pool_->try_acquire();
+  // Before send(), which notes what it makes as sent.
+  bool room = true;
+  if constexpr (requires { sock_->room_to_send(); })
+    room = sock_->room_to_send();
+  vtr::lease out = room ? pool_->try_acquire() : vtr::lease{};
   if (out.empty()) {
     ++stats_->no_buffer;
     ended = send_end::held;

@@ -235,6 +235,8 @@ bool stack::send_ipv6_fragments(std::uint8_t next_header, const io::ipv6_address
   // Each fragment's data a multiple of 8 bytes but the last's.
   const std::size_t per =
       (std::size_t{mtu} - ip::v6::header_size - ip::v6::fragment_header_size) & ~std::size_t{7};
+  if (!has_room((total + per - 1) / per))
+    return false;
   // To a next hop not yet resolved, each fragment waits in the queue as a packet of its own
   // (RFC 4861 7.2.2), where a newer one would push out an older: the datagram goes only if
   // every fragment finds a free place (a part of it could never be reassembled). Else

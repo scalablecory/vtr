@@ -469,6 +469,8 @@ public:
       to = {machine_->self_.neighbor(), to.port()};
     return socket_.send_to(std::move(datagram), to, stop);
   }
+  // As udp_socket's. Of the card, whomever the datagram is for.
+  [[nodiscard]] bool room_to_send() const noexcept { return socket_.room_to_send(); }
   // The address that it was bound to, and its port.
   [[nodiscard]] io::ipv6_endpoint local_endpoint() const noexcept {
     return {bound_, socket_.local_endpoint().port()};

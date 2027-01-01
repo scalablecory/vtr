@@ -34,22 +34,23 @@ task<void> count_arrivals(Socket& at, buffer_pool& pool, std::vector<std::size_t
 }
 
 struct pair {
-  network n;
+  fixed_buffer_pool<8192, 4> pool; // before the network: a datagram of which parts are lost waits
+  network lan;
   network::host_type& ours;
   network::host_type& theirs;
-  fixed_buffer_pool<8192, 4> pool;
   std::vector<std::size_t> arrived;
   net::udp6_socket from, to;
 
-  pair() : ours(n.add_host(2)), theirs(n.add_host(3)) {
-    n.run_until(
+  pair() : ours(lan.add_host(2)), theirs(lan.add_host(3)) {
+    lan.run_until(
         [&] {
           return !ours.net.ipv6_link_local().is_any() && !theirs.net.ipv6_link_local().is_any();
         },
         seconds(5));
     from = ours.net.udp6_bind(5000);
     to = theirs.net.udp6_bind(6000);
-    n.ex.spawn(count_arrivals(to, pool, arrived));
+    theirs.net.enable_reassembly(pool);
+    lan.ex.spawn(count_arrivals(to, pool, arrived));
     (void)send(four(), 1); // each learns where the other is
     (void)send(six(), 1);
     later();
@@ -60,9 +61,9 @@ struct pair {
     later();
   }
   void later() {
-    const instant until = n.w.now() + milliseconds(20);
-    n.w.at(until, [] {});
-    n.run_until([&] { return n.w.now() >= until; }, seconds(1));
+    const instant until = lan.w.now() + milliseconds(20);
+    lan.w.at(until, [] {});
+    lan.run_until([&] { return lan.w.now() >= until; }, seconds(1));
   }
   [[nodiscard]] static io::ipv6_endpoint four() {
     return io::ipv6_endpoint(io::ipv4_endpoint{addr(3), 6000});
@@ -114,14 +115,14 @@ TEST_CASE("netstack full card: a ping that the card refuses ends at once") {
     };
     {
       full_card card(on.ours.net);
-      on.n.ex.spawn(ask(on, whom, stop.token(), said));
+      on.lan.ex.spawn(ask(on, whom, stop.token(), said));
       on.later();
       CHECK(said == io::error::no_buffer_space);
       stop.request_cancel();
       on.later();
     }
     said.reset();
-    on.n.ex.spawn(ask(on, whom, {}, said));
+    on.lan.ex.spawn(ask(on, whom, {}, said));
     on.later();
     CHECK(said == io::error{});
   }
@@ -141,4 +142,59 @@ TEST_CASE("netstack full card: an IPv4 socket hears it too, to one, to all and t
   // As a DHCP client sends before it has an address.
   const io::ipv4_endpoint all{io::ipv4_address::broadcast(), 67};
   CHECK(refused(from.send_from(on.filled(100), {}, all).await_resume(), 100));
+}
+
+TEST_CASE("netstack full card: a datagram in fragments goes whole, or none of it") {
+  pair on;
+  for (const io::ipv6_endpoint& whom : {pair::four(), on.six()}) {
+    on.arrived.clear();
+    full_card card(on.ours.net);
+    card.places = 2;
+    CHECK(refused(on.send(whom, 4000), 4000)); // three
+    CHECK_EQ(card.taken + card.refused, 0u);
+    card.places = 3;
+    CHECK(on.send(whom, 4000).status.has_value());
+    CHECK_EQ(card.taken, 3u);
+    on.later();
+    CHECK(on.arrived == std::vector<std::size_t>{4000});
+    // A card that can't say beforehand: the datagram is lost, and the socket says so.
+    card.tells_room = false;
+    card.places = 2;
+    CHECK(refused(on.send(whom, 4000), 4000));
+    on.later();
+    CHECK_EQ(on.arrived.size(), 1u);
+  }
+}
+
+TEST_CASE("netstack full card: a socket says whether there is room before a datagram is made") {
+  pair on;
+  net::udp_socket from = on.ours.net.udp_bind(5001);
+  CHECK(from.room_to_send() && on.from.room_to_send());
+  {
+    full_card card(on.ours.net);
+    CHECK(!from.room_to_send() && !on.from.room_to_send());
+    card.places = 1;
+    CHECK(from.room_to_send() && on.from.room_to_send());
+    card.places = 0;
+    card.tells_room = false; // the send is refused
+    CHECK(from.room_to_send());
+    card.tells_room = true;
+    from.close(); // and here it throws
+    CHECK(from.room_to_send());
+  }
+  on.lan.seg.config().tx_queue = 0; // the host's own card
+  CHECK(!on.from.room_to_send());
+  on.lan.seg.config().tx_queue = 1;
+  CHECK(on.from.room_to_send());
+}
+
+TEST_CASE("netstack full card: what a broken card gets is lost, as on a cable that is out") {
+  pair on;
+  full_card card(on.ours.net);
+  card.says = io::error::io_failure;
+  for (const io::ipv6_endpoint& whom : {pair::four(), on.six()})
+    CHECK(on.send(whom, 100).status.has_value());
+  CHECK_EQ(card.refused, 2u);
+  on.later();
+  CHECK(on.arrived.empty());
 }

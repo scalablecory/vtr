@@ -132,6 +132,8 @@ public:
   io::outcome<void> try_transmit(vtr::lease frame) {
     return driver_.try_transmit(std::move(frame));
   }
+  // io::bounded_packet_device, as the driver says.
+  [[nodiscard]] bool has_room(std::size_t frames) noexcept { return driver_.has_room(frames); }
   // The Pi's from start() on; an adapter's once it has started.
   [[nodiscard]] io::mac_address mac() const noexcept { return driver_.mac(); }
   [[nodiscard]] io::packet_capabilities capabilities() const noexcept {

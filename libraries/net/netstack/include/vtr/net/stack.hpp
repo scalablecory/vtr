@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vtr/allocators/pages.hpp>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/failure.hpp>
@@ -52,6 +53,7 @@
 #include <vtr/net/stack_stats.hpp>
 #include <vtr/net/tcp_sockets.hpp> // IWYU pragma: export (tcp_stream, tcp_listener, tcp6_...)
 #include <vtr/net/tcp_waits.hpp>   // IWYU pragma: export (tcp_wait, tcp_watch)
+#include <vtr/net/transmitter.hpp> // IWYU pragma: export (transmit_fn, card_calls)
 #include <vtr/net/udp_sockets.hpp> // IWYU pragma: export (udp_socket, udp6_socket)
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/random/generator.hpp>
@@ -68,11 +70,8 @@ struct stack_access; // the netstack tests' view of a stack's slots and handles
 // --- the stack ----------------------------------------------------------------------------------
 class stack {
 public:
-  // Transmits one frame (the lease's active region), taking ownership. `segment_size`, not 0 only
-  // for a device with segmentation offload (capabilities().tso_max_frame): the frame is a TCP
-  // segment to cut into segments of that many payload bytes (io::segmenting_packet_device).
-  using transmit_fn = io::result<void> (*)(void* ctx, vtr::lease frame,
-                                           std::uint32_t segment_size) noexcept;
+  using transmit_fn = net::transmit_fn;
+  using transmitter = net::transmitter;
 
   // A stack is constructed as a protocol_stack<P, A>, which takes its tables' run from `A`;
   // code that uses one takes `stack&`.
@@ -93,20 +92,16 @@ public:
                                     std::size_t (*held)(std::size_t bytes) = nullptr);
   static constexpr std::size_t table_align = 64;
 
-  void attach(transmit_fn fn, void* ctx, io::packet_capabilities caps) noexcept;
-  // The transmit function and its context, as attach() set them.
-  struct transmitter {
-    transmit_fn fn = nullptr;
-    void* ctx = nullptr;
-  };
+  void attach(transmit_fn fn, void* ctx, io::packet_capabilities caps,
+              const card_calls* calls = nullptr) noexcept;
   // For tests: puts `next` where attach() put the device's function, keeping the capabilities, and
   // returns the one it replaces. So a probe sees each frame that the stack sends (a TCP stream's
   // sent mark has moved by then), and passes it on or refuses it. On the stack's core, attached.
-  transmitter swap_transmitter(transmitter next) noexcept {
-    const transmitter was{transmit_, transmit_ctx_};
-    transmit_ = next.fn;
-    transmit_ctx_ = next.ctx;
-    return was;
+  transmitter swap_transmitter(transmitter next) noexcept { return std::exchange(card_, next); }
+  // Whether the card takes so many frames more now, asked before packets are made. True when it
+  // can't say (io::bounded_packet_device), and when there is none: what is sent then is dropped.
+  [[nodiscard]] bool has_room(std::size_t frames = 1) const noexcept {
+    return card_.calls == nullptr || card_.calls->has_room(card_.ctx, frames);
   }
   // TCP segmentation offload (TSO): with a device that has it (tso_max_frame, and transmit
   // checksum offload, which it needs), TCP data goes in frames from `large` (each at least
@@ -888,8 +883,7 @@ private:
   time::clock_ref clock_;
   buffer_pool* pool_;
   buffer_pool* tso_pool_ = nullptr; // large frames for segmentation offload
-  transmit_fn transmit_ = nullptr;
-  void* transmit_ctx_ = nullptr;
+  transmitter card_{};              // attach()'s, or a test's
   io::packet_capabilities caps_{};
   bool rx_l4_ok_ = false; // the frame being processed came with a device-checked checksum
   ethernet::neighbor_cache<16> arp_;

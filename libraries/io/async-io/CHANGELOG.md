@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `io::bounded_packet_device`, a packet device that says with `has_room(frames)`
+  whether its queue takes so many frames more, for who notes a packet as sent when it is made.
+  The packet suite has the case `room_is_kept`, and asks a failed device too.
+Usage guide unchanged: a network stack asks, and its programs use streams.
 - The contract of both forms of stream says what a write does whose token was requested
   before it began: it is `canceled` and sends nothing, whatever its mode, and one without
   bytes neither flushes nor ends the output. The stream suite has the case

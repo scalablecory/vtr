@@ -195,7 +195,7 @@ lossy. An empty datagram pool (decision 0124): five datagrams each dropped into 
 reserve and counted, no timer armed and no virtual time spent, then a handshake once
 buffers are back; a send the socket refuses with `no_buffer_space` dropped with the
 receive posted at once, while a refused receive still backs off; with no buffer at all,
-the wait is on the connection's own timer.
+the next try is a millisecond later.
 
 ## quic_tls_test
 

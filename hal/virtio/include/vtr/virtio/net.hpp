@@ -272,6 +272,11 @@ public:
   {
     return q_[0].try_transmit_segmented(std::move(l), segment_size);
   }
+  [[nodiscard]] bool has_room(std::size_t frames) noexcept
+    requires(!multi)
+  {
+    return q_[0].has_room(frames);
+  }
   bool poll() noexcept
     requires(!multi)
   {
@@ -329,6 +334,13 @@ public:
     // IPv4 or IPv6 TCP without extension headers or fragmentation, and for one carrying
     // CWR (its ECN bit would need HOST_ECN; the TCP sender never puts it in a burst).
     io::outcome<void> try_transmit_segmented(vtr::lease l, std::uint32_t segment_size);
+    // io::bounded_packet_device.
+    [[nodiscard]] bool has_room(std::size_t frames) noexcept {
+      if (tx_free_count_ >= frames || !live())
+        return true;
+      reclaim_tx();
+      return tx_free_count_ >= frames;
+    }
 
   private:
     io::outcome<void> transmit(vtr::lease l, std::uint32_t segment_size);

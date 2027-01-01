@@ -497,6 +497,27 @@ task<ending> after_the_card_broke(machine_type& net) {
 }
 } // namespace
 
+TEST_CASE("machine: a socket says that a full card has no room, and that a cable that is out has") {
+  office_with_lab in;
+  net::run(in.net, [&](auto& on) -> task<void> {
+    while (!on.own_address())
+      (void)co_await on.loop().sleep_for(100_ms);
+    auto socket = on.bind({{}, 5000});
+    CHECK(socket.room_to_send());
+    std::array<std::byte, 1> room{};
+    (void)co_await socket.send_to(got_again(room, 1), lab); // it learns where that is
+    (void)co_await on.loop().sleep_for(100_ms);
+    const std::uint32_t places = std::exchange(in.office.network.seg.config().tx_queue, 0);
+    CHECK(!socket.room_to_send());
+    const auto refused = co_await socket.send_to(got_again(room, 1), lab);
+    CHECK(!refused.status && refused.status.error() == io::error::no_buffer_space);
+    on.card().unplug(); // what is sent is lost there, and needs no place
+    (void)co_await on.loop().sleep_for(1_s);
+    CHECK(socket.room_to_send());
+    in.office.network.seg.config().tx_queue = places;
+  });
+}
+
 TEST_CASE("machine: a card that breaks is a cable that is out") {
   office_with_lab in;
   const ending no = net::run(in.net, [](auto& on) { return after_the_card_broke(on); });

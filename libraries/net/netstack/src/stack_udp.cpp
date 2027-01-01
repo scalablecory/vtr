@@ -51,6 +51,8 @@ io::ipv4_endpoint udp_socket::local_endpoint() const noexcept {
   return u ? io::ipv4_endpoint{s_->cfg_.ip.address, u->port} : io::ipv4_endpoint{};
 }
 
+bool udp_socket::room_to_send() const noexcept { return s_ == nullptr || s_->has_room(); }
+
 void udp_socket::set_dont_fragment(bool on) noexcept {
   if (auto* u = s_ ? s_->udp(id_) : nullptr)
     u->dont_fragment = on;

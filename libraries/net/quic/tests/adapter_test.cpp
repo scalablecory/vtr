@@ -630,8 +630,8 @@ TEST_CASE("quic adapter: a send refused for want of space is dropped without a w
   CHECK(f.shutdown());
 }
 
-TEST_CASE("quic adapter: with no buffer at all, a send stays with the connection and the wait "
-          "lasts until the connection's timer") {
+TEST_CASE("quic adapter: with no buffer at all, a send stays with the connection and is tried "
+          "again a millisecond later") {
   fixture f({.latency = time::milliseconds(5)}, 13);
   io::testing::failing_datagram_socket s{.err = io::error::io_failure};
   spare_pool pool;
@@ -648,13 +648,13 @@ TEST_CASE("quic adapter: with no buffer at all, a send stays with the connection
   driver_stats st;
   f.ex.spawn(client_on_failing(f, s, client, ctls, cfg, capp, pool, st));
   // Before any time passes: the send found no buffer and the wait none either, both counted,
-  // neither waited out; the wait is on the connection's timer, not a back-off.
+  // neither waited out.
   (void)f.ex.run_ready(64);
   CHECK_EQ(st.no_buffer, 2U);
   CHECK_EQ(s.sends, 0U);
   CHECK_EQ(s.receives, 0U);
   CHECK_EQ(f.ex.armed_timers(), 1U);
-  CHECK(f.ex.next_timer() == client.next_timeout());
+  CHECK(f.ex.next_timer() == f.ex.now() + time::milliseconds(1));
   CHECK(f.shutdown());
 }
 

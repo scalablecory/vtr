@@ -120,6 +120,69 @@ TEST_CASE("every core: before each frame of the first core go as many of the oth
   CHECK_EQ(it.all.counts().lost, 0u);
 }
 
+TEST_CASE("every core: the first core's room is what it gets, with the others' frames before it") {
+  first_core it(4, plenty);
+  (void)it.turn();
+  for (std::size_t i = 0; i < 7; ++i)
+    REQUIRE(it.other_sends(1, 60 + i));
+  CHECK(it.card.has_room(2));
+  CHECK(it.board.sizes == std::vector<std::size_t>{60, 61, 62});
+  CHECK(it.sends()); // both of the answer, and none between them that could take their place
+  CHECK(it.sends());
+  CHECK(it.sends());
+  CHECK(it.board.sizes == std::vector<std::size_t>{60, 61, 62, 100, 100, 63, 64, 65, 100});
+}
+
+TEST_CASE("every core: the first core has no room in the others' places while they wait") {
+  first_core it(4, 8);
+  it.board.places = 8;
+  for (std::size_t i = 0; i < 20; ++i)
+    REQUIRE(it.other_sends(1 + i % 3));
+  (void)it.turn(); // six
+  CHECK(it.card.has_room(2));
+  CHECK(!it.card.has_room(3));
+  CHECK(it.sends());
+  CHECK(it.card.has_room(1));
+  CHECK(it.sends());
+  CHECK(!it.card.has_room(1));
+  CHECK(!it.sends());
+  it.board.places = 0; // it doesn't run: the send says what is wrong
+  it.board.room = 0;
+  CHECK(it.card.has_room(1));
+
+  // They wait for a buffer, and the card is empty.
+  first_core scarce(4, 8);
+  scarce.board.places = 8;
+  REQUIRE(scarce.other_sends(1));
+  fixed_buffer_pool<2048, 1> one;
+  const lease held = one.try_acquire();
+  (void)scarce.turn(true, one);
+  CHECK(scarce.card.has_room(2));
+  CHECK(!scarce.card.has_room(3));
+}
+
+TEST_CASE("every core: another core's room is that of its way to the first") {
+  for (const bool wide : {false, true}) {
+    first_core it(2, plenty);
+    net::detail::core_card<small_board::card> other(it.all, 1);
+    if (wide)
+      it.all.widen(1);
+    std::size_t fitted = 0;
+    for (; other.has_room(1) && fitted < plenty; ++fitted)
+      REQUIRE(it.other_sends(1));
+    CHECK(!it.other_sends(1));
+    CHECK(fitted >= 2);
+    if (wide)
+      CHECK_EQ(fitted, net::detail::crew_wide);
+    it.card.awake();
+    (void)it.turn(); // at most 64 of them
+    const std::size_t left = it.board.sizes.size();
+    CHECK(left != 0);
+    CHECK(other.has_room(left));
+    CHECK(!other.has_room(left + 1));
+  }
+}
+
 TEST_CASE("every core: the others leave the first core its places, and it leaves them theirs") {
   first_core it(4, 8);
   it.board.places = 8;

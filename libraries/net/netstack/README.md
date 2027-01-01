@@ -78,6 +78,8 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
   `echo_reply`, what the stack reports as plain values, and `ipv6_events`, whom it tells
   of its IPv6 addresses and of routers' name servers (`stack.hpp` includes it).
 - `include/vtr/net/stack_stats.hpp`: `stack_stats`, the stack's counters.
+- `include/vtr/net/transmitter.hpp`: `transmit_fn` and `card_calls`, what a stack asks of
+  its network card, and `transmitter`, one card's; `stack.hpp` includes it.
 - `include/vtr/net/device.hpp`: `attach_device` and the receive loops that connect a
   `packet_device` to a stack (`steered_receive_loop` for per-core stacks,
   `sorting_receive_loop` for a stack that does not get every frame); `attach_device<Edit>`

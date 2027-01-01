@@ -150,9 +150,11 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   stays with its connection, a datagram that arrives is received into the driver's one
   reserve buffer and dropped, and a send the socket refuses with `no_buffer_space` is
   dropped (loss recovery sends it again); each is counted in `driver_stats::no_buffer`.
-  The driver then suspends on the next receive. A server's connection that found no buffer
-  keeps its turn: it is tried again when a datagram finds one, at a `wake()`, or after 1
-  ms, doubling to 16 ms. The reserve is taken by the first wait that finds a buffer and
+  The driver then suspends on the next receive. A connection that found no buffer keeps
+  its turn: it is tried again when a datagram finds one, at a `wake()`, or after 1 ms,
+  doubling to 16 ms. So does one whose socket says that its network card has no room
+  (`room_to_send()`, as `net::udp_socket` has it): it is asked before a datagram is made,
+  so none is lost there. The reserve is taken by the first wait that finds a buffer and
   held until the driver goes.
 - A datagram that the socket fails to send for another reason (no route, a refusal that
   ICMP reports) is lost, as on the way, and counted in `driver_stats::socket_errors`: its

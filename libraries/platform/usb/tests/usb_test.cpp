@@ -651,9 +651,10 @@ TEST_CASE("usb: ECM refuses frames when every slot is in flight, and sizes out o
   REQUIRE(f.ok);
   f.b.hc.hang = true;
   int sent = 0;
-  while (f.send(100, 1))
+  while (f.e.has_room(1) == f.send(100, 1) && f.e.tx_in_flight() != 8)
     ++sent;
-  CHECK_EQ(sent, 8);
+  CHECK_EQ(sent, 7);
+  CHECK(!f.e.has_room(1) && !f.send(100, 1));
   CHECK_EQ(f.e.stats().tx_full, 1u);
   const io::testing::caught refused{io::testing::thrown::invalid_argument,
                                     io::error::invalid_argument};

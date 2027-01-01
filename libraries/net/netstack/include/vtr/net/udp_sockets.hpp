@@ -71,6 +71,10 @@ public:
     return {s_, id_, std::move(l), t};
   }
   send_awaiter send_to(vtr::lease l, io::ipv4_endpoint to, io::cancel_token t = {}) noexcept;
+  // Whether the card has a place for a datagram now, as far as it can tell, asked before one is
+  // made: for who notes it as sent when it is made (QUIC's driver). Nobody is told when a place is
+  // free again. True on a closed socket: the send says so.
+  [[nodiscard]] bool room_to_send() const noexcept;
   // send_to with the IP source `source` in place of the interface's address: the
   // interface's own, or the unspecified address (0.0.0.0) to the limited broadcast address,
   // as a host that has no address of its own sends while it starts (RFC 1122 3.2.1.3; a
@@ -158,6 +162,8 @@ public:
   }
   udp_socket::send_awaiter send_to(vtr::lease l, io::ipv6_endpoint to,
                                    io::cancel_token t = {}) noexcept;
+  // As udp_socket's.
+  [[nodiscard]] bool room_to_send() const noexcept { return v4_.room_to_send(); }
   // The unspecified address (the socket takes every address of the interface) and the port.
   [[nodiscard]] io::ipv6_endpoint local_endpoint() const noexcept;
   // Hop limit (IPv6) and TTL (IPv4) of what it sends; 0: the defaults (the router's hop

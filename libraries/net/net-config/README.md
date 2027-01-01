@@ -351,7 +351,7 @@ of `lone_service_browser` 168 and 1064 with another of 760 and 408 for what it h
   `resolver`.
 
 ## Verification
-`net_machine_test` (81 cases): a thousand names at once; three name servers that disagree;
+`net_machine_test` (82 cases): a thousand names at once; three name servers that disagree;
 `net::network`'s contract on `machine`, and the names contract of `neighbors` on its
 `machine_name`; `neighbors`' list of printers on it, with and without a cable and beside a
 name, and a browser when the cable was out for a moment and when its card has another
@@ -368,7 +368,7 @@ config, and the end: what was written just before it, and 240 seeds with routers
 servers that go on talking. In QEMU it is `fridge_network_contract_qemu`
 (`examples/fridge`).
 
-`net_every_core_test` (59 cases), on the threads of `net-config-testing`'s `office_cores`:
+`net_every_core_test` (62 cases), on the threads of `net-config-testing`'s `office_cores`:
 one lease, one address of each kind and one answer to a ping for four cores, each of which
 has visitors and can ping others; `net::network`'s contract on all of them at once;
 connections out, by name and to the machine itself; ports that are shared, taken and free

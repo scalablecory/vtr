@@ -495,6 +495,23 @@ TEST_CASE("sync rings: owned values move through and are destroyed with the ring
   CHECK(mfull.try_push(1) && mfull.try_push(2) && !mfull.try_push(3));
 }
 
+TEST_CASE("sync rings: has_room says how many pushes find a place, at each fill and after a wrap") {
+  sync::mpsc_ring<int, 4> ring;
+  for (int round = 0; round < 7; ++round) { // each begins at another cell
+    for (std::size_t in = 0; in <= 4; ++in) {
+      for (std::size_t values = 1; values <= 9; ++values)
+        CHECK_EQ(ring.has_room(values), in + values <= 4);
+      CHECK_EQ(ring.try_push(1), in < 4);
+    }
+    (void)ring.drain([](int&&) noexcept {}, 3);
+    CHECK(ring.has_room(3));
+    CHECK(!ring.has_room(4));
+    (void)ring.drain([](int&&) noexcept {});
+    CHECK(ring.try_push(1));
+    (void)ring.drain([](int&&) noexcept {});
+  }
+}
+
 // Review P9D-13: a large value is written in its cell, only as much as the producer fills,
 // with no temporary moved in.
 TEST_CASE("sync rings: try_push_with fills a value in its cell; a full ring does not call it") {

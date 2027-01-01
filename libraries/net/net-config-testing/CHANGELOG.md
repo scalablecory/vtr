@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `pluggable_card::has_room(frames)`, its port's; with the cable out there is always room.
+Usage guide unchanged: the network asks, and a test does not.
 - `with_cores` asks a `core_part` that has a `before_sleep()` before each sleep of its
   core, and goes on when that says no.
 Usage guide unchanged: a board says it, and a test does not.

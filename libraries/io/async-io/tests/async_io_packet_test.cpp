@@ -165,6 +165,9 @@ struct loop_device {
   bool transmit_throws = false;          // every try_transmit throws io_failure
   error fault = error::io_failure;       // what a failed device throws
   bool transmit_closed = false;          // a failed device's try_transmit throws closed
+  std::size_t places = 3;                // frames that `wire` takes
+  std::size_t says_places = 3;           // and what has_room() makes of it
+  bool room_when_failed = true;
   bool failed = false;
   std::vector<std::vector<std::byte>> wire, inbox;
   vtr::lease held;
@@ -237,8 +240,13 @@ struct loop_device {
         held = std::move(frame);
       raise_packet_failure(error::invalid_argument);
     }
+    if (wire.size() >= places)
+      return std::unexpected(error::no_buffer_space);
     wire.emplace_back(frame.bytes().begin(), frame.bytes().end());
     return {};
+  }
+  bool has_room(std::size_t frames) const noexcept {
+    return failed ? room_when_failed : wire.size() + frames <= says_places;
   }
   mac_address mac() const noexcept { return {{0x02, 0, 0, 0, 0, 0x21}}; }
   packet_capabilities capabilities() const noexcept { return {}; }
@@ -251,7 +259,7 @@ struct loop_device {
     return true;
   }
 };
-static_assert(packet_device<loop_device>);
+static_assert(bounded_packet_device<loop_device>);
 
 template <bool RefusesTag = false, bool RefusesAbandoned = false>
 struct loop_fixture {
@@ -340,6 +348,17 @@ TEST_CASE("async-io: the packet suite's tagged_frame case fails a device that re
   CHECK(testing::run_packet_case(limited, "tagged_frame").ok());
   loop_fixture<true> not_limited;
   CHECK(!testing::run_packet_case(not_limited, "tagged_frame").ok());
+}
+
+TEST_CASE("async-io: the packet suite fails a device that says more room than it has, or less") {
+  for (const std::size_t says : {0u, 2u, 4u}) {
+    loop_fixture<> liar;
+    liar.dev.says_places = says;
+    CHECK(!testing::run_packet_case(liar, "room_is_kept").ok());
+  }
+  loop_fixture<> gone; // nobody would hear from it what is wrong
+  gone.dev.room_when_failed = false;
+  CHECK(!testing::run_packet_case(gone, "failed_device_throws").ok());
 }
 
 TEST_CASE("async-io: the packet suite's failed device must throw io_failure, the leases back") {

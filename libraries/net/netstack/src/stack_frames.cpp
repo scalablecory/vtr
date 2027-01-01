@@ -37,18 +37,19 @@ vtr::lease stack::new_tcp_frame(bool segmentable, std::size_t headers,
 }
 
 bool stack::send_frame(vtr::lease f, std::uint32_t segment_size) noexcept {
-  if (!transmit_) {
+  if (!card_.fn) {
     ++stats_.tx_dropped;
     return true; // no device: nothing to wait for
   }
   ++stats_.tx_frames;
   if (segment_size != 0)
     ++stats_.tso_frames;
-  if (!transmit_(transmit_ctx_, std::move(f), segment_size)) {
-    ++stats_.tx_dropped;
-    return false;
-  }
-  return true;
+  const io::result<void> sent = card_.fn(card_.ctx, std::move(f), segment_size);
+  if (sent)
+    return true;
+  ++stats_.tx_dropped;
+  // What a broken card got is lost, as on a cable that is out: to send it again at once is no help.
+  return sent.error() != io::error::no_buffer_space;
 }
 
 vtr::lease stack::begin_ipv4(std::size_t payload) noexcept {
@@ -85,6 +86,8 @@ bool stack::send_ipv4_fragments(std::uint8_t proto, io::ipv4_address dst, std::u
   // Each fragment's data a multiple of 8 bytes but the last (the MTU is at most a frame's,
   // attach()).
   const std::size_t per = (std::size_t{mtu} - ip::header_size) & ~std::size_t{7};
+  if (!has_room((total + per - 1) / per)) // a part of it would be of no use to anybody
+    return false;
   const std::uint16_t id = ip_id_++;
   ++stats_.datagrams_fragmented;
   for (std::size_t off = 0; off < total;) {

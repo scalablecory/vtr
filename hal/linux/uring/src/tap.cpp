@@ -243,7 +243,8 @@ struct segmenting_tap_device::state {
   bool failed = false; // a read or write found the interface gone: until destruction
   record* records = nullptr;
   record* free = nullptr;
-  explicit state(std::uint32_t n) : records(new record[n]) {
+  std::uint32_t most = 0; // the records there are
+  explicit state(std::uint32_t n) : records(new record[n]), most(n) {
     for (std::uint32_t i = 0; i < n; ++i) {
       records[i].owner = this;
       records[i].next_free = free;
@@ -291,6 +292,10 @@ segmenting_tap_device::~segmenting_tap_device() {
   while (state_->in_flight)
     r.wait(time::instant::max());
   delete state_;
+}
+
+bool segmenting_tap_device::has_room(std::size_t frames) const noexcept {
+  return state_->failed || state_->in_flight + frames <= state_->most;
 }
 
 io::completion<std::size_t> segmenting_tap_device::receive_awaiter::await_resume() {

@@ -254,6 +254,12 @@ public:
     mine.wide.emplace(1);
     mine.way_out.store(&(*mine.wide)[0], std::memory_order_release);
   }
+  // Whether so many send()s of that core find room, as of now: its own ring is its alone, in the
+  // one of all others another core may be faster.
+  [[nodiscard]] bool has_room(std::size_t core, std::size_t frames) const noexcept {
+    const wide_ring* const own = members_[core].way_out.load(std::memory_order_relaxed);
+    return own != nullptr ? own->has_room(frames) : (*outbox_)[0].has_room(frames);
+  }
   // A copy for the cable, from `core`, which is not 0. False when there is no room.
   bool send(std::size_t core, std::span<const std::byte> frame, std::uint32_t network) noexcept {
     const auto rest = [&](passed_frame& it) noexcept { it.network = network; };
