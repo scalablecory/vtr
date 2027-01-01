@@ -27,10 +27,10 @@ struct format {
   std::uint32_t max_callback_frames = 0;
 };
 
-// `context` must outlive start until stop has returned a terminal result. One backend thread
-// calls `render` at a time. It fills every sample in the span, takes no lock, allocates nothing
-// and returns within the duration represented by the block. Once stop is requested, no new
-// callback starts; only one already in flight may finish.
+// `context` must be ready before start is called and outlive it until stop has returned a
+// terminal result. One backend thread calls `render` at a time. It fills every sample in the
+// span, takes no lock, allocates nothing and returns within the duration represented by the
+// block. Once stop is requested, no new callback starts; only one already in flight may finish.
 struct callback {
   void* context = nullptr;
   void (*render)(void*, std::span<float>) noexcept = nullptr;
@@ -74,10 +74,11 @@ struct stats {
 // `state_conflict`; operating-system failures throw `io_failure`. No default endpoint or an
 // unsupported exact format are ordinary outcomes.
 //
-// `start` requires an open backend and a non-null render function. It invokes no callback before
-// returning. A failure releases acquired resources and leaves the backend closed. Invalid state
-// throws `state_conflict`, an invalid callback throws `invalid_argument`, and device errors throw
-// `io_failure`.
+// `start` requires an open backend and a non-null render function. It never invokes the callback
+// inline; after successful start, the device thread may begin concurrently before the caller
+// observes the return. A failure releases acquired resources and invokes no callback. Invalid
+// state throws `state_conflict`, an invalid callback throws `invalid_argument`, and device errors
+// throw `io_failure`.
 //
 // `stop`'s positive timeout bounds device waits and drain. On timeout it aborts queued output,
 // wakes the device wait and joins the one callback already in flight before returning. The
