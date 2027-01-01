@@ -334,6 +334,10 @@ auto stream_state<Conn, Inner, Frames, Hook>::fill_input(io::cancel_token token,
   } else if constexpr (read_wait_hook<Hook>) { // decision 0244 amendment A4
     hook_.reading(read_wait_now());
   }
+  if constexpr (rooms_hook<Hook>) {
+    if (conn_->keeps_messages()) // before the wait for the next part of one
+      hook_.used_messages();
+  }
   if (!in_ended_) {
     reading_ = true;
     auto c = co_await transport_read(rest_of_in(), token);
@@ -350,6 +354,7 @@ auto stream_state<Conn, Inner, Frames, Hook>::fill_input(io::cancel_token token,
     if constexpr (rooms_hook<Hook>) {
       if (in_.size() < max_record && !in_ended_) // it rests, and no read has `in` now
         wake();
+      hook_.used_in(in_len_);
     }
   }
   if (in_ended_ && !for_room) {
@@ -388,11 +393,20 @@ void stream_state<Conn, Inner, Frames, Hook>::wake() noexcept
   const stream_rooms large = hook_.take();
   std::memcpy(large.buffers.in.data(), in_.data(), in_len_);
   in_ = large.buffers.in;
-  if (!pump_running_ && q_len_ == 0 && plain_len_ == 0) {
-    q_ = large.buffers.out;
-    plain_ = large.buffers.plain;
-  }
+  widen_output();
   (void)conn_->move_messages(large.messages); // (it holds no part of one, or it hadn't rested)
+}
+
+template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
+void stream_state<Conn, Inner, Frames, Hook>::widen_output() noexcept
+  requires rooms_hook<Hook>
+{
+  if (in_.size() < max_record || q_.size() >= max_record || pump_running_ || q_len_ != 0 ||
+      plain_len_ != 0)
+    return;
+  const stream_buffers large = hook_.take().buffers;
+  q_ = large.out;
+  plain_ = large.plain;
 }
 
 template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
@@ -508,6 +522,8 @@ auto stream_state<Conn, Inner, Frames, Hook>::pump() -> vtr::task<void> {
     if (q_len_ == 0 && !owes_level())
       break;
     const io::write_mode o = level_below();
+    if constexpr (rooms_hook<Hook>)
+      hook_.used_out(q_len_);
     vtr::lease out = vtr::lease::borrow(q_.first(q_len_));
     out.set_region(0, static_cast<std::uint32_t>(q_len_));
     auto c = co_await transport_write(std::move(out), pump_cancel_.token(), o);
@@ -554,6 +570,8 @@ auto stream_state<Conn, Inner, Frames, Hook>::pump() -> vtr::task<void> {
       transport_shutdown();
   }
   pump_running_ = false;
+  if constexpr (rooms_hook<Hook>)
+    widen_output();
   if (room_wait_)
     room_wait_->source().request_cancel();
   // Nothing of the state is touched after the first resume: a woken coroutine may end

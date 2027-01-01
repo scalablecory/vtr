@@ -176,7 +176,7 @@ Where strangers come, `limits::connections` bounds what all of them can take tog
 
 With `web::https` each connection has 72 KiB of pages more, for its keys and records,
 wiped when it ends; after `times::quiet` 64 of them go back, wiped, until something comes.
-One of HTTP/2 keeps them. Without pages for a new one it is closed at once. Without memory
+One of HTTP/2 keeps them. Without memory
 for a frame of its sender the program ends, or that connection never does: `partial`, a
 defect of `tls-stream` (TSM-1 in `plan/reviews/2026-12-26-tls-stream-out-of-memory.md`).
 

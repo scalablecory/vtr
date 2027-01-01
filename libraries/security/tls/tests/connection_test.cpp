@@ -930,6 +930,30 @@ TEST_CASE("connection: records delivered a byte at a time") {
   CHECK(!d.ss.failed);
 }
 
+TEST_CASE("connection: it says while it holds a part of a handshake message, and keeps its storage "
+          "then") {
+  duo<> d;
+  d.make();
+  REQUIRE(d.start());
+  constexpr std::size_t header = 5, half = 20;
+  const bytes hello(d.ss.inbox.begin() + header, d.ss.inbox.end());
+  const auto cut = hello.begin() + half;
+  bytes other(4096);
+  CHECK(!d.s->mid_message());
+  CHECK(!d.s->keeps_messages()); // the storage has held nothing
+  (void)deliver(*d.s, d.ss, rogue::plain(content_type::handshake, bytes(hello.begin(), cut)));
+  CHECK(d.s->mid_message());
+  CHECK(d.s->keeps_messages());
+  CHECK(!d.s->move_messages(other));
+  d.cs.inbox = deliver(*d.s, d.ss, rogue::plain(content_type::handshake, bytes(cut, hello.end())));
+  CHECK(!d.s->mid_message());
+  CHECK(d.s->keeps_messages());
+  pump(*d.c, d.cs, *d.s, d.ss);
+  CHECK(d.connected());
+  CHECK(d.s->move_messages(other));
+  CHECK(!d.s->keeps_messages());
+}
+
 TEST_CASE("connection: a bit flipped in a protected record is bad_record_mac") {
   for (const bool to_client : {true, false}) {
     duo<> d;

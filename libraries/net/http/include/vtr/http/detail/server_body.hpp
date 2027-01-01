@@ -33,7 +33,13 @@ public:
     idle_ = idle;
   }
   void hear(io::cancel_token stop) noexcept { stop_ = stop; } // before arm()
-  [[nodiscard]] time::instant until() const noexcept { return at_; }
+  // When time ends it: `idle`, once the stream has said that it can't rest.
+  [[nodiscard]] time::instant until() const noexcept {
+    if constexpr (asks_stream)
+      if (armed_ && armed_->later)
+        return idle_;
+    return at_;
+  }
   // The token for a read; arm() first.
   io::cancel_token token() noexcept { return armed_->src.token(); }
   // Starts the next phase (one object serves the idle wait and then the head, which

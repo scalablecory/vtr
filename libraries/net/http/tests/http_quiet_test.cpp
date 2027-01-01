@@ -352,6 +352,42 @@ TEST_CASE("http quiet: a read that its stream ended is the end, and no quiet tim
   }
 }
 
+namespace {
+// The same, with memory that it can't give back.
+struct busy_end : own_end {
+  unsigned rests = 0;
+};
+class busy_ends_itself : public ends_itself {
+public:
+  explicit busy_ends_itself(busy_end& of) noexcept : ends_itself(of), of_(&of) {}
+  [[nodiscard]] bool can_rest() const noexcept { return false; }
+  void rest() noexcept { ++of_->rests; }
+
+private:
+  busy_end* of_;
+};
+static_assert(http::resting_stream<busy_ends_itself>);
+} // namespace
+
+TEST_CASE("http quiet: a read that its stream ended after the quiet time, at which it couldn't "
+          "rest, is the end") {
+  quiet_twin<ready_h> one;
+  busy_end below;
+  below.on.comes = get;
+  one.cfg.idle_timeout = seconds(10);
+  one.serving.emplace(http::serve_connection(busy_ends_itself(below), one.world.ex, one.conn_pool,
+                                             one.resp_pool, one.handler, one.cfg, one.stats,
+                                             one.stop.token(), one.frames, one.memory));
+  one.serving->handle().resume();
+  (void)one.world.run_until([] { return false; }, milliseconds(1500));
+  CHECK(below.on.reading);
+  below.end.request_cancel();
+  CHECK(below.on.poll());
+  CHECK(one.ended());
+  CHECK_EQ(below.on.reads, 2u);
+  CHECK_EQ(below.rests, 0u);
+}
+
 TEST_CASE("http quiet: a stream with memory of its own is asked first, and told when no read is "
           "under way") {
   check_asked<ready_h>();

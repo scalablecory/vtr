@@ -14,9 +14,11 @@
 //   ...
 //   tls::resting_pages<line>::free(pages); // after state().quiesce()
 //
-// Both parts are wiped before they go back, the large one at each pause.
+// Both parts are wiped before they go back, the large one at each pause. Of the large one only what
+// was written is, so that a page that nobody touched stays one that the system never gave.
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <new>
 #include <span>
@@ -33,10 +35,10 @@ namespace vtr::tls {
 // A stream's buffers in two sizes, and the owner of both `in`. It has the large ones, or the small.
 class two_rooms : public input_owner {
 public:
-  // The large ones, which it takes when it has none. Panics when there is no memory.
+  // The large ones, which it takes when it has none.
   [[nodiscard]] stream_rooms take() noexcept {
-    if (large_ == nullptr && !try_take()) [[unlikely]]
-      vtr::panic("tls: out of memory for the buffers of a connection that was quiet");
+    if (large_ == nullptr)
+      large_ = ::new (pages_for(sizeof(large), alignof(large))) large;
     return {
         .buffers = {.in = large_->in, .out = large_->out, .plain = large_->plain, .owner = this},
         .messages = large_->messages};
@@ -46,21 +48,35 @@ public:
     free_large();
     return {.in = in_, .out = out_, .plain = plain_, .owner = this};
   }
+  // That many bytes of `in`, or of `out`, have been written since the large ones were taken, or
+  // some of `messages`.
+  void used_in(std::size_t size) noexcept { in_used_ = std::max(in_used_, size); }
+  void used_out(std::size_t size) noexcept { out_used_ = std::max(out_used_, size); }
+  void used_messages() noexcept { messages_used_ = true; }
 
 protected:
   two_rooms() noexcept {} // (the arrays stay as they are)
   ~two_rooms() = default;
-  // Whether there was memory.
-  [[nodiscard]] bool try_take() noexcept {
-    void* const room = alloc::pages::allocate(sizeof(large), alignof(large));
-    if (room != nullptr)
-      large_ = ::new (room) large;
-    return room != nullptr;
+  // (Memory: decision 0295.)
+  [[nodiscard]] static void* pages_for(std::size_t size, std::size_t align) noexcept {
+    void* const room = alloc::pages::allocate(size, align);
+    if (room == nullptr) [[unlikely]]
+      vtr::panic("tls: out of memory for a connection");
+    return room;
+  }
+  // Once the stream is gone: wipes all but the `in` that a read has.
+  void wipe_unlent() noexcept {
+    wipe_large_output();
+    crypto::wipe(out_);
+    crypto::wipe(plain_);
+    if (lent()) // the system may write anywhere in it
+      in_used_ = max_record;
   }
   void free_large() noexcept {
     if (large_ == nullptr)
       return;
-    crypto::wipe(std::span(reinterpret_cast<std::byte*>(large_), sizeof(large)));
+    wipe_large_output();
+    crypto::wipe(std::span(large_->in).first(std::exchange(in_used_, 0)));
     alloc::pages::deallocate(std::exchange(large_, nullptr), sizeof(large), alignof(large));
   }
 
@@ -71,7 +87,18 @@ private:
     large() noexcept {} // (as above)
     std::byte in[max_record], out[max_record], plain[4096], messages[16384];
   };
+  void wipe_large_output() noexcept {
+    if (large_ == nullptr)
+      return;
+    crypto::wipe(std::span(large_->out).first(std::exchange(out_used_, 0)));
+    crypto::wipe(large_->plain);
+    if (std::exchange(messages_used_, false))
+      crypto::wipe(large_->messages);
+  }
+
   large* large_ = nullptr;
+  std::size_t in_used_ = 0, out_used_ = 0; // of the large ones, or more
+  bool messages_used_ = false;
   // Pages come in powers of two, and a connection has some 4 KiB: `in_` is so large that most
   // requests after a pause come in one read.
   std::byte in_[2048], out_[256], plain_[64];
@@ -85,6 +112,9 @@ public:
   void written(std::size_t) noexcept {}
   [[nodiscard]] stream_rooms take() noexcept { return rooms_->take(); }
   [[nodiscard]] stream_buffers give_back() noexcept { return rooms_->give_back(); }
+  void used_in(std::size_t size) noexcept { rooms_->used_in(size); }
+  void used_out(std::size_t size) noexcept { rooms_->used_out(size); }
+  void used_messages() noexcept { rooms_->used_messages(); }
 
 private:
   two_rooms* rooms_ = nullptr;
@@ -95,32 +125,26 @@ static_assert(rooms_hook<resting_hook>);
 template <class Inside>
 class resting_pages : two_rooms {
 public:
-  // Null when there is no memory; no argument was moved from then. `Inside` is made, without a
-  // throw, with the rooms, the large ones, and then `args`.
+  // `Inside` is made, without a throw, with the rooms, the large ones, and then `args`.
   template <class... Args>
   [[nodiscard]] static resting_pages* make(Args&&... args) noexcept {
-    void* const room = alloc::pages::allocate(sizeof(resting_pages), alignof(resting_pages));
-    if (room == nullptr)
-      return nullptr;
+    void* const room = pages_for(sizeof(resting_pages), alignof(resting_pages));
     auto* const made = ::new (room) resting_pages;
-    if (!made->try_take()) {
-      give_pages(made);
-      return nullptr;
-    }
     ::new (static_cast<void*>(made->inside_))
         Inside(static_cast<two_rooms&>(*made), made->take(), std::forward<Args>(args)...);
     return made;
   }
-  // Ends the `Inside` and wipes it, now. The rest is wiped and goes back when no read has an `in`:
-  // now, or on the core that ends the read.
+  // Ends the `Inside`, and wipes it and the buffers, now. An `in` that a read has is wiped when the
+  // read ends, on its core, and then the pages go back.
   static void free(resting_pages* one) noexcept {
     one->inside().~Inside();
     crypto::wipe(one->inside_);
+    one->wipe_unlent();
     one->when_free([](input_owner* owner) noexcept {
       auto* const all = static_cast<resting_pages*>(static_cast<two_rooms*>(owner));
       all->free_large();
       crypto::wipe(std::span(reinterpret_cast<std::byte*>(all), sizeof(resting_pages)));
-      give_pages(all);
+      alloc::pages::deallocate(all, sizeof(resting_pages), alignof(resting_pages));
     });
   }
   [[nodiscard]] Inside& inside() noexcept {
@@ -129,9 +153,6 @@ public:
 
 private:
   resting_pages() noexcept {} // (as above)
-  static void give_pages(resting_pages* all) noexcept {
-    alloc::pages::deallocate(all, sizeof(resting_pages), alignof(resting_pages));
-  }
 
   alignas(Inside) std::byte inside_[sizeof(Inside)];
 };

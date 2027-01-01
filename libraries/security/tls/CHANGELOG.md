@@ -5,7 +5,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 ## 0.1.0 (unreleased)
 
 - New: `move_messages` of a connection, and `handshake_reader::move_to`: another storage
-  for messages that come in several records, while no part of one is held.
+  for messages that come in several records, while no part of one is held
+  (`mid_message`). `keeps_messages` says whether the storage has held anything.
 Usage guide unchanged: `tls-stream`'s `resting_pages` calls it, a program doesn't.
 
 - `write_client_hello` writes a ClientHello with no `supported_versions` and an empty or

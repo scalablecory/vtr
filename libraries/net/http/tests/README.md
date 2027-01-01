@@ -132,10 +132,11 @@ What each test covers, the evidence behind the README's Verification.
   same over an exchange stream with each block refused, and quiet between its requests,
   and over TLS: the count of reads, and a stop while a large answer is written and the
   read waits for room behind it.
-- `tests/http_quiet_test.cpp` (`http_quiet_test`, 13 cases): the connection that gives its
+- `tests/http_quiet_test.cpp` (`http_quiet_test`, 14 cases): the connection that gives its
   buffer back while nobody asks anything, over the same stream: when it does and when it
   never does, each way in which the wait ends, the next request whole whatever its pieces,
-  a stream with memory of its own, which is asked first, its small room after its
+  a stream with memory of its own, which is asked first, and its own end after it said no,
+  the small room after the connection's
   destruction, and the slabs of 200 such connections.
 - `tests/http_kept_read_linux_test.cpp` (`http_kept_read_linux_test`, 2 cases): the count
   of reads over io_uring's sockets, as byte streams and as exchange streams.

@@ -71,12 +71,15 @@ that was canceled, they go at once.
 
 ## tls_stream_resting_test
 
-Eight cases over the same stream, with a client by hand, so that the test says how the
+Ten cases over the same stream, with a client by hand, so that the test says how the
 bytes of each record come. Eight sizes of text in four kinds of pieces, three pauses each:
-the large buffers are nobody's in the pause, and there again with the first byte. What is
-in the way, each alone: a part of a record, text that was half read, a record that the
-transport hasn't taken, text that waits for more, either side's end, a read that is under
-way or was given up. What is written to a stream that rests, also while the client sends.
+the large buffers are nobody's in the pause, and there again with the first byte, and then
+the answer's records are large. What is in the way, each alone: a part of a record or of a
+handshake message, text that was half read, a record that the transport hasn't taken, text
+that waits for more, either side's end, a read that is under way or was given up. What is
+written to a stream that rests, also while the client sends. The pages that went back, at
+a pause, at the second one and at the connection's end, are zeros when they are taken
+again (not under the sanitizers, which give others).
 
 ## tls_stream_refused_test
 

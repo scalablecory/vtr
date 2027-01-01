@@ -195,11 +195,16 @@ struct stream_rooms {
 // A pump hook that has the stream's buffers in two sizes, for a stream that can rest
 // (stream_state::rest(); resting_pages.hpp has one). `give_back()` takes the large ones away,
 // wiped, and returns small ones: `in` of a record header at least, and `out` of min_out. `take()`
-// returns large ones, as a stream's first ones are. Both have the owner of the first.
+// returns large ones, as a stream's first ones are. Both have the owner of the first. The stream
+// says how many bytes of `in` and `out` it has used, and whether any of `messages`, so that no more
+// has to be wiped.
 template <class H>
-concept rooms_hook = pump_hook<H> && requires(H& hook) {
+concept rooms_hook = pump_hook<H> && requires(H& hook, std::size_t size) {
   { hook.give_back() } noexcept -> std::same_as<stream_buffers>;
   { hook.take() } noexcept -> std::same_as<stream_rooms>;
+  { hook.used_in(size) } noexcept;
+  { hook.used_out(size) } noexcept;
+  { hook.used_messages() } noexcept;
 };
 
 template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
@@ -499,7 +504,7 @@ public:
   {
     return handshake_done_ && !closed_ && !pump_running_ && !room_wait_ && in_len_ == 0 &&
            q_len_ == 0 && plain_len_ == 0 && !peer_closed_ && !in_ended_ && !in_failed_ &&
-           !in_error_ && !out_error_ && !write_shut_;
+           !in_error_ && !out_error_ && !write_shut_ && !conn_->mid_message();
   }
   // Gives the large buffers back, where can_rest() and no read is under way; else it does nothing.
   // The next read waits with the small ones, and takes large ones when something came. What is
@@ -563,9 +568,12 @@ private:
   // transport's for later.
   vtr::task<io::outcome<void>> fill_input(io::cancel_token token, bool for_room = false);
   void drop_input(std::size_t count) noexcept;
-  // The large buffers again, with what came into the small `in`. Output that is on its way through
-  // the small ones stays there, until the next rest().
+  // The large buffers again, with what came into the small `in`.
   void wake() noexcept
+    requires rooms_hook<Hook>;
+  // The large `out` and `plain`, where `in` is large already and the small ones hold nothing:
+  // output that is on its way when the stream wakes goes through the small ones to its end.
+  void widen_output() noexcept
     requires rooms_hook<Hook>;
   // What the next transport read waits for (read_wait): `in` holds the unread start of one
   // record when a read is needed.

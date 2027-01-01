@@ -34,11 +34,19 @@ constexpr bool pages_from_new = false;
 constexpr bool pages_from_new = false;
 #endif
 
+// A connection that can be told that it holds a part of a handshake message: no honest client sends
+// one after its handshake (tls_connection_test has a real part).
+struct half_server : rig::server_t {
+  using rig::server_t::server_t;
+  bool half = false;
+  [[nodiscard]] bool mid_message() const noexcept { return half || rig::server_t::mid_message(); }
+};
+
 // The server's end.
 class line {
 public:
   using state_type =
-      tls::stream_state<rig::server_t, keeping_stream, alloc::default_pool, tls::resting_hook>;
+      tls::stream_state<half_server, keeping_stream, alloc::default_pool, tls::resting_hook>;
   line(tls::two_rooms& rooms, const tls::stream_rooms& first, rig::credentials& keys,
        keeping_stream below)
       : large(first.buffers.in.data()), config_(keys.server_config()),
@@ -46,11 +54,12 @@ public:
     state_.hook().use(rooms);
   }
   state_type& state() noexcept { return state_; }
+  half_server& connection() noexcept { return conn_; }
   const std::byte* const large; // where the large part was at first
 
 private:
   tls::server_config<rig::provider, rig::signer> config_;
-  rig::server_t conn_;
+  half_server conn_;
   state_type state_;
 };
 using pages = tls::resting_pages<line>;
@@ -231,11 +240,14 @@ TEST_CASE("tls stream: one that rests has no large buffers, and the next record 
           at.sends(at.says.size());
         }
         CHECK(at.at_server == text);
-        at.server_writes(text); // a busy one's records are large again
+        const std::uint64_t records = at.client.stats().records_received;
+        at.server_writes(text);
         while (at.writing && !at.writing->handle().done())
           at.on.poll();
         at.hears();
         CHECK(at.at_client == text);
+        // A busy one's records are large again.
+        CHECK(at.client.stats().records_received - records <= size / 4096 + 1);
       }
     }
   }
@@ -254,6 +266,60 @@ TEST_CASE("tls stream: nothing is left in the large buffers that went back") {
   // (A sanitizer's allocator takes them elsewhere, and writes into what goes back.)
   CHECK(at.gave_back(&clean) || pages_from_new);
   CHECK(clean || pages_from_new);
+}
+
+TEST_CASE("tls stream: nothing is left in either part when the connection goes, resting or not") {
+  for (const bool rests : {false, true}) {
+    world at;
+    at.reads_on();
+    at.client_writes(pattern(9000));
+    at.sends(at.says.size());
+    at.reads_on();
+    at.server_writes(pattern(3000));
+    if (rests) {
+      at.falls_quiet();
+      at.begins_read();
+      at.server_writes(pattern(200)); // through the small ones
+    }
+    at.stop->request_cancel();
+    CHECK(at.on.poll());
+    const auto is_clean = [](const void* was, std::size_t size) {
+      void* const again = alloc::pages::allocate(size);
+      const std::span all(static_cast<const std::byte*>(again), size);
+      const bool clean =
+          again == was && std::ranges::count(all, std::byte{0}) == std::ptrdiff_t(size);
+      alloc::pages::deallocate(again, size);
+      return clean;
+    };
+    const void* const block = at.block;
+    const void* const large = at.block->inside().large;
+    at.goes();
+    CHECK(pages_from_new || is_clean(large, large_size));
+    CHECK(pages_from_new || is_clean(block, sizeof(pages)));
+  }
+}
+
+// What came after the pause is written into the large buffers by several ways: a record that had to
+// be moved there, a large one that came whole, and output once the small buffer is empty.
+TEST_CASE("tls stream: nothing is left in the large buffers after a second pause") {
+  for (const std::size_t size : {100u, 5000u, 16384u}) {
+    world at;
+    at.reads_on();
+    at.falls_quiet();
+    at.begins_read();
+    at.client_writes(pattern(size));
+    at.sends(at.says.size());
+    while (at.ended == "data")
+      at.reads_on();
+    at.server_writes(pattern(size));
+    while (!at.writing->handle().done())
+      at.on.poll();
+    CHECK_EQ(at.at_server.size(), size);
+    at.falls_quiet();
+    bool clean = false;
+    CHECK(at.gave_back(&clean) || pages_from_new);
+    CHECK(clean || pages_from_new);
+  }
 }
 
 TEST_CASE("tls stream: the large buffers stay while anything needs them") {
@@ -298,6 +364,9 @@ TEST_CASE("tls stream: the large buffers stay while anything needs them") {
         at.on.writes_wait = false;
         at.on.take_write();
       });
+  // A part of a handshake message.
+  asks([](world& at) { at.block->inside().connection().half = true; },
+       [](world& at) { at.block->inside().connection().half = false; });
   // Text that waits for more.
   asks([](world& at) { at.server_writes("and", io::more); },
        [](world& at) { at.server_writes(" so on"); });
@@ -390,10 +459,12 @@ TEST_CASE("tls stream: a transport read that outlives a connection keeps its pag
   for (const bool rests : {true, false}) {
     world at;
     at.reads_on();
+    at.server_writes(pattern(3000));
     if (rests) {
       at.falls_quiet();
       at.begins_read();
     }
+    const std::byte* const large = at.block->inside().large;
     at.reading.reset();
     REQUIRE(!at.on.kept.empty());
     const std::span<std::byte> room = at.on.kept.spare();
@@ -402,6 +473,10 @@ TEST_CASE("tls stream: a transport read that outlives a connection keeps its pag
     at.goes();
     CHECK(std::ranges::count(std::span(inside, sizeof(line)), std::byte{0}) ==
           std::ptrdiff_t{sizeof(line)});
+    if (!rests) { // and everything beside `in`, at once
+      const std::span others(large + tls::max_record, large_size - tls::max_record);
+      CHECK(std::ranges::count(others, std::byte{0}) == std::ssize(others));
+    }
     std::memset(room.data(), 0xee, room.size()); // on linux-asan: it is memory still
     at.on.kept.reset();
   }

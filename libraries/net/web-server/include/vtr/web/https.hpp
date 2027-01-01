@@ -279,16 +279,13 @@ protected:
       return {};
   }
   // One connection's TLS. `protocols` are those offered to the client where HTTP/1.1 is not the
-  // only one. Throws: out_of_space; `below` is closed then.
+  // only one.
   template <class Identity, io::converted_stream Stream, class... Protocols>
   line_owner<Stream> open_as(const Identity& who, Stream below, const Protocols&... protocols) {
     using pages = typename secure_line<Stream>::pages;
     // The pages come in powers of two.
     static_assert(sizeof(pages) <= 8192, "a quiet secure connection no longer fits 8 KiB");
-    auto* const room = pages::make(*chance_, who, cpu_, std::move(below), protocols...);
-    if (room == nullptr)
-      raise<out_of_space>(errc::no_buffer_space);
-    return line_owner<Stream>(room);
+    return line_owner<Stream>(pages::make(*chance_, who, cpu_, std::move(below), protocols...));
   }
   // For web::h3, once the server has begun (vtr/web/detail/over_quic.hpp).
   [[nodiscard]] crypto::hmac_drbg& chance() noexcept { return *chance_; }
