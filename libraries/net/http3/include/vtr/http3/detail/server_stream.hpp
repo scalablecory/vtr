@@ -108,6 +108,8 @@ private:
     failed_ = true;
     error_ = error;
     r_->pull.failed_status = status;
+    r_->pull.failed = true;
+    r_->pull.stopped = error == io::error::canceled;
   }
   void finish() noexcept {
     finished_ = true;
@@ -272,6 +274,19 @@ private:
     self_->refuse(*r_->owner, r_->stream, 500);
     return false;
   }
+  // The end of a response that says nothing of a body that was cut (silent_on_cut): the failure's
+  // status, 503 for the server's end, or a reset when the head has gone.
+  bool answer_for() noexcept {
+    if (head_sent_) {
+      abort();
+      return false;
+    }
+    finished_ = true;
+    failed_ = true;
+    const std::uint16_t refused = r_->pull.failed_status;
+    self_->refuse_run(*r_, refused != 0 ? refused : std::uint16_t{503});
+    return false;
+  }
   // The head, the first time (false once the response failed).
   bool head() noexcept {
     if (head_sent_)
@@ -300,6 +315,8 @@ private:
     }
     if (!head_sent_ && !valid_status())
       return refuse_status();
+    if (trailer_count_ == 0 && silent_on_cut(*r_, *this, written_))
+      return answer_for();
     const bool unmet = content_length != unknown_length && written_ != content_length;
     finished_ = true;
     const bool trailing = trailer_count_ != 0;
@@ -356,7 +373,7 @@ detail::request_run<Frames> server<Socket, Timers, Handler, Frames>::run_streame
   } catch (...) {
     self.stream_failed(r, r.taken ? http::request_head{} : head, nullptr, out);
   }
-  if (ended) {
+  if (ended && !out.finished_) {
     const std::uint16_t refused = r.pull.failed_status; // a pulled body's failure
     if (refused == 0) {
       (void)out.end(); // a handler that returned without finish()
@@ -364,7 +381,7 @@ detail::request_run<Frames> server<Socket, Timers, Handler, Frames>::run_streame
       out.finished_ = true;
       out.failed_ = true;
       self.refuse_run(r, refused);
-    } else if (!out.finished_) {
+    } else {
       out.abort();
     }
   }

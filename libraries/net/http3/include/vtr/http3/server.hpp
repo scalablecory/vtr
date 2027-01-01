@@ -35,7 +35,9 @@
 // has not begun a response (a streaming response begun is reset): past config::max_body
 // (invalid_argument, 413, oversized_bodies), nothing arriving for read_timeout (timed_out,
 // 408, read_timeouts), no memory for the piece (no_buffer_space, 503), the stream reset or
-// failed (connection_reset), the server's stop or the connection's end (canceled).
+// failed (connection_reset), the server's stop or the connection's end (canceled). A handler that
+// then says nothing, with a 200 that it did not change, is answered for: the error's status, 503
+// for canceled, or a reset when its head has gone.
 //
 // The response's head: :status, a prepared set's fields (an HTTP/1.1 set's lines), then
 // content-type, server, date, the handler's always_fields (http::fielded_handler; the HTTP/1.1
@@ -447,6 +449,13 @@ private:
   void drop_written(session& s) noexcept;
   void stop_streams(session& s) noexcept;
   void refuse_run(run& r, std::uint16_t status) noexcept;
+  // Whether this response, of `bytes` of content, would tell a client whose body could not be read
+  // to its end that all is well: an empty 200, which the handler did not say. Mirrored in http2's
+  // server.hpp: change both. For the pulled kinds only.
+  static bool silent_on_cut(const run& r, const http::response_fields& rs,
+                            std::uint64_t bytes) noexcept {
+    return r.pull.failed && bytes == 0 && rs.status == 200;
+  }
   void call_buffered(session& s, quic::stream_id id, const http::request_head& head,
                      std::span<const std::byte> body, alloc::arena& arena, whose request) noexcept;
   void answer(session& s, quic::stream_id id, response& rs, vtr::lease& rb) noexcept;

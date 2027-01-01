@@ -470,7 +470,13 @@ delays a lone answer isn't one.
           beside 99 streams that wait cost client and server 11,947,421 instructions.
     - [ ] A head that goes after the stop prolongs the time of every streamed response of
           its connection, so an end may take the streams then open times `write_timeout`.
-          A time for each stream would need 8 bytes each.
+          A time for each stream would need 8 bytes each, 800 for each connection, 8 MB
+          for 10,000. No client can bring it about: it needs handlers that hear their stop
+          and then begin their answers one after the other. The worker's advice is to
+          close this without the change.
+    - [x] HTTP/3 too answers for a handler that says nothing of an upload which the
+          server's end cut: 503 or a reset, where it sent an empty 200
+          (`http3_server_cut_test`).
     - [ ] No test fails without the first half of `post_place::may_post()`
           (`stream->line == this`, `detail/server_posts.hpp`): a writer that is woken
           while it is not the first of its stream's line. Either a case in which that

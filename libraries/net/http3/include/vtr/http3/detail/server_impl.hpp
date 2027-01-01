@@ -98,10 +98,12 @@ struct server<Socket, Timers, Handler, Frames>::run {
   io::cancel_source* stop = nullptr;    // the handler's stop, in the task's frame
   io::cancel_source* waiting = nullptr; // a streaming write waiting for room, in its frame
   // A pulled body's: the read waiting for input (in its frame; the turn's event_kind::body
-  // cancels it), and the status its failure is answered with (0: none).
+  // cancels it), and the status its failure is answered with (0: none). `failed`: the body could
+  // not be read to its end; `stopped`: since the server ends.
   struct pull_part {
     io::cancel_source* reading = nullptr;
     std::uint16_t failed_status = 0;
+    bool failed = false, stopped = false;
   };
   struct no_pull {};
   [[no_unique_address]] std::conditional_t<pulled, pull_part, no_pull> pull{};
@@ -845,8 +847,11 @@ detail::request_run<Frames> server<Socket, Timers, Handler, Frames>::run_awaited
   r.stop = nullptr;
   if (!r.gone) {
     std::uint16_t refused = 0; // a pulled body's failure is answered instead
-    if constexpr (pulled)
+    if constexpr (pulled) {
       refused = r.pull.failed_status;
+      if (refused == 0 && silent_on_cut(r, rs, rs.body_size()))
+        refused = 503;
+    }
     if (refused != 0)
       self.refuse_run(r, refused);
     else

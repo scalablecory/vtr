@@ -659,7 +659,7 @@ private:
   // and the reader is woken to see it.
   void fail_body(stream_ctx& c, io::error error, std::uint16_t status) noexcept;
   // Whether this response, of `bytes` of content, would tell a client whose body could not be read
-  // to its end that all is well: an empty 200, which the handler did not say.
+  // to its end that all is well: an empty 200, which the handler did not say. As http3's.
   static bool silent_on_cut(const stream_ctx& c, const http::response_fields& rs,
                             std::uint64_t bytes) noexcept {
     return c.body.failed && bytes == 0 && rs.status == 200;
