@@ -344,6 +344,9 @@ TEST_CASE("uring: UDP datagram contract: a port unreachable is a value on the ne
 TEST_CASE("uring: UDP datagram contract: what waits is handed out at once, in its order") {
   CHECK(udp_case("waiting_at_once"));
 }
+TEST_CASE("uring: UDP datagram contract: several sends at once each answer for themselves") {
+  CHECK(udp_case("sends_together"));
+}
 
 namespace {
 bool source_case(const char* name) {
@@ -414,6 +417,46 @@ TEST_CASE("uring: abandoned receive keeps its buffer until the kernel lets go") 
   CHECK_EQ(pool.available(), 4u);
   CHECK_EQ(r.table().in_use(), 0u);
   CHECK_EQ(r.table().stats().abandoned, 1u);
+}
+
+namespace {
+task<void> send_bytes(uring::udp_socket& from, io::ipv4_endpoint to, lease datagram) {
+  (void)co_await from.send_to(std::move(datagram), to);
+}
+} // namespace
+
+// What quic's driver rests on when its serve is destroyed with sends on their way.
+TEST_CASE("uring: UDP sends that are destroyed before the kernel saw them keep their buffers "
+          "until it has answered") {
+  uring::ring r;
+  REQUIRE(r.init().has_value());
+  constexpr std::size_t count = 4;
+  fixed_buffer_pool<2048, count> pool;
+  auto from = uring::udp_socket::bind(r, {loopback, 0});
+  auto to = uring::udp_socket::bind(r, {loopback, 0});
+  {
+    std::vector<task<void>> sends;
+    for (std::size_t i = 0; i < count; ++i) {
+      auto datagram = pool.try_acquire();
+      for (std::byte& octet : datagram.append(100))
+        octet = static_cast<std::byte>(i + 1);
+      sends.push_back(send_bytes(from, to.local_endpoint(), std::move(datagram)));
+      sends.back().handle().resume(); // queued in the ring, and not submitted
+    }
+  } // the coroutines are destroyed
+  CHECK_EQ(pool.available(), 0u);
+  CHECK_EQ(r.table().stats().abandoned, count);
+  for (int i = 0; i < 100 && r.table().in_use() != 0; ++i)
+    r.wait(uring::monotonic_clock{}.now() + time::milliseconds(10));
+  CHECK_EQ(pool.available(), count);
+  // Each went with its bytes, or was taken back in time.
+  std::array<std::byte, 200> room{};
+  std::array<io::waiting_datagram<io::ipv4_endpoint>, 1> came{{{.room = room}}};
+  while (to.receive_waiting(came) == 1) {
+    CHECK_EQ(came[0].size, 100u);
+    for (std::size_t i = 1; i < 100; ++i)
+      CHECK(room[i] == room[0]);
+  }
 }
 
 namespace {

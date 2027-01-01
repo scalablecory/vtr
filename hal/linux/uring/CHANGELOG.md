@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The UDP sockets say that several sends at once cost less (`io::together_datagram_socket`):
+  the ring's next poll hands all of them to the kernel in one call.
+  Usage guide unchanged: its programs send one datagram at a time.
 - Changed: `wait()` submits what is queued in the system call that it sleeps in, and the
   first `poll()` after a `wait()` leaves new operations for that; the next `poll()`
   submits them. A program whose loop calls `poll()` and `wait()` changes nothing. What is

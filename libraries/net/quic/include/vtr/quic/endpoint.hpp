@@ -181,6 +181,8 @@ public:
   [[nodiscard]] static std::size_t slot_of(const connection& which) noexcept {
     return which.seat_.number;
   }
+  // For quic::driver only, which writes seat::sending there.
+  [[nodiscard]] static detail::seat& seat_of(connection& which) noexcept { return which.seat_; }
   // How many connections there are: neither idle nor closed, so with those whose handshake
   // goes on and those in their closing period.
   [[nodiscard]] std::size_t in_use() const noexcept {

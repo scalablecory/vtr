@@ -28,6 +28,11 @@
 // order (detail/backlog.hpp: at most 8 MiB, 64 KiB once it was needed). Nothing wakes the
 // server for it, and a handler is not interrupted. With another socket none of it is there.
 //
+// Over a socket whose sends cost less together (io::together_datagram_socket), serve has up to 16
+// datagrams on their way, of one connection or of several, and goes on meanwhile. A connection's
+// turn is over when its last one has its answer, as without it (detail/together.hpp). Each of the
+// 16 places takes a coroutine's frame from `frames` when it is first needed.
+//
 // One socket: the connection's local path index is always 0 here. Client migration to a
 // second socket is the connection's API (migrate) and is not wired in this driver.
 #pragma once
@@ -43,6 +48,7 @@
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/concepts.hpp>
+#include <vtr/io/sends_together.hpp>
 #include <vtr/io/timer.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/quic/connection.hpp>
@@ -110,6 +116,16 @@ public:
     end_wait();
   }
 
+  // Whether datagrams that serve made are on their way to the socket, in `sent` and `missed`
+  // besides those that they tell of: a `stop` would take them back. Never over a socket whose
+  // sends are waited for one by one.
+  [[nodiscard]] bool sends_pending() const noexcept {
+    if constexpr (sends_together)
+      return on_the_way_ != 0;
+    else
+      return false;
+  }
+
   // Runs a client connection (already connect()ed) until it is closed or `stop`.
   // `handler(connection&)` runs every turn: poll events, read, write.
   template <class Handler>
@@ -132,7 +148,7 @@ public:
   // closes a server's connection at once (a stateless reset drains it). The connections
   // accepted advertise the pool's buffer size as their receive limit
   // (endpoint::limit_receive). A handler with `sent(connection&) noexcept` is told after each
-  // turn's send loop, once what that turn packed has been handed to the socket (what
+  // turn, once the socket has taken what that turn packed (what
   // connection::send_ended and unsent then say of a stream was sent). One with
   // `missed(connection&) noexcept` is told just before when the socket did not take one of these
   // datagrams: what was in it counts as lost, and goes again. In both, endpoint::any_ready says
@@ -184,6 +200,12 @@ private:
   // reserve and drops what comes (the header comment). After a failed receive it only waits,
   // until the next may begin. Its value: how it ended.
   class waiting;
+  // serve's datagrams on their way, several at once over a socket that gains by it; without one
+  // each send is waited for.
+  static constexpr bool sends_together = io::together_datagram_socket<Socket>;
+  template <class Handler>
+  class together;
+  struct one_by_one {};
   // What a receive brought: into `in`, or counted.
   wait_result received(io::completion<io::datagram_info<endpoint_type>> got, bool dropping,
                        vtr::lease& in) noexcept;
@@ -211,8 +233,11 @@ private:
   // What serve took from the socket and has not looked at yet.
   static constexpr bool keeps_backlog = io::waiting_datagram_socket<Socket>;
   [[no_unique_address]] typename detail::backlog_of<Socket>::type backlog_;
+  // Datagrams on their way over a socket that takes several; written by `together` alone.
+  [[no_unique_address]] std::conditional_t<sends_together, std::uint8_t, one_by_one> on_the_way_{};
 };
 
 } // namespace vtr::quic
 
 #include <vtr/quic/detail/adapter_impl.hpp> // IWYU pragma: export
+#include <vtr/quic/detail/together.hpp>     // IWYU pragma: export

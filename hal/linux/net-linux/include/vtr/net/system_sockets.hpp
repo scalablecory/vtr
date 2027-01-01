@@ -137,6 +137,7 @@ public:
   using endpoint_type = io::ipv6_endpoint;
   using recv_ops = uring::detail::raising<detail::receive_ops, &io::is_datagram_outcome>;
   using send_ops = uring::detail::raising<detail::send_ops, &io::is_datagram_outcome>;
+  static constexpr bool sends_together = true; // as uring's (io::together_datagram_socket)
 
   // Whether other sockets of this user's programs that say `with_cores` too may have the port
   // (SO_REUSEPORT): the kernel gives each sender to one of them by a hash of both addresses.
@@ -179,5 +180,6 @@ static_assert(io::abortable_stream<system_stream>);
 static_assert(io::stream_listener<system_listener>);
 static_assert(io::datagram_socket<system_socket>);
 static_assert(io::waiting_datagram_socket<system_socket>);
+static_assert(io::together_datagram_socket<system_socket>);
 
 } // namespace vtr::net

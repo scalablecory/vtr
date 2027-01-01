@@ -396,11 +396,11 @@ void server<Socket, Timers, Handler, Frames>::end_drained(quic::connection& c) n
 
 // While draining, once every connection has ended and each has been told (none has a turn to come),
 // the driver stops. It waits for no closing period: RFC 9000 10.2 lets an end that closes its
-// socket leave that early. Only asked while no datagram is on its way to the socket: the stop
-// would take it back.
+// socket leave that early. While a datagram is on its way to the socket it goes on: the stop would
+// take that back, and the turn that it belongs to asks again.
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 void server<Socket, Timers, Handler, Frames>::end_if_drained() noexcept {
-  if (draining_ && ep_->live() == 0 && !ep_->any_ready()) [[unlikely]]
+  if (draining_ && ep_->live() == 0 && !ep_->any_ready() && !driver_.sends_pending()) [[unlikely]]
     drive_.request_cancel();
 }
 

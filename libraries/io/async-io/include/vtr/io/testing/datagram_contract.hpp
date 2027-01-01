@@ -26,7 +26,9 @@
 #include <string_view>
 #include <utility>
 #include <vtr/coro/when_all.hpp>
+#include <vtr/io/cancel.hpp>
 #include <vtr/io/concepts.hpp>
+#include <vtr/io/sends_together.hpp>
 #include <vtr/io/testing/report.hpp>
 #include <vtr/io/waiting.hpp>
 
@@ -256,13 +258,54 @@ vtr::task<void> waiting_at_once(F& fixture, report& rep) {
   co_return;
 }
 
+template <class F>
+vtr::task<void> send_sized(F& fixture, report& rep, typename F::socket_type& from,
+                           const typename F::socket_type::endpoint_type& to, std::uint32_t size,
+                           cancel_token stop) {
+  auto out = fixture.buffer();
+  for (std::byte& octet : out.append(size))
+    octet = static_cast<std::byte>(size);
+  const std::byte* const memory = out.bytes().data();
+  auto sent = co_await from.send_to(std::move(out), to, stop);
+  VTR_CONTRACT(rep, !sent.buffer.empty() && sent.buffer.bytes().data() == memory); // its own
+  VTR_CONTRACT(rep, sent.status && *sent.status == size);
+}
+
+// A socket with sends_together has several on their way: each resumes its own waiter, with its own
+// buffer, and every datagram arrives whole, in any order. A receive goes on beside them.
+template <class F>
+vtr::task<void> sends_together(F& fixture, report& rep) {
+  if constexpr (together_datagram_socket<typename F::socket_type>) {
+    auto [a, b] = co_await fixture.open_pair();
+    const auto to = b.local_endpoint();
+    cancel_source stop;
+    for (int round = 0; round < 3; ++round) {
+      co_await vtr::when_all(
+          send_sized(fixture, rep, a, to, 1, {}), send_sized(fixture, rep, a, to, 2, stop.token()),
+          send_sized(fixture, rep, a, to, 3, {}), send_sized(fixture, rep, a, to, 4, stop.token()),
+          send_sized(fixture, rep, a, to, 5, {}), send_sized(fixture, rep, a, to, 6, {}));
+      unsigned seen = 0;
+      for (int i = 0; i < 6; ++i) {
+        auto got = co_await b.receive_from(fixture.buffer());
+        VTR_CONTRACT(rep, got.status && got.status->size >= 1 && got.status->size <= 6);
+        for (const std::byte octet : got.buffer.bytes())
+          VTR_CONTRACT(rep, octet == static_cast<std::byte>(got.status->size));
+        seen |= 1U << got.status->size;
+      }
+      VTR_CONTRACT(rep, seen == 0b1111110);
+    }
+  }
+  co_return;
+}
+
 } // namespace datagram_cases
 
 // The cases by name, for a test file that gives each its own test case
 // (run_datagram_case) or runs them all in order (run_datagram_contract).
 inline constexpr const char* datagram_case_names[] = {
-    "roundtrip",   "boundaries",           "truncation",          "cancel_receive",
-    "bind_in_use", "closed_socket_throws", "icmp_error_is_value", "waiting_at_once"};
+    "roundtrip",           "boundaries",      "truncation",
+    "cancel_receive",      "bind_in_use",     "closed_socket_throws",
+    "icmp_error_is_value", "waiting_at_once", "sends_together"};
 
 template <class F>
 report run_datagram_case(F& f, std::string_view name) {
@@ -280,6 +323,7 @@ report run_datagram_case(F& f, std::string_view name) {
       {"closed_socket_throws", &closed_socket_throws<F>},
       {"icmp_error_is_value", &icmp_error_is_value<F>},
       {"waiting_at_once", &waiting_at_once<F>},
+      {"sends_together", &sends_together<F>},
   };
   static_assert(std::size(cases) == std::size(datagram_case_names));
   report r;

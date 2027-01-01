@@ -29,7 +29,23 @@ namespace h3 = vtr::http3;
 inline constexpr std::size_t stream_window = 8192;
 // More sent packets than a turn of quic::driver has.
 using storage = quic::connection_storage<32, stream_window, 4096, 256>;
-using socket_t = sim::legacy::datagram_socket;
+// With SENDS_TOGETHER (a definition of the test's target) the driver has several sends on their way
+// at once: a simulated socket can, and doesn't say so by itself.
+#ifdef SENDS_TOGETHER
+inline constexpr bool several_sends = true;
+#else
+inline constexpr bool several_sends = false;
+#endif
+struct socket_t : sim::legacy::datagram_socket {
+  static constexpr bool sends_together = several_sends;
+  static io::result<socket_t> bind(sim::datagram_network& network, io::ipv4_endpoint at) {
+    auto bound = sim::legacy::datagram_socket::bind(network, at);
+    if (!bound)
+      return std::unexpected(bound.error());
+    return socket_t{std::move(*bound)};
+  }
+};
+static_assert(io::together_datagram_socket<socket_t> == several_sends);
 
 struct fixture {
   explicit fixture(sim::datagram_config dc = {.latency = time::milliseconds(5)},

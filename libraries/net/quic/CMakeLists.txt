@@ -65,6 +65,15 @@ vtr_test(NAME quic_adapter_test SOURCES tests/adapter_test.cpp DEPS quic executo
 vtr_test(NAME quic_backlog_test SOURCES tests/quic_backlog_test.cpp DEPS quic)
 # Which connection of many the driver runs, and when, on the simulator.
 vtr_test(NAME quic_turns_test SOURCES tests/quic_turns_test.cpp DEPS quic executor simulation)
+# The same over a socket whose sends cost less together, and what only that has.
+vtr_test(NAME quic_turns_together_test SOURCES tests/quic_turns_test.cpp
+  DEPS quic executor simulation)
+vtr_test(NAME quic_together_test SOURCES tests/quic_together_test.cpp
+  DEPS quic executor simulation)
+if(TARGET quic_together_test)
+  target_compile_definitions(quic_turns_together_test PRIVATE TURNS_TOGETHER=1)
+  target_compile_definitions(quic_together_test PRIVATE TURNS_TOGETHER=1)
+endif()
 if(TARGET quic_adapter_test) # the TLS examples' credentials, for the real handshake
   target_include_directories(quic_adapter_test PRIVATE ${VTR_ROOT}/libraries/security/tls/examples)
 endif()

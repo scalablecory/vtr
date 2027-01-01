@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `io::together_datagram_socket` (`sends_together.hpp`), a datagram socket that
+  gains when several sends are begun before the first has ended, and says so. The datagram
+  suite has the case `sends_together` for those that do.
+  Usage guide unchanged: a program awaits each of its sends.
 - The contract of both forms of stream says what a write does whose token was requested
   before it began: it is `canceled` and sends nothing, whatever its mode, and one without
   bytes neither flushes nor ends the output. The stream suite has the case

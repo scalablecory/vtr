@@ -85,7 +85,21 @@ vtr::task<void> driver<Socket, Timers, Frames>::serve(endpoint& ep, Handler& han
   unsigned turns = 0; // since the last look at the socket
   bool held = false;  // there was no buffer to send with: only due timers have turns
   time::duration hold = time::milliseconds(1);
+  using sends_type = typename std::conditional_t<sends_together, together<Handler>, one_by_one>;
+  [[maybe_unused]] sends_type sends = [&] {
+    if constexpr (sends_together)
+      return sends_type(*this, ep, handler, stop);
+    else
+      return one_by_one{};
+  }();
   while (!stop.requested()) {
+    if constexpr (sends_together) {
+      sends.rethrow();
+      if (std::exchange(sends.went, false))
+        hold = time::milliseconds(1);
+      if (std::exchange(sends.was_held, false)) [[unlikely]]
+        held = true;
+    }
     if (all_) {
       all_ = false;
       ep.ready_all();
@@ -96,6 +110,14 @@ vtr::task<void> driver<Socket, Timers, Frames>::serve(endpoint& ep, Handler& han
         backlog_.take(*sock_, pool_->buffer_size(), *stats_);
     connection* const conn = turns < turns_between_looks ? ep.next_turn(now, held) : nullptr;
     if (conn != nullptr) {
+      if constexpr (sends_together) {
+        if (sends.has(*conn)) { // its last turn is not over: it waits in line, where it may end
+          ep.ready(*conn);
+          ep.settle(*conn);
+          co_await typename sends_type::one_ended{sends};
+          continue;
+        }
+      }
       ++turns;
       ++stats_->turns;
       handler(*conn);
@@ -111,8 +133,25 @@ vtr::task<void> driver<Socket, Timers, Frames>::serve(endpoint& ep, Handler& han
       constexpr bool hears_missed = requires { handler.missed(*conn); };
       [[maybe_unused]] bool missed = false;
       for (int i = 0; i < most_datagrams && sent == send_end::more && !stop.requested(); ++i) {
+        if constexpr (sends_together)
+          while (sends.full())
+            co_await typename sends_type::one_ended{sends};
         endpoint_type to{};
         vtr::lease out = next_datagram(*conn, to, sent);
+        if constexpr (sends_together) {
+          if (out.empty()) {
+            if (sent == send_end::all || !sends.any())
+              break;
+            --stats_->no_buffer; // it is made yet: those on their way give theirs back
+            sent = send_end::more;
+            co_await typename sends_type::one_ended{sends};
+          } else if (!sends.begin(*conn, out, to)) [[unlikely]] {
+            sends.sent_alone(co_await sending(*this, std::move(out), to, stop));
+          }
+          if (sends.held()) [[unlikely]]
+            sent = send_end::held;
+          continue;
+        }
         if (out.empty())
           break;
         const taken how = co_await sending(*this, std::move(out), to, stop);
@@ -125,6 +164,13 @@ vtr::task<void> driver<Socket, Timers, Frames>::serve(endpoint& ep, Handler& han
       }
       if (sent != send_end::all)
         ep.ready(*conn); // before `sent`, which may ask whether anybody has more to send
+      if constexpr (sends_together) {
+        if (sent == send_end::held)
+          held = true;
+        ep.settle(*conn); // the timers of what is on its way
+        sends.turn_over(*conn);
+        continue;
+      }
       if constexpr (hears_missed)
         if (missed) [[unlikely]]
           handler.missed(*conn);
@@ -170,6 +216,11 @@ vtr::task<void> driver<Socket, Timers, Frames>::serve(endpoint& ep, Handler& han
         (void)co_await sending(*this, std::move(out), to, stop);
       }
     }
+  }
+  if constexpr (sends_together) {
+    while (sends.any())
+      co_await typename sends_type::one_ended{sends};
+    sends.rethrow();
   }
 }
 

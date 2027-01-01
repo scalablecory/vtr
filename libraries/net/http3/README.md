@@ -322,6 +322,8 @@ What each test checks is in `tests/README.md`.
 - `http3_cut_test` (9 cases, the same bench): `server_config::cut` before, at and after
   the stop, and that nobody holds the server's end: a client that comes, one that answers
   late, a socket that takes nothing or never ends a send.
+- Seven of these suites run again over a socket whose sends cost less together, where
+  QUIC's driver has several on their way (`http3_cut_together_test` and the like).
 - `http3_late_status_test` (3 cases, the same bench): a status that changes after the
   first write, a write of nothing that sends the head, and each piece of memory that a
   streamed answer asks for refused in turn.

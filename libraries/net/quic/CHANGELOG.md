@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: over a socket whose sends cost less together (`io::together_datagram_socket`)
+  a server has up to 16 datagrams on their way instead of one: 32 clients answered in one
+  moment take about half as many system calls. Nothing changes for a handler, but for one
+  that stops its server when all is said: it asks the new `driver::sends_pending()` first.
+  Usage guide unchanged: a server's program is the same.
 - Fixed: `stop_sending` did nothing for a stream that had arrived whole, and who then read
   no more kept its place for good, so the peer could open one less. It drops the stream's
   bytes now.
