@@ -10,7 +10,6 @@ using namespace vtr::quic;
 using namespace vtr::quic::testing;
 
 namespace {
-constexpr auto a_moment = time::microseconds(1);
 constexpr bool keeps_backlog = TURNS_WITHOUT_BACKLOG == 0;
 
 // The first `gathering` connections wait for a round after each of their turns.
