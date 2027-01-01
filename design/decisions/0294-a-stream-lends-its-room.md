@@ -197,7 +197,9 @@ ends.
 
 All end with the connection. None hears the stop in HTTP/2: what a handler wrote before it
 returned is sent whole, its last word after a stop included, and what is left of a
-response a `write_timeout` after the stop is reset. (`send_room` heard the stop until
+response a `write_timeout` after the stop is reset. A head that goes after the stop starts
+that time anew for the connection: the bound is the streams open at the stop times
+`write_timeout`, 50 minutes for 100 streams and 30 s. (`send_room` heard the stop until
 2026-12-31: a last word that needed a room was lost.) **A wake is posted,** never run
 inside the sender (`server_stream.hpp:7-10`). Nobody waits for memory. A connection holds
 at most what its streams hold, each four buffers and a room in hand: nothing bounds it

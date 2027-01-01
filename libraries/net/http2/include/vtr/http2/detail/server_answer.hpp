@@ -40,6 +40,9 @@ void server_connection<Stream, Timers, Handler, Storage>::answer(std::uint32_t i
                                                                  response* rs,
                                                                  vtr::lease* body) noexcept {
   c->answered = true;
+  if constexpr (streamed)
+    if (told_.ends != time::instant{} && streams_out(*c)) [[unlikely]]
+      told_.ends = t_->now() + cfg_->write_timeout; // as for any head (take_head)
   http::retained fwd;
   std::span<const std::byte> content;
   const bool no_content = status < 200 || status == 204 || status == 304;

@@ -198,7 +198,7 @@ void server_connection<Stream, Timers, Handler, Storage>::stop_streams() noexcep
       continue;
     if (c.run.task && !c.run.ended)
       c.run.stop->request_cancel();
-    if (due && c.body.head_sent) { // one that has not begun has its time when its head goes
+    if (due && (c.body.head_sent || c.answered)) { // else its time begins when its head goes
       ++stats_->stop_timeouts;
       abandon(c.id, error_code::cancel);
     } else {

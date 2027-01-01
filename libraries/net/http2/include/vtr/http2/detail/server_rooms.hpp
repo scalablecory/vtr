@@ -152,6 +152,8 @@ bool server_connection<Stream, Timers, Handler, Storage>::response_stream::put(
     rooms().pass_over(std::move(piece), level, written_);
   else if (!rooms().add(std::move(piece), level))
     return no_buffer();
+  if (level != io::more)
+    s_->hurry();
   hold();
   return true;
 }
@@ -203,7 +205,7 @@ bool server_connection<Stream, Timers, Handler, Storage>::take_slices(stream_ctx
   const std::uint64_t left = c.resp.size() + q.rooms.bytes();
   if (left == 0)
     return !q.posting;
-  told_.gathers = true; // what a flush asked for has said that it is in a hurry (ask_to_send)
+  told_.gathers = true; // a slice or a flush that is in a hurry has said so (put, ask_to_send)
   // finish(): the last piece ends the stream, and the handler's task need not wait. A post with
   // bytes of its own (failure_response's, whose list is closed) waits until those in front of it
   // have gone.

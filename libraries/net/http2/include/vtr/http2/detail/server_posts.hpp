@@ -219,6 +219,9 @@ bool server_connection<Stream, Timers, Handler, Storage>::take_head(stream_ctx& 
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 bool server_connection<Stream, Timers, Handler, Storage>::ends_after(const stream_ctx& c) noexcept {
+  if constexpr (streamed)
+    if (c.answered) // a refusal's page, whole in `resp` and `more`
+      return true;
   if constexpr (roomy)
     if (!c.body.rooms.empty())
       return false;

@@ -5,6 +5,7 @@
 // raw client (pumped_peer.hpp); random writers and stops are in http2_rooms_random_test.cpp.
 #include "ending_fixture.hpp"
 #include <cstring>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vtr/coro/when_all.hpp>
@@ -92,6 +93,20 @@ struct rooms_site {
       ++turns;
     }
     ++returned;
+  }
+};
+
+// Fails after `pause`, before it has written anything, and has a page of `size` bytes for that.
+struct refusing_site {
+  exec::executor* ex = nullptr;
+  std::size_t size = 30;
+  duration pause{};
+  task<void> stream(const http::request_head&, auto&, auto&) {
+    (void)co_await ex->sleep_for(pause);
+    throw std::runtime_error("planted");
+  }
+  void refusal_response(const http::request_head*, std::string_view, http::response& rs) noexcept {
+    (void)rs.write(std::string(size, 'n'));
   }
 };
 
@@ -227,6 +242,40 @@ TEST_CASE(
   REQUIRE(f.until([&] { return s.ended; }, seconds(100)));
   CHECK(!s.reset);
   CHECK_EQ(s.got.size(), 3000u);
+}
+
+TEST_CASE("h2 last words: a refusal's page has a write_timeout after the stop, or after its own "
+          "head, as a response has") {
+  for (const bool late : {false, true}) {
+    ending_fixture<refusing_site> f;
+    f.scfg.write_timeout = seconds(3);
+    f.stream_cfg.latency = milliseconds(300); // within `linger`, so that the reset arrives
+    f.h.size = late ? 3500 : 20'000;          // 1,000 bytes in 600 ms
+    f.h.pause = milliseconds(late ? 2500 : 0);
+    f.connect_apart(window_of(1000));
+    f.start();
+    peer_stream& s = open(f.st, "GET", "/", 0);
+    f.pass(seconds(1));
+    CHECK_EQ(s.status, late ? 0 : 500);
+    const instant asked = f.w.now();
+    f.ending.request_cancel();
+    REQUIRE(f.until([&] { return s.ended; }, seconds(200)));
+    CHECK_EQ(s.status, 500);
+    CHECK_EQ(s.reset, !late);
+    CHECK_EQ(f.sstats.stop_timeouts, late ? 0u : 1u);
+    CHECK(f.w.now() - asked >= seconds(3));
+    CHECK(f.w.now() - asked < seconds(4));
+  }
+}
+
+TEST_CASE("h2 streaming: a refusal's page has its end") {
+  ending_fixture<refusing_site> f;
+  f.start();
+  peer_stream& s = open(f.st, "GET", "/", 0);
+  REQUIRE(f.until([&] { return s.ended; }));
+  CHECK(!s.reset);
+  CHECK_EQ(s.status, 500);
+  CHECK_EQ(s.got, std::string(30, 'n'));
 }
 
 TEST_CASE("h2 last words: a client that opens no window holds an ending server for write_timeout, "

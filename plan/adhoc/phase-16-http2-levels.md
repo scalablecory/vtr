@@ -33,10 +33,11 @@ connection's loop has the bytes.
 7. **No post hears the stop,** nor does `send_room()`. From the stop on, all that is left
    of the streamed responses has one `write_timeout`, and then it is reset. One time
    serves the connection; a head that goes after the stop starts it anew, so a response
-   has at least that long, and the streams that had not begun can prolong it once each.
-   The loop's end refuses all posts, also one made later. HTTP/1.1 has the same rule with
-   its `linger`, for its server stops a handler only after the last answers had their
-   time.
+   has at least that long, and the streams that had not begun can prolong it once each:
+   streams open at the stop times `write_timeout` at most. A refusal's page counts as a
+   response here. The loop's end refuses all posts, also one made later. HTTP/1.1 has the
+   same rule with its `linger`, for its server stops a handler only after the last answers
+   had their time.
 
 ## States and events
 

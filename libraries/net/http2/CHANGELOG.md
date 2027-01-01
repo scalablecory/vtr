@@ -31,6 +31,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   piece that goes.
 - Fixed: a stream that waits for its next event kept the response buffer of the last one,
   and a stream that was reset could keep one until its connection closed.
+- Fixed: the page of `refusal_response` for a streamed request had no end, so its client
+  waited for ever.
 - Added: the concept `http2::gives_rounds` (`rounds.hpp`), for a program that puts a
   server together to say that its timer service can let ready handlers share packets.
 - The connection tells its stream which writes more will follow (`io::more`), and that

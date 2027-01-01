@@ -139,17 +139,20 @@ What each test checks; the README's Verification is the summary.
   lengths, a stop at any time, a client that leaves, a connection that breaks, over a
   layer that holds what was written with `io::more`, takes half of it or fails
   (`tests/holding_stream.hpp`). Its first comment lists what it leaves out.
-- `http2_last_words_test` (9 cases): a handler's last word after the stop with every level
-  and window; a stop in the middle of a write; a writer without an end, of text and in
-  rooms; a head that goes after the stop; a client that opens no window, with the limits
-  as they come; a writer that stands in line for longer than `write_timeout`; what a
-  response that has gone gives back; what a stream that is alone costs.
-- `http2_held_test` (21 cases): text written with `io::more` leaves when its handler
+- `http2_last_words_test` (11 cases): a refusal's page, its end and its time after the
+  stop; a handler's last word after the stop with every level and window; a stop in the
+  middle of a write; a writer without an end, of text and in rooms; a head that goes after
+  the stop; a client that opens no window, with the limits as they come; a writer that
+  stands in line for longer than `write_timeout`; what a response that has gone gives
+  back; what a stream that is alone costs.
+- `http2_held_test` (24 cases): text written with `io::more` leaves when its handler
   waits; one frame and a length for a handler that doesn't wait; a write with `io::write`
   or `io::flush`; trailers; a graceful stop and a last word; HEAD, 204 and 304 of a page
   without an end; a refused head; a write after `finish()`; a throw before and after the
   head; two writers, and one that is destroyed in line, in each place; 100 streams at
-  once; handlers that are ready again at once, and what does not wait for them; which
+  once; handlers that are ready again at once, and what does not wait for them (an end, a
+  PING's answer, a flush and a slice with a level, also during a write); a connection that
+  breaks in such a round, and two connections on one executor; which
   level the connection's own writes have, and that none is left owing.
 - `http2_rooms_refused_*` (compile only): the forms in which a handler takes rooms, or
   none, and the message for each that asks in a way the server can't see.

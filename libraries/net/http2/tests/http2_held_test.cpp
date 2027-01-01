@@ -141,10 +141,12 @@ struct held_site {
   }
 };
 
-// A slice in each round of the ready tasks, and a flush behind the tenth.
+// A slice in each round of the ready tasks. The tenth has `level`, and with io::more a flush
+// behind it.
 struct busy_rooms {
   exec::executor* ex = nullptr;
   const layer_log* layer = nullptr;
+  io::write_level level = io::more;
   std::size_t went_before = 0, went_at_flush = 0; // writes of responses
   std::size_t at_start = 0;
   task<void> stream(const http::request_head&, auto&, http::room_stream auto& out) {
@@ -153,15 +155,50 @@ struct busy_rooms {
       auto buf = co_await out.send_room();
       http::slice piece = buf.slice(0, 50);
       std::memset(piece.bytes().data(), 'b', 50);
-      out.write(std::move(piece));
+      out.write(std::move(piece), i == 9 ? level : io::more);
       if (i == 9) {
         went_before = layer->writes.size() - at_start;
-        (void)co_await out.flush();
+        if (level == io::more)
+          (void)co_await out.flush();
       }
       co_await ex->yield();
       if (i == 9)
         went_at_flush = layer->writes.size() - at_start - went_before;
     }
+  }
+};
+
+// /busy: a slice in each of 200 rounds of the ready tasks; at the tenth, `breaks` breaks the layer.
+// Else: a slice and a flush while the connection writes, and the rounds until their own write.
+struct rooms_in_a_write {
+  exec::executor* ex = nullptr;
+  layer_log* layer = nullptr;
+  bool breaks = false;
+  int rounds = 0, slices = 0, returned = 0;
+  task<void> stream(const http::request_head& head, auto&, http::room_stream auto& out) {
+    const bool busy = head.target == "/busy";
+    while (!busy && !layer->writing)
+      co_await ex->yield();
+    const std::size_t before = layer->writes.size();
+    for (; slices < 200; ++slices) {
+      auto buf = co_await out.send_room();
+      if (!buf)
+        break;
+      http::slice piece = buf.slice(0, 50);
+      std::memset(piece.bytes().data(), 'b', 50);
+      out.write(std::move(piece));
+      if (!busy)
+        break;
+      if (breaks && slices == 10)
+        layer->broken = true;
+      co_await ex->yield();
+    }
+    if (!busy) {
+      (void)co_await out.flush();
+      for (; layer->writes.size() == before && rounds < 100; ++rounds)
+        co_await ex->yield();
+    }
+    ++returned;
   }
 };
 
@@ -406,6 +443,11 @@ std::vector<std::size_t> writes_for(held_twin& f, std::initializer_list<const ch
 }
 constexpr std::size_t piece_frame = 9 + 50;
 
+task<void> pump_until_over(pump_state& st, io::cancel_token stop, bool& over) {
+  co_await pump(st, stop);
+  over = true;
+}
+
 } // namespace
 
 TEST_CASE("h2 held: the pieces of a handler that is ready again in each round go together, those "
@@ -434,16 +476,78 @@ TEST_CASE("h2 held: a flush takes along what the loop holds for the next round")
   CHECK_EQ(sizes[1], 17 * piece_frame); // and the next ones wait for each other again
 }
 
-TEST_CASE("h2 held: a flush of slices takes along what the loop holds for the next round") {
-  stream_fixture<busy_rooms> f;
+TEST_CASE("h2 held: a flush of slices, or a slice with io::write or io::flush, takes along what "
+          "the loop holds for the next round") {
+  for (const io::write_level level : {io::more, io::write, io::flush}) {
+    stream_fixture<busy_rooms> f;
+    f.holds = true;
+    f.h.layer = &f.layer;
+    f.h.level = level;
+    f.start();
+    peer_stream& s = open(f.st, "GET", "/", 0);
+    REQUIRE(f.until([&] { return s.ended; }));
+    CHECK_EQ(f.h.went_before, 0u); // nothing of the first ten had gone: the rounds were under way
+    CHECK_EQ(f.h.went_at_flush, 1u);
+    CHECK_EQ(s.got.size(), 20 * 50u);
+  }
+}
+
+TEST_CASE("h2 held: a flush of slices while the connection writes goes with its next write, and "
+          "waits for no busy stream") {
+  stream_fixture<rooms_in_a_write> f;
   f.holds = true;
   f.h.layer = &f.layer;
+  f.layer.slow = &f.ex;
   f.start();
-  peer_stream& s = open(f.st, "GET", "/", 0);
-  REQUIRE(f.until([&] { return s.ended; }));
-  CHECK_EQ(f.h.went_before, 0u); // nothing of the first ten had gone: the rounds were under way
-  CHECK_EQ(f.h.went_at_flush, 1u);
-  CHECK_EQ(s.got.size(), 20 * 50u);
+  peer_stream& flushes = open(f.st, "GET", "/flushes", 0);
+  peer_stream& busy = open(f.st, "GET", "/busy", 0);
+  REQUIRE(f.until([&] { return flushes.ended && busy.ended; }));
+  CHECK_EQ(flushes.got.size(), 50u);
+  CHECK(f.h.rounds <= 2);
+}
+
+TEST_CASE("h2 held: a connection that breaks while its handlers have a round ends them at once") {
+  stream_fixture<rooms_in_a_write> f;
+  f.holds = true;
+  f.h.layer = &f.layer;
+  f.h.breaks = true;
+  f.start();
+  (void)open(f.st, "GET", "/busy", 0);
+  REQUIRE(f.until([&] { return f.h.returned == 1; }, milliseconds(5)));
+  CHECK(f.h.slices > 10);
+  CHECK(f.h.slices < 10 + 20); // the write after the rounds failed
+  REQUIRE(f.until([&] { return f.sstats.active == 0; }));
+}
+
+TEST_CASE("h2 held: two busy connections on one executor each have their own rounds") {
+  held_twin f;
+  f.pass(milliseconds(1));
+  layer_log other_layer;
+  other_layer.clock = &f.w;
+  auto [ours, server] = sim::legacy::make_stream_pair(f.b, f.stream_cfg);
+  f.ex.spawn(http2::serve_connection(holding_stream(std::move(server), other_layer), f.ex,
+                                     f.conn_pool, f.resp_pool, f.h, f.scfg, f.sstats,
+                                     f.stop.token()));
+  raw_peer other_peer(ours, http2::role::client, http2::config{});
+  pump_state other;
+  other.peer = &other_peer;
+  bool over = false;
+  f.ex.spawn(pump_until_over(other, f.pump_stop.token(), over));
+  f.pass(milliseconds(1));
+  const std::size_t before = f.layer.writes.size(), other_before = other_layer.writes.size();
+  peer_stream& first = open(f.st, "GET", "/busy", 0);
+  peer_stream& second = open(other, "GET", "/busy", 0);
+  REQUIRE(f.until([&] { return first.ended && second.ended; }));
+  CHECK_EQ(first.got, std::string(40 * 50, 'b'));
+  CHECK_EQ(second.got, first.got);
+  CHECK_EQ(f.layer.writes.size() - before, 3u); // as when each is alone
+  CHECK_EQ(other_layer.writes.size() - other_before, 3u);
+  const std::uint64_t resumed = f.ex.stats().resumed;
+  f.pass(seconds(1));
+  CHECK(f.ex.stats().resumed - resumed < 10u); // neither keeps the other awake
+  f.pump_stop.request_cancel();
+  f.stop.request_cancel();
+  REQUIRE(f.until([&] { return over && f.sstats.active == 0; }));
 }
 
 TEST_CASE("h2 held: the answer to a PING does not wait for the next piece of a busy stream") {

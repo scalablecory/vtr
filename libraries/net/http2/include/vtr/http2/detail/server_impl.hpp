@@ -346,6 +346,11 @@ vtr::task<bool> server_connection<Stream, Timers, Handler, Storage>::flush(io::w
   left_ = false;
   if (left == 0)
     level = io::write; // no bytes of its own: it is for those that were promised more
+  if constexpr (streamed)
+    if (level != io::more) { // before the write: a flush during it hurries the next one
+      told_.gathers = told_.hurry = false;
+      told_.rounds = 0;
+    }
   io::cancel_source src;
   typename Timers::deadline dl(*t_, src, t_->now() + cfg_->write_timeout);
   bool sent = true;
@@ -360,11 +365,6 @@ vtr::task<bool> server_connection<Stream, Timers, Handler, Storage>::flush(io::w
   } while (left != 0);
   out_.clear();
   owes_ = sent && level == io::more;
-  if constexpr (streamed)
-    if (!owes_) {
-      told_.gathers = told_.hurry = false;
-      told_.rounds = 0;
-    }
   if constexpr (tells_streams) {
     if (sent)
       told_written();
