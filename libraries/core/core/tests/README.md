@@ -24,8 +24,8 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
   only: a list of another length than it says, one without a code that the enum has, an
   enum of more than 16 bits, and a kind without a usual code raised without one.
 - `core_failure_note_test.cpp`: each kind with a library's code and one with a plain code,
-  `std::bad_alloc`, a `std::logic_error` whose words just fit and one with a character more,
-  and an `int`.
+  a `std::bad_alloc`, which ends the program, a `std::logic_error` whose words just fit
+  and one with a character more, and an `int`.
 - `core_intrusive_test.cpp`: `insert` before the first, in the middle and before one that
   is in no list, `back`; copies and assignments of linked and queued elements, a queue
   that moves and one destroyed with an element in it, `auto_unlink_hook` at each end and
@@ -43,7 +43,9 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
   printed nothing; `std::cout`. `core_output_refused.cpp` is compiled only: it compiles as
   a hosted program, and with `-ffreestanding` there is no `end_of_output`.
 - `core_out_of_memory_test.cpp`: the panic's text for a source and a size, for no bytes,
-  for the largest number, and for a name that is cut.
+  for the largest number, for a name that is cut, and for a source without a size;
+  `end_on_bad_alloc` with and without the exception's address, for a `bad_alloc`, a
+  `bad_array_new_length`, another exception, a number and none.
 - `core_raise_footprint` (`core_raise_probe.cpp`, an object built with each preset's
   flags): each form of `raise` is no larger than a copy of its throw, so a program pays
   nothing in `raise` for a feature it does not use (decision 0105: a throw's trace is

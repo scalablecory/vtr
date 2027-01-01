@@ -14,6 +14,12 @@ if(TARGET allocators_poison_test)
   # The pages of every other build, where a chunk that goes back is not freed by a sanitizer.
   target_compile_definitions(allocators_poison_test PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
 endif()
+# A program that brings its own `new`. Under AddressSanitizer and ThreadSanitizer the header
+# leaves theirs, which ends the program in its own way.
+if(NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize=(address|thread)")
+  vtr_test(NAME allocators_new_or_crash_test SOURCES tests/allocators_new_or_crash_test.cpp
+    DEPS allocators)
+endif()
 vtr_benchmark(NAME allocators_bench SOURCES benchmarks/allocators_bench.cpp DEPS allocators)
 vtr_example(NAME allocators_example SOURCES examples/allocators_example.cpp DEPS allocators
   OUTPUT examples/allocators_example.out FOOTPRINT allocators)

@@ -1,5 +1,5 @@
 // vtr/core/failure_note.hpp: what comes out of a note is what went in: each of vtr's kinds with its
-// code, domain and detail, a bad_alloc, and the words of any other exception.
+// code, domain and detail, and the words of any other exception. A bad_alloc ends the program.
 #include <exception>
 #include <new>
 #include <stdexcept>
@@ -8,6 +8,7 @@
 #include <type_traits>
 #include <vtr/core/failure.hpp>
 #include <vtr/core/failure_note.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
 namespace lamp {
@@ -86,17 +87,14 @@ TEST_CASE("a note without a library's code gives the plain code back") {
   CHECK(right);
 }
 
-TEST_CASE("a note says whether something was thrown, and no memory is no memory") {
+TEST_CASE("a note says whether something was thrown") {
   CHECK(!vtr::failure_note());
-  const auto note = note_of(std::bad_alloc());
-  CHECK(static_cast<bool>(note));
-  bool right = false;
-  try {
-    note.raise();
-  } catch (const std::bad_alloc&) {
-    right = true;
-  }
-  CHECK(right);
+  CHECK(static_cast<bool>(note_of(std::logic_error("no bulb in it"))));
+}
+
+TEST_CASE("a bad_alloc is not noted: it ends the program") {
+  CHECK(vtr::testing::panics_saying("out of memory: operator new",
+                                    [] { (void)note_of(std::bad_alloc()); }));
 }
 
 TEST_CASE("of another exception a note keeps the words, as far as they fit") {

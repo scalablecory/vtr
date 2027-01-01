@@ -46,7 +46,8 @@ its Benchmarks section no longer shows. The mutations are in `mutations.json`
   frame unwound, the exception released), a destroyed task releasing its stored exception,
   `when_all` waiting for every child and rethrowing the first, one destroyed while it
   keeps a child's exception, which is released, a detached task's exception given to its
-  hook before `on_done`, the panic naming the task and the type, and a frame past its
+  hook before `on_done`, a `bad_alloc` that ends the program in spite of such a hook, the
+  panic naming the task and the type, and a frame past its
   allocator's limit throwing `out_of_space` before the body runs (through
   `testing/counting_frames.hpp`).
 - `coro_out_of_memory_test.cpp` (4 cases): with a page source of its own that gives one

@@ -37,4 +37,13 @@ namespace vtr {
   vtr::panic(text);
 }
 
+// For who knows only that memory was out, and not how much was asked for: a std::bad_alloc
+// does not say (vtr/core/bad_alloc.hpp). The message is "out of memory: operator new".
+[[noreturn, gnu::cold, gnu::noinline]] inline void out_of_memory(const char* source) noexcept {
+  char text[64] = "out of memory: ";
+  for (std::size_t used = 15; *source != '\0' && used != sizeof text - 2; ++used)
+    text[used] = *source++;
+  vtr::panic(text);
+}
+
 } // namespace vtr

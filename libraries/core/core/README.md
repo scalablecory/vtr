@@ -44,6 +44,8 @@ Footprint gate: `core_footprint`.
   supplies, `VTR_ASSERT` and `VTR_DEBUG_ASSERT`; on Windows `panic_hook`.
 - `include/vtr/core/out_of_memory.hpp`: `vtr::out_of_memory`, how a program ends when a
   source of memory has none (decision 0295).
+- `include/vtr/core/bad_alloc.hpp`: `end_on_bad_alloc`, for what catches every exception:
+  a `std::bad_alloc` that arrives there ends a hosted program.
 - `include/vtr/core/failure.hpp`: `errc` (`io::error` is its alias), `errc_name`,
   `to_string`, `error_domain`, the `library_error` concept (a library's enum with
   `domain_of` and `to_errc`), `list_errors`, `error_list` and the `listed_error` concept
@@ -153,15 +155,15 @@ one; `intrusive_list::size()` and `intrusive_queue::remove()` walk the elements.
 - `tests/core_failure_test.cpp`: each kind thrown and caught, its code, domain, detail and
   text, and `is()` between two libraries. `tests/core_failure_refused.cpp`: what does not
   compile.
-- `tests/core_failure_note_test.cpp`: 4 cases: every kind through a note, a `bad_alloc`,
-  the words of another exception and where they are cut.
+- `tests/core_failure_note_test.cpp`: 5 cases: every kind through a note, a `bad_alloc`,
+  which ends the program, the words of another exception and where they are cut.
 - `tests/core_bytes_test.cpp` and `tests/core_bytes_refused.cpp`: numbers of bytes and
   back, in each size and order, and what does not compile.
 - `tests/core_output_test.cpp`: `end_of_output` with a full disk, a reader that has gone,
   no buffer, and a failure in the middle; `tests/core_output_refused.cpp`: an image has
   none.
-- `tests/core_out_of_memory_test.cpp` (2 cases): what `out_of_memory` says, the longest
-  number and name included.
+- `tests/core_out_of_memory_test.cpp` (5 cases): what `out_of_memory` says, the longest
+  number and name included, and for which exceptions `end_on_bad_alloc` ends the program.
 - `core_raise_footprint`: `raise` is no larger than the throw in it, at each preset's
   flags.
 - The examples' output, compared line for line.

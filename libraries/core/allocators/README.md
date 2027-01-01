@@ -103,6 +103,8 @@ Each header opens with its contract; these lines say only what lives where.
 - `include/vtr/allocators/single_instance.hpp`: `single_instance_pool<Source>`.
 - `include/vtr/allocators/std_adapter.hpp`: `std_allocator<T, A>`,
   `memory_resource_adapter<A>`, `from_std<Alloc>`, `from_pmr`.
+- `include/vtr/allocators/new_or_crash.hpp`: a hosted program's `new` that ends it without
+  memory; included once, in the file with `main`.
 - `include/vtr/allocators/testing/counting.hpp`: `counting<Memory>`, which counts blocks
   and bytes.
 - `include/vtr/allocators/testing/free_blocks.hpp`: `take_free_blocks`, which tells how much
@@ -299,7 +301,9 @@ another heap to ask. Nothing else here throws.
   in all and in one free, in four orders; what stays after it; none for a level load.
 - `allocators_poison_test` (4 cases): under linux-asan, a freed block is hidden until it
   is taken again, on every way through the pool; elsewhere nothing is.
-- The last five tests also run under linux-tsan, and the pool's under linux-asan.
+- The five tests above also run under linux-tsan, and the pool's under linux-asan.
+- `allocators_new_or_crash_test` (5 cases; not under the sanitizers, whose `new` stays):
+  each form of `new` without memory, and ordinary use.
 - The examples' output, compared line for line, but for the times of `allocators_speed`.
 - Mutations: `tests/mutations.json`.
 
