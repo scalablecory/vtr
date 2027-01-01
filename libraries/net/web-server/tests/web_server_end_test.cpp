@@ -202,6 +202,72 @@ TEST_CASE("web server end: an events stream is ended at once") {
   CHECK_EQ(at.net.told().size(), 1u); // it gets no more, so nobody says that it does
 }
 
+namespace {
+task<void> breaks(web::event_writer& out, house& home) {
+  (void)co_await out.send({.data = "hello"});
+  (void)co_await home.loop->sleep_for(50_ms);
+  raise<io_failure>(errc::timed_out);
+}
+struct breaking_api : web::routes<web::get<"/porch", porch>, web::events<"/breaks", breaks>> {};
+constexpr std::string_view over_1_0 = "GET /breaks HTTP/1.0\r\nHost: localhost\r\n\r\n";
+constexpr std::string_view last_1_1 =
+    "GET /porch HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+
+// A whole answer and then `last`, behind which http goes on reading for `linger`. The client sends
+// `more`, the server is stopped, and the client hears the rest.
+template <const std::string_view& Last>
+void stop_behind_the_last(scene& at, bool resets) {
+  play<breaking_api>(at, [](scene& on) -> task<void> {
+    caller one(on.net);
+    (void)co_await one.connect();
+    (void)co_await one.say(get("/porch") + std::string(Last));
+    (void)co_await on.sleep(100_ms);
+    (void)co_await one.say("GET /por"); // no request: nobody will answer it
+    (void)co_await on.sleep(100_ms);
+    on.stop();
+    on.got.push_back(co_await one.hear(5_s));
+    on.got.emplace_back(one.was_reset ? "reset" : "end");
+  });
+  REQUIRE(at.got.size() == 2u);
+  CHECK(has(at.got[0], "\r\n\r\noffHTTP/1.1 200"));
+  CHECK_EQ(at.got[1], resets ? "reset" : "end");
+  for (const std::string& line : at.net.told())
+    CHECK(!has(line, "ending:"));
+}
+} // namespace
+
+TEST_CASE("web server end: a finished answer keeps its time before the reset that cuts the next") {
+  scene at;
+  stop_behind_the_last<over_1_0>(at, true);
+  CHECK(has(at.got[0], "data:hello\n"));
+  CHECK(at.ended - at.stopped > 800_ms); // http's linger is a second
+  CHECK(at.ended - at.stopped < 900_ms);
+}
+
+TEST_CASE("web server end: a finished answer keeps its time though the next one is cut after the "
+          "server's end") {
+  scene at;
+  play<breaking_api>(at, [](scene& on) -> task<void> {
+    caller one(on.net);
+    (void)co_await one.connect();
+    (void)co_await one.say(get("/porch") + std::string(over_1_0));
+    (void)co_await on.sleep(20_ms);
+    on.stop();
+    on.got.push_back(co_await one.hear(5_s));
+    CHECK(one.was_reset);
+  });
+  REQUIRE(at.got.size() == 1u);
+  CHECK(has(at.got[0], "\r\n\r\noffHTTP/1.1 200"));
+  CHECK(at.ended - at.stopped > 1_s);
+  CHECK(at.ended - at.stopped < 1100_ms);
+}
+
+TEST_CASE("web server end: what a client sends behind the last answer is no request") {
+  scene at;
+  stop_behind_the_last<last_1_1>(at, false);
+  CHECK(at.got[0].ends_with("\r\n\r\noff"));
+}
+
 TEST_CASE("web server end: a handler that takes no notice is waited for, and the user is told") {
   scene at;
   play(at, [](scene& on) -> task<void> {

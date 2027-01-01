@@ -77,6 +77,10 @@
 // room for a connection) has a line of text for its body, and a handler with a
 // refusal_response (refusing_handler, handler.hpp) writes that body in its place.
 //
+// A stream with a `void no_more_requests() noexcept` is told when the connection begins to close,
+// unless it is reset at once: what is read from it after that is discarded, and is no request. For
+// a wrapper that counts requests or ends idle reads (web-server's).
+//
 // What a handler is given (request, response, body_stream, retained) and the concepts of the kinds
 // are in handler.hpp, included here. The connection's parts are defined in detail headers included
 // at the end: the request head and the buffered and streamed requests (detail/server_head.hpp), the

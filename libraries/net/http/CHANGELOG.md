@@ -21,6 +21,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   pipelined request before it, while that was still on its way. It waits up to `linger`
   now, when a whole answer went before. New hazard: "A reset can take the answer before it
   along, from a client slower than `linger`".
+- Added: a stream's optional `no_more_requests()`, called when the connection begins to
+  close: what is read after it is no request.
+  Usage guide unchanged: only a wrapper around a stream has a use for it.
 - Changed behaviour: the server's stop cuts no answer. What a handler writes after its
   stop reaches the client, as over HTTP/2; over io_uring and on Windows it was lost
   before. A send that is under way at the stop goes on for its own `write_timeout`, and

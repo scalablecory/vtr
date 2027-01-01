@@ -135,7 +135,7 @@ public:
   // As asking::streams: the server's end is the stream's, and so the connection's.
   void streams() noexcept;
 
-  bool closing = false;  // nothing more is written
+  bool closing = false;  // what the client sends from here on is no request (http's `linger`)
   bool cut_idle = false; // the end came while no request was under way
   // http's stop for the connection: the server's cut, and its end already where nothing waits for
   // an answer (an event stream, a form of the password's page). What the handler still says goes
@@ -185,7 +185,7 @@ public:
   auto await_resume() {
     unregister();
     auto got = read_.await_resume();
-    if (got.status && *got.status != 0) {
+    if (got.status && *got.status != 0 && !of_->closing) {
       of_->begins();
       of_->cut_idle = false; // it came first, so it is served
     }
@@ -204,7 +204,8 @@ private:
   }
   static void ended(io::cancel_registration* self) noexcept {
     auto* const read = static_cast<awaited_read*>(self);
-    if (read->of_->closing)
+    // `asked`: the watch beside a handler, whose request had come whole with the one before.
+    if (read->of_->closing || read->of_->asked)
       return;
     read->of_->cut_idle = true;
     read->either_.source().request_cancel();
@@ -231,10 +232,8 @@ public:
     };
     return awaited_read<decltype(make)>(*of_, stop, std::move(make));
   }
-  auto shutdown_write() {
-    of_->closing = true;
-    return Below::shutdown_write();
-  }
+  // http says it when it closes the connection, in good order or with a reset that waits.
+  void no_more_requests() noexcept { of_->closing = true; }
 
 private:
   visit* of_;

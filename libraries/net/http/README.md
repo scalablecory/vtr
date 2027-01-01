@@ -351,10 +351,16 @@ the default for that one.
 
 **A connection's task may be destroyed while it reads.** That abandons the read, and the
 system may write into the connection's buffer until it has ended, so the buffer goes back
-to its pool only then. `conn_pool` and the allocator of the frames must outlive such reads
-(an executor that has run until its backend is idle). A connection that reads beside a
-handler takes one small block from that allocator for this, at the first such read; a
-refusal is a refused frame.
+to its pool only then. Declare the pools and the allocator of the frames before the
+executor's backend, or run the loop until it is idle, before they go. A connection that
+reads beside a handler takes one small block from that allocator for this, at the first
+such read; a refusal is a refused frame.
+
+It may not be destroyed while it writes, where the answer is sent from memory that the
+connection doesn't own: what a handler gave to `write_borrowed` has to outlive the send,
+and a handler with rooms gives their slices back to the pool at once, on a stream that
+has neither `write_gather` nor copies. And over `tls-stream` a connection is canceled and
+waited for, in place of being destroyed: that stream's own sender has to end first.
 
 ### Arenas
 Every request and response has an arena. What a head needs beyond the read buffer goes
@@ -408,9 +414,13 @@ alive:
 | By a streaming handler after its head went out | none: no last chunk, or fewer bytes than its `Content-Length` | closed in good order, since that shows the cut; over HTTP/1.0 without a length, where only the close ends the body, reset when the stream is an `io::abortable_stream` (native TCP, io_uring TCP, the simulator) and closed otherwise; pipelined requests behind it are not served |
 
 A reset can take along what the client hasn't read yet. So when whole answers went before
-the cut one on the same connection, the server waits before the reset, as it does at an
-ordinary close: until the client closes, for `linger` at most, reading and discarding what
-it still sends. A connection's first answer is reset at once (`http_late_reset_test`).
+the cut one on the same connection, the server waits before the reset, reading and
+discarding what the client still sends: for `linger`, also when the client has closed its
+side; a client that reset ends it at once. A connection's first answer is reset at once
+(`http_late_reset_test`).
+
+A stream with a `void no_more_requests() noexcept` is told when this wait or an ordinary
+close begins: what is read from it then is no request.
 
 A handler of any kind may answer its failures before the head itself (decision 0105): a
 member

@@ -17,6 +17,15 @@ then chose the small version that is described here.
       (`read_through_writes`, in both suites): the simulated streams, native TCP,
       `uring::tcp_stream` and `tcp_exchange_stream`, IOCP, RIO, TLS and the two UARTs. None
       of them had a fault there.
+- [ ] A connection that is destroyed while it *writes* can leave the system with memory
+      that is somebody else's: what a handler gave to `write_borrowed` or `write_gather`,
+      and the slices of a handler with rooms on a stream without `write_gather`
+      (`by_range`), which go back to the pool at once. Owned sends are safe. Judged
+      (2027-01-01): the slices are ours, so they get an owner as the read's buffer has one,
+      or go as the lease itself; small, and only a program that destroys a connection's
+      task in the middle of an answer needs it, which none in the tree does. A handler's
+      own memory can't be kept by us: it stays a sentence in the README, which has both
+      until then.
 - [ ] The read is kept over HTTP/1.1, where nothing is in the way.
 - [ ] Right after it: a quiet connection gives its read buffer back ("Tens of thousands of
       quiet connections").
@@ -139,12 +148,14 @@ whole"). The open item above is where it can't.
 asks when a read *begins* whether a request is under way: if none is, the server's end
 cancels the read; else it does nothing. A read that began under a handler wouldn't hear
 the end, and each quiet connection would hold the server until its idle time is over. So
-it asks at the end itself. And a request that is answered after the end has to end the
-read then. That must leave `cut_idle` alone: it says that no request was under way, and
-with it the linger's read would be canceled too, whose work is that no reset overtakes the
-last answer. **Tests,** in `web_server_end_test`: the end while a kept read waits; the
-end during a handler whose client sends more just behind the answer, which arrives whole,
-then an end and no reset.
+it asks at the end itself. That the connection closes, it hears from http now, by the
+stream's optional `no_more_requests()`, also where a reset waits. The watch's read already
+asks at the end whether a request is under way (`asked`). And a request that is answered
+after the end has to end the read then. That must leave `cut_idle` alone: it says that no
+request was under way, and with it the linger's read would be canceled too, whose work is
+that no reset overtakes the last answer. **Tests,** in `web_server_end_test`: the end
+while a kept read waits; the end during a handler whose client sends more just behind the
+answer, which arrives whole, then an end and no reset.
 
 **Pipelining.** A canceled read can still hand over bytes that have come, and then a
 complete next request lets this answer be held for one send with its own. A kept read

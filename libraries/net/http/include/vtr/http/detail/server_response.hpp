@@ -836,6 +836,8 @@ vtr::task<void> connection<Stream, Timers, Handler, Frames>::finish(vtr::lease& 
     auto leaving = send_held(io::flush | io::end);
     (void)co_await std::move(leaving);
   }
+  if constexpr (requires { s_->no_more_requests(); })
+    s_->no_more_requests();
   // A reset that waits says nothing of an end before it: the client would take that for the end of
   // the answer that was cut.
   bool resets = false;
