@@ -255,16 +255,17 @@ panic), and instantiates the server's HMAC-DRBG from its entropy: getrandom(2),
 RDSEED/RDRAND or RNDR, the environment's seed in the twin. The server is
 `web_host::https_server` (`common/include/vtr/web_host/https.hpp`): two accept loops, the
 budget (the connection limit over both ports, `reserve_for(limit)` guaranteed to each:
-`listener_reserve`, or a quarter of a smaller limit; `limit_connections`), a TLS
-slot per connection taken from the request arenas' heap when it is admitted and given back
-when it ends (a refused one closes the connection, counted in `slot_refusals`; decision
-0113), the handshake deadline, a connection whose coroutine frame is refused failing alone
-(a plain one answered with the busy 503, a TLS one closed, a served one ended; counted in
-`http::server_stats::frame_refusals`, decision 0124), HTTP/1.1 without `web::h2` (no ALPN offered). An
-application that does not include `<vtr/web/https.hpp>` has no TLS code. A composition
-that serves more than a route table uses the server through the UEFI host's set (below) or
-itself (`examples/web-app`'s other compositions), and on Linux the file credentials of
-`linux_tls.hpp`.
+`listener_reserve`, or a quarter of a smaller limit; `limit_connections`), a TLS slot per
+connection taken from the request arenas' heap when it is admitted and given back, wiped,
+when it ends and the system has let go of its last read (a refused one closes the
+connection, counted in `slot_refusals`; decision 0113), the handshake deadline, a
+connection whose coroutine frame is refused failing alone (a plain one answered with the
+busy 503, a TLS one closed, a served one ended; counted in
+`http::server_stats::frame_refusals`, decision 0124), HTTP/1.1 without `web::h2` (no ALPN
+offered). An application that does not include `<vtr/web/https.hpp>` has no TLS code. A
+composition that serves more than a route table uses the server through the UEFI host's
+set (below) or itself (`examples/web-app`'s other compositions), and on Linux the file
+credentials of `linux_tls.hpp`.
 
 An optional `Reports::handshake_error(errc, stopping, has_alert, alert, from_peer)` hook
 records a thrown handshake failure or its cancellation result before connection cleanup.
@@ -851,6 +852,9 @@ the image's life.
   throwing reporter. `host_https_reason_success` checks the actual Linux M1's successful
   clients produce no error reports. Mutations are in
   `examples/web-app/tests/host_https_reason_mutations.json`.
+- `host_https_slot_test` (`examples/web-app/tests/host_https_slot_test.cpp`, two cases): a
+  TLS connection's slot is wiped, and goes back only when a read that a handler gave up
+  has ended.
 - `hello_web_twin` (`examples/hello-web`): the sim host on a simulated segment with DNS,
   simulated NTP servers as a rotating pool (DENY, RSTR, unreachable and falseticker
   sources replaced, 503 before the clock is set, step then slews; an RTC's time before

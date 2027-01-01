@@ -134,9 +134,14 @@ public:
 
   // As asking::streams: the server's end is the stream's, and so the connection's.
   void streams() noexcept;
+  // As asking::answered. After the server's end nothing more is waited for: a read that began
+  // beside the handler, and would be the next request's, ends here.
+  void answered() noexcept;
 
   bool closing = false;  // what the client sends from here on is no request (http's `linger`)
   bool cut_idle = false; // the end came while no request was under way
+  // Ends the read that is under way; null while there is none (awaited_read).
+  io::cancel_source* reading = nullptr;
   // http's stop for the connection: the server's cut, and its end already where nothing waits for
   // an answer (an event stream, a form of the password's page). What the handler still says goes
   // out until the cut (http::server_config::cut).
@@ -165,25 +170,29 @@ struct for_each_request : Lambda {
   using serves = asking;
 };
 
-// A connection's reads: between two requests the server's end ends them too. `Make` returns the
-// stream's own read with the token that it is given.
+// A connection's reads: between two requests the server's end ends them too. A read may begin
+// beside a handler and wait on for the next request, so whether one is under way is asked when the
+// end comes, and again when the answer has gone (visit::answered). `Make` returns the stream's own
+// read with the token that it is given.
 template <class Make>
 class awaited_read : io::cancel_registration {
   using below = std::invoke_result_t<Make&, io::cancel_token>;
 
 public:
   awaited_read(visit& of, io::cancel_token given, Make make)
-      : of_(&of), either_(given), read_(begin(make)) {}
+      : of_(&of), either_(given), read_(begin(make)) {
+    of.reading = &either_.source();
+  }
   awaited_read(const awaited_read&) = delete;
   awaited_read& operator=(const awaited_read&) = delete;
-  ~awaited_read() { unregister(); }
+  ~awaited_read() { over(); }
 
   bool await_ready() noexcept { return read_.await_ready(); }
   decltype(auto) await_suspend(std::coroutine_handle<> waiter) noexcept {
     return read_.await_suspend(waiter);
   }
   auto await_resume() {
-    unregister();
+    over();
     auto got = read_.await_resume();
     if (got.status && *got.status != 0 && !of_->closing) {
       of_->begins();
@@ -193,8 +202,12 @@ public:
   }
 
 private:
+  void over() noexcept {
+    unregister();
+    of_->reading = nullptr;
+  }
   below begin(Make& make) {
-    if (!of_->asked && !of_->all->ending.token().register_callback(*this, &ended)) {
+    if (!of_->all->ending.token().register_callback(*this, &ended) && !of_->asked) {
       // The end has come. Behind an answer the rest of what the client sent is read away
       // (http's `linger`), so that no reset overtakes the answer; else there is nothing to read.
       if (!of_->closing || of_->cut_idle)
@@ -204,7 +217,7 @@ private:
   }
   static void ended(io::cancel_registration* self) noexcept {
     auto* const read = static_cast<awaited_read*>(self);
-    // `asked`: the watch beside a handler, whose request had come whole with the one before.
+    // `asked`: a request is with its handler, and has its answer first.
     if (read->of_->closing || read->of_->asked)
       return;
     read->of_->cut_idle = true;

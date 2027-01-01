@@ -421,7 +421,7 @@ page that asks for the password takes another 5,344 from the pool while it is an
   descriptors, on one core and on three.
 - `web_server_front_page_test` (8 cases): what `/` answers for tables with and without a
   front page, a page, groups, filters, parameters, streams.
-- `web_server_end_test` (15 cases): the end with idle, half-sent, running, pipelined and
+- `web_server_end_test` (17 cases): the end with idle, half-sent, running, pipelined and
   streaming requests, with a handler that takes no notice, while a finished answer has its
   time before a reset, by both ways at once, and by a Ctrl-C as soon as the server says
   that it serves.

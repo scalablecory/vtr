@@ -244,19 +244,18 @@ advertises `_https._tcp` on 443 beside `_http._tcp` on 80 (checked by `m1_test.p
   whose peer keeps a zero window and answers the probes is reset only past the drain
   limit, never on the stack's own initiative (RFC 9293 MUST-37).
 - **Per-connection cost.** A TLS connection holds a slot (`tls_slot`,
-  `https_server::slot_bytes`) of 40,992 bytes on x86-64 while it is served: received
+  `https_server::slot_bytes`) of 41,104 bytes on x86-64 while it is served: received
   records 16,645 (`max_record`), records to send 8,192 (the first flight; the chain may be
   up to 7 KiB, `max_chain_bytes`, checked at construction), plaintext held while the
-  transport is busy 4,096, ClientHello reassembly 8,192, the `tls::server` 3,616, the
-  stream state 192, and alignment. There are 24 slots (the budget's most at once on port
-  443), inside `https_server` (984,016 bytes in all), static in the image (`.bss`). With the
-  16 extra TCP connections (16 x 144 KiB = 2,359,296 bytes) the TLS image's `.bss` is
-  3,375,104 bytes larger than the plaintext one's (11.8 MB against 8.4 MB), of the 256 MiB
-  QEMU gives it (about 202 MiB of conventional memory left to the image).
-  The handshake runs under a 10 s deadline (the server's `handshake_timeout`), then
-  `http::connection` over the TLS stream; the slot is free again once the stream's last
-  send completed. Coroutine frames come from the default pool (`web_app::frame_source`),
-  as plain connections' do, and the stream's pump takes its starter frame there too.
+  transport is busy 4,096, ClientHello reassembly 8,192, the `tls::server` 3,680, the
+  stream state 280, its owner and alignment. A slot comes from the heap of the request
+  arenas when its connection is admitted, so 24 at most (the budget's on port 443), and an
+  idle server holds none. When the heap refuses one the connection is closed
+  (`slot_refusals`). The handshake runs under a 10 s deadline (the server's
+  `handshake_timeout`), then `http::connection` over the TLS stream. The slot goes back,
+  wiped, once the stream's last send has completed and the system no longer reads into it.
+  Coroutine frames come from the default pool (`web_app::frame_source`), as plain
+  connections' do, and the stream's pump takes its starter frame there too.
 - **Image sizes** (`kvm-x86_64`, clang 20 -O2, 2026-12-11): `web_app_uefi` (plaintext)
   307,200 bytes of PE image, `.text` 277,387, `.rodata` 19,280, `.data` 3,680, `.bss`
   8,445,986; `web_app_uefi_tls` 574,464 bytes of PE image, `.text` 526,279, `.rodata`
@@ -363,6 +362,9 @@ that the lease was renewed throughout and never lost. It does not exercise the r
 devices, firmware or KVM.
 
 ## Tests
+- `host_https_slot_test` (`tests/host_https_slot_test.cpp`, two cases): a TLS connection's
+  slot goes back to its heap wiped, and not before a read that a handler gave up has
+  ended.
 - `host_https_reason_test` (`tests/host_https_reason_test.cpp`, ten cases) drives the
   real host handshake failure paths, and a connection whose task's frame is refused on
   each port. `host_https_reason_carrier` checks first-reason

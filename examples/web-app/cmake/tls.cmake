@@ -123,6 +123,11 @@ elseif(NOT VTR_FREESTANDING)
     target_include_directories(host_https_reason_test PRIVATE
       ${VTR_ROOT}/platforms/web-host/common/include)
     target_compile_definitions(host_https_reason_test PRIVATE VTR_WEB_APP_TLS_TEST)
+    vtr_test(NAME host_https_slot_test SOURCES tests/host_https_slot_test.cpp
+      DEPS async-io core pools random ${web_app_tls_deps} http web telemetry TIMEOUT 30)
+    target_include_directories(host_https_slot_test PRIVATE
+      ${VTR_ROOT}/platforms/web-host/common/include)
+    target_compile_definitions(host_https_slot_test PRIVATE VTR_WEB_APP_TLS_TEST)
     add_test(NAME host_https_reason_carrier COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/host_https_reason_carrier_test.py
       $<TARGET_FILE:host_https_reason_test>)
