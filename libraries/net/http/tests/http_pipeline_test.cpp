@@ -1227,25 +1227,7 @@ TEST_CASE("http pipeline: an early final response stops a chunked upload, which 
 // --- resources
 // -------------------------------------------------------------------------------------
 
-TEST_CASE("http pipeline: no buffer, a failing stream or a failing send settles every waiter") {
-  { // the pool is empty: the request fails and the waiters with it
-    env e;
-    sstream s;
-    pclient<> c(s, e.ex, e.ex, e.pool, e.cfg, e.st);
-    std::vector<lease> held;
-    for (lease l = e.pool.try_acquire(); !l.empty(); l = e.pool.try_acquire())
-      held.push_back(std::move(l));
-    sync::event gate(e.ex);
-    outcome a, b;
-    e.ex.spawn(get(c, "/a", &a, &gate));
-    e.ex.spawn(get(c, "/b", &b));
-    e.settle(s);
-    gate.set();
-    REQUIRE(e.run(s, [&] { return a.done && b.done; }));
-    CHECK(a.err == io::error::no_buffer_space);
-    CHECK(b.err == io::error::no_buffer_space);
-    CHECK_EQ(s.writes_started(), 0u);
-  }
+TEST_CASE("http pipeline: a failing stream or a failing send settles every waiter") {
   { // every operation fails at once: no spin
     env e;
     using fstream = io::legacy_stream<io::testing::failing_stream>;

@@ -6,6 +6,8 @@
 
 #include <vtr/http2/server.hpp> // IWYU pragma: keep
 
+#include <vtr/core/bad_alloc.hpp>
+
 namespace vtr::http2 {
 
 namespace detail {
@@ -551,6 +553,7 @@ void server_connection<Stream, Timers, Handler, Storage>::handler_failed(stream_
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 void server_connection<Stream, Timers, Handler, Storage>::handler_failed(
     stream_ctx& c, const std::exception* what) noexcept {
+  vtr::end_on_bad_alloc(what);
   ++stats_->handler_failures;
   if constexpr (requires { handler_of(c).on_failure(failed_head(c), what); }) {
     static_assert(noexcept(handler_of(c).on_failure(failed_head(c), what)),

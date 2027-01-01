@@ -114,18 +114,6 @@ TEST_CASE("http: pipelined requests to an awaited handler are answered in order"
   CHECK_EQ(f.h.calls, 3);
 }
 
-TEST_CASE("http: an awaited handler without a response buffer is answered 503") {
-  afixture f;
-  std::vector<lease> held; // every response buffer, so the request finds none
-  for (lease l = f.resp_pool.try_acquire(); !l.empty(); l = f.resp_pool.try_acquire())
-    held.push_back(std::move(l));
-  std::string reply;
-  REQUIRE(f.run(exchange(f, "GET /slow HTTP/1.1\r\nHost: a\r\n\r\n", &reply)));
-  CHECK(reply.starts_with("HTTP/1.1 503 Service Unavailable\r\n"));
-  CHECK(reply.find("no response buffer") != std::string::npos);
-  CHECK_EQ(f.h.calls, 0); // the handler is not called without a buffer for its response
-}
-
 TEST_CASE("http: an awaited handler's connection takes its frames from the allocator it is given") {
   // Every frame of the server's own coroutines comes from the given allocator, the same
   // number per request. Each frame's size: http_frames_awaited (frames_awaited.json). A further

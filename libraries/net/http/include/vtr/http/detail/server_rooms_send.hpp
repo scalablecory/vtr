@@ -365,7 +365,8 @@ bool connection<Stream, Timers, Handler, Frames>::room_response::plan(send_plan&
   const bool ending = this->finished_ && !over_;
   next.last_chunk = ending && this->kind_ == body_kind::chunked && !this->head_only_;
   if (!head_sent_ || !rest_.empty() || !rooms_.empty() || next.last_chunk) {
-    next.bytes = this->resp_pool().try_acquire();
+    if (!pool_is_empty())
+      next.bytes = this->resp_pool().try_acquire();
     if (!next.bytes.empty()) {
       gather_pieces(next);
       if (!put_together(next))

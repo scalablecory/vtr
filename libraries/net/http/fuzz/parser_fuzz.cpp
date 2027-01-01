@@ -14,10 +14,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   std::memcpy(buf, data, size);
   vtr::http::limits lim;
   lim.max_head = 4096;
-  // From none to every entry the budget allows: exhaustion refuses, never truncates. The
-  // arena draws on no memory past its room.
+  // The arena's first room holds from none to every entry the budget allows; what is over it
+  // comes from the heap.
   const std::size_t room = data[size - 1] % 129 * sizeof(vtr::http::field);
-  arena entries({store, arena::header_bytes + room});
+  vtr::alloc::arena_memory more{};
+  arena entries({store, arena::header_bytes + room}, &more);
   vtr::http::head_parser p;
   vtr::http::request_head h;
   const std::size_t split = data[0] % size;
@@ -28,11 +29,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     return 0;
   if (p.head_size() > size)
     __builtin_trap();
-  // The budget holds: the head's bytes (after at most 8 leading empty lines) and its
-  // entries; the entries are one run inside the arena.
-  if (p.head_size() + std::size_t{h.field_count} * vtr::http::field_entry_bytes >
-          lim.max_head + 8 ||
-      std::size_t{h.field_count} * sizeof(vtr::http::field) > room)
+  // The budget holds: the head's bytes (after at most 8 leading empty lines) and its entries.
+  if (p.head_size() + std::size_t{h.field_count} * vtr::http::field_entry_bytes > lim.max_head + 8)
     __builtin_trap();
   for (const auto& f : h.all_fields())
     if (f.name.data() < buf || f.value.data() + f.value.size() > buf + p.head_size())

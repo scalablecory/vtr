@@ -1,13 +1,12 @@
 // How a response with rooms (vtr/http/room.hpp, decision 0294) gets its last bytes out, whoever
 // ends it, as pages and cases for every version of HTTP that gives them: a flush behind a slice
 // that the client takes in parts, a graceful stop, a body that nobody reads, several writers that
-// flush, failures with a read or a refusal under way. rooms.hpp beside it has the contract of the
+// flush, failures with a read under way. rooms.hpp beside it has the contract of the
 // rooms themselves. For tests only.
 //
 // A version says how its server and its client are run, in a class `V`:
 //
 //   using timers = ...;    an io::timer_service, on a virtual clock
-//   using refusal = ...;   while one lives, the next coroutine frame is refused
 //   static constexpr std::size_t buffer = ...;  bytes of the response pool's buffers
 //   template <class Site> class twin;           a served `Site h` with a client, made from
 //                                               room_ends::options
@@ -40,7 +39,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <vtr/arena/arena.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/http/room.hpp>
 #include <vtr/http/server.hpp>
@@ -55,22 +53,21 @@ struct options {
   std::uint32_t takes = 65535; // bytes that the client takes before the server hears of it
   time::duration latency = time::microseconds(50); // one way
   time::duration write_timeout = time::seconds(30);
-  std::uint32_t transport = 0;           // bytes that the stream below holds; 0: the twin's choice
-  alloc::arena_memory* memory = nullptr; // of the connection's arenas, when not null
+  std::uint32_t transport = 0; // bytes that the stream below holds; 0: the twin's choice
 };
 
 // A slice at the front of `of` that holds `text`.
 inline slice filled(room& of, std::string_view text);
 
 // The pages. What each does stands beside its path, in stream().
-template <io::timer_service Timers, class Refusal>
+template <io::timer_service Timers>
 struct site {
   Timers* ex = nullptr;
   buffer_pool* pool = nullptr; // the response pool
   int returned = 0;            // handlers that ended without a throw
   int rooms = 0;               // rooms had by the endless pages and by drops()
   int turns = 0;               // pieces that they wrote as text
-  bool flushed = false, said_no = false, caught = false;
+  bool flushed = false, said_no = false;
   bool finished = false;     // what finish() said in the pages that call it
   std::optional<slice> kept; // of /leased-throws
   vtr::lease reading;        // of `kept`
@@ -111,8 +108,8 @@ private:
 };
 
 // The same with an answer of its own for a handler that throws.
-template <io::timer_service Timers, class Refusal>
-struct sorry_site : site<Timers, Refusal> {
+template <io::timer_service Timers>
+struct sorry_site : site<Timers> {
   void failure_response(const request_head&, const std::exception*, auto& rs) noexcept {
     rs.status = 500;
     (void)rs.write(std::string_view(sorry));
@@ -121,8 +118,8 @@ struct sorry_site : site<Timers, Refusal> {
 };
 
 // Answers /plain whole, and streams the others with rooms.
-template <io::timer_service Timers, class Refusal>
-struct mixed_site : site<Timers, Refusal> {
+template <io::timer_service Timers>
+struct mixed_site : site<Timers> {
   bool streams(const request_head& head) const noexcept { return head.target != "/plain"; }
   vtr::task<void> operator()(const request&, response& rs);
 };
@@ -198,12 +195,6 @@ template <class V>
 void throw_while_a_read_runs(io::testing::report& results);
 template <class V>
 void failure_response_of_several_buffers(io::testing::report& results);
-template <class V>
-void throw_after_refused_memory(io::testing::report& results);
-template <class V>
-void refused_wait_kept_quiet(io::testing::report& results);
-template <class V>
-void refused_at_any_place(io::testing::report& results);
 
 } // namespace vtr::http::testing::room_ends
 

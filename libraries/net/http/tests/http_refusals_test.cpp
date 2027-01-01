@@ -148,3 +148,15 @@ TEST_CASE("http refusals: a connection that finds no room is told in the handler
     CHECK(told().starts_with("HTTP/1.1 503 "));
   }
 }
+
+TEST_CASE("http refusals: one connection too many gets no reply when all buffers are lent") {
+  fixture_t<speaks_for_it> f;
+  std::vector<vtr::lease> lent;
+  while (f.resp_pool.can_lend())
+    lent.push_back(f.resp_pool.try_acquire());
+  CHECK(!lent.empty());
+  CHECK_EQ(http::busy_reply(f.resp_pool).capacity(), 0u);
+  CHECK_EQ(http::busy_reply(f.resp_pool, f.h).capacity(), 0u);
+  lent.pop_back();
+  CHECK(http::busy_reply(f.resp_pool).size() > 0);
+}

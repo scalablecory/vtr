@@ -154,12 +154,13 @@ private:
   [[nodiscard]] bool tight() const noexcept {
     if (rooms_.held() == 0 && !sending_ && (head_gone_ || !news_ || !rooms_.lends()))
       return false;
+    if (pool_is_empty())
+      return true;
     const vtr::lease one = this->resp_pool().try_acquire();
     return pool_is_empty();
   }
-  [[nodiscard]] bool pool_is_empty() const noexcept {
-    return this->resp_pool().stats().cached_bytes == 0 && this->resp_pool().try_acquire().empty();
-  }
+  // Never so for a pool that grows.
+  [[nodiscard]] bool pool_is_empty() const noexcept { return !this->resp_pool().can_lend(); }
   // A room now; empty when the response takes no more or its memory refused (it then failed).
   [[nodiscard]] http::room next_room() noexcept;
   vtr::task<http::room> wait_for_room();

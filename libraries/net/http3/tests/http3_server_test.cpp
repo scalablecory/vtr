@@ -4,10 +4,12 @@
 // streaming, mixed), the head's fields, a throwing handler, a refused response buffer, a
 // peer's reset of a running request, the server's stop with a handler running, and pages
 // over a lossy, reordering link from fixed seeds.
+#include <new>
 #include <optional>
 #include <string>
 #include <vector>
 #include <vtr/coro/testing/counting_frames.hpp>
+#include <vtr/testing/panics.hpp>
 
 #include "http3_server_scenario.hpp"
 
@@ -623,6 +625,21 @@ TEST_CASE("http3 server: a handler that throws is answered by its failure_respon
   CHECK_EQ(sc.app.requests[1].response_body, std::string("ok"));
   CHECK_EQ(h.failures, 1u);
   CHECK_EQ(sc.stats.handler_failures, 1u);
+}
+
+namespace {
+struct no_memory_handler {
+  void operator()(const http::request&, http::response&) { throw std::bad_alloc(); }
+};
+} // namespace
+
+TEST_CASE("http3 server: a handler's std::bad_alloc ends the program, with no answer to it") {
+  CHECK(vtr::testing::panics_saying("out of memory: operator new", [] {
+    no_memory_handler h;
+    scenario<no_memory_handler> sc(h);
+    sc.app.requests.push_back(get("/"));
+    (void)sc.run();
+  }));
 }
 
 namespace {

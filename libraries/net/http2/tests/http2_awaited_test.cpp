@@ -7,9 +7,11 @@
 #include "adapter_fixture.hpp"
 #include <algorithm>
 #include <coroutine>
+#include <new>
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace http2_twin;
@@ -245,6 +247,22 @@ TEST_CASE("h2 awaited: a handler's failure_response answers its throw") {
   CHECK(head(b.rs[0]).find("x-leak") == std::string::npos);
   CHECK_EQ(f.sstats.handler_failures, 1u);
   REQUIRE(f.run(close(c)));
+}
+
+namespace {
+struct no_memory_h {
+  void operator()(const http::request&, http::response&) { throw std::bad_alloc(); }
+};
+} // namespace
+
+TEST_CASE("h2 buffered: a handler's std::bad_alloc ends the program, with no answer to it") {
+  CHECK(vtr::testing::panics_saying("out of memory: operator new", [] {
+    fixture_t<no_memory_h> f;
+    auto s = f.serve();
+    client_t c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
+    batch b({"/"});
+    (void)f.run(exchange(c, b.rq, b.rs, &b.ok));
+  }));
 }
 
 TEST_CASE("h2 buffered: a handler that throws is answered 500 without what it wrote, and the "

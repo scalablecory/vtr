@@ -451,17 +451,6 @@ TEST_CASE("http client: a server that never answers times out") {
 }
 
 namespace {
-task<void> starved(fixture& fx, bool* finish_ok, bool* broken) {
-  auto [cs, ss] = sim::legacy::make_stream_pair(fx.b);
-  client_t c(cs, fx.ex, fx.client_pool, fx.ccfg, fx.cstats);
-  std::vector<lease> held;
-  for (lease l = fx.client_pool.try_acquire(); !l.empty(); l = fx.client_pool.try_acquire())
-    held.push_back(std::move(l));
-  REQUIRE(c.begin("GET", "/", "h")); // begin takes no buffer
-  *finish_ok = co_await c.finish();
-  *broken = c.broken();
-  (void)ss;
-}
 // A stream whose every operation fails.
 using failing_stream = io::legacy_stream<io::testing::failing_stream>;
 using failing_client = http::client<failing_stream, exec::executor>;
@@ -476,22 +465,13 @@ task<void> failing(fixture& fx, bool* finish_ok, bool* broken) {
 }
 } // namespace
 
-TEST_CASE("http client: no buffer, or a failing stream, fails the request and breaks it") {
-  {
-    fixture f;
-    bool ok = true, broken = false;
-    REQUIRE(f.run(starved(f, &ok, &broken)));
-    CHECK(!ok);
-    CHECK(broken);
-  }
-  {
-    fixture f;
-    bool ok = true, broken = false;
-    REQUIRE(f.run(failing(f, &ok, &broken)));
-    CHECK(!ok);
-    CHECK(broken);
-    CHECK_EQ(f.client_pool.available(), 8u); // the request buffer came back
-  }
+TEST_CASE("http client: a failing stream fails the request and breaks it") {
+  fixture f;
+  bool ok = true, broken = false;
+  REQUIRE(f.run(failing(f, &ok, &broken)));
+  CHECK(!ok);
+  CHECK(broken);
+  CHECK_EQ(f.client_pool.available(), 8u); // the request buffer came back
 }
 
 TEST_CASE("http client: a response head over the limit or the buffer is refused") {

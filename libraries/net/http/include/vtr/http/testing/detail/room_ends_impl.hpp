@@ -5,7 +5,6 @@
 
 #include <vtr/http/testing/room_ends.hpp> // IWYU pragma: keep
 
-#include <cstdlib>
 #include <cstring>
 #include <stdexcept>
 #include <vector>
@@ -22,27 +21,27 @@ inline slice filled(room& of, std::string_view text) {
 
 // --- the pages ------------------------------------------------------------------------------
 
-template <io::timer_service Timers, class Refusal>
-vtr::task<void> site<Timers, Refusal>::pause(time::duration time) {
+template <io::timer_service Timers>
+vtr::task<void> site<Timers>::pause(time::duration time) {
   co_await io::pause_until(*ex, ex->now() + time, {});
 }
 
-template <io::timer_service Timers, class Refusal>
-vtr::task<void> site<Timers, Refusal>::until(io::cancel_token stop) {
+template <io::timer_service Timers>
+vtr::task<void> site<Timers>::until(io::cancel_token stop) {
   co_await io::pause_until(*ex, ex->now() + time::seconds(60), stop);
 }
 
-template <io::timer_service Timers, class Refusal>
+template <io::timer_service Timers>
 template <class Out>
-vtr::task<void> site<Timers, Refusal>::one(Out& out, std::size_t size, io::write_level level) {
+vtr::task<void> site<Timers>::one(Out& out, std::size_t size, io::write_level level) {
   auto buf = co_await out.send_room();
   if (buf)
     out.write(filled(buf, std::string(size, 'x')), level);
 }
 
-template <io::timer_service Timers, class Refusal>
+template <io::timer_service Timers>
 template <class Out>
-vtr::task<void> site<Timers, Refusal>::flushing(Out& out, char tag, int count) {
+vtr::task<void> site<Timers>::flushing(Out& out, char tag, int count) {
   for (int i = 0; i < count; ++i) {
     auto buf = co_await out.send_room();
     if (!buf)
@@ -54,9 +53,9 @@ vtr::task<void> site<Timers, Refusal>::flushing(Out& out, char tag, int count) {
   }
 }
 
-template <io::timer_service Timers, class Refusal>
+template <io::timer_service Timers>
 template <class Out>
-vtr::task<void> site<Timers, Refusal>::crumbs(Out& out, int count) {
+vtr::task<void> site<Timers>::crumbs(Out& out, int count) {
   for (int i = 0; i < count; ++i) {
     auto buf = co_await out.send_room();
     if (!buf)
@@ -65,16 +64,16 @@ vtr::task<void> site<Timers, Refusal>::crumbs(Out& out, int count) {
   }
 }
 
-template <io::timer_service Timers, class Refusal>
+template <io::timer_service Timers>
 template <class Out>
-vtr::task<void> site<Timers, Refusal>::drops(Out& out) {
+vtr::task<void> site<Timers>::drops(Out& out) {
   const room unused = co_await out.send_room();
   rooms += unused ? 1 : 0;
 }
 
-template <io::timer_service Timers, class Refusal>
+template <io::timer_service Timers>
 template <class Out>
-vtr::task<bool> site<Timers, Refusal>::levels(std::string_view path, Out& out) {
+vtr::task<bool> site<Timers>::levels(std::string_view path, Out& out) {
   if (path == "/cut") { // `more` behind a slice that goes in parts, and a flush much later
     auto buf = co_await out.send_room();
     out.write(filled(buf, std::string(3000, 'a')), io::write);
@@ -115,9 +114,9 @@ vtr::task<bool> site<Timers, Refusal>::levels(std::string_view path, Out& out) {
   co_return true;
 }
 
-template <io::timer_service Timers, class Refusal>
+template <io::timer_service Timers>
 template <class Out>
-vtr::task<bool> site<Timers, Refusal>::ends(std::string_view path, Out& out) {
+vtr::task<bool> site<Timers>::ends(std::string_view path, Out& out) {
   if (path == "/long") { // returns at once, its body still to go
     co_await one(out, 12'000, io::more);
   } else if (path == "/bye" || path == "/bye-flushed") { // a last word when it is stopped
@@ -146,9 +145,9 @@ vtr::task<bool> site<Timers, Refusal>::ends(std::string_view path, Out& out) {
   co_return true;
 }
 
-template <io::timer_service Timers, class Refusal>
+template <io::timer_service Timers>
 template <class Out>
-vtr::task<bool> site<Timers, Refusal>::without_a_body(std::string_view path, Out& out) {
+vtr::task<bool> site<Timers>::without_a_body(std::string_view path, Out& out) {
   if (path == "/late-204" || path == "/late-204-flushed") { // the status comes too late
     co_await one(out, 300, io::more);
     out.status = 204;
@@ -178,9 +177,9 @@ vtr::task<bool> site<Timers, Refusal>::without_a_body(std::string_view path, Out
   co_return true;
 }
 
-template <io::timer_service Timers, class Refusal>
+template <io::timer_service Timers>
 template <class Out>
-vtr::task<void> site<Timers, Refusal>::gaps(Out& out) {
+vtr::task<void> site<Timers>::gaps(Out& out) {
   auto buf = co_await out.send_room();
   for (std::size_t i = 0; buf && i < 200; ++i) {
     slice one = buf.slice(1, 1);
@@ -191,9 +190,9 @@ vtr::task<void> site<Timers, Refusal>::gaps(Out& out) {
   }
 }
 
-template <io::timer_service Timers, class Refusal>
+template <io::timer_service Timers>
 template <class Out>
-vtr::task<bool> site<Timers, Refusal>::many_writers(std::string_view path, Out& out) {
+vtr::task<bool> site<Timers>::many_writers(std::string_view path, Out& out) {
   if (path == "/two-flush") {
     co_await vtr::when_all(flushing(out, 'a', 20), flushing(out, 'b', 20));
   } else if (path == "/three-slow") {
@@ -224,9 +223,9 @@ vtr::task<bool> site<Timers, Refusal>::many_writers(std::string_view path, Out& 
   co_return true;
 }
 
-template <io::timer_service Timers, class Refusal>
+template <io::timer_service Timers>
 template <class Out>
-vtr::task<bool> site<Timers, Refusal>::failures(std::string_view path, Out& out) {
+vtr::task<bool> site<Timers>::failures(std::string_view path, Out& out) {
   if (path == "/throws") {
     throw std::runtime_error("no page");
   } else if (path == "/stopped-throws") { // nothing said before its stream is stopped
@@ -238,31 +237,15 @@ vtr::task<bool> site<Timers, Refusal>::failures(std::string_view path, Out& out)
     kept = buf.slice(0, 100);
     reading = kept->lease();
     throw std::runtime_error("a read is under way");
-  } else if (path == "/no-frame") { // the wait's frame is refused, and it says nothing of it
-    co_await crumbs(out, 4);
-    const Refusal none;
-    try {
-      (void)co_await out.send_room();
-    } catch (const vtr::out_of_space&) {
-      caught = true;
-    }
-  } else if (path == "/dry-throws") { // no buffer, and then a throw
-    std::vector<vtr::lease> taken;
-    for (vtr::lease each = pool->try_acquire(); !each.empty(); each = pool->try_acquire())
-      taken.push_back(std::move(each));
-    const room none = co_await out.send_room();
-    caught = !none;
-    taken.clear();
-    throw std::runtime_error("no room");
   } else {
     co_return false;
   }
   co_return true;
 }
 
-template <io::timer_service Timers, class Refusal>
+template <io::timer_service Timers>
 template <class Body, room_stream Out>
-vtr::task<void> site<Timers, Refusal>::stream(const request_head& head, Body&, Out& out) {
+vtr::task<void> site<Timers>::stream(const request_head& head, Body&, Out& out) {
   const std::string_view path = head.target;
   bool known = co_await levels(path, out);
   if (!known)
@@ -278,8 +261,8 @@ vtr::task<void> site<Timers, Refusal>::stream(const request_head& head, Body&, O
   ++returned;
 }
 
-template <io::timer_service Timers, class Refusal>
-vtr::task<void> mixed_site<Timers, Refusal>::operator()(const request&, response& rs) {
+template <io::timer_service Timers>
+vtr::task<void> mixed_site<Timers>::operator()(const request&, response& rs) {
   co_await this->pause(time::milliseconds(1));
   (void)rs.write("plain");
 }
@@ -297,11 +280,11 @@ vtr::task<void> mixed_site<Timers, Refusal>::operator()(const request&, response
   } while (0)
 
 template <class V>
-using plain_twin = typename V::template twin<site<typename V::timers, typename V::refusal>>;
+using plain_twin = typename V::template twin<site<typename V::timers>>;
 template <class V>
-using sorry_twin = typename V::template twin<sorry_site<typename V::timers, typename V::refusal>>;
+using sorry_twin = typename V::template twin<sorry_site<typename V::timers>>;
 template <class V>
-using mixed_twin = typename V::template twin<mixed_site<typename V::timers, typename V::refusal>>;
+using mixed_twin = typename V::template twin<mixed_site<typename V::timers>>;
 
 template <class V>
 void more_goes_with_the_slice_before_it(io::testing::report& results) {
@@ -642,81 +625,6 @@ void failure_response_of_several_buffers(io::testing::report& results) {
     f.pass(time::milliseconds(1));
     VTR_ROOM_ENDS(f.held() == 0);
   }
-}
-
-template <class V>
-void throw_after_refused_memory(io::testing::report& results) {
-  // The page takes three turns.
-  sorry_twin<V> f({.takes = 2, .latency = time::milliseconds(1)});
-  auto& s = f.ask("/dry-throws");
-  VTR_ROOM_ENDS(f.until([&] { return s.ended; }));
-  f.pass(time::milliseconds(5));
-  VTR_ROOM_ENDS(f.h.caught);
-  VTR_ROOM_ENDS(s.heads == 1);
-  VTR_ROOM_ENDS(s.status == 500);
-  VTR_ROOM_ENDS(s.got == "sorry");
-  VTR_ROOM_ENDS(!f.closed());
-}
-
-template <class V>
-void refused_wait_kept_quiet(io::testing::report& results) {
-  plain_twin<V> f(options{});
-  auto& s = f.ask("/no-frame");
-  VTR_ROOM_ENDS(f.until([&] { return s.ended; }));
-  VTR_ROOM_ENDS(f.h.caught);
-  VTR_ROOM_ENDS(s.status == 503);
-  VTR_ROOM_ENDS(!s.got.contains("twelve bytes")); // at most the 503's own text
-  f.pass(time::milliseconds(1));
-  VTR_ROOM_ENDS(f.held() == 0);
-}
-
-// The general heap behind a connection's arenas, refusing from the `from`th block on.
-struct dry_heap {
-  int taken = 0, held = 0, from = 1 << 30;
-  alloc::arena_memory memory{
-      .take = [](void* ctx, std::size_t bytes, std::size_t) noexcept -> void* {
-        auto& of = *static_cast<dry_heap*>(ctx);
-        if (++of.taken >= of.from)
-          return nullptr;
-        ++of.held;
-        return std::malloc(bytes);
-      },
-      .give =
-          [](void* ctx, void* at, std::size_t, std::size_t) noexcept {
-            --static_cast<dry_heap*>(ctx)->held;
-            std::free(at);
-          },
-      .ctx = this,
-      .keep_spare = false};
-};
-
-template <class V>
-void refused_at_any_place(io::testing::report& results) {
-  int whole = 0, refused = 0, needed = 1 << 30;
-  for (int from = 1; from <= needed; ++from) {
-    dry_heap heap;
-    {
-      plain_twin<V> f({.memory = &heap.memory});
-      heap.from = from;
-      auto& s = f.ask("/200-gaps");
-      VTR_ROOM_ENDS(f.until([&] { return s.ended || f.closed(); }));
-      if (s.status == 200 && s.ended && !s.reset) {
-        VTR_ROOM_ENDS(s.got.size() == 200);
-        needed = from; // it had all that it asked for
-        ++whole;
-      } else {
-        VTR_ROOM_ENDS(s.status != 200); // no head of a page that isn't there
-        VTR_ROOM_ENDS(s.reset || s.status == 503 || s.status == 500 || f.closed());
-        ++refused;
-      }
-      f.pass(time::milliseconds(1));
-      VTR_ROOM_ENDS(f.held() == 0);
-    }
-    VTR_ROOM_ENDS(heap.held == 0);
-    VTR_ROOM_ENDS(from < 100);
-  }
-  VTR_ROOM_ENDS(whole == 1);
-  VTR_ROOM_ENDS(refused >= 4); // the list's table grows to 256 places
 }
 
 #undef VTR_ROOM_ENDS

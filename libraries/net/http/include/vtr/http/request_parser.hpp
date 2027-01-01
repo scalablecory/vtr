@@ -187,13 +187,12 @@ public:
 private:
   enum class joined : std::uint8_t { partial, whole, full };
   // The whole token once `last`: a view of the input (pieces adjacent in memory) or a copy
-  // in the arena (whole); partial while it continues; full when the token passes max_head
-  // or the arena refuses.
+  // in the arena (whole); partial while it continues; full when the token passes max_head.
   joined whole(std::span<const char> piece, bool last, std::string_view& out_token) noexcept;
   joined join_copy(std::span<const char> piece) noexcept;
   refusal add_field(std::string_view name, std::string_view value) noexcept;
   // Room for more entries (src/request_parser.cpp): false, and entries_failed_ set, when
-  // the arena cannot hold one more or the count its type.
+  // the count is at its type's limit.
   bool grow_entries() noexcept;
   refusal special_field(std::string_view name, std::string_view value) noexcept;
   // The request line's checks of the target (its characters are the kernel's).
@@ -214,7 +213,7 @@ private:
   std::uint32_t room_ = 0;      // entries run_ has room for (grow_entries changes it)
   std::size_t ahead_ = 0;       // bytes after the request line when it ended (fields_ahead)
   std::string_view name_;       // the current field's name, once whole
-  bool entries_failed_ = false; // the arena refused (or the count reached its type's limit)
+  bool entries_failed_ = false; // the count reached its type's limit
   bool have_length_ = false, have_te_ = false, chunked_ = false, after_chunked_ = false,
        te_other_ = false; // Content-Length and Transfer-Encoding as seen so far
   unsigned hosts_ = 0;    // Host fields seen

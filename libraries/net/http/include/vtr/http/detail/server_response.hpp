@@ -746,10 +746,8 @@ bool connection<Stream, Timers, Handler, Frames>::next_request_complete(
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 bool connection<Stream, Timers, Handler, Frames>::try_hold(vtr::lease& out) noexcept {
   if (held_.empty()) {
-    // The last buffer is the next answer's: held, it would cost that request a 503. (A
-    // growing pool with none at hand is asked for one, which then lies ready; its "no" is
-    // among the pool's acquire_failures, though no request was refused.)
-    if (resp_pool_->stats().cached_bytes == 0 && resp_pool_->try_acquire().empty()) [[unlikely]]
+    // The last buffer of a pool that doesn't grow is the next answer's.
+    if (!resp_pool_->can_lend()) [[unlikely]]
       return false;
     held_ = std::move(out);
   } else if (held_.tailroom() >= out.size()) {

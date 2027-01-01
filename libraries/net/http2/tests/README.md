@@ -133,12 +133,12 @@ What each test checks; the README's Verification is the summary.
   that reads nothing holds and for how long, writers in line, a request taken back, a
   buffer and a frame refused, trailers, and a refused status.
 - `http2_rooms_linux_test` (1 case): the same suite over io_uring's sockets.
-- `http2_rooms_ends_test` (36 cases): how a response with rooms gets its last bytes out.
-  30 cases are http's suite (`vtr/http/testing/room_ends.hpp`): when each level goes, a
+- `http2_rooms_ends_test` (33 cases): how a response with rooms gets its last bytes out.
+  27 cases are http's suite (`vtr/http/testing/room_ends.hpp`): when each level goes, a
   flush after a window that cut a slice, two at once; a stop, a slow client, one that
   leaves or breaks off, all while the handler writes or after it has returned; HEAD and
   204, a page without an end among them; a throw or a refusal with a read or a wait under
-  way; a block refused at any place; a mixed handler. Six are HTTP/2's own: `ending`,
+  way; a mixed handler. Six are HTTP/2's own: `ending`,
   `stop`, a last buffer taken slowly or never, a reset, and a handler with an object for
   each request.
 - `http2_rooms_random_test` (2 cases, 1,500 seeds each: a response with rooms, and one of

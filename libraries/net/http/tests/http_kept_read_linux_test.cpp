@@ -81,9 +81,9 @@ struct loopback {
     for (int n = 0; n < 4; ++n) {
       const bool answered = co_await asks_once(way, client_pool, body);
       CHECK(answered);
-      for (int waits = 0; waits < 5000 && its_buffer.try_acquire().empty(); ++waits)
+      for (int waits = 0; waits < 5000 && its_buffer.available() == 0; ++waits)
         (void)co_await ex.sleep_for(time::milliseconds(1));
-      rested += its_buffer.try_acquire().empty() ? 0 : 1;
+      rested += its_buffer.available() == 0 ? 0 : 1;
     }
     (void)way.shutdown_write();
   }

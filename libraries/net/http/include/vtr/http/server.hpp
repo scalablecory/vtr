@@ -803,13 +803,14 @@ bool spawn_started(Spawner& sp, vtr::task<void> work) {
 }
 
 // The busy 503 (RFC 9110 15.6.4) an accept loop answers a connection it cannot serve
-// with, in a buffer from `pool`; empty when the pool has none it fits in.
+// with, in a buffer from `pool`; empty when it fits in none, or a pool that doesn't grow has
+// lent them all (to the connections being served: a further client must not end them).
 inline vtr::lease busy_reply(buffer_pool& pool) noexcept {
   static constexpr std::string_view busy = "HTTP/1.1 503 Service Unavailable\r\n"
                                            "Content-Length: 0\r\n"
                                            "Retry-After: 1\r\n"
                                            "Connection: close\r\n\r\n";
-  vtr::lease reply = pool.try_acquire(0);
+  vtr::lease reply = pool.can_lend() ? pool.try_acquire(0) : vtr::lease{};
   if (reply.capacity() < busy.size())
     return {};
   std::memcpy(reply.append(static_cast<std::uint32_t>(busy.size())).data(), busy.data(),
@@ -825,9 +826,9 @@ void busy_head(vtr::lease& reply, std::uint16_t status, std::string_view type) n
 template <class Handler>
 vtr::lease busy_reply(buffer_pool& pool, Handler& handler) noexcept {
   if constexpr (refusing_handler<Handler>) {
+    if (!pool.can_lend())
+      return {};
     vtr::lease reply = pool.try_acquire(response::header_room);
-    if (reply.empty())
-      return reply;
     response rs(reply);
     rs.status = 503;
     handler.refusal_response(nullptr, "no room for another connection", rs);

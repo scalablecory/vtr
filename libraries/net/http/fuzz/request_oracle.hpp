@@ -34,12 +34,12 @@ struct outcome {
   bool operator==(const outcome&) const = default;
 };
 
-// An arena over a heap room of `bytes` after its header and nothing more, so what fits is
-// what the caller chose.
+// An arena over a heap room of `bytes` after its header, so what fits its first block is what the
+// caller chose; it takes more from the heap behind that.
 class exact_arena {
 public:
   explicit exact_arena(std::size_t bytes)
-      : room_(alloc::arena::header_bytes + bytes), arena_({room_.memory, room_.size}) {}
+      : room_(alloc::arena::header_bytes + bytes), arena_({room_.memory, room_.size}, &more_) {}
   alloc::arena& arena() noexcept { return arena_; }
 
 private:
@@ -55,6 +55,7 @@ private:
     ~room() { ::operator delete(memory, align); }
   };
   room room_;
+  alloc::arena_memory more_{};
   alloc::arena arena_;
 };
 

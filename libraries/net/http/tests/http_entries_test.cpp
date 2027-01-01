@@ -1,9 +1,7 @@
 // Field entries and per-request arenas (parser.hpp, "Field entries"; server.hpp,
-// request::arena): the head and trailer budgets count the bytes and an entry per field; an
-// arena that cannot hold a message refuses it at every allocation site; each request's
-// arena draws from the composition's memory, a refusal answered 503 (behind a held
-// response, with the response pool empty, in the connection buffer), and goes back when
-// the request ends, unless the handler takes it; both clients put a response's head and
+// request::arena): the head and trailer budgets count the bytes and an entry per field; each
+// request's arena draws from the composition's memory, and goes back when the request ends,
+// unless the handler takes it; both clients put a response's head and
 // trailers in the caller's arena; and the read buffer holds bytes only, so reads go to its
 // end.
 #include "http_fixture.hpp"
@@ -73,31 +71,6 @@ TEST_CASE("http: the head budget counts the head's bytes and an entry per field"
   CHECK_EQ(h.trailer_count, 2u);
   CHECK(!http::parse_trailers(trailers, {.max_trailer = trailer_budget - 1}, h, entries, e));
   CHECK_EQ(e.status, 431u);
-}
-
-TEST_CASE("http: a head whose entries the arena cannot hold is refused, not truncated") {
-  // Arenas over a room alone: they draw on no memory past it.
-  alloc::testing::room_for<2 * sizeof(http::field)> room;
-  http::request_head h;
-  std::uint16_t status = 0;
-  alloc::arena one({room.bytes.data(), alloc::arena::header_bytes + sizeof(http::field)});
-  CHECK(parse_request(two_fields, 8192, h, one, &status) == head_state::failed);
-  CHECK_EQ(status, 431u);
-  alloc::arena two(room.bytes);
-  REQUIRE(parse_request(two_fields, 8192, h, two, &status) == head_state::complete);
-  CHECK_EQ(h.field_count, 2u);
-  CHECK(h.fields ==
-        reinterpret_cast<const http::field*>(room.bytes.data() + alloc::arena::header_bytes));
-  // The trailers' entries come from the arena too.
-  alloc::testing::room_for<sizeof(http::field)> trailer_room;
-  alloc::arena trailers(trailer_room.bytes);
-  http::parse_error e;
-  CHECK(!http::parse_trailers("T: 1\r\nU: 2\r\n\r\n", {}, h, trailers, e));
-  CHECK_EQ(e.status, 431u);
-  http::response_head rh;
-  alloc::arena response_trailers(trailer_room.bytes);
-  CHECK(!http::parse_response_trailers("T: 1\r\nU: 2\r\n\r\n", {}, rh, response_trailers, e));
-  CHECK_EQ(e.status, 502u);
 }
 
 namespace {
@@ -422,92 +395,6 @@ void stream_keeping(test_memory& memory, kept& k, std::string_view text, std::st
 }
 } // namespace
 
-TEST_CASE("http: a refusal of the arena's memory at each allocation site of a request is "
-          "answered 503") {
-  // The allocations, in order: the head's copy, its entries, the trailers' copy, theirs.
-  // A clean run counts them.
-  const std::string request = std::string(kept_request).replace(6, 4, "full");
-  std::size_t sites = 0;
-  {
-    fixture_t<arena_handler> f;
-    test_memory memory;
-    std::string reply;
-    REQUIRE(f.run(exchange_with(f, memory, request, &reply)));
-    REQUIRE(count(reply, "HTTP/1.1 200 OK") == 1u);
-    sites = memory.takes;
-  }
-  CHECK_EQ(sites, 4u);
-  for (std::size_t site = 1; site <= sites; ++site) {
-    fixture_t<arena_handler> f;
-    test_memory memory;
-    memory.fail_at = site;
-    std::string reply;
-    REQUIRE(f.run(exchange_with(f, memory, request, &reply)));
-    CHECK_EQ(count(reply, "HTTP/1.1 503"), 1u);
-    CHECK_EQ(f.stats.arena_refusals, 1u);
-    CHECK_EQ(f.stats.bad_requests, 0u);
-    CHECK_EQ(memory.live, 0u);
-  }
-  // A streaming request's trailers: the body fails before the response started, and a
-  // take_arena() the handler asked for takes nothing.
-  for (std::size_t site = 3; site <= sites; ++site) {
-    test_memory memory;
-    memory.fail_at = site;
-    std::string reply;
-    {
-      kept k(memory);
-      stream_keeping(memory, k, kept_request, &reply);
-      CHECK_EQ(k.arena.held(), 0u);
-    }
-    CHECK_EQ(count(reply, "HTTP/1.1 503"), 1u);
-    CHECK_EQ(memory.live, 0u);
-  }
-}
-
-// Takes every response buffer that is free when the first request has been served, as other
-// connections could.
-struct then_no_buffer : arena_handler {
-  buffer_pool* pool = nullptr;
-  std::vector<lease> taken;
-  void response_written() {
-    if (!taken.empty())
-      return;
-    for (lease l = pool->try_acquire(); !l.empty(); l = pool->try_acquire())
-      taken.push_back(std::move(l));
-  }
-};
-
-TEST_CASE("http: a pipelined head the arena's memory refuses, with the response pool empty, is "
-          "answered 503 after the held response") {
-  // The first request's response is held for the second (decision 0052), whose head copy
-  // the memory refuses while no response buffer is free: the held response still goes out
-  // first, then the 503, in the connection's input buffer, which the closing connection no
-  // longer needs.
-  const std::string request(next_request);
-  std::size_t takes = 0; // a request's arena takes, counted on a clean run
-  {
-    fixture_t<arena_handler> f;
-    test_memory memory;
-    std::string reply;
-    REQUIRE(f.run(exchange_with(f, memory, request, &reply)));
-    takes = memory.takes;
-  }
-  REQUIRE(takes > 0u);
-  fixture_t<then_no_buffer> f;
-  f.h.pool = &f.resp_pool;
-  test_memory memory;
-  memory.fail_at = takes + 1; // the second request's head copy
-  std::string reply;
-  REQUIRE(f.run(exchange_with(f, memory, request + request, &reply)));
-  CHECK_EQ(f.h.taken.size(), 7u); // all but the held one
-  CHECK_EQ(f.stats.batched, 1u);
-  CHECK_EQ(f.stats.arena_refusals, 1u);
-  CHECK_EQ(count(reply, "HTTP/1.1 "), 2u);
-  CHECK(reply.starts_with("HTTP/1.1 200 OK\r\n"));
-  CHECK(reply.find("ok") < reply.find("HTTP/1.1 503"));
-  CHECK(reply.find("HTTP/1.1 503") != std::string::npos);
-}
-
 TEST_CASE("http: a head over max_head is answered 431, not 503") {
   fixture_t<arena_handler> f;
   f.cfg.limits.max_head = 40;
@@ -624,17 +511,6 @@ TEST_CASE("http: a streaming handler allocates from the request's arena") {
                           &reply)));
   CHECK(reply.find("in ok") != std::string::npos);
   CHECK_EQ(memory.live, 0u);
-}
-
-TEST_CASE("http: a request whose arena's memory refuses everything is answered 503") {
-  fixture_t<arena_handler> f;
-  test_memory memory;
-  memory.none = true;
-  std::string reply;
-  REQUIRE(f.run(exchange_with(f, memory, std::string(next_request), &reply)));
-  CHECK_EQ(count(reply, "HTTP/1.1 503"), 1u);
-  CHECK_EQ(f.stats.arena_refusals, 1u);
-  CHECK_EQ(memory.memory().stats.refusals, 1u);
 }
 
 namespace {

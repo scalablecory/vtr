@@ -2,10 +2,8 @@
 // comment): a request body longer than the connection buffer gathered into the request's
 // arena up to limits.max_body (by Content-Length and chunked), a buffered response written
 // past its response buffer into further buffers, a head longer than the buffer's headroom
-// sent before the body, and twenty added fields. Then each refusal: the further buffers
-// refused (the write fails whole), the long head's buffer refused (503), the gathered
-// body's memory refused (503), and detach of a gathered body (refused, counted). Over
-// simulated streams with a virtual clock.
+// sent before the body, and twenty added fields; detach of a gathered body (refused,
+// counted). Over simulated streams with a virtual clock.
 #include "http_fixture.hpp"
 #include <string>
 #include <vector>
@@ -36,17 +34,12 @@ std::string field_value(std::size_t i) { return "v" + std::to_string(i) + std::s
 
 // /sum answers the body's size, whether it is the pattern, and its x-sum trailer; /big a
 // pattern of big_response bytes in 1000-byte writes; /fields twenty added fields; /detach
-// whether request::detach kept the body; /take takes the request's arena into `keep`;
-// /refused a body too long for the buffers left (`spare` emptied first), then "small";
-// /longhead a 600-byte field with every response buffer taken (into `held`).
+// whether request::detach kept the body; /take takes the request's arena into `keep`.
 struct bodies_h {
   http::retention_budget budget{1 << 20};
-  buffer_pool* spare = nullptr;
-  std::vector<lease> held;
   alloc::arena* keep = nullptr;           // /take's: the request's arena moves here
   std::span<const std::byte> kept_body{}; // the body /take saw, in `keep` after it
-  bool big_written = false, refused_write = true;
-  std::uint64_t size_after_refusal = 0;
+  bool big_written = false;
   std::string values[20]; // /fields's values, alive until the response is sent
 
   void operator()(const http::request& rq, http::response& rs) {
@@ -81,30 +74,11 @@ struct bodies_h {
       rq.take_arena(*keep);
       kept_body = rq.body;
       rs.write("taken");
-    } else if (path == "/refused") {
-      for (lease l = spare->try_acquire(); !l.empty(); l = spare->try_acquire()) {
-        held.push_back(std::move(l));
-        REQUIRE(held.size() < 64u);
-      }
-      rs.write("first");
-      refused_write = !rs.write(pattern(big_response));
-      size_after_refusal = rs.body_size();
-      held.clear();
-      rs.write(" small");
-    } else if (path == "/longhead") {
-      static const std::string big(600, 'v');
-      for (lease l = spare->try_acquire(); !l.empty(); l = spare->try_acquire()) {
-        held.push_back(std::move(l));
-        REQUIRE(held.size() < 64u);
-      }
-      rs.add_field("X-Big", big);
-      rs.write("long");
     }
   }
 };
 
-// The server's response buffers grow (paged), as a host's do; the fixture's fixed ones
-// stay for the refusals.
+// The server's response buffers grow (paged), as a host's do.
 struct bodies_fixture : fixture_t<bodies_h> {
   paged_buffer_pool<> growing{4096};
 };
@@ -132,13 +106,6 @@ std::string body_of(const std::string& reply) {
 std::string post(std::string_view path, std::size_t n) {
   return "POST " + std::string(path) +
          " HTTP/1.1\r\nHost: a\r\nContent-Length: " + std::to_string(n) + "\r\n\r\n" + pattern(n);
-}
-
-// Refuses blocks larger than `largest` (the heap's take): a request arena's page is
-// taken, a run for a long body is not.
-void* refuse_large(void*, std::size_t bytes, std::size_t align) noexcept {
-  constexpr std::size_t largest = 8192;
-  return bytes > largest ? nullptr : alloc::default_take(nullptr, bytes, align);
 }
 
 } // namespace
@@ -217,47 +184,6 @@ TEST_CASE("http bodies: twenty added fields go out in order, the head past the h
   CHECK_EQ(count(reply, "\r\nX-F"), 20u); // each once
   CHECK_EQ(body_of(reply), "ok");
   CHECK_EQ(f.stats.response_refusals, 0u);
-}
-
-TEST_CASE("http bodies: a write the further buffers cannot hold fails whole, the body kept") {
-  bodies_fixture f;
-  f.h.spare = &f.resp_pool; // the fixed pool: emptied, then a buffer given back
-  alloc::arena_memory memory{};
-  std::string reply;
-  REQUIRE(f.run(exchange_over(f, f.resp_pool, memory, "GET /refused HTTP/1.1\r\nHost: a\r\n\r\n",
-                              &reply, 1000)));
-  CHECK(f.h.refused_write);
-  CHECK_EQ(f.h.size_after_refusal, 5u); // "first" alone: nothing of the refused write
-  CHECK_EQ(body_of(reply), "first small");
-  CHECK_EQ(f.resp_pool.stats().live_bytes, 0u);
-}
-
-TEST_CASE("http bodies: a long head with no buffer for it is answered 503, counted") {
-  bodies_fixture f;
-  f.h.spare = &f.resp_pool;
-  alloc::arena_memory memory{};
-  std::string reply;
-  REQUIRE(f.run(exchange_over(f, f.resp_pool, memory, "GET /longhead HTTP/1.1\r\nHost: a\r\n\r\n",
-                              &reply, 1000)));
-  CHECK(reply.starts_with("HTTP/1.1 503 Service Unavailable\r\n"));
-  CHECK(reply.find("X-Big") == std::string::npos);
-  CHECK_EQ(f.stats.response_refusals, 1u);
-  f.h.held.clear();
-}
-
-TEST_CASE("http bodies: a long body whose memory is refused is answered 503, counted") {
-  bodies_fixture f;
-  alloc::arena_memory memory{};
-  memory.take = &refuse_large; // pages for the head, no run for the body
-  std::string reply;
-  REQUIRE(f.run(exchange_over(f, f.growing, memory, post("/sum", 40000), &reply)));
-  CHECK(reply.starts_with("HTTP/1.1 503 Service Unavailable\r\n"));
-  CHECK_EQ(f.stats.arena_refusals, 1u);
-  CHECK_EQ(memory.stats.refusals, 1u);
-  // A body that fits the connection buffer is served from it, as before.
-  std::string small;
-  REQUIRE(f.run(exchange_over(f, f.growing, memory, post("/sum", 4000), &small)));
-  CHECK_EQ(body_of(small), "size 4000 same");
 }
 
 TEST_CASE("http bodies: detach refuses a gathered body, counted, and keeps one in the buffer") {

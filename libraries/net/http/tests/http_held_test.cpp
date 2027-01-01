@@ -139,7 +139,6 @@ struct held_twin : fixture_t<Handler> {
   instant asked{}, first{}, ended{};
   sim::stream_mode_counts writes; // the server's, when the client has read all
 
-  bool broken = false;   // the connection ended for want of a frame
   duration stop_after{}; // the server stops then; never when 0
 
   held_twin() { this->h.ex = &this->ex; }
@@ -150,16 +149,8 @@ struct held_twin : fixture_t<Handler> {
   }
 
   static task<void> serves(held_twin* f, sim::legacy::stream server) {
-    try {
-      if (f->frames != nullptr)
-        co_await http::serve_connection(std::move(server), f->ex, f->conn_pool, f->resp_pool, f->h,
-                                        f->cfg, f->stats, f->stop.token(), *f->frames);
-      else
-        co_await http::serve_connection(std::move(server), f->ex, f->conn_pool, f->resp_pool, f->h,
-                                        f->cfg, f->stats, f->stop.token());
-    } catch (const vtr::out_of_space&) {
-      f->broken = true;
-    }
+    co_await http::serve_connection(std::move(server), f->ex, f->conn_pool, f->resp_pool, f->h,
+                                    f->cfg, f->stats, f->stop.token());
   }
 
   // Sends `text`, waits for `pause`, and reads until the connection ends or nothing has come for
@@ -239,74 +230,6 @@ void is_cut_without_its_buffer() {
   REQUIRE(next.size() > get("/after").size());
   is_cut<Handler>(next, 2);
   is_cut<Handler>(next, 2, milliseconds(500));
-}
-
-// Two requests when the pool has one response buffer left.
-template <class Handler>
-void shares_the_last_buffer(const char* path) {
-  held_twin<Handler> f;
-  std::vector<lease> taken;
-  for (lease l = f.resp_pool.try_acquire(); !l.empty(); l = f.resp_pool.try_acquire())
-    taken.push_back(std::move(l));
-  REQUIRE(!taken.empty());
-  taken.pop_back();
-  f.ask(get("/now") + get(path));
-  CHECK_EQ(count(f.got, "HTTP/1.1 200 OK\r\n"), 2u);
-  CHECK(f.at("/now") < f.at(path));
-  CHECK_EQ(f.stats.batched, 0u);
-}
-
-// "/now" and then `path`, over and over, each time with another one of the connection's frames
-// refused, until none was: `judge(twin)` for each run.
-template <class Handler, class Judge>
-void with_each_frame_refused(const char* path, Judge judge) {
-  for (std::size_t n = 0;; ++n) {
-    REQUIRE(n < 60);
-    frame_set frames;
-    std::size_t refused = 0;
-    {
-      held_twin<Handler> f;
-      f.frames = &frames;
-      frames.refuse_after = n;
-      frames.refusals = 1;
-      f.ask(get("/now") + get(path));
-      refused = frames.refused;
-      CHECK(!f.broken || refused == 1);
-      judge(f);
-      CHECK_EQ(f.resp_pool.in_use(), 0u);
-    }
-    CHECK_EQ(frames.in_use(), 0u);
-    if (refused == 0)
-      break; // it asks for no more than that: every one had its turn
-  }
-}
-
-// How "/now" and "/soon" end with each frame refused.
-struct ends {
-  int broken = 0, served = 0, failed = 0, stopped = 0; // the last two: answers 500, and 503
-};
-template <class Handler>
-ends of_refusals() {
-  ends seen;
-  with_each_frame_refused<Handler>("/soon", [&seen](const auto& f) {
-    if (f.broken || f.got.empty()) { // no frame for a request, or within a send
-      ++seen.broken;
-      return;
-    }
-    // Both are answered: with 500 when the handler couldn't be started, and the second with 503
-    // when the held answer before it got no frame for its send.
-    ++seen.served;
-    const std::size_t failed = count(f.got, "HTTP/1.1 500 ");
-    seen.failed += static_cast<int>(failed);
-    const std::size_t stopped = count(f.got, "HTTP/1.1 503 ");
-    seen.stopped += static_cast<int>(stopped);
-    CHECK_EQ(count(f.got, "HTTP/1.1 "), 2u);
-    CHECK_EQ(count(f.got, " done"), count(f.got, "HTTP/1.1 200 "));
-    CHECK_EQ(count(f.got, " done") + failed + stopped, 2u);
-    if (f.at("/now") != std::string::npos)
-      CHECK(f.at("/now") < f.got.rfind("HTTP/1.1 "));
-  });
-  return seen;
 }
 
 // --- random pipelines --------------------------------------------------------------------------
@@ -561,47 +484,6 @@ TEST_CASE("http held: a HEAD, a last request and a bad one are answered behind a
   CHECK_EQ(count(bad.got, "HTTP/1.1 200 OK\r\n"), 2u);
   CHECK(bad.at("/wait") < bad.got.find("HTTP/1.1 400 "));
   CHECK(bad.got.find("HTTP/1.1 400 ") != std::string::npos);
-}
-
-TEST_CASE("http held: an answer with the last response buffer isn't held") {
-  shares_the_last_buffer<plain>("/b");
-  shares_the_last_buffer<waits>("/soon");
-  shares_the_last_buffer<pulls>("/soon");
-  shares_the_last_buffer<mixes>("/soon");
-  shares_the_last_buffer<mixes>("/s/soon");
-}
-
-TEST_CASE("http held: with any one frame refused, a held answer is lost only with its connection") {
-  // Served: a refused frame of either request's watch, and of the held answer's send, without
-  // which that answer leaves with the next one's 503; and none.
-  const ends tasks = of_refusals<waits>();
-  CHECK_EQ(tasks.stopped, 1);
-  CHECK(tasks.served >= 4);
-  if constexpr (!vtr::testing::elides_awaited_frames)
-    CHECK(tasks.broken > 0); // a connection's own can be refused
-  // The server's own frame around an awaiter isn't the handler's: no 500 for want of it.
-  const ends awaiters = of_refusals<lends>();
-  CHECK_EQ(awaiters.failed, tasks.failed);
-  CHECK_EQ(awaiters.served, tasks.served + 1);
-  CHECK_EQ(awaiters.stopped, 1);
-
-  // A handler that ends at once when it is stopped has written nothing: no 200 says so.
-  CHECK_EQ(of_refusals<obeys>().stopped, 1);
-  CHECK_EQ(of_refusals<lent<obeys>>().stopped, 1);
-
-  // A streamed request that has no answer of its own.
-  with_each_frame_refused<mixes>("/s/abort", [](const auto& f) {
-    if (!f.broken)
-      CHECK(f.at("/now") != std::string::npos || count(f.got, "HTTP/1.1 500 ") == 1);
-  });
-}
-
-TEST_CASE("http held: with any one frame refused, no handler waits for a client that waits for the "
-          "held answer") {
-  const auto soon = [](const auto& f) { CHECK(f.ended - f.asked < seconds(1)); };
-  with_each_frame_refused<waits>("/react", soon);
-  with_each_frame_refused<pulls>("/react", soon);
-  with_each_frame_refused<lends>("/react", soon);
 }
 
 TEST_CASE("http held: random pipelines are answered whole and in order, up to a cut") {

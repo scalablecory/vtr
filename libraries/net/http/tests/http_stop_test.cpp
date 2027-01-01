@@ -15,10 +15,9 @@ struct seen {
   exec::executor* ex = nullptr;
   io::write_level level = io::write;
   int returned = 0, turns = 0;
-  bool said = true;            // what the last write answered
-  bool canceled = false;       // the body's read said that the server stops
-  std::size_t read = 0;        // bytes of the body
-  frame_set* frames = nullptr; // the connection's, for the page that has some refused
+  bool said = true;      // what the last write answered
+  bool canceled = false; // the body's read said that the server stops
+  std::size_t read = 0;  // bytes of the body
 };
 
 // An answer with the calls of a streamed response, so that each page is written once.
@@ -79,18 +78,6 @@ task<void> page(seen& h, std::string_view path, io::cancel_token stop, Body* bod
     h.said = co_await out.write("bye", h.level);
   } else if (path == "/quick") {
     h.said = co_await out.write("quick", h.level);
-  } else if (path == "/refused") { // a flush with one of its frames refused, then as /late-word
-    (void)co_await out.write("#", io::flush);
-    h.frames->refuse_after = static_cast<std::size_t>(h.turns);
-    h.frames->refusals = 1;
-    try {
-      (void)co_await out.write("#", io::flush);
-    } catch (const vtr::out_of_space&) {
-    }
-    h.frames->refusals = 0;
-    (void)co_await h.ex->sleep_for(seconds(600), stop);
-    (void)co_await h.ex->sleep_for(seconds(40));
-    h.said = co_await out.write("bye", h.level);
   } else { // /reads, /quiet, /status-alone, /throws, /echo: what came of the body
     if (path == "/waits-first")
       (void)co_await h.ex->sleep_for(seconds(600), stop);
@@ -174,7 +161,6 @@ struct stop_twin : fixture_t<Handler, 16384> {
   duration stop_after = seconds(1), gap{};
   bool reads = true;
   std::string got;
-  frame_set own_frames;
   instant last{};             // when the client read the last piece
   instant stopped{}, ended{}; // the connection's end, at the server
   bool served = false, was_reset = false;
@@ -184,13 +170,12 @@ struct stop_twin : fixture_t<Handler, 16384> {
 
   stop_twin() {
     this->h.ex = &this->ex;
-    this->h.frames = &own_frames;
     // The handler's own limits are not what a case is about.
     this->cfg.body_timeout = seconds(3600);
   }
   static task<void> serves(stop_twin* f, sim::legacy::stream server) {
     co_await http::serve_connection(std::move(server), f->ex, f->conn_pool, f->resp_pool, f->h,
-                                    f->cfg, f->stats, f->stop.token(), f->own_frames);
+                                    f->cfg, f->stats, f->stop.token());
     f->ended = f->ex.now();
     f->served = true;
   }
@@ -502,20 +487,6 @@ TEST_CASE("http stop: an answer that was held for the next one goes too") {
   CHECK_EQ(count(f.got, "HTTP/1.1 200 OK\r\n"), 2u);
   CHECK(f.got.find("quick") < f.got.find("bye"));
   CHECK_EQ(count(f.got, "Connection: close\r\n"), 1u);
-}
-
-TEST_CASE("http stop: a send without a frame leaves the later ones their time") {
-  std::size_t refused = 0;
-  for (int which = 0; which < 12; ++which) {
-    stop_twin<streams> f;
-    f.h.turns = which;
-    f.ask(get("/refused"));
-    refused += f.own_frames.refused;
-    CHECK(f.h.said);
-    CHECK_EQ(count(f.got, "bye"), 1u);
-  }
-  // An optimizing Clang keeps the sends in the connection's frame: none to refuse.
-  CHECK_EQ(refused > 0u, !vtr::testing::elides_awaited_frames);
 }
 
 TEST_CASE("http stop: a handler that hears of the stop and sets a status alone is answered so") {
