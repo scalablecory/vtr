@@ -22,7 +22,9 @@ namespace vtr::http2 {
 // body_buffers connection buffers. An error ends the body for good: timed_out (nothing
 // arrived for read_timeout: 408 is answered if the response has not started),
 // invalid_argument (over limits.max_body: 413; trailers too large: 431), connection_reset
-// (the stream was reset), canceled (the server stops).
+// (the stream was reset), canceled (the server stops). A handler that then says nothing, with a
+// 200 that it did not change, is answered for: the error's status, 503 for canceled, or a reset
+// when its head has gone.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 class server_connection<Stream, Timers, Handler, Storage>::body_reader {
 public:
@@ -284,6 +286,9 @@ public:
     finished_ = true;
     if (failed_)
       co_return false;
+    if (silent_on_cut(*c_, *this, written_) &&
+        more_.fields(http::response_more::list::trailers).empty())
+      co_return give_up(503); // or the failure's own status: run_streaming
     if constexpr (roomy) {
       text_ = {};
       // A read still fills a part of it: not whole. Of a closed list nothing is sent (an answer
@@ -345,14 +350,18 @@ private:
     return false;
   }
   // No response buffer: out of memory, answered at once (decision 0124), never left for the
-  // client's read_timeout. Before the head the stream is answered 503 when the handler ends
-  // (run_streaming, answer_ended); after it, reset (take_posts), as abort().
+  // client's read_timeout.
   bool no_buffer() noexcept {
     ++s_->stats_->no_response_buffer;
+    return give_up(503);
+  }
+  // Before the head the stream is answered `instead` when the handler ends (run_streaming,
+  // answer_ended); after it, reset (take_posts), as abort().
+  bool give_up(std::uint16_t instead) noexcept {
     if (c_->body.head_sent)
       c_->body.reset = true;
     else
-      c_->body.answer = 503;
+      c_->body.answer = instead;
     give_back();
     s_->tell(*c_);
     return false;

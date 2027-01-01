@@ -31,7 +31,8 @@ struct layer_log {
   bool broken = false; // set by a test: every write fails from now on
   // Set by a test: a write without io::more takes three rounds of this executor's ready tasks.
   vtr::exec::executor* slow = nullptr;
-  bool writing = false; // such a write is under way
+  bool slow_more = false; // one with io::more too, once it has the bytes
+  bool writing = false;   // such a write is under way
   std::vector<one_write> writes;
   std::vector<std::byte> held; // written with io::more, and not passed on yet
   bool owed = false;           // the last write was io::more
@@ -92,7 +93,7 @@ private:
     log_->held.insert(log_->held.end(), bytes.begin(), bytes.end());
     log_->owed = mode.level() == vtr::io::more;
     const std::size_t size = bytes.size();
-    if (log_->owed)
+    if (log_->owed && !log_->slow_more)
       co_return done{size, std::move(buffer)};
     if (log_->slow != nullptr) {
       log_->writing = true;
@@ -100,6 +101,8 @@ private:
         co_await log_->slow->yield();
       log_->writing = false;
     }
+    if (log_->owed)
+      co_return done{size, std::move(buffer)};
     std::vector<std::byte> all = std::exchange(log_->held, {});
     vtr::lease together = vtr::lease::borrow(all);
     together.commit(static_cast<std::uint32_t>(all.size()));

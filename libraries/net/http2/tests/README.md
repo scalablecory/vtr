@@ -145,6 +145,11 @@ What each test checks; the README's Verification is the summary.
   the stop; a client that opens no window, with the limits as they come; a writer that
   stands in line for longer than `write_timeout`; what a response that has gone gives
   back; what a stream that is alone costs.
+- `http2_flushed_test` (7 cases): flushed bytes arrive though those behind them are given
+  up in the middle of a write; a flush with nothing left to send; a handler whose
+  `body.read()` the stop ends and that answers, says nothing, or sets a status or a
+  trailer; a whole answer whose request's body is unread at the stop. Text, rooms and a
+  pulling handler.
 - `http2_held_test` (24 cases): text written with `io::more` leaves when its handler
   waits; one frame and a length for a handler that doesn't wait; a write with `io::write`
   or `io::flush`; trailers; a graceful stop and a last word; HEAD, 204 and 304 of a page

@@ -254,7 +254,10 @@ acknowledged a smaller one) is parked in the input buffer, counted in
 after `read_timeout` its stream is reset with CANCEL (`parked_resets`). A body over
 `limits.max_body` fails the reader (`invalid_argument`) and is answered 413 when the
 response has not started; a body that stops arriving for `read_timeout` fails it
-(`timed_out`, 408); a reset stream fails it (`connection_reset`) and drops the response. A
+(`timed_out`, 408); a reset stream fails it (`connection_reset`) and drops the response;
+the server's stop fails a read that waits (`canceled`). What the handler then says goes
+out. One that says nothing (no byte, no trailer, a status still 200) is answered with 503,
+or reset when its head has gone, so no client takes a cut upload for one that arrived. A
 streaming response is copied into `resp_pool` buffers, one in flight at a time: a write
 that fills a buffer returns once the connection has taken it, and one with `io::write` or
 `io::flush` once the connection has all that was written. What was written with
@@ -429,7 +432,8 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   (`http2_rooms_random_test`).
 - Text written with a level, and who lets it go: 24 cases of `http2_held_test`, over a
   layer that holds what it may; what a stopped server still sends, and until when: 11
-  cases of `http2_last_words_test`.
+  cases of `http2_last_words_test`; what arrives after a flush that said true, and after a
+  stop that cut the request's body: 7 cases of `http2_flushed_test`.
 - h2spec 2.6.0 (146 of 146) and curl with nghttp2 on io_uring sockets (`http2_interop`,
   `http2_stream_interop`).
 - Fuzz targets `http2_connection_fuzz` and `http2_hpack_fuzz`; the usage guide's examples

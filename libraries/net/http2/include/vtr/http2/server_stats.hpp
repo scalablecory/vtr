@@ -7,6 +7,7 @@
 
 namespace vtr::http2 {
 
+// The counts of the connections that were given it, which it must outlive. They change it.
 struct server_stats {
   std::uint64_t connections = 0, requests = 0, responses = 0,
                 no_buffer = 0, // connections closed for want of their input or output buffer

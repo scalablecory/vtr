@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: a handler whose `body.read()` the server's stop ended, and which then wrote
+  nothing, sent an empty 200, so its client took the upload for arrived. It is answered
+  with 503 now, or reset when its head has gone; so is a body that failed for another
+  reason when its handler says nothing after its head, or ends the response itself.
+  Usage guide unchanged: its handlers answer a failed read.
 - Changed: what a streaming handler writes with `io::more`, the default, goes when the
   handler waits for something. Before, it stayed until a buffer was full, a flush or the
   end, so an event stream without flushes stood still. Such a handler's head goes with the

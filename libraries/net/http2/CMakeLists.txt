@@ -30,6 +30,7 @@ vtr_test(NAME http2_told_test SOURCES tests/http2_told_test.cpp DEPS http2 execu
 vtr_test(NAME http2_bodies_test SOURCES tests/http2_bodies_test.cpp DEPS http2 executor simulation)
 vtr_test(NAME http2_streaming_test SOURCES tests/http2_streaming_test.cpp DEPS http2 executor simulation)
 vtr_test(NAME http2_held_test SOURCES tests/http2_held_test.cpp DEPS http2 executor simulation)
+vtr_test(NAME http2_flushed_test SOURCES tests/http2_flushed_test.cpp DEPS http2 executor simulation)
 vtr_test(NAME http2_ending_test SOURCES tests/http2_ending_test.cpp DEPS http2 executor simulation)
 vtr_test(NAME http2_last_words_test SOURCES tests/http2_last_words_test.cpp
          DEPS http2 executor simulation)
