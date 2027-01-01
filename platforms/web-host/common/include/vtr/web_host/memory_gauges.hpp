@@ -24,8 +24,9 @@ namespace vtr::web_host {
 
 // One pool's gauge as /metrics answers it: its name, its buffers' usable size, the buffers
 // it holds now (leased or free), how many are leased, the bytes they take (each buffer's
-// stride: its size rounded to buffer_pool::alignment), and the acquires it refused. The
-// registry keeps the pool beside it and refreshes the counts on each read.
+// stride: its size rounded to buffer_pool::alignment), and the acquires it refused. Not each
+// of these is a refused request: http asks an empty pool before it lets an answer wait for
+// the next one. The registry keeps the pool beside it and refreshes the counts on each read.
 struct pool_gauge {
   std::string_view name;
   std::uint64_t buffer_bytes = 0, buffers = 0, leased = 0, bytes = 0, failures = 0;

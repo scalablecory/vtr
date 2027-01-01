@@ -784,11 +784,13 @@ namespace {
 struct trickle_stream {
   std::size_t budget = 7;
   std::string taken;
+  std::vector<write_mode> modes = {}; // of each write
   testing::ready<completion<std::size_t>> read(vtr::lease l, cancel_token = {}) {
     return {{std::unexpected(error::io_failure), std::move(l)}};
   }
   testing::ready<completion<std::size_t>> write(vtr::lease l, cancel_token = {},
-                                                write_mode = vtr::io::write) {
+                                                write_mode how = vtr::io::write) {
+    modes.push_back(how);
     if (budget == 0)
       return {{std::unexpected(error::connection_reset), std::move(l)}};
     const std::size_t n = std::min({std::size_t{l.size()}, budget, std::size_t{3}});
@@ -802,10 +804,31 @@ struct trickle_stream {
 };
 static_assert(byte_stream<trickle_stream> && !gather_write_stream<trickle_stream>);
 
-vtr::task<void> gather_into(trickle_stream& s, vtr::lease l, completion<std::size_t>* out) {
-  *out = co_await write_all_gather(s, std::move(l));
+vtr::task<void> gather_into(trickle_stream& s, vtr::lease l, completion<std::size_t>* out,
+                            write_mode how = vtr::io::write) {
+  *out = co_await write_all_gather(s, std::move(l), {}, how);
 }
 } // namespace
+
+TEST_CASE("async-io: write_all_gather without write_gather gives every range but the last with "
+          "io::more") {
+  const auto range = [](std::string_view s) { return std::as_bytes(std::span(s)); };
+  for (const write_mode how : {vtr::io::write, vtr::io::flush, vtr::io::more}) {
+    vtr::fixed_buffer_pool<1024, 1> pool;
+    trickle_stream s{100, {}};
+    auto g = pool.try_acquire();
+    REQUIRE(gather::begin(g));
+    REQUIRE(gather::add_copy(g, range("ab")));
+    REQUIRE(gather::add_borrowed(g, range("cdefg"))); // two writes of three bytes at most
+    REQUIRE(gather::add_copy(g, range("hijk")));      // likewise
+    completion<std::size_t> out{std::unexpected(error::io_failure), {}};
+    vtr::start_detached(gather_into(s, std::move(g), &out, how));
+    CHECK_EQ(s.taken, "abcdefghijk");
+    REQUIRE(s.modes.size() == 5u);
+    for (std::size_t i = 0; i < 5; ++i)
+      CHECK(s.modes[i] == (i < 3 ? vtr::io::more : how));
+  }
+}
 
 // M3 review M3N-7: the range-by-range path sends every byte in order, and on an error the
 // table stands exactly past the bytes taken (partial writes within a range included).

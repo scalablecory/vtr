@@ -128,7 +128,8 @@ TEST_CASE("http: an awaited handler without a response buffer is answered 503") 
 
 TEST_CASE("http: an awaited handler's connection takes its frames from the allocator it is given") {
   // Every frame of the server's own coroutines comes from the given allocator, the same
-  // number per request. Each frame's size: http_frames_awaited (frames_awaited.json).
+  // number per request. Each frame's size: http_frames_awaited (frames_awaited.json). A further
+  // request waits behind an answer that is held, which takes two frames of its own.
   afixture f;
   frame_set set;
   f.frames = &set;
@@ -145,7 +146,7 @@ TEST_CASE("http: an awaited handler's connection takes its frames from the alloc
   std::printf("awaited: %zu frames for 1 request, %zu per further request, largest %zu B\n", one,
               (five - one) / 4, set.largest);
   CHECK_EQ((five - one) % 4, 0u);
-  CHECK(five - one <= 4 * 8);
+  CHECK(five - one <= 4 * 9);
   CHECK_EQ(set.in_use(), 0u);
 }
 

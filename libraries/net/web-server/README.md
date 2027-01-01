@@ -495,7 +495,7 @@ page that asks for the password takes another 5,344 from the pool while it is an
 - `web_server_units_test` (14 cases): what an answer is on its way to the card, counted on
   a `net::machine`: HTTP/2 frames, TLS records, TCP segments, notifications, beside the
   numbers that decision 0293 is to reach; 1, 4 and 16 pipelined requests over HTTP/1.1,
-  and how long a finished answer waits behind the next one's handler; and what eight
+  and that a finished answer doesn't wait for the next one's handler; and what eight
   streams of one HTTP/2 connection make of many small writes, with `io::more`, with
   `io::write`, with one flush among them and with a stream that pauses, and eight and 64
   that write without a pause. A client that

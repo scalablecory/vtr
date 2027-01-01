@@ -81,6 +81,7 @@ bool guest::poll() noexcept {
 void guest::prepare(session_state& state) {
   if (running_)
     panic("hyperv: a machine runs one program at a time: it is on the bus already");
+  interrupts_->asks_before_sleep(); // wait() does
   state.stopped = stop_devices();
   state.left = leave(state);
   state.disconnected = bus_->disconnect(state.enough.token());

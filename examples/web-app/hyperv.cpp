@@ -28,6 +28,7 @@
 #include <string_view>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/interrupt.hpp>
+#include <vtr/hyperv/asking_idle.hpp>
 #include <vtr/hyperv/features.hpp>
 #include <vtr/hyperv/hypercall.hpp>
 #include <vtr/hyperv/reference_time.hpp>
@@ -107,11 +108,12 @@ struct guest {
   hyperv::reference_clock clock{offered, reference_page};
   std::uint32_t vp = hyperv::vp_index(offered);
   hyperv::synic synic{offered, message_page, event_page};
-  hyperv::idle_source idle{offered, clock, synic};
+  hyperv::idle_source halt{offered, clock, synic};
   exec::executor ex{time::clock_ref(clock)};
   exec::interrupt_source irq{ex};
   platform::interrupt_lines lines;
   hyperv::vmbus_interrupts interrupts{synic};
+  hyperv::asking_idle<hyperv::idle_source> idle{halt, interrupts}; // every loop sleeps through it
   hyperv::vmbus bus{ex, calls, synic, {}, {}, app::record_pages()};
   network_adapter network{ex, bus, interrupts, vp, shared_pages{}, &platform::print};
   boot_disk disk{ex, bus, interrupts, vp, shared_pages{}, &platform::print};

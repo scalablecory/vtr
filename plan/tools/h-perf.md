@@ -154,6 +154,17 @@
   2026-12-24.)
 - [ ] **H82.** `footprint.py diff --by-component`: the difference summed for each component,
   beside `--symbols`. (Write levels 3 self-review, 2026-12-31.)
+- [x] **H83.** `benchmarks/suite/count_runs.py`: what a machine on Hyper-V does for one
+  request, by its own counts and by the hypervisor's (0292, "What stops the machine" and
+  "Step 9 on the same host" rest on it). When `suite_check.py` refuses to run, or nothing
+  has a result, it ends with 2 and prints no table; `count_runs_test` holds that, on
+  played files. It gives the numbers of step 9's run again from its files; a new run on
+  Hyper-V has not been made with it since it moved. (13g step 9 self-review, 2026-12-31.)
+- [x] **H84.** A new worktree finds the disk of the databases' machine without a link
+  made by hand: `machine/place.py` looks in the checkout's own `build/databases-machine`
+  and then in the main checkout's (`git rev-parse --git-common-dir`). A link whose target
+  is gone counts as no disk. When neither has it, both are named, with the command that
+  makes it in the main checkout. (13g step 9 self-review, 2026-12-31.)
 
 Done:
 

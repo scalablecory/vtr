@@ -71,8 +71,10 @@ FAILED = re.compile(r'^\s*\[(?:FAIL|STALE|survived|unexpected|invalid)\]|^test: 
 
 # What asks a running server of the benchmark whether it does what its contract says: no test does.
 SHOP, SERVERS, SUITE = 'shop', 'benchmarks/suite/servers/', 'benchmarks/suite/'
-CONTRACT = ('python3 benchmarks/suite/conformance.py --built-elsewhere '
-            'build/linux-gcc/vtr/shop/shop', 'python3 benchmarks/suite/suite_contract.py FOLDER')
+# Each builds what it asks: an old program passes too.
+CONTRACT = ('tools/check.py build -p linux-gcc shop && '
+            'python3 benchmarks/suite/conformance.py build/linux-gcc/vtr/shop/shop',
+            'python3 benchmarks/suite/suite_all.py FOLDER --only build,contract')
 
 
 def contracts(code, linked):
@@ -210,7 +212,7 @@ class Choice:
         """The tests of `h` that read the change and did not pass at these inputs."""
         out, read, state = [], set(), h.state.of(h.preset)
         tests = h.load(('ctest',))
-        results = at_inputs(h.db)  # after load, which fills in what inputs a result had
+        results = at_inputs(h.db)
         for it in tests:
             got = state.inputs(it.name)
             if got is None or not got[0] & self.code:

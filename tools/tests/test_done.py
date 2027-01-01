@@ -225,6 +225,14 @@ class Chosen(unittest.TestCase):
                 (['benchmarks/suite/suite_page.py'], [])):
             self.assertEqual(self.choice([], files=files).contracts, named, files)
 
+    def test_the_contract_is_asked_of_what_was_just_built(self):
+        first, then = done.CONTRACT[0].split(' && ')
+        self.assertEqual(first, 'tools/check.py build -p linux-gcc shop')
+        # Without --built-elsewhere, by which an old program is taken.
+        self.assertEqual(then, 'python3 benchmarks/suite/conformance.py '
+                         'build/linux-gcc/vtr/shop/shop')
+        self.assertTrue(done.CONTRACT[1].endswith(' FOLDER --only build,contract'))
+
     def test_a_document_or_a_spec_is_no_code(self):
         c = self.choice([(item('a'), [LIB + '/README.md'])],
                         files=[LIB + '/README.md', LIB + '/tests/mutations.json'])

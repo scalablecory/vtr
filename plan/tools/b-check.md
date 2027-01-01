@@ -147,11 +147,40 @@
   another `ninja` runs in the same build directory: two at once lost the record of a link, and
   the diff failed with "still out of date". (Hyper-V lanes 1 to 4 self-review, 2026-12-31.)
 - [ ] **B89.** `check.py done` adds up the parts that passed at the same commit, so that a run
-  its budget stopped goes on instead of starting again. (Write levels 3 self-review,
-  2026-12-31.)
+  its budget stopped goes on instead of starting again. Its tests do so since B95, and its
+  mutation entries by their proofs. Open: the checks before the tests (without a build,
+  quoted test cases, `precheck`, users compiled) are noted as one, `front`, so all four run
+  again when one of them failed or was stopped. (Write levels 3 self-review, 2026-12-31.)
+- [x] **B95.** A result in the shared store gets the fingerprint of its own checkout's
+  inputs, when it is recorded (`tools/ci/history/record.py`), or `''` when that cannot be
+  told: no row stays open. Before, whoever asked next filled in all open rows by the input
+  lists and flags of its own tree. So `done` counted a test as passed that had never run
+  with the flags of its checkout (`OneStoreForAll` in `tools/tests/test_history.py`), and a
+  second `done` chose 47 tests again that had passed at the same commit. Fingerprints
+  from before (`fp-1`) count for nothing: the first `done` of a worktree after the merge
+  knows no pass, and `mutate.py --unproven` says "passed at other code" of each entry until
+  it runs again. Older tools go on writing into the same store, which keeps its version.
+  Recording costs a `check.py test` that builds a test 1.2 s (3.9 s, not 2.7 s, for
+  `core_test`). (Tools H83 to B94 self-review, 2026-12-31.)
 - [ ] **B90.** `commit_checks.py` runs the release step of each component whose public headers
   the commit changes, 3 to 4 s for each: a sentence in the worker's file did not bring it
   forward twice. (The same.)
+- [x] **B91.** The command that `check.py done` leaves to its reader (`conformance.py`) comes
+  with the build that it needs, and `conformance.py` refuses a program of this checkout's
+  `build/PRESET` that ninja would build anew: it said "passed" of an old `shop`. With
+  `--built-elsewhere`, which that command had, it still asks it, and its last line says
+  that the program is old: a long run of the suite passes that flag and has looked at its
+  programs at its start. (Rooms step 1 and write levels 4 self-reviews, 2026-12-31.)
+- [ ] **B92.** `sim::search` says when few of its runs differ from each other (below one in
+  ten, say), and what to put into a run's note. (The same.)
+- [ ] **B93.** `mutate.py` prints, beside a survivor, the callers of the function that it
+  changed: the question is which of them no test came through. (The same.)
+- [x] **B94.** `readme_image.py measure` takes a page with conflict markers in the lines that
+  it writes itself, and writes them anew. It did so before: a merge of two changed copies
+  of the showcase, with and without the base's lines, came out as the page. Nobody knew,
+  so its help says it now and a test holds it. New is that a conflict outside those lines
+  is refused with its line; before, it said "rewritten" and left the markers. (Write
+  levels 4 self-review, 2026-12-31.)
 
 Done:
 

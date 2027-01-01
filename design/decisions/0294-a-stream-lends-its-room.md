@@ -191,8 +191,8 @@ ends.
 | The second in line | the same. One is woken for each buffer that comes free, and wakes the next when it goes, whether it took its room or was destroyed | the same, anew with each buffer that is sent: the client reads |
 | `flush()`, any number of writers at once | that the list is with the layer below: the head has gone, and the rest follows as the client's window lets it | the same |
 | `finish()` | the same. The handler's task then ends, and the list goes on without it | the same; what is left of the list is under `window_timeout`, as text's last buffer is |
-| HTTP/1.1's pass (below), one send | the stream | `write_timeout` |
-| HTTP/1.1's other writes | their turn in the pass | the sum of what is in front, each bounded |
+| HTTP/1.1's connection (below), one send of a buffer's worth at most | the stream | `write_timeout` |
+| A handler's `flush()` and `100 Continue` over HTTP/1.1 | that send | the sum of what is in front, each bounded |
 | HTTP/2's loop, nothing written | a write, or what else it reads | as today |
 
 All end with the connection. None hears the stop in HTTP/2: what a handler wrote before it
@@ -216,21 +216,23 @@ over the list) isn't offered: it would hold a whole answer in memory.
   No slice is under a write of the stream below, so a reset frees all at once. Windows are
   debited at the frame. `flush` wakes the loop, as `flush()` does; that it goes out inline
   is 0293's step 7.
-- **HTTP/1.1.** Nobody sends there but the handler, so a response that writes slices has a
-  **pass**: one task, that alone writes to the stream while it lives.
-  - **Every write of the connection goes through one door** (`send`, `send_borrowed`,
-    `send_gather`; `100 Continue` and error answers come by `send`). While a pass lives
-    they are entries of its list, and are awaited until taken. Two writers on one stream
-    are a panic in our TCP (`stack.cpp:87`).
-  - **It begins at a `flush`, at the bound, or when the handler suspends.** The first
-    slice posts a wake, which runs when the handler has given the core back.
-  - **A small answer stays as it is.** Its handler ends before that wake. `finish()` finds
-    no pass, knows the length, and sends head and slices in one send, with a
+- **HTTP/1.1.** Today nobody sends there but the handler. For a handler with rooms **the
+  connection sends**, as HTTP/2's loop does: it starts the handler, has control again when
+  the handler first suspends, sends what is written, and waits for a write or the end. (A
+  second task that sends was the first plan. It needs a queue for every other write of the
+  connection, and a wake for each small answer.) The whole design:
+  [phase-16-details.md](../../plan/adhoc/phase-16-details.md), "Rooms over HTTP/1.1".
+  - **The handler never writes to the stream,** so there are no two writers, which are a
+    panic in our TCP (`stack.cpp:87`). `100 Continue` is asked of the connection.
+  - **What is written goes when the handler suspends or ends,** a slice with `io::flush`
+    too, or at an awaited `flush()`, which here waits until the stream has the bytes.
+  - **A small answer stays as it is.** Its handler has ended when the connection has
+    control again, so the length is known: head and slices in one send, with a
     Content-Length; and a handler that throws first can still answer 500.
   - `100 Continue` isn't sent once the final head has gone. Held answers to earlier
     requests go in front. HEAD and 204 count slices and drop them. `abort()` drops the
     list and closes when the send under way has ended. Trailers go with `finish()`.
-  - A response that writes no slice has no pass, and pays nothing.
+  - A handler that takes no rooms is run as today, and pays nothing.
 - **HTTP/3.** The slices are copied into the stream's ring, as text is today; `send_room`
   waits beside `write_window`.
 
@@ -252,7 +254,7 @@ The shape first, and small, so that a person can use it and judge it.
 | Step | What | What the others give until then | Judged by |
 |---|---|---|---|
 | 1. HTTP/2 | `http::room`, `http::slice`, the list, `send_room` and `write` in `http2`'s `response_stream` | HTTP/1.1 and HTTP/3 don't have `send_room`: a handler that calls it doesn't compile for a server of theirs, and the message says so (a `requires` with that text). Its text writes work everywhere | the shared suite below; three examples that people read: the sketch, the lines, the file. `footprint.py diff` +0 for an image whose handler takes no room; a small answer without a room not dearer |
-| 2. HTTP/1.1 | the pass and the one door | HTTP/3 as above | the same suite and the same three handlers, unchanged. A client that sends `Expect`, reads slowly, and whose handler writes slices and then reads its body. A small answer: one send, Content-Length, cycles as before. The pass's frame and cycles counted |
+| 2. HTTP/1.1 | the connection sends while the handler runs | HTTP/3 as above | the same suite and the same three handlers, unchanged. A client that sends `Expect`, reads slowly, and whose handler writes slices and then reads its body. A small answer: one send, Content-Length, cycles as before. The handler's frames and the cycles counted |
 | 3. HTTP/3 | slices into the stream's ring | | the same suite and handlers. From here `web-server` offers it to every handler |
 | 4. The packet's numbers | `next_packets()` in TCP, TLS and HTTP/2; `fill()` | 0, 0 | the owner's first sentence: 8 streams with small writes, packets counted in `web_server_units_test`, with and without it |
 
@@ -307,7 +309,7 @@ copies, or keeps the program's buffers until the acknowledgment. Not checked: hy
 
 | Question | Measurement |
 |---|---|
-| What does the wake cost that the first slice of an HTTP/1.1 answer posts? | step 2; if it shows, only a second slice posts it |
+| What does a small HTTP/1.1 answer pay for its handler's own task? (It posts no wake.) | step 2 |
 | How fast is a file on a real line and disk, where processors count too? | with step 3, over `web-server` |
 
 What step 1 answered (2026-12-31):
@@ -345,7 +347,7 @@ short reads: `send_room` waited 5,109 times, each body came whole or was seen to
 three responses never had more than 15 buffers together, and none was held at the end. The
 rows of the table that a program can run did what they say, but for the debug sum. **Not
 modelled:** windows and priorities, heads, trailers, cancellation, time-outs, text beside
-slices, HTTP/1.1's pass, a system's socket.
+slices, HTTP/1.1's sender, a system's socket.
 
 An earlier model of D2 with TLS and TCP under it showed that a room makes no coroutine
 frame. Its cycle counts were taken with a counter that moves in steps of 34; what they

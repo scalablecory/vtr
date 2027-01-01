@@ -17,7 +17,9 @@ namespace vtr::io {
 // Writes the whole active region of the lease, looping over partial writes. The lease is
 // returned with its region restored on success. The mode goes with every write, so it
 // takes effect with the last bytes (a partial write ignores it). An empty region is still
-// written once when the mode is not io::write, so a flush or shutdown with no data happens.
+// written once when the mode is not io::write, so a flush or shutdown with no data happens. One
+// with io::write writes nothing, and so releases nothing: what was given with io::more before it
+// still waits. A caller whose last piece may be empty gives the piece before it with io::write.
 template <byte_stream S, vtr::frame_allocator_source A>
 vtr::task<completion<std::size_t>> write_all(std::allocator_arg_t, A&, S& s, vtr::lease l,
                                              cancel_token t = {}, write_mode mode = io::write) {
@@ -78,10 +80,12 @@ vtr::task<completion<std::size_t>> send_owned(S& s, vtr::lease l, cancel_token t
 
 // Sends every unsent range of a gather table (gather.hpp): through write_gather when the
 // stream has it, looping over partial writes, otherwise range by range through write_all
-// (the mode with the last). Status is the bytes sent; the lease comes back with the
-// table advanced past them (on an error, past what was sent before it). A table with
-// nothing to send is still written once, empty, when the mode is not io::write, so a flush
-// or shutdown with no data happens (as write_all does; M3 review M3N-4).
+// (the mode with the last, io::more with those before it: a stream that holds bytes sends
+// the table as one). Status is the bytes sent; the lease comes back with the table advanced
+// past them (on an error, past what was sent before it, and nothing more may be written:
+// what was given with io::more may never have left). A table with nothing to send is still
+// written once, empty, when the mode is not io::write, so a flush or shutdown with no data
+// happens (as write_all does; M3 review M3N-4).
 template <byte_stream S, vtr::frame_allocator_source A>
 vtr::task<completion<std::size_t>> write_all_gather(std::allocator_arg_t, A& a, S& s, vtr::lease l,
                                                     cancel_token t = {},
@@ -117,7 +121,7 @@ vtr::task<completion<std::size_t>> write_all_gather(std::allocator_arg_t, A& a, 
       auto b = vtr::lease::borrow({const_cast<std::byte*>(tb.r[i].data), tb.r[i].size});
       b.commit(static_cast<std::uint32_t>(tb.r[i].size));
       while (b.size() > 0) {
-        auto c = co_await s.write(std::move(b), t, i + 1 == last ? mode : io::write);
+        auto c = co_await s.write(std::move(b), t, i + 1 == last ? mode : io::more);
         b = std::move(c.buffer);
         if (!c.status)
           co_return completion<std::size_t>{std::unexpected(c.status.error()), std::move(l)};

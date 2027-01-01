@@ -12,6 +12,8 @@ import functools
 import json
 import os
 import re
+import shlex
+import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -24,7 +26,7 @@ import there  # noqa: E402
 import wire  # noqa: E402
 
 NOTE = database.NOTE
-FOLDER = os.path.join(ROOT, 'build/databases-machine')  # make_disk.py's own
+NAME = 'build/databases-machine'  # of a checkout: what make_disk.py was told
 CORES = 2
 # The longest run that each runner takes (tools/hyperv/runner.ps1), in seconds, and MB of memory.
 # The first is there for as long as nobody has installed the second. It has no disk for the
@@ -144,10 +146,38 @@ def machine_of(name, folder):
     return in_hyperv.Machine(folder, CORES, memory, seconds, name), None
 
 
-def take(name, windows, folder=FOLDER):
+def folders(root=ROOT):
+    """Where this checkout looks for the disk: in its own folder, then in that of the main checkout,
+    when it is a worktree of one."""
+    own = os.path.join(root, NAME)
+    try:
+        git = subprocess.run(
+            ['git', '-C', root, 'rev-parse', '--path-format=absolute', '--git-common-dir'],
+            check=True, capture_output=True, text=True).stdout.rstrip('\n')
+    except (OSError, subprocess.CalledProcessError):
+        return [own]  # a copy without its history
+    main = os.path.join(os.path.dirname(git), NAME)
+    if os.path.basename(git) != '.git' or os.path.realpath(main) == os.path.realpath(own):
+        return [own]
+    return [own, main]
+
+
+def with_disk(places):
+    """The first of these folders that has the disk. Raises database.Missing."""
+    for each in places:
+        if os.path.exists(os.path.join(each, 'databases.vhdx')):
+            return each
+    raise database.Missing(
+        'the databases\' machine has no disk yet, %s: benchmarks/suite/machine/make_disk.py '
+        '--folder %s makes it%s' % (
+            ' and '.join('not in ' + each for each in places), shlex.quote(places[-1]),
+            ', for all worktrees' if len(places) > 1 else ''))
+
+
+def take(name, windows, folder=None):
     """From here on the databases of this program, and of those that it starts, are in the machine
-    NAME; None leaves them where they are. `windows` says where the servers run. Raises
-    database.Missing."""
+    NAME; None leaves them where they are. `windows` says where the servers run, `folder` where the
+    disk is, if not in one of folders(). Raises database.Missing."""
     if not name:
         of(windows)
         return
@@ -159,10 +189,7 @@ def take(name, windows, folder=FOLDER):
             'servers on Windows do not reach a machine in QEMU: --databases takes %s for them' %
             ' or '.join(MACHINES) if windows else
             'servers in WSL do not reach a machine on Hyper-V: they have the databases in WSL')
-    if not os.path.exists(os.path.join(folder, 'databases.vhdx')):
-        raise database.Missing('the databases\' machine has no disk yet: '
-                               'benchmarks/suite/machine/make_disk.py --folder %s makes it' %
-                               os.path.relpath(folder))
+    folder = with_disk([folder] if folder else folders())
     print('starting the databases\' machine (%s)' % name, file=sys.stderr, flush=True)
     its, pairs = machine_of(name, folder)
     its.__enter__()

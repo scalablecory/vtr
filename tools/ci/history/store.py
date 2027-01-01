@@ -5,14 +5,16 @@ SQLite's write lock (BEGIN IMMEDIATE) and waits at most BUSY seconds for it.
 
   snapshots  id, key (unique), commit_id, dirty: the tree a run saw, as its commit and the
              blob id of each path that differed from it ({path: blob, or null when
-             deleted}, JSON); fingerprints are computed from it (fingerprint.py)
+             deleted}, JSON)
   results    id, kind ('ctest' or 'mutation'), item (ctest: 'PRESET NAME'; mutation: the
              entry's key, mutate's proven.Proofs.key), preset, name (the test, or the
              entry's label), outcome (OUTCOMES), seconds, at (Unix time), commit_id,
-             worktree, load1, snapshot, fingerprint and coarse (filled from the snapshot
-             when first needed; null when it cannot be told), proven (a mutation's digest
-             in mutate's proven.py, when the run had one), source (who recorded it:
-             check.py, run.py, mutate, sample, import:...), detail
+             worktree, load1, snapshot, fingerprint and coarse (by who records it, at the
+             run; '' when it cannot be told), proven (a mutation's digest in mutate's
+             proven.py, when the run had one), source (who recorded it: check.py, run.py,
+             mutate, sample, import:...), detail. Copies of these tools from before
+             fingerprint.VERSION was fp-2 leave the fingerprint null, and fill in every null
+             one by the checkout that they run in: no current fingerprint equals one of those
   entries    item, spec, entry: a mutation entry's spec and text (JSON), as last recorded
   imports    source, at: the files import.py has read, so a second import adds nothing
   fp_cache   state, item, fingerprint, coarse: the current fingerprints at one state of

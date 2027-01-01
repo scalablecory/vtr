@@ -13,6 +13,7 @@
 #include <vtr/hyperv/vmbus_channel.hpp>
 #include <vtr/hyperv/vmbus_message.hpp>
 #include <vtr/hyperv_board/other_core.hpp>
+#include <vtr/time/time.hpp>
 #include <vtr/x86_64/x86_64.hpp>
 
 namespace vtr::hyperv {
@@ -29,6 +30,7 @@ public:
         }),
         adapter_(&on.adapter()) {
     interrupts_.enable_source(vmbus_source, static_cast<std::uint8_t>(x86_64::msi_vector_base));
+    channels_.asks_before_sleep(); // wait() does
   }
 
   [[nodiscard]] netvsc_further& lane() noexcept { return adapter_->lane(core_); }
@@ -38,6 +40,12 @@ public:
     bool any = other_core::poll();
     any |= channels_.poll();
     return lane().poll() || any;
+  }
+  // Every sleep of the core goes through it, else the channel's packets wake nobody. It returns at
+  // once when one came since the last poll().
+  void wait(time::instant deadline) noexcept {
+    if (channels_.before_sleep())
+      other_core::wait(deadline);
   }
 
 private:

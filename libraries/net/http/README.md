@@ -108,11 +108,18 @@ and the `async-io` concepts: no executor, TCP, `uring`, TLS or platform code.
   Content-Length body) is held and copied in front of the next response, so a run of
   pipelined requests gets one send (`server_stats::batched`); any other send goes after
   what is held, and a next response with no room behind it is sent after it in a send of
-  its own. Nothing is held while the server stops, and every end of the next request sends
-  what is held: in front of its response, or in front of its error answer (a head the
-  arena's memory refuses gets its 503 in the connection buffer when the response pool is
-  empty), or alone before the close when that request has nothing of its own to send (a
-  streamed response that `abort()`s, or finds no response buffer, before its head).
+  its own. It waits for no handler (decision 0293, item 12): when the next request's
+  handler suspends, what is held is sent then, and before a streamed request's handler
+  begins. When it can't be sent, that handler's stop is requested and the connection
+  closes after it, without another answer. Without memory for that send the handler's stop
+  is requested too; when it ends, what was held leaves with a 503 behind it, whatever the
+  handler wrote, and the connection closes. Nothing is held while the server stops, nor a
+  response in the pool's last buffer, which the next request needs (and has in time over a
+  stream that gives a buffer back when its write completes: native TCP gives one back with
+  the client's acknowledgment, so there the next request gets 503 and the close), and a
+  next request refused before its handler has its error answer behind what is held (a head
+  the arena's memory refuses gets its 503 in the connection buffer when the response pool
+  is empty).
   Requirement-level status: `research/protocols/compliance/rfc9110.md` and `rfc9112.md`.
 
 Three handler kinds, chosen at compile time (only the chosen one is instantiated; the
@@ -169,7 +176,8 @@ between two per request:
   `io::end` on its last send (over TCP the FIN rides on the last segment); a handler's
   `flush()` passes `io::flush` (sends of full buffers do not); `http_test` counts the
   sends per response. A write takes a level too (`write(piece, io::flush)`); without one
-  it is `io::more`. `100 Continue` goes out only when the handler first reads; an unread
+  it is `io::more`. `100 Continue` goes out only when the handler first reads, and not
+  once the answer's head has gone, where it would be a part of the body; an unread
   body is drained (or the connection closed if the client still waits for 100). A body
   that fails (408, 413, 431, 400 for one the client closed before its end, 503; or the
   peer gone: no answer), under the handler or in that drain, gives the response up at once
@@ -468,12 +476,6 @@ compile-time choice: a server whose handler has none carries no code for it.
   own `write_timeout`, and nothing bounds the whole response: a client that takes a buffer
   just inside each timeout holds its connection and its handler for as long as the
   handler has rows to write.
-- **A finished answer waits for a pipelined request's handler.** An answer whose next
-  request is there in full is held until the next one is ready. Behind a handler that
-  waits for something, a database for example, it waits as long, and no deadline of the
-  server ends it; if that handler waits for what the client does after the first answer,
-  for good. `web_server_units_test` measures it: a second behind a handler that sleeps for
-  one.
 - **Trailers on an unflushed stream are dropped.** A streamed response finished before
   its first flush goes out with a Content-Length, so trailers added to it are not sent.
 - **Pipelined receives wait in order, without their own deadline.** A `receive()` waits
@@ -500,8 +502,10 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   `http_request_parser_test`); the SIMD scans against the portable ones (`http_scan_test`).
 - The server over simulated streams, by handler kind: buffered, awaited, pulling, mixed
   (19 cases of `http_mixed_test`) and streaming, bodies past one buffer (9 cases of
-  `http_bodies_test`), bodies the client ends early (10 cases of `http_cut_test`), arenas
-  and budgets, handler failures and refused frames.
+  `http_bodies_test`), bodies the client ends early (10 cases of `http_cut_test`), a ready
+  answer in front of a handler that waits (14 cases of `http_held_test`, one over random
+  pipelines), `100 Continue` (2 cases of `http_expect_test`), arenas and budgets, handler
+  failures and refused frames.
 - The client and `pipelined_client` over scripted streams and the simulator.
 - Coroutine frames against `tests/frames.json` and `tests/frames_awaited.json`.
 - Real peers: curl, Python and raw pipelining (`http_interop`), nginx and Python's

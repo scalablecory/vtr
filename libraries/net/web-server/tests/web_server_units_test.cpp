@@ -723,14 +723,12 @@ TEST_CASE("web server units: answers of 200 bytes to requests in one write over 
   check(table::h1_4_in_one, asked_over_h1("/small", small_size, 4));
   check(table::h1_16_in_one, asked_over_h1("/small", small_size, 16));
 }
-// As it is today, and decision 0293's item 12 says that it is not to be: the answer is ready at
-// once, and leaves only with the next one.
-TEST_CASE("web server units: a ready answer waits for the next request's handler over HTTP/1.1") {
+TEST_CASE("web server units: a ready answer doesn't wait for the next request's handler over "
+          "HTTP/1.1") {
   world here;
   time::duration first{};
   here.run(serves(here), asks_behind(here, first));
-  CHECK(first >= 1_s);
-  CHECK(first < 1_s + 1_ms);
+  CHECK(first < 1_ms); // decision 0293, item 12
 }
 TEST_CASE("web server units: an answer of 200 bytes over HTTP/3") {
   check(table::h3_small, asked_over_h3());

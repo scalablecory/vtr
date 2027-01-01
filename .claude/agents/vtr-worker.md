@@ -114,7 +114,9 @@ the lead's messages are lost with it. This file stays.
   at its first build, not at the closing gate: they print sizes. A changed CMake default
   is also checked by one configure without a preset, beside the plan's sentence for which
   builds get it. A hot-path cost is measured after the first item that adds to it, before
-  the design is fixed.
+  the design is fixed. A new member of a stream (`tcp`, `tls-stream`, `async-io`) runs
+  `check.py gate NAME --only sizes` at its first build: it finds the programs of other
+  components that print a connection's size.
 - **The component's whole set on linux-gcc** (`check.py test --component-set NAME`, a
   minute or two) runs after the first commit that changes what a library does, and after
   the last: it has the benchmarks and examples that no chosen test names.
@@ -213,7 +215,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   `~/.local/opt/qemu-11.1.4/bin`.
 - Nothing may show a window on the desktop. A browser runs through
   `tools/browser/browser.py` alone: Edge, headless, with a profile of its own.
-- Hyper-V: only when the brief allows it, and only through `tools/hyperv/hv_run.py`.
+- Hyper-V: only when the brief allows it, and only through `tools/hyperv/hv_run.py`. A
+  command that you hand to the lead to run is started once up to the point that only the
+  lead may pass, or your report names what it needs that you did not look at.
 - Skips expected here are in `tools/known_skips.json`; the gate's last line tells them
   from failures.
 
@@ -505,8 +509,11 @@ On the Windows PC (`uname -r` says `microsoft`):
   program that chooses or judges, whose list of ways to choose wrongly comes first) ask
   the lead for a fresh reader when the first tests are green, before mutants, documents
   and gates, and wait for the answer before the mutation run: a mutant shows that a line
-  is tested, never that a case is missing or that the test promises the wrong thing. What
-  an administrator runs begins with a table of who can write each file at each step, which
+  is tested, never that a case is missing or that the test promises the wrong thing. A step
+  that adds a send, a wait or a frame has its random test, over every kind of handler,
+  before the reader, and it is run once with the step's own fault put back. Where each
+  frame is refused in turn, the test says for each kind of handler which answers are right;
+  "a 500 is fine" needs a reason. What an administrator runs begins with a table of who can write each file at each step, which
   the reader gets before there is code, and of what it needs the right to do there: its
   fakes start with the least rights, and before a first install the rights on what an older
   version left are read, read-only, on the real computer. A
@@ -763,6 +770,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   oracle is `--cmd` with its unit tests, and the spec sits beside them. A defensive line
   no model can reach keeps its mutant, with `"expect": "survives"` and the reason in its
   `why`, and Verification says so.
+  For a response, a stream or a connection, write a table before the first test: each way
+  it can end against what is still there (bytes queued, a buffer lent, a writer waiting, the
+  peer's window closed). Each cell is a case, or says why it can't happen.
   Name a new untracked spec explicitly in `mutate.py --check-spec PATH` or
   `--spec PATH --check`; the no-argument spec scan sees tracked files only.
 - Failure-reporting changes also test a successful operation and reject false reports.
