@@ -73,7 +73,7 @@ notifications, where 1, 7 and 1 would do.
 | Lie | can't: it only permits | held past the turn: by Nagle, or QUIC | it only wakes a loop; another core has the card |
 | Starve | a batch without a bound | one stream fills every unit | a handler that always flushes goes before the others |
 | Double send | a canceled write is repeated | a joined send that was cut short is counted to the wrong write | the loop and the flush take the same bytes |
-| Use after free | borrowed bytes kept after completion | the same, in a card's batch; a connection freed while in the list of tails | the connection ends while an inline flush is suspended |
+| Use after free | borrowed bytes kept after completion | the same, in a card's batch; a connection freed while in the list of tails | the connection ends while an awaited flush is suspended |
 
 ## Alternatives
 
@@ -97,7 +97,10 @@ notifications, where 1, 7 and 1 would do.
 - **3. `flush`:** to the wire now. Before the call suspends or returns, these bytes and
   all before them in the order are with the device or the kernel, and it is told. It never
   waits for another caller, a batch or a pass. Others' bytes may ride along if that delays
-  nothing.
+  nothing. At an HTTP response the promise is the awaited `flush()`'s, and that of an
+  awaited write with `io::flush`. A slice's `write` doesn't wait, so with `io::flush` it
+  goes before what is only `more`, at the handler's next wait (the lead's decision,
+  2026-12-31, with steps 7 and 8 below).
 - **4. What `flush` can't pass:** the peer's windows (HTTP/2, QUIC, TCP), the congestion
   window, a full ring, and what its connection passed down earlier. Bytes stopped there
   keep the mark and go, at once, when it opens. **The caller isn't told:** completion says
@@ -136,9 +139,9 @@ notifications, where 1, 7 and 1 would do.
 | Layer | `more` | `write` | `flush` |
 |---|---|---|---|
 | HTTP/1.1 | gathers; passes `more` while the next whole request is here | passes `write` | all that is held, `flush` |
-| HTTP/2 | in charge: full buffers go with `more`; dry, the rest with `write` | its frames go down at the connection's next turn, full or not: `more` if other streams have bytes, else `write` | that stream's frames, inline, `flush` |
+| HTTP/2 | in charge: full buffers go with `more`; dry, the rest with `write` | its frames go down at the connection's next turn, full or not: `more` if other streams have bytes, else `write` | that stream's frames at the connection's next turn, `flush`; the awaited flush waits for that |
 | HTTP/3 | the same level to QUIC | the same | the same |
-| QUIC | in charge: streams share packets; dry, the short one goes too | goes at the connection's next turn, in a packet with others' bytes | this connection's packets, inline |
+| QUIC | in charge: streams share packets; dry, the short one goes too | goes at the connection's next turn, in a packet with others' bytes | this connection's packets, at the driver's next turn; the awaited flush waits for that (step 8) |
 | UDP socket | the next datagram joins the batch (`UDP_SEGMENT` later) | the batch goes | at once |
 | TLS | copies into the open record; full ones go with `more` | seals, with what gathered while a write below was under way; passes `write` | seals; passes `flush` |
 | TCP | full segments go; a shorter tail is held until redeemed | in charge: full segments go; a shorter tail joins what else comes in this turn, and goes when dry. To the card with `more` | all that the windows allow, at once, and tells the card |
@@ -248,7 +251,7 @@ co_await peer.write(goodbye, io::end);  // and the peer reads the end
 - **19.** The level is the byte that is passed today. TCP needs a mark for a held tail (4
   bytes at most), the list's two pointers in each connection and a branch where it sends a
   tail; TLS a bit. The card's batch is an optional concept: `try_transmit` with a level,
-  and one `noexcept` call that tells. The inline flush and item 13 exist only for
+  and one `noexcept` call that tells. The awaited flush and item 13 exist only for
   streaming handlers. `footprint.py diff` must say +0 without TCP. **An image with TCP
   pays,** levels used or not. Step 3, against the main before it: 2,368 bytes of code for
   an image with TCP (`mq_http_uefi`), 2,928 with TLS and the event log too (`hello_web`,
@@ -271,8 +274,8 @@ co_await peer.write(goodbye, io::end);  // and the peer reads the end
 
 ## Steps
 
-Each is merged alone. Until steps 7 and 8 the guides of HTTP/2 and HTTP/3 say that a flush
-goes at the connection's next turn. Documents go in the commit of their code.
+Each is merged alone. Until step 8 the guide of HTTP/3 says that a flush goes when the
+handler next waits. Documents go in the commit of their code.
 
 | Step | Files | Documents |
 |---|---|---|
@@ -283,8 +286,8 @@ goes at the connection's next turn. Documents go in the commit of their code.
 | 4a. A finished pipelined answer (0052) no longer waits behind the next request's handler (item 12): built. It waited a second behind a handler that sleeps for one, and for good behind one that waits for the client's reaction to it. Only when an answer is held, the connection resumes the handler's coroutine itself, gets control back at its first suspension, and sends what is held then; a handler that ends without suspending keeps the batch. In front of a streamed request it goes before the handler begins, which writes to the stream itself: one more send there, and never two writers. `more` between answers joins it only if a row shows a gain: 16 small answers over TLS showed none | `libraries/net/http/` | guide of `http` |
 | 5. Full packets on the systems' sockets. First measure item 11: segments for the 200 KiB answer with and without `MSG_MORE`, and what releases a held tail. Then `more` holds on Linux, or this record says why not and the segments that it costs. An empty `send` doesn't release `MSG_MORE`, and TLS lets go of what it gave with `more` by an empty write: this step brings the socket a release of its own. Queued writes go as one `send`; Nagle off in `uring` and `iocp` | `hal/linux/uring/`, `hal/windows/iocp/`, the adapter in `libraries/io/async-io/` | guides of `uring` and `iocp`; items 10 and 11 |
 | 6. The card's batch, one core. Two things that step 3 leaves to it: many short writes of one turn that together fill several segments go as one TSO frame, not one for each full segment; and one write of full segments and a tail costs one output, not two (the full ones in the write, the tail at the turn's end), counted in frames and notifications for a write of 4,000 bytes with TSO | `concepts.hpp`, `hal/virtio/`, `hal/e1000/`, netstack's `poll()` | guides of `netstack` and `virtio` |
-| 7. HTTP/2's inline flush, and item 13 for a streaming handler of HTTP/1.1. A slice (0294) written with `io::flush` before a long computation goes before it, over HTTP/2 and HTTP/1.1 alike; until then the guides say that the awaited `flush()` is the one that sends now. First a table: who sends (loop, flush, nobody) against each event (write ends, reset, stop, close, second flush) | `libraries/net/http2/`, `libraries/net/http/` | guides of `http`, `http2`, `web` |
-| 8. QUIC: `more` no longer holds past a turn; inline flush; UDP batches | `libraries/net/quic/`, `libraries/net/http3/`, the sockets | their guides |
+| 7. HTTP/2's flush without an await: closed without the change (the lead's decision, 2026-12-31). A second sender could keep the promise only sometimes, and its `bool` couldn't say when; `co_await out.flush()` before a long computation keeps it, and the guides say so. [The design](../../plan/adhoc/phase-16-http2-levels.md#step-7-a-flush-without-an-await) has the table of who sends against each event. What is left is item 13 for a streaming handler of HTTP/1.1, which rooms (0294) bring | none | guides of `http`, `http2`, `web` |
+| 8. QUIC: `more` no longer holds past a turn; the awaited flush waits for the driver's turn; UDP batches | `libraries/net/quic/`, `libraries/net/http3/`, the sockets | their guides |
 | 9. Records of 16,384 bytes (12 KiB more a secure connection, or sealed from HTTP/2's buffer); whole DATA frames | `libraries/net/web-server/`, `libraries/net/http2/` | guide of `web-server` |
 | 10. After 0292's merge: its item 17, a flush from every core, segmentation offload in production images | `hal/hyperv/`, `hal/hyperv-board/`, `libraries/net/net-config/`, netstack's steering | guide of `net-config`; 0292 |
 
@@ -346,7 +349,7 @@ writer, and both are on one core. What it lacks is a turn that takes them all.
 | Does `io_uring_enter` send at once when there is room? Is item 11 right? | a capture's times against the call's; a small program for each claim |
 | How long does a flush stand behind a full kernel buffer? | time to the wire with a slow reader, with and without `TCP_NOTSENT_LOWAT` |
 | Do 16 KiB records delay a page's first bytes on a slow link? | time to the first whole record, against 4 KiB |
-| What do an inline flush and item 13's node cost? | `insn.py`, on a handler that flushes each small piece and one that never does |
+| What do an awaited flush and item 13's node cost? | `insn.py`, on a handler that flushes each small piece and one that never does |
 
 ## Evidence
 

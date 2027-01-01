@@ -6,8 +6,8 @@ accepted by the lead on 2026-12-31 after a fresh reader's eight findings. The de
 [0293](../../design/decisions/0293-more-write-and-flush.md), items 1, 2, 12, 13, 14
 and 17. Since then a handler's `flush` that says true has sent the bytes ("A flush doesn't
 lie" below). It still goes through the connection's loop. Whether a flush can do without
-the wait (items 3 and 4) is step 7, whose design is at the end: the advice is not to build
-it.
+the wait (items 3 and 4) was step 7, whose design is at the end: it isn't built (the lead,
+2026-12-31).
 
 ## The design
 
@@ -178,7 +178,7 @@ alone were accepted by the lead.
 ## Step 7: a flush without an await
 
 A proposal of the worker's, read from the code on 2026-12-31. Nothing of it was built or
-measured.
+measured. The lead accepted its advice the same day, and the record says so.
 
 **The question.** A handler writes a slice with `io::flush` and then computes for long:
 
@@ -307,7 +307,7 @@ flush waits until the driver has had this connection's turn. Three ways to end a
 settled in step 8: the datagram pool is empty, the congestion window or the pacer holds
 packets back (true, as with a shut window), and the connection ends (false).
 
-### What to write instead
+### What was written instead
 
 - **Item 3, a sentence:** "At an HTTP response the promise is the awaited `flush()`'s,
   and that of an awaited write with `io::flush`. A slice's `write` doesn't wait, so with
@@ -316,8 +316,8 @@ packets back (true, as with a shut window), and the connection ends (false).
   HTTP/1.1, which rooms bring.
 - **Step 8's row:** "the awaited flush waits for the driver's turn" in place of "inline
   flush".
-- **The guides:** `http2`'s and `web`'s stay as they are. `http`'s gets the same sentence
-  when it has rooms.
+- **The guides:** `http2`'s and `web`'s show the awaited flush before a long computation.
+  `http`'s says it of text, and gets the same for slices when it has rooms.
 
 ### What is not known
 

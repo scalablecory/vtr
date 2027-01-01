@@ -468,12 +468,13 @@ delays a lone answer isn't one.
     - [ ] The server's loop still goes over each open stream at every turn: for its window
           (`arm_windows`), its buffers, its room and its deadline. 200 answers one by one
           beside 99 streams that wait cost client and server 11,947,421 instructions.
-    - [ ] A head that goes after the stop prolongs the time of every streamed response of
-          its connection, so an end may take the streams then open times `write_timeout`.
-          A time for each stream would need 8 bytes each, 800 for each connection, 8 MB
-          for 10,000. No client can bring it about: it needs handlers that hear their stop
-          and then begin their answers one after the other. The worker's advice is to
-          close this without the change.
+    - [x] Closed without the change (the lead, 2026-12-31): a time for each stream after
+          the stop. A head that goes after the stop prolongs the time of every streamed
+          response of its connection, so an end may take the streams then open times
+          `write_timeout`; 0294 names that bound. A time for each would need 8 bytes a
+          stream, 800 for each connection, 8 MB for 10,000. No client can bring the long
+          end about: it needs handlers that hear their stop and then begin their answers
+          one after the other.
     - [x] A handler that returns at a read which the stop ended has its response given up
           over HTTP/2 and HTTP/3, by 503 or a reset, whatever it wrote before: a part of
           an echo ended as a whole 200. What it says after the failed read stands, and so
@@ -842,10 +843,9 @@ cancels that, as `http2` does (`server_tasks.hpp:72`).
   its call.
 - **A handler that computes for long after `write(slice, io::flush)`** keeps the core, and
   the slice waits for it. `co_await out.flush()` before the computing sends it, and the
-  guide says so: that one sends now. HTTP/2 is the same until 0293's step 7, whose row
-  names this case for both versions. To send inside every `write` would run the sender
-  inside the handler, and would cost the sketch its Content-Length and its one send; so
-  step 7 has to find a way for `io::flush` alone.
+  guide says so: that one sends now. HTTP/2 is the same, and stays so (0293, item 3 and
+  step 7, closed without the change). To send inside every `write` would run the sender
+  inside the handler, and would cost the sketch its Content-Length and its one send.
 - **The guide, for someone whose first slice comes last:** "The client reads your slices
   in the order in which you write them. If what comes first is ready last, keep the others
   in your hand and write them behind it; the example of a file does this in a few lines

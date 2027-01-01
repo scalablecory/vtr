@@ -240,11 +240,12 @@ vtr::task<void> sketch(http::room_stream auto& out) {
 
 `io::more`, the default, says that more comes: the bytes may wait for it, at most until
 the handler next waits for something. `io::flush` lets them go then even if others are
-ready with more. Before a long computation say `co_await out.flush()`, which waits until
-all that is written has left. `consume`
-says that these bytes are done with, and the next slice begins behind them. Without it a
-second `buf.slice(0, 6)` ends the program at that line, the first time it runs: it would
-write over the page's own text.
+ready with more. Neither sends while the handler computes. Before a long computation,
+await `out.flush()`, which returns when all that is written has left:
+`out.write(buf.slice(0, 6)); co_await out.flush(); compute();`. `consume` says that these
+bytes are done with, and the next slice begins behind them. Without it a second
+`buf.slice(0, 6)` ends the program at that line, the first time it runs: it would write
+over the page's own text.
 
 A client that shuts its window keeps what waits for it: up to four buffers for a response,
 and one more for each further task that writes, so 64 KiB or more with buffers of 16 KiB,
