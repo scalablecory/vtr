@@ -675,7 +675,8 @@ template <io::byte_stream Stream, io::timer_service Timers, class Handler, class
 bool connection<Stream, Timers, Handler, Frames>::try_hold(vtr::lease& out) noexcept {
   if (held_.empty()) {
     // The last buffer is the next answer's: held, it would cost that request a 503. (A
-    // growing pool with none at hand is asked for one, which then lies ready.)
+    // growing pool with none at hand is asked for one, which then lies ready; its "no" is
+    // among the pool's acquire_failures, though no request was refused.)
     if (resp_pool_->stats().cached_bytes == 0 && resp_pool_->try_acquire().empty()) [[unlikely]]
       return false;
     held_ = std::move(out);

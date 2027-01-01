@@ -112,8 +112,11 @@ and the `async-io` concepts: no executor, TCP, `uring`, TLS or platform code.
   handler suspends, what is held is sent then, and before a streamed request's handler
   begins. When it can't be sent, that handler's stop is requested and the connection
   closes after it, without another answer. Without memory for that send the handler's stop
-  is requested too, and both answers leave when it ends. Nothing is held while the server
-  stops, nor a response in the pool's last buffer, which the next request needs, and a
+  is requested too; when it ends, what was held leaves with a 503 behind it, whatever the
+  handler wrote, and the connection closes. Nothing is held while the server stops, nor a
+  response in the pool's last buffer, which the next request needs (and has in time over a
+  stream that gives a buffer back when its write completes: native TCP gives one back with
+  the client's acknowledgment, so there the next request gets 503 and the close), and a
   next request refused before its handler has its error answer behind what is held (a head
   the arena's memory refuses gets its 503 in the connection buffer when the response pool
   is empty).

@@ -291,10 +291,13 @@ private:
     retained refund;
     response_more more;
     bool keep = false, detached = false;
-    // Nothing to send, and the connection ends; `taken` is whether the handler took the buffer.
-    static reply none(bool taken) noexcept {
+    // Nothing of the handler's to send, and the connection ends, after a 503 when it was for
+    // want of memory (`refused`). `taken` is whether the handler took the buffer.
+    static reply none(bool taken, bool refused) noexcept {
       reply r;
       r.detached = taken;
+      if (refused)
+        r.error = {503, "no memory for the response"};
       return r;
     }
     // The next piece to send, now the caller's; empty when all went.

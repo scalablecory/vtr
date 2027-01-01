@@ -469,7 +469,10 @@ auto connection<Stream, Timers, Handler, Frames>::respond_awaited(vtr::lease& in
     ds.detached = unread(b); // the body's reader works in `in`: it cannot be given away
   }
   const bool is_head = to_head_, keep_alive = head.keep_alive;
-  bool threw = false, held_cut = false; // held_cut: what was held could not be sent
+  bool threw = false;
+  // What was held could not be sent: the client has a part of it at most, or, without memory
+  // for the send, nothing yet.
+  bool held_cut = false, held_back = false;
   // The handler's stop: the server's, or the peer's drop while the handler waits. The
   // request is watched, body or not (watch_peer reads into `in`'s spare room; a failed
   // read no longer takes the buffer away, so a body the handler borrows stays valid).
@@ -505,12 +508,8 @@ auto connection<Stream, Timers, Handler, Frames>::respond_awaited(vtr::lease& in
       // the client does with that answer, writes nothing to the stream itself, so the held one
       // can go meanwhile. (Nor does its body's reader write: try_hold's caller holds nothing
       // for a request that waits for 100 Continue.)
-      call = started(answer);
-      if (!call.valid()) // no frame to start it in: asked to end, as below
-        handler_stop.source().request_cancel();
-    }
-    if (call.valid()) [[unlikely]] {
-      if (!call.done()) {
+      call = started(answer); // empty, without a frame for it: the held one goes first then
+      if (!call.valid() || !call.done()) {
         // No exception may leave this block: `call` runs, and refers to this frame.
         try {
           auto leaving = send({}, io::write); // named, so its frame isn't a part of this one
@@ -519,10 +518,13 @@ auto connection<Stream, Timers, Handler, Frames>::respond_awaited(vtr::lease& in
         } catch (...) { // no frame for the send: it stays held; or the send threw
         }
         // Cut, or still held behind a handler that may wait for what the client does with it:
-        // the handler is asked to end. What is still held goes with its answer.
-        if (held_cut || !held_.empty())
+        // the handler is asked to end.
+        held_back = !held_.empty();
+        if (held_cut || held_back)
           handler_stop.source().request_cancel();
       }
+    }
+    if (call.valid()) [[unlikely]] {
       co_await finished{call};
     } else {
       co_await std::move(answer);
@@ -537,8 +539,10 @@ auto connection<Stream, Timers, Handler, Frames>::respond_awaited(vtr::lease& in
     co_await pause_watch(watch);
   if (watch.lost == peer_loss::failed)
     last_ = true;
-  if (held_cut) // no answer may follow one that the client has a part of: the close
-    co_return reply::none(ds.detached);
+  // No answer may follow one that the client has a part of: the close. And what a handler left
+  // that was stopped for want of memory, its client still there, may be half an answer: 503.
+  if (held_cut || held_back)
+    co_return reply::none(ds.detached, held_back);
   if constexpr (pulling) {
     if (unread(b)) {
       // What the handler left of the body is read and discarded, so the next request can be

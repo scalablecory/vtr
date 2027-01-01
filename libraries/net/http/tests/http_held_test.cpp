@@ -12,11 +12,12 @@
 
 namespace {
 
-// Answers "<path> done". /long is 3,000 bytes longer; /wait waits a second and /soon a millisecond;
-// /react waits until `heard` says that the client has read something, a minute at most or for its
-// stop; /throws waits a millisecond and throws; /stopped waits a minute or for its stop; /reads
-// waits a millisecond, then reads its body. What begins with /keeps first takes the connection's
-// buffer. Under /s/, a mixed handler streams the same; /s/abort gives its response up.
+// Answers "<target> done"; what a path does may be followed by "?" and a number. /long is 3,000
+// bytes longer; /wait waits a second and /soon a millisecond; /react waits until `heard` says that
+// the client has read something, a minute at most or for its stop; /throws waits a millisecond and
+// throws; /stopped waits a minute or for its stop; /reads waits a millisecond, then reads its body.
+// What begins with /keeps first takes the connection's buffer. Under /s/, a mixed handler streams
+// the same; /s/abort gives its response up.
 struct waits {
   exec::executor* ex = nullptr;
   int calls = 0;
@@ -37,7 +38,7 @@ struct waits {
       const instant end = ex->now() + seconds(60);
       while (!heard && ex->now() < end && !stop.requested())
         (void)co_await ex->sleep_for(milliseconds(1));
-      gave_up = !heard;
+      gave_up |= !heard;
     }
     if (path.ends_with("/stopped"))
       stopped = !(co_await ex->sleep_for(seconds(60), stop)).has_value();
@@ -45,7 +46,7 @@ struct waits {
       throw std::runtime_error("after a wait");
   }
   task<void> operator()(const http::request& rq, http::response& rs) {
-    (void)rs.write(rq.path());
+    (void)rs.write(rq.target());
     if (rq.path() == "/long")
       (void)rs.write(std::string(3000, '-'));
     if (rq.path().starts_with("/keeps"))
@@ -65,8 +66,20 @@ struct waits {
 struct pulls : waits {
   static constexpr bool pulls_body = true;
 };
-// Gives the server an awaiter of its own around the task, as a router does.
-struct lends : waits {
+// Waits a millisecond, and writes nothing when it is stopped meanwhile.
+struct obeys : waits {
+  task<void> operator()(const http::request& rq, http::response& rs) {
+    ++calls;
+    const auto slept = co_await ex->sleep_for(milliseconds(1), rq.stop());
+    if (!slept)
+      co_return;
+    (void)rs.write(rq.target());
+    (void)rs.write(" done");
+  }
+};
+// Gives the server an awaiter of its own around `Base`'s task, as a router does.
+template <class Base>
+struct lent : Base {
   struct answer {
     task<void> work;
     bool await_ready() const noexcept { return false; }
@@ -76,10 +89,11 @@ struct lends : waits {
     void await_resume() { task<void>::awaiter{work.handle()}.await_resume(); }
   };
   answer operator()(const http::request& rq, http::response& rs) {
-    task<void> own = waits::operator()(rq, rs);
+    task<void> own = Base::operator()(rq, rs);
     return {std::move(own)};
   }
 };
+using lends = lent<waits>;
 // Never waits: the buffered kind.
 struct plain : waits {
   void operator()(const http::request& rq, http::response& rs) {
@@ -93,13 +107,13 @@ struct mixes : waits {
     return head.target.starts_with("/s/");
   }
   task<void> stream(const http::request_head& head, auto&, auto& out) {
-    const std::string path(head.target);
-    if (path == "/s/abort") {
+    const std::string target(head.target);
+    if (target == "/s/abort") {
       out.abort();
       co_return;
     }
-    co_await work(path, out.stop());
-    (void)co_await out.write(path + " done");
+    co_await work(std::string_view(target).substr(0, target.find('?')), out.stop());
+    (void)co_await out.write(target + " done");
   }
 };
 
@@ -269,7 +283,7 @@ void with_each_frame_refused(const char* path, Judge judge) {
 
 // How "/now" and "/soon" end with each frame refused.
 struct ends {
-  int broken = 0, served = 0, failed = 0; // failed: answers 500
+  int broken = 0, served = 0, failed = 0, stopped = 0; // the last two: answers 500, and 503
 };
 template <class Handler>
 ends of_refusals() {
@@ -279,12 +293,16 @@ ends of_refusals() {
       ++seen.broken;
       return;
     }
-    // Both are answered, a handler that got no frame with 500.
+    // Both are answered: with 500 when the handler couldn't be started, and the second with 503
+    // when the held answer before it got no frame for its send.
     ++seen.served;
     const std::size_t failed = count(f.got, "HTTP/1.1 500 ");
     seen.failed += static_cast<int>(failed);
+    const std::size_t stopped = count(f.got, "HTTP/1.1 503 ");
+    seen.stopped += static_cast<int>(stopped);
     CHECK_EQ(count(f.got, "HTTP/1.1 "), 2u);
-    CHECK_EQ(count(f.got, " done") + failed, 2u);
+    CHECK_EQ(count(f.got, " done"), count(f.got, "HTTP/1.1 200 "));
+    CHECK_EQ(count(f.got, " done") + failed + stopped, 2u);
     if (f.at("/now") != std::string::npos)
       CHECK(f.at("/now") < f.got.rfind("HTTP/1.1 "));
   });
@@ -330,9 +348,9 @@ std::size_t whole_answers(sim::trial& trial, std::string_view got,
       break;
     const std::string_view head = got.substr(0, end + 2);
     std::string_view rest = got.substr(end + 4);
-    const bool threw = path.ends_with("/throws");
+    const bool threw = path.starts_with("/throws");
     const std::string want =
-        threw ? "" : path + (path == "/long" ? std::string(3000, '-') : "") + " done";
+        threw ? "" : path + (path.starts_with("/long") ? std::string(3000, '-') : "") + " done";
     trial.must(head.substr(9, 3) == (threw ? "500" : "200"), "answer {} has its status", whole);
     std::string body;
     constexpr std::string_view length = "Content-Length: ";
@@ -370,10 +388,14 @@ void any_pipeline(sim::trial& trial, std::reference_wrapper<cells> seen) {
   for (std::uint32_t left = 2 + below(7); left != 0; --left) {
     // The first may not wait for the client to have read an answer before it.
     const std::uint32_t drawn = below(static_cast<std::uint32_t>(kinds.size()) + 1);
-    paths.emplace_back(paths.empty() ? "/now" : drawn == kinds.size() ? "/react" : kinds[drawn]);
-    text += paths.back() == "/reads" ? post("/reads", 1 + below(300))
-            : below(2) == 0          ? long_get(paths.back())
-                                     : get(paths.back());
+    const std::string kind = paths.empty()           ? "/now"
+                             : drawn == kinds.size() ? "/react"
+                                                     : kinds[drawn];
+    // Numbered, so that no two answers are the same.
+    paths.push_back(kind + "?" + std::to_string(paths.size()));
+    text += kind == "/reads" ? post(paths.back(), 1 + below(300))
+            : below(2) == 0  ? long_get(paths.back())
+                             : get(paths.back());
   }
   held_twin<Handler> f;
   f.cfg.write_timeout = seconds(1);
@@ -394,8 +416,10 @@ void any_pipeline(sim::trial& trial, std::reference_wrapper<cells> seen) {
   const std::size_t whole = whole_answers(trial, f.got, paths);
   // A client that writes more than the wire holds before it reads can wait for the server while
   // that waits for it.
-  if (reads != 2 && f.stop_after.ns == 0 && text.size() <= f.wire.capacity)
+  if (reads != 2 && f.stop_after.ns == 0 && text.size() <= f.wire.capacity) {
     trial.must(whole == paths.size(), "{} of {} are answered", whole, paths.size());
+    trial.must(!f.h.gave_up, "no handler waits in vain for the client to have an answer");
+  }
   trial.must(f.resp_pool.in_use() == 0, "every response buffer is back");
   const bool kept = f.h.keeping.detached > 0;
   cells& all = seen;
@@ -536,8 +560,9 @@ TEST_CASE("http held: an answer with the last response buffer isn't held") {
 
 TEST_CASE("http held: with any one frame refused, a held answer is lost only with its connection") {
   // Served: a refused frame of either request's watch, and of the held answer's send, without
-  // which that answer leaves with the next one; and none.
+  // which that answer leaves with the next one's 503; and none.
   const ends tasks = of_refusals<waits>();
+  CHECK_EQ(tasks.stopped, 1);
   CHECK(tasks.served >= 4);
   if constexpr (!vtr::testing::elides_awaited_frames)
     CHECK(tasks.broken > 0); // a connection's own can be refused
@@ -545,6 +570,11 @@ TEST_CASE("http held: with any one frame refused, a held answer is lost only wit
   const ends awaiters = of_refusals<lends>();
   CHECK_EQ(awaiters.failed, tasks.failed);
   CHECK_EQ(awaiters.served, tasks.served + 1);
+  CHECK_EQ(awaiters.stopped, 1);
+
+  // A handler that ends at once when it is stopped has written nothing: no 200 says so.
+  CHECK_EQ(of_refusals<obeys>().stopped, 1);
+  CHECK_EQ(of_refusals<lent<obeys>>().stopped, 1);
 
   // A streamed request that has no answer of its own.
   with_each_frame_refused<mixes>("/s/abort", [](const auto& f) {

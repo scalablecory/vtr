@@ -464,8 +464,14 @@ delays a lone answer isn't one.
         that handler, for good when that one waited for the client's reaction
         (`http_held_test`; `web_server_units_test`, "a ready answer doesn't wait"). When
         there is no memory for the frame of that send, the handler is asked to stop, and
-        both answers leave when it ends. Nothing for a server of buffered handlers;
+        the answer leaves when it ends, with a 503 in the place of the handler's.
         `hello_web` on KVM, with two kinds of server, grew by 7,472 bytes of code.
+    - [ ] Over native TCP a pipelined request still gets 503 when the answer before it has
+          the response pool's last buffer: the buffer comes back with the client's
+          acknowledgment (`write_owned`), and the next request asks for one at once. By
+          reading. A copying write for that one answer would mend it, in a second kind of
+          send for every server; or the next request waits for a buffer, which decision
+          0124 rules out. To be tried on a `net::machine` with a pool of one.
     - [ ] A pulling handler whose whole body is here already still counts as waiting: its
           first `read()` ends the peer watch, which suspends, so the answer before it goes
           in a send of its own. No watch while such a body is unread would mend it, but
