@@ -115,10 +115,10 @@ struct passed_frame {
 };
 inline constexpr std::size_t crew_ring = 256; // frames, to each core, and to the cable from all
 using frame_ring = sync::mpsc_ring<passed_frame, crew_ring>;
-// Frames on their way out of one core that has a socket at a UDP port of all (crew::widen): the
-// cores answer faster than one core sends, and who sends over UDP is not told of a loss. What it
-// has to hold was counted, with 2,000 clients who call four cores at once.
-inline constexpr std::size_t crew_wide = 1024;
+// Frames on their way out of one core that has a socket at a UDP port of all (crew::widen). It is
+// that core's alone: in a ring of all, another core can take the place that has_room() has just
+// said yes to, and the datagram made for it is lost.
+inline constexpr std::size_t crew_wide = 256;
 using wide_ring = sync::mpsc_ring<passed_frame, crew_wide>;
 
 // What core 0 knows of the network, for the others.
@@ -253,6 +253,12 @@ public:
       return;
     mine.wide.emplace(1);
     mine.way_out.store(&(*mine.wide)[0], std::memory_order_release);
+  }
+  // Whether so many send()s of that core find room, as of now: its own ring is its alone, in the
+  // one of all others another core may be faster.
+  [[nodiscard]] bool has_room(std::size_t core, std::size_t frames) const noexcept {
+    const wide_ring* const own = members_[core].way_out.load(std::memory_order_relaxed);
+    return own != nullptr ? own->has_room(frames) : (*outbox_)[0].has_room(frames);
   }
   // A copy for the cable, from `core`, which is not 0. False when there is no room.
   bool send(std::size_t core, std::span<const std::byte> frame, std::uint32_t network) noexcept {

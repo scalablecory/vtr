@@ -52,6 +52,20 @@ for the turn (`marks::held`). The part that an ending write with `io::more` took
 wait. Streams of short writes, with send buffers of 2 to 16 KiB, are as fast as with
 `io::flush` where nothing is held, and take at most half as long again elsewhere.
 
+## netstack_full_card_test
+
+`tests/netstack_full_card_test.cpp` (13 cases): with a card that refuses, a datagram over
+IPv4 and IPv6, to one, to all and to a group, is `no_buffer_space` with its buffer given
+back, and arrives once the card has a place; a ping ends at once. A datagram in fragments
+goes whole or none of it does, also to an IPv4 neighbor whose address isn't known yet, and
+what can't ask for that address is `host_unreachable`; a neighbor that never answers
+leaves room to wait for another's, for datagrams and for a connect. A socket says whether
+there is room, also when it is closed; what a broken card gets is lost, and not refused.
+TCP keeps what a full or a broken card did not take, and sends it within the pause between
+two tries; forty connects to a machine that never answers delay no other connection, and
+behind a shut window a connection ends when its card is broken, and not when it is full
+for as long.
+
 ## netstack_orphan_test
 
 `tests/netstack_orphan_test.cpp` (2 cases): the native application's close reports

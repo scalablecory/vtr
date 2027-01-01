@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- New: `mpsc_ring::has_room(values)`: whether a producer's next pushes find room. With other
+  producers they may have taken it by then.
+Usage guide unchanged: its programs push, and look at the answer.
 - New: `sync::mailbox<T, N>` (`mailbox.hpp`): a task awaits what other threads send, and
   what one of them threw. `start` begins a thread that sends, and `make_sender` serves one
   that somebody else made (decision 0283).

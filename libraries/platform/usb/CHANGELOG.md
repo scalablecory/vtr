@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `cdc_ecm::has_room(frames)` (`io::bounded_packet_device`): whether the next sends find
+  a free slot each, asked before a packet is made. A frame of whole USB packets takes two
+  slots, and can still be refused.
+Usage guide unchanged: the network asks, and a program does not.
 - `usb::pipe::in_doubt` (decision 0277): after an interrupt read that failed, a controller
   that can tell says that perhaps nothing was lost, and the next packet settles it.
   `hid::keyboard` counts such reads as `doubts` and no longer as `read_errors`, with one

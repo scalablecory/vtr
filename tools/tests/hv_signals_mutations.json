@@ -1,0 +1,10 @@
+[
+ {"file": "tools/hyperv/hv_signals.py", "from": "    while (left := over - time.monotonic()) > 1:", "to": "    while (left := over - time.monotonic()) > -5:", "cmd": "python3 tools/tests/test_hv_signals.py", "why": "a call is begun when the phase's time is over"},
+ {"file": "tools/hyperv/hv_signals.py", "from": "int(left) if port == STREAM else 5", "to": "5", "cmd": "python3 tools/tests/test_hv_signals.py", "why": "a stream is cut into short ones, each with a beginning of its own"},
+ {"file": "tools/hyperv/hv_signals.py", "from": "((0, TIME_IS_UP) if port == STREAM else (0,))", "to": "(0, TIME_IS_UP)", "cmd": "python3 tools/tests/test_hv_signals.py", "why": "a machine that answers too slowly passes for one that answers"},
+ {"file": "tools/hyperv/hv_signals.py", "from": "        if not machine.alive():", "to": "        if False:", "cmd": "python3 tools/tests/test_hv_signals.py", "why": "whoever has the address after the machine is asked"},
+ {"file": "tools/hyperv/hv_signals.py", "from": "began + 2 < one['at'] < over - 1", "to": "began <= one['at'] <= over", "cmd": "python3 tools/tests/test_hv_signals.py", "why": "a second that lies half in the phase before counts"},
+ {"file": "tools/hyperv/hv_signals.py", "from": " and one[SENT] > 100]", "to": "]", "cmd": "python3 tools/tests/test_hv_signals.py", "why": "a second in which nearly nothing was sent makes a number"},
+ {"file": "tools/hyperv/hv_signals.py", "from": "return 0 if counted == len(PHASES) else 1", "to": "return 0 if counted else 1", "cmd": "python3 tools/tests/test_hv_signals.py", "why": "a run that was cut short ends as a whole one"},
+ {"file": "tools/hyperv/hv_signals.py", "from": "    if folder.exists():\n        sys.exit(", "to": "    if folder.exists():\n        print(", "cmd": "python3 tools/tests/test_hv_signals.py", "why": "a second run is mixed into the files of the first"}
+]

@@ -57,6 +57,8 @@ the same op-table ownership machinery as the io_uring backend.
   netstack). Each host's frame, receive and TCP pools are `paged_buffer_pool`s over its
   own `faulty_allocator` (`basic_sim_host::pages`), so a test refuses a host pages, and
   `basic_sim_network::page_limit` starts new hosts with a page limit.
+- `include/vtr/net/testing/full_card.hpp`: `full_card`, a card with few places in front of
+  a host's, for what a program does when its frame is refused.
 - `include/vtr/net/testing/stop_sweep.hpp`: `sweep_stops` and `sweep_events`, which stop a
   protocol's `run`, or let something happen to it, at every moment of a scenario on
   `sim_network`, and look at what it leaves and whether it runs again.

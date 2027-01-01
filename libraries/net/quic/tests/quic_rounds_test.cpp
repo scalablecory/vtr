@@ -132,6 +132,25 @@ TEST_CASE("quic rounds: who is ready has its turn before the round, wherever it 
   CHECK_EQ(ran, woken);
 }
 
+TEST_CASE("quic rounds: a connection that gathers and whose card has no room waits for that by "
+          "time, and has no turn for each round") {
+  gathering_hall h(1);
+  h.gather(1);
+  h.server_socket->room = false;
+  hall::write_to(*h.guests[0]);
+  h.serving->wake(h.guests[0]->server);
+  const std::uint64_t sent = h.stats.datagrams_out;
+  REQUIRE(h.pass(300)); // time stands still while the task counts
+  CHECK(h.noted.turns.size() >= 1u);
+  CHECK(h.noted.turns.size() <= 2u);
+  CHECK_EQ(h.stats.datagrams_out, sent);
+  h.counting = false;
+  h.noted.gathering = 0;
+  h.server_socket->room = true;
+  CHECK(h.run_until([&] { return h.stats.datagrams_out > sent; }, time::milliseconds(20)));
+  CHECK(h.ep->consistent());
+}
+
 #if TURNS_TOGETHER
 TEST_CASE("quic rounds: who is ready has its turn while the datagrams of one that gathers are on "
           "their way") {

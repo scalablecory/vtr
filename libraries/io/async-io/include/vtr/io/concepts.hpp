@@ -275,6 +275,18 @@ concept segmenting_packet_device =
       { p.try_transmit_segmented(std::move(l), segment_size) } -> std::same_as<outcome<void>>;
     };
 
+// A packet device that says whether its transmit queue has room, so that who makes packets can
+// ask before it makes them (net::udp_socket::room_to_send):
+//  has_room(frames): whether the next `frames` calls of try_transmit find a place, as far as the
+//    device can tell: another reason may still refuse one. It may look at what was sent since,
+//    and release those leases. True on a device that doesn't run or has failed: there the send
+//    says what is wrong. Nobody is told when room comes back.
+// One without it counts as having room, and refuses the frame (no_buffer_space) when it hasn't.
+template <class P>
+concept bounded_packet_device = packet_device<P> && requires(P& p, std::size_t frames) {
+  { p.has_room(frames) } noexcept -> std::same_as<bool>;
+};
+
 // Block device: a disk, a partition of one, a file (decision 0051; types in block.hpp).
 //  geometry(): block size and count, the transfer limit, the buffer alignment, the queue
 //    depth, read-only, whether there is a volatile cache and whether FUA is native.

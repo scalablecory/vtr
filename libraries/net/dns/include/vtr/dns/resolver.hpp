@@ -529,9 +529,21 @@ private:
     return true;
   }
 
+  // Whether a query that could not be sent is sent again after `pause`. A network card that is
+  // full has room again in a moment. And where a stack asks for so many hardware addresses that it
+  // refuses the server's, host_unreachable, the next may be free in a moment too; but that is also
+  // said of a server that can't be reached, whose stand-in is not to wait for long.
+  static constexpr time::duration longest_pause = time::milliseconds(64);
+  bool sends_again(io::error failure, time::duration pause) noexcept {
+    return ran_short(failure) || (failure == io::error::host_unreachable && pause < longest_pause);
+  }
+
   // What a server gets in the rounds after the first (RFC 1123 6.1.3.3 (5): a back-off with an
   // upper bound).
   [[nodiscard]] time::duration later_wait() const noexcept { return cfg_.timeout * 2; } // saturates
+
+  // A socket and an ID for a new question to `server`, in `last`; false without a socket, counted.
+  bool open_for(question& last, endpoint server, const name& q, std::uint16_t type);
 
   // One query to one server, answered or not within `wait`. `last` is the lookup's own; `watch`
   // is told of the wait for its answer once the query has left, and its caller of the wait's

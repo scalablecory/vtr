@@ -51,6 +51,27 @@ task<void> wait_behind_another(crowd& in, Names& names, buffer_pool& few,
   CHECK(few.try_acquire().empty()); // the first lookup listens with the other one
   (void)co_await in.bench.loop.sleep_for(seconds(20));
 }
+// The first name's second asking stands in line from 2 s to 2.9 s and reads meanwhile. Then the
+// card is full for two seconds. The second name's answer comes at 3.4 s, and the first one's at 3
+// s, if it has any; each lookup has ended then, or not.
+template <class Names>
+task<void> wait_for_room(crowd& in, Names& names, bool first_has_one,
+                         std::array<std::optional<status>, 2>& ends) {
+  in.bench.loop.spawn(look_up_plainly(names, "first.test", ends[0]));
+  (void)co_await in.bench.loop.sleep_for(milliseconds(1900));
+  in.bench.loop.spawn(look_up_plainly(names, "second.test", ends[1]));
+  (void)co_await in.bench.loop.sleep_for(milliseconds(600));
+  const auto sends = in.sockets.sends;
+  in.sockets.full = true;
+  (void)co_await in.bench.loop.sleep_for(milliseconds(510));
+  CHECK(in.sockets.sends > sends); // it has been refused
+  CHECK_EQ(ends[0] == status::ok, first_has_one);
+  (void)co_await in.bench.loop.sleep_for(milliseconds(400));
+  CHECK(ends[1] == status::ok);
+  (void)co_await in.bench.loop.sleep_for(milliseconds(1090));
+  in.sockets.full = false;
+  (void)co_await in.bench.loop.sleep_for(seconds(20));
+}
 struct scarcity {
   std::size_t sockets, ports, servers;
   duration oldest; // a port that takes a question is younger
@@ -315,6 +336,30 @@ TEST_CASE("dns crowd: a lookup whose question cannot leave lets the others on it
   CHECK_EQ(in.found(), 2u);
   CHECK(in.ends[0].took == seconds(6));
   CHECK(in.ends[1].took == milliseconds(2502));
+}
+
+TEST_CASE(
+    "dns crowd: a lookup that waits for room on the network card reads on, for itself and for "
+    "the others on its port") {
+  for (const bool first_has_one : {false, true}) {
+    crowd in;
+    in.react = [&](const seen_query& query) {
+      const bool second = query.name == "second";
+      reaction how{.script = {.any_other = address}, .delay = milliseconds(second ? 1500 : 3000)};
+      if (!second && !first_has_one)
+        how.script.mode = silent;
+      return how;
+    };
+    dns::detail::shared_ports<scripted_sockets, exec::executor, one_a_second> places(
+        scripted_sockets{&in.bench.network(), &in.sockets}, in.bench.loop, 1);
+    paged_buffer_pool<> buffers(2048);
+    dns::resolver<decltype(places), exec::executor, 0> names(places, in.bench.loop, buffers,
+                                                             {.seed = {1, 2}});
+    names.set_servers(std::span(&server, 1));
+    std::array<std::optional<status>, 2> ends;
+    in.run(wait_for_room(in, names, first_has_one, ends));
+    CHECK(!in.sockets.two_readers);
+  }
 }
 
 TEST_CASE("dns crowd: a socket that reports refused datagrams without end is given up") {

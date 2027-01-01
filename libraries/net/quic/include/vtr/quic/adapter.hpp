@@ -19,8 +19,13 @@
 // completion, not on a timer, and does not spin while the pool stays empty. A send the
 // socket refuses for want of space (no_buffer_space) is dropped the same way. Both are
 // counted in driver_stats::no_buffer. The reserve is taken from the pool at the first wait
-// that finds a buffer and held until the driver is destroyed; while the pool has given none
-// at all, a wait lasts until the connections' next timer, wake() or `stop`.
+// that finds a buffer and held until the driver is destroyed.
+//
+// A socket that says whether its card has room (room_to_send(), as net::udp_socket has it) is
+// asked before a datagram is made, since a connection notes what it makes as sent: without room
+// none is made, nothing is lost, and it is counted in driver_stats::no_buffer as a missing buffer
+// is. Nobody is told when room comes back: a connection that found neither is tried again when a
+// datagram comes, at wake(), and 1 ms later, doubling to 16 ms.
 //
 // A server's socket holds only so much of what comes while the server works. From a socket that
 // can hand out what waits (io::waiting_datagram_socket), serve takes it into memory of its own
@@ -199,8 +204,11 @@ private:
     requires keeps_backlog;
   // `buffer` with these octets instead of its own, or an empty lease when they do not fit.
   static vtr::lease refilled(vtr::lease buffer, std::span<const std::byte> with) noexcept;
+  // Whether the socket takes a datagram now, as far as it can say.
+  bool has_room() const noexcept;
   // The connection's next datagram, in a buffer of its own, and where it goes. An empty lease:
-  // there is none, and `ended` says why; what found no buffer stays with the connection.
+  // there is none, and `ended` says why; what found no buffer, or no room, stays with the
+  // connection.
   vtr::lease next_datagram(connection& c, endpoint_type& to, send_end& ended) noexcept;
   // Datagrams of one connection in a row before the others are next.
   static constexpr int most_datagrams = 64;

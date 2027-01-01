@@ -543,8 +543,10 @@ task<void> counts_places(bench<Chip>& b) {
   for (std::size_t i = 0; i < places; ++i)
     CHECK(!b.send().code);
   CHECK_EQ(b.card.tx_in_flight(), places);
+  CHECK(!b.card.has_room(1));
   CHECK(b.send().code == errc::no_buffer_space);
   b.pc.card(0).run_tx();
+  CHECK(b.card.has_room(places));
   CHECK_EQ(b.card.tx_in_flight(), 0u); // without a poll or another send
   CHECK_EQ(b.frames->available(), pool_size);
   b.card.shutdown();

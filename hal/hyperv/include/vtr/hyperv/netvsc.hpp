@@ -226,7 +226,7 @@ protected: // for netvsc_lanes, which starts and ends it in its own way
   std::uint8_t quiet_ = 0; // ticks without one, since that or since the last keepalive
   probe probe_ = probe::none;
 };
-static_assert(io::packet_device<netvsc> && io::event_source<netvsc>);
+static_assert(io::bounded_packet_device<netvsc> && io::event_source<netvsc>);
 extern template task<bool> netvsc::start<netvsc>(channel_offer, netvsc_memory, netvsc_config,
                                                  io::cancel_token);
 extern template task<netvsc_memory> netvsc::stop<netvsc>(io::cancel_token);

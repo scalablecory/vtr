@@ -191,14 +191,15 @@ hostname is sent when an address is asked for or confirmed, and not in a renewal
 `dhcp_test` runs the client against scripted servers on a simulated segment, in five
 files: `tests/dhcp_test.cpp` (53 cases: the codec, binding and renewal, silence, NAK,
 conflicts, expiry, release, INIT-REBOOT, link return, options, buffers and frames),
-`tests/dhcp_refusal_test.cpp` (32 cases: a server that refuses once or always, or is away
-(the DISCOVER's and a stored address's REQUEST's waits), addresses no host may have,
-stops, reruns and `start_over`), `tests/dhcp_sweep_test.cpp` (19 cases: a stop, a link's
-return, a lost address or an empty pool at each quarter of a second, a stop at each 10 ms
-of a slow link, how long a stop waits for an answer, each frame refused, a stranger's
-replies, a year), `tests/dhcp_lease_times_test.cpp` (12 cases: T1, short leases, a host
-told each state change once, a renewal sent again being none, the waits a host is told
-with their deadlines, and that the end of a lease ends its connections) and
+`tests/dhcp_refusal_test.cpp` (34 cases: a server that refuses once or always, or is away
+(the DISCOVER's and a stored address's REQUEST's waits), addresses no host may have, a
+network card that refuses its messages, stops, reruns and `start_over`),
+`tests/dhcp_sweep_test.cpp` (19 cases: a stop, a link's return, a lost address or an empty
+pool at each quarter of a second, a stop at each 10 ms of a slow link, how long a stop
+waits for an answer, each frame refused, a stranger's replies, a year),
+`tests/dhcp_lease_times_test.cpp` (12 cases: T1, short leases, a host told each state
+change once, a renewal sent again being none, the waits a host is told with their
+deadlines, and that the end of a lease ends its connections) and
 `tests/dhcp_readdress_test.cpp` (4 cases: another hardware address). `dhcp_frames` checks
 the frames' sizes in that binary. `dhcp_message_fuzz` fuzzes the parser and a build and
 parse round trip. The examples run each against its expected output: `dhcp_first` and

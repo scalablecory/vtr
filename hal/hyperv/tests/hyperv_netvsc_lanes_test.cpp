@@ -31,6 +31,7 @@ constexpr std::uint32_t asks_capabilities = 0x0001'0203, sets_parameters = 0x000
 
 // The packet contract's fixture, over one further lane.
 struct lane_contract : lanes_fixture<2> {
+  using device_type = vtr::hyperv::netvsc_further;
   std::unique_ptr<vtr::fixed_buffer_pool<2048, 32>> pool =
       std::make_unique<vtr::fixed_buffer_pool<2048, 32>>();
   std::uint32_t number;
@@ -118,6 +119,61 @@ TEST_CASE("the packet contract holds on a further lane") {
       const io::testing::report r = io::testing::run_packet_case(fixture, name);
       CHECK_EQ(std::string(name) + ": " + (r.ok() ? "ok" : r.expr), std::string(name) + ": ok");
     }
+}
+
+TEST_CASE("a further lane says how many frames find a place, and that one that ended has room") {
+  lanes_fixture<2> guest;
+  CHECK(guest.lane(1).has_room(1000)); // it doesn't run: try_transmit() says so
+  REQUIRE(guest.start_all() == ok);
+  guest.pass(time::milliseconds(1));
+  const std::size_t places = guest.slots.sends;
+  guest.port.hold_sends = true;
+  guest.port.channel(1)->paused = true;
+  CHECK(guest.lane(1).has_room(places));
+  CHECK(!guest.lane(1).has_room(places + 1));
+  for (std::size_t i = 0; i < places; ++i) {
+    CHECK(guest.lane(1).has_room(1));
+    CHECK_EQ(guest.send(1), std::string("sent"));
+  }
+  CHECK(!guest.lane(1).has_room(1));
+  CHECK(guest.lane(2).has_room(places)); // each lane by itself
+  guest.host.resume(*guest.port.channel(1));
+  guest.pass(time::milliseconds(1));
+  CHECK(!guest.lane(1).has_room(1)); // read, and not completed
+  guest.port.release_sends(1);
+  guest.pass(time::milliseconds(1));
+  CHECK(guest.lane(1).has_room(1));
+  CHECK(!guest.lane(1).has_room(2));
+  guest.port.release_sends();
+  guest.port.hold_sends = false;
+  guest.pass(time::milliseconds(1));
+  CHECK(guest.lane(1).has_room(places));
+}
+
+TEST_CASE("a further lane counts each frame as one that lies over two pages") {
+  alignas(4096) static std::array<std::byte, 8192> pages;
+  lanes_fixture<2> guest;
+  guest.slots.sends = 118; // the smallest packets that fill the ring
+  REQUIRE(guest.start_all() == ok);
+  guest.pass(time::milliseconds(1));
+  guest.port.channel(1)->paused = true;
+  std::size_t sent = 0;
+  const auto send = [&] {
+    const lanes_fixture<2>::acting as(guest, 1);
+    vtr::lease frame = vtr::lease::borrow(std::span(pages).subspan(4096 - 700, 1400));
+    frame.commit(1400);
+    return guest.lane(1).try_transmit(std::move(frame)).has_value();
+  };
+  for (; guest.lane(1).has_room(1) && sent < guest.slots.sends; ++sent)
+    REQUIRE(send());
+  CHECK(sent < guest.slots.sends);
+  std::size_t more = 0; // it says no fewer than it has to
+  while (send())
+    ++more;
+  CHECK(more < sent / 2);
+  guest.host.resume(*guest.port.channel(1));
+  guest.pass(time::milliseconds(1));
+  CHECK_EQ(guest.lane(1).sending(), 0u);
 }
 
 TEST_CASE("each core gets the frames of its entries, and sends on its own channel") {

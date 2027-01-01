@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- `network_socket::has_room(frames)`, its driver's: whether the next sends find a place.
+Usage guide unchanged: the network asks, and a program does not.
 - `card_slot::busy_period` is `sdhci::host`'s, 1 ms as before.
 Usage guide unchanged: a program sees no difference.
 - `board`, `card_slot` and `usb_port`: a Raspberry Pi 3's card slot and USB port, each

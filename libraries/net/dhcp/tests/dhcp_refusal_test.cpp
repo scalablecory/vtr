@@ -5,6 +5,7 @@
 // it could not send or use.
 #include "refusal_world.hpp"
 
+#include <vtr/net/testing/full_card.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
@@ -440,6 +441,33 @@ TEST_CASE("dhcp: an exception that ends the client leaves the interface without 
 }
 
 // --- what it counts ----------------------------------------------------------------------
+
+TEST_CASE("dhcp: messages that the network card refuses are counted, and go again on the backoff") {
+  refusal_world world({}, {}, {}, true, false);
+  {
+    net::testing::full_card card(world.client_host.net);
+    world.client_ended = false;
+    world.network.ex.spawn(world.run_client(world.stop.token()));
+    world.run(seconds(20));
+    CHECK(world.server.discovers.empty());
+    CHECK_EQ(world.client.stats().send_errors, card.refused);
+    CHECK(card.refused >= 3); // DISCOVERs at 0, 4 and 12 s
+    CHECK(card.refused <= 4);
+  }
+  CHECK(world.binds(seconds(30)));
+}
+
+TEST_CASE("dhcp: a RELEASE that the network card refuses leaves the lease stored") {
+  refusal_world world;
+  REQUIRE(world.binds(seconds(20)));
+  world.run(seconds(61)); // it has renewed, so it knows the server's hardware address
+  net::testing::full_card card(world.client_host.net);
+  CHECK(world.ends(seconds(10)));
+  CHECK_EQ(card.refused, 1u);
+  CHECK(world.server.released.empty());
+  CHECK_EQ(world.client.stats().releases, 0u);
+  CHECK(world.slot.has_value());
+}
 
 TEST_CASE("dhcp: an ACK that gives no lease is counted, whatever the request was for") {
   refusal_world world({.acks = io::ipv4_address::broadcast()}, remembered);

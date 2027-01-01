@@ -306,8 +306,9 @@ Components:
   docstrings and Markdown to the line limit.
 - `hyperv/`: `hv_run.py IMAGE.vhdx`, an image booted on the real Hyper-V of WSL's Windows
   host, and the elevated runner it needs; `hv_traffic.py` and `hv_hello.py`, checks of the
-  two web images there (`tools/hyperv/README.md`; tests `tools/tests/test_hv_run.py`,
-  `test_hv_traffic.py`, `test_hv_relay.py`).
+  two web images there, and `hv_signals.py`, which counts their signals to the host
+  (`tools/hyperv/README.md`; tests `tools/tests/test_hv_run.py`, `test_hv_traffic.py`,
+  `test_hv_relay.py`, `test_hv_signals.py`).
 - `winvm/`: `winvm.py run --iso FILE`, a Windows 11 in QEMU that sets itself up and tries
   our audio effect in each form of installation, without a network or a window (decision
   0254, `tools/winvm/README.md`; `winvm.py link TARGET` makes a program that may listen

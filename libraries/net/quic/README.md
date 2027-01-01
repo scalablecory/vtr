@@ -175,9 +175,11 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   stays with its connection, a datagram that arrives is received into the driver's one
   reserve buffer and dropped, and a send the socket refuses with `no_buffer_space` is
   dropped (loss recovery sends it again); each is counted in `driver_stats::no_buffer`.
-  The driver then suspends on the next receive. A server's connection that found no buffer
-  keeps its turn: it is tried again when a datagram finds one, at a `wake()`, or after 1
-  ms, doubling to 16 ms. The reserve is taken by the first wait that finds a buffer and
+  The driver then suspends on the next receive. A connection that found no buffer keeps
+  its turn: it is tried again when a datagram finds one, at a `wake()`, or after 1 ms,
+  doubling to 16 ms. So does one whose socket says that its network card has no room
+  (`room_to_send()`, as `net::udp_socket` has it): it is asked before a datagram is made,
+  so none is lost there. The reserve is taken by the first wait that finds a buffer and
   held until the driver goes.
 - A datagram that the socket fails to send for another reason (no route, a refusal that
   ICMP reports) is lost, as on the way, and counted in `driver_stats::socket_errors`: its
@@ -358,10 +360,10 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
   and an endpoint that takes no clients. `quic_endpoint_churn_test`: 16 random lives of 14
   clients for 6 slots, each datagram compared with a model that walks over all
   connections. `quic_endpoint_names_test` (12) and `quic_id_table_test` (6): the index,
-  also without memory. `quic_turns_test` (25): who has a turn at a server of up to 400
+  also without memory. `quic_turns_test` (27): who has a turn at a server of up to 400
   connections, also when sends or receives fail, and again over a socket whose sends cost
-  less together (`quic_turns_together_test`). `quic_together_test` (18): how sends that
-  are on their way at once end. `quic_rounds_test` (4): connections that wait for a round
+  less together (`quic_turns_together_test`). `quic_together_test` (19): how sends that
+  are on their way at once end. `quic_rounds_test` (5): connections that wait for a round
   of the ready tasks beside others, over each kind of socket. `quic_backlog_test` (8):
   what the driver keeps of a burst. `quic_shared_packets_test` (9): small writes of
   several streams in packets that they fill together.

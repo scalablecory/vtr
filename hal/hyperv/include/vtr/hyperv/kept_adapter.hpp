@@ -63,7 +63,9 @@ enum class kept_standing : std::uint8_t {
 
 // How much memory carries an adapter's frames.
 struct adapter_options {
-  std::size_t ring_pages = 64;     // of each of its two rings
+  // Of each of its two rings. A datagram goes in fragments only when all of them have a place: two
+  // pages have 30, so with them one of more than about 44 kB is refused every time.
+  std::size_t ring_pages = 64;
   std::size_t receive_pages = 256; // the host makes a part of some 2 KB for each frame
   // The adapter panics on what this refuses: less than the driver works with, or more than the
   // host takes.
@@ -121,6 +123,10 @@ public:
            packet_bytes(8 + 4 * 16, sizeof(nvsp_message));
   }
   [[nodiscard]] std::size_t tx_in_flight() const noexcept { return nic_.sending(); }
+  // io::bounded_packet_device, by these two.
+  [[nodiscard]] bool has_room(std::size_t frames) const noexcept {
+    return !nic_.running() || tx_in_flight() + frames <= tx_places();
+  }
   // The present adapter's or, without one, the last one's; zero before the first.
   [[nodiscard]] io::mac_address mac() const noexcept { return mac_; }
   [[nodiscard]] io::packet_capabilities capabilities() const noexcept {
@@ -304,6 +310,6 @@ basic_kept_adapter<Nic>::receive(lease buffer, io::cancel_token token) noexcept 
   return {*this, std::move(buffer), token};
 }
 extern template class basic_kept_adapter<netvsc>;
-static_assert(io::packet_device<kept_adapter> && io::link_device<kept_adapter>);
+static_assert(io::bounded_packet_device<kept_adapter> && io::link_device<kept_adapter>);
 
 } // namespace vtr::hyperv

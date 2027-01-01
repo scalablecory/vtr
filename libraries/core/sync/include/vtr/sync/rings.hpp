@@ -196,6 +196,13 @@ public:
   [[nodiscard]] bool empty() const noexcept {
     return cells_[head_ & (N - 1)].seq.load(std::memory_order_acquire) != head_ + 1;
   }
+  // Any producer: whether the next `values` pushes, at least one, find room, if they are all its
+  // own. More than N never do: no cell is that many places ahead.
+  [[nodiscard]] bool has_room(std::size_t values) const noexcept {
+    const std::size_t last = tail_.load(std::memory_order_relaxed) + values - 1;
+    const std::size_t seq = cells_[last & (N - 1)].seq.load(std::memory_order_acquire);
+    return static_cast<std::ptrdiff_t>(seq - last) >= 0;
+  }
   // The consumer: every cell is taken or claimed, so a push now would fail.
   [[nodiscard]] bool full() const noexcept {
     return tail_.load(std::memory_order_relaxed) - head_ >= N;

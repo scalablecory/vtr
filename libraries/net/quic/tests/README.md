@@ -118,17 +118,19 @@ together, whose sends end at once.
 
 ## quic_together_test
 
-18 cases over that socket, which holds the sends until the test ends each, in the order
+19 cases over that socket, which holds the sends until the test ends each, in the order
 and with the answer that it chooses: several connections' datagrams answered out of order;
 a turn of four, which ends with its last answer and keeps its connection from another turn
 until then, while another connection has one; no room for one of several, and a refusal
-for good; a socket that never has room, asked each 16 ms; the seventeenth datagram; a pool
-that is empty while the sends have its buffers, also when a datagram comes then; the
-buffers and frames of a quiet server; an answer for a connection that has gone with its
-memory, also while it stood in line for its next turn, and for a slot with a new client; a
-stop; a server that is destroyed, and the next one; no memory for a place; a send that
-throws; and 25 random runs of five clients that are sent bytes while the answers come in
-any order with refusals between them: every byte arrives, and each turn is told of once.
+for good; a card without room while others are on their way, which is waited for by time
+and not by their ends; a socket that never has room, asked each 16 ms; the seventeenth
+datagram; a pool that is empty while the sends have its buffers, also when a datagram
+comes then; the buffers and frames of a quiet server; an answer for a connection that has
+gone with its memory, also while it stood in line for its next turn, and for a slot with a
+new client; a stop; a server that is destroyed, and the next one; no memory for a place; a
+send that throws; and 25 random runs of five clients that are sent bytes while the answers
+come in any order with refusals between them: every byte arrives, and each turn is told of
+once.
 
 What a destroyed server rests on, that the socket keeps the buffer of a send that is
 abandoned, is `uring_test`'s ("UDP sends that are destroyed before the kernel saw them").
@@ -139,11 +141,13 @@ A handler whose first one, two or three connections wait for a round after each 
 turns, for ever, beside a task that counts the rounds: one turn for each round, over 300
 of them; 40 datagrams of others are read and answered within 8 rounds, and those that
 gather have their rounds meanwhile; who is woken behind one that gathers, and before
-another, has its turn in the same round; and a connection that goes while it waits. The
-program is built for each kind of socket: `quic_rounds_test`; `quic_rounds_together_test`,
-with a case of its own, in which a connection has its turn and is read while another's
-datagrams are on their way; and `quic_rounds_plain_test`, whose socket can't say what
-waits, as an image's and Windows'. There each datagram takes a wait, and so a round.
+another, has its turn in the same round; one that gathers and whose card has no room,
+which waits by time and has no turn for each round; and a connection that goes while it
+waits. The program is built for each kind of socket: `quic_rounds_test`;
+`quic_rounds_together_test`, with a case of its own, in which a connection has its turn
+and is read while another's datagrams are on their way; and `quic_rounds_plain_test`,
+whose socket can't say what waits, as an image's and Windows'. There each datagram takes a
+wait, and so a round.
 
 ## quic_shared_packets_test
 
@@ -237,7 +241,7 @@ lossy. An empty datagram pool (decision 0124): five datagrams each dropped into 
 reserve and counted, no timer armed and no virtual time spent, then a handshake once
 buffers are back; a send the socket refuses with `no_buffer_space` dropped with the
 receive posted at once, while a refused receive still backs off; with no buffer at all,
-the wait is on the connection's own timer.
+the next try is a millisecond later.
 
 ## quic_tls_test
 

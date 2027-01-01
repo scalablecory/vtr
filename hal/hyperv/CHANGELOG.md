@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0
 
+- `kept_adapter::has_room(frames)`, and `netvsc`'s and `netvsc_further`'s
+  (`io::bounded_packet_device`): whether the next sends find a place, asked before a
+  packet is made.
+Usage guide unchanged: the network asks, and a program does not.
 - `testing::hypervisor::looks()` and `woken()`: an interrupt that came since the last poll
   ends the next sleep at once, as on the real machine. `testing::machine` asks it. An
   answer that the simulated host gave within a poll was seen only at the next deadline.

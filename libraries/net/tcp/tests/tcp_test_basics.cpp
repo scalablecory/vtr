@@ -437,6 +437,37 @@ TEST_CASE("tcp: a window probe that never leaves is not counted against the peer
     }
 }
 
+TEST_CASE("tcp: behind a closed window a connection whose device is broken for good ends") {
+  for (const bool fin : {false, true}) {
+    harness h(8192, 2000);
+    close_window(h);
+    if (fin) {
+      while (h.c[0].unsent_or_unacked() > 0)
+        peer_ack(h, next_probe(h).seg.sequence + 1, 0);
+      h.c[0].shutdown_write();
+    }
+    const instant start = h.now;
+    unsigned probes = 0;
+    while (!h.c[0].error() && probes < 100) {
+      h.now = h.c[0].next_deadline();
+      REQUIRE(h.now != instant::max());
+      h.c[0].on_timer(h.now);
+      while (probes < 100) {
+        const auto o = h.c[0].next_output(h.now);
+        if (!o)
+          break;
+        h.c[0].not_sent(*o, true);
+        if (o->payload_length == 0 && (o->seg.flags & tcp::flag::fin) == 0)
+          break; // what acknowledges or resets is tried without end, as the stack does later
+        ++probes;
+      }
+    }
+    CHECK(h.c[0].error() == io::error::timed_out);
+    CHECK_EQ(probes, tcp::config{}.max_retransmissions); // one for each expiry, as if all were lost
+    CHECK(h.now - start > seconds(60));
+  }
+}
+
 TEST_CASE("tcp: a window closed under data in flight goes to the persist timer") {
   // The peer acknowledges part of what is in flight and shrinks its window to zero: the
   // rest waits for the window instead of timing the connection out.

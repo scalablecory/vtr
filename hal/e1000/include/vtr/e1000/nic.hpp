@@ -374,6 +374,10 @@ public:
       reclaim_tx();
     return tx_in_flight();
   }
+  // io::bounded_packet_device.
+  [[nodiscard]] bool has_room(std::size_t frames) noexcept {
+    return !ready_ || tx_in_flight() + frames < txn_ || look_in_flight() + frames < txn_;
+  }
   // Whether init's ring memory is mapped for the device (from init until shutdown).
   [[nodiscard]] bool memory_mapped() const noexcept { return !mem_.empty(); }
 
