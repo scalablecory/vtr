@@ -210,20 +210,26 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
           "returned" and a new start, `join` and a start that waits.
     - [x] The first core's loop goes on asking `ex.has_ready()` before it sleeps: what a
           poll of the adapter wakes is ready then. A line at that place says so.
-  - [ ] Step 8, the signal once a pass with decision 0293's levels, is not built: its gate
-        failed (2026-12-31). A frame takes 0.78 signals at a quiet load, each from a pass
-        of its own, and 0.19 at a busy one (0292, "What stops the machine"). An answer of
-        12 frames takes 2.1 and 0.8. A burst whose frames each signal would open it again.
-        For the lead to close.
+  - [x] Closed without the change: step 8, the signal once a pass with decision 0293's
+        levels (the lead, 2026-12-31). Its gate failed. A frame takes 0.78 signals at a
+        quiet load, each from a pass of its own, and 0.19 at a busy one (0292, "What stops
+        the machine"). An answer of 12 frames takes 2.1 and 0.8. A burst whose frames each
+        signal would open it again.
   - [ ] An answer of 12 frames by HTTPS writes a register once more than it ends
         interrupts, and gets half an interrupt that is not the bus's; an answer of one
         frame does neither. The timer is suspected. For which deadline?
   - [x] Step 9: the host interrupts a core for the network's packets only when it is about
         to sleep, on both boards, in hello-web's image and in the web application's
-        (2026-12-31). On the simulated host and in QEMU, which has no NetVSC.
-    - [ ] What it saves on the real Hyper-V. At most 0.55 us of a request's 19.2 at 25 %,
-          0.74 of 18.5 at 50 % and 0.70 of 17.7 at 75 %; and P50 of one connection is not
-          to be above today's.
+        (2026-12-31). On the simulated host and in QEMU, which has no NetVSC, and on the
+        real one.
+    - [x] On the real Hyper-V the interrupts are now as many as the sleeps, and a request
+          takes 4 to 9 % less processor time, in one run of each side (2026-12-31; 0292,
+          "Step 9 on the same host"). P50 of one connection by HTTP/3: 426 us before, 432
+          after, no difference shown in 6 starts of each.
+      - [ ] It saves more than the intercepts that went away explain: 1.23, 1.02 and 1.64
+            us for a request by HTTPS on 4 processors, where at most 0.55, 0.74 and 0.70
+            were reckoned. More rounds by turns would say first whether the excess is
+            real.
   - [ ] Proposed, step 10: an interrupt ends without an intercept (EOI assist). 0.43, 0.18
         and 0.05 us beside step 9, so not worth its code now that step 9 is there.
 

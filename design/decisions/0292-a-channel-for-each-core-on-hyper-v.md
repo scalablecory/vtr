@@ -257,6 +257,12 @@ largest packets")
 
 ## Steps
 
+**How far it is** (2026-12-31). Built, and run on the real host: steps 1 to 6 and step 9.
+Decided not to be built: step 7, since the host spreads UDP itself, and step 8, since few
+signals are left to join. Still proposed: step 10, which waits for a reason, as at most
+0.43 us of a request are left for it. Open in step 6: the number that decides with 512
+connections, `me` and `browse`, and the way out for a core without a channel (item 6).
+
 Each is merged alone. What exists: `testing/vmbus_host.hpp` and
 `testing/netvsp_model.hpp`, a simulated host in one thread, which since step 4 gives an
 adapter several channels and has the faults of that step.
@@ -273,9 +279,9 @@ here tests any of it but the interrupts (`hyperv_vmbus_smp_demo`).
 | 5. The driver with N lanes on that host | the packet contract on a further lane; each row of the waits; random machines with "no memory back while the host may write" | | |
 | 6. SynIC on each core, `core_card` with lanes, fewer channels than cores; ports for what a core opens, which have their first user here | `with_cores`, 2, 3, 4 and 8 cores and 1 to 8 channels, no more than cores: every frame once and in order; the adapter taken away; ThreadSanitizer on the hand-over | the ferry on 4 and 8 | the counts below |
 | 7. A faster way for item 9 | | | falls away: the host spreads UDP by its ports |
-| 8. The signal once a pass, with the flush levels | | hypercalls for each frame: done | falls away: there is little to join ("Evidence", "What stops the machine") |
-| 9. Built, not yet measured on Hyper-V: a lane's ring lets the host interrupt again only before its core sleeps, and not each time that the ring is empty | interrupts counted in the model, for a core awake, asleep and falling asleep; planted: no second look after it | intercepts from outside for a frame | they fall by what is above the sleeps, and P50 of one connection is not above today's |
-| 10. Not built, as step 9 leaves little of it: the end of an interrupt without an intercept (EOI assist) | an interrupt that ends with the bit set, without it, and one inside another | register writes for a frame | they fall towards 0 |
+| 8. Not built: the signal once a pass, with the flush levels | | hypercalls for each frame: done | falls away: there is little to join ("Evidence", "What stops the machine") |
+| 9. Built and kept: a lane's ring lets the host interrupt again only before its core sleeps, and not each time that the ring is empty | interrupts counted in the model, for a core awake, asleep and falling asleep; planted: no second look after it | intercepts from outside for a frame | they fall by what is above the sleeps, and P50 of one connection is not above today's: both so ("Evidence", "Step 9 on the same host") |
+| 10. Proposed, not built, as step 9 leaves little of it: the end of an interrupt without an intercept (EOI assist) | an interrupt that ends with the bit set, without it, and one inside another | register writes for a frame | they fall towards 0 |
 
 **The number that decides** (step 6, at 2, 4 and 8 processors, for `cached-queries`, `me`
 and `browse`, by all five ways, 512 connections): busy time of the fullest core over the
@@ -293,8 +299,6 @@ processors are at 50 %, so there 25 % judges.
 
 Seven questions were asked before the first step; "Evidence" has the answers. Open:
 
-- **A machine of 8 processors** with 8 channels, one for each. The probe had 8 channels on
-  2 and 4 processors alone.
 - **Another host.** All of it is one computer, one build of Windows and its internal
   switch. A physical network card behind the switch can spread UDP otherwise, or give
   fewer channels. The driver asks and counts, and assumes neither.
@@ -553,7 +557,7 @@ By h2c the signals are 0.53, 0.30 and 0.17. On 8 processors by HTTPS all are 2.9
 
 | What could go | us a request at 25, 50 and 75 % | Where Hyper-V allows it |
 |---|---|---|
-| Interrupts to a core that is awake (step 9) | 0.55, 0.74 and 0.70 at most | the ring's own mask; no document of Microsoft's on the rings was found |
+| Interrupts to a core that is awake (step 9, built since) | 0.55, 0.74 and 0.70 at most | the ring's own mask; no document of Microsoft's on the rings was found |
 | The end of the interrupts that are left (step 10) | 0.43, 0.18 and 0.05 | TLFS, "Virtual Interrupt Controller", "EOI Assist": no intercept when no lower interrupt waits |
 | The same by auto-EOI | the same, not both | "Inter-Partition Communication", "SINTx Registers"; "Implementation Recommendations", bit 9, may advise against it |
 | The timer | 0.01 | "Timers", "Direct Synthetic Timers": in use |
@@ -572,6 +576,45 @@ computer 1.43 times for a request at 10-25 %, 0.59 at 40-55 % and 0.18 at 55-70 
 8. Each move leaves the first and second cache behind, and the third when it is to the
 other half. Where it moved to is not counted, so this can still be a part of the dearer
 request.
+
+**Step 9 on the same host** (2026-12-31, a quiet computer, `cached-queries` of 35 rows,
+128 connections). Before is commit 66259befa, after is 8ee1f9c8e. One run of each, the new
+one first, so each figure was taken once. For one request:
+
+| | Interrupts before, after | Sleeps before, after | Processor time before, after, in us | |
+|---|---|---|---|---|
+| HTTPS, 4 processors, 25 % | 1.026, 0.748 | 0.728, 0.745 | 18.72, 17.49 | -7 % |
+| 50 % | 0.694, 0.270 | 0.306, 0.270 | 17.44, 16.42 | -6 % |
+| 75 % | 0.391, 0.083 | 0.075, 0.083 | 17.86, 16.22 | -9 % |
+| HTTPS, 8 processors, 25 % | 1.049, 0.766 | 0.781, 0.762 | 19.89, 18.72 | -6 % |
+| 50 % | 0.620, 0.228 | 0.241, 0.228 | 19.87, 18.75 | -6 % |
+| h2c, 4 processors, 25 % | 1.010, 0.709 | 0.717, 0.708 | 16.83, 15.28 | -9 % |
+| 50 % | 0.597, 0.244 | 0.265, 0.245 | 15.73, 14.72 | -6 % |
+| 75 % | 0.389, 0.077 | 0.103, 0.077 | 15.32, 14.56 | -5 % |
+| h2c, 8 processors, 25 % | 0.991, 0.692 | 0.726, 0.690 | 17.57, 16.88 | -4 % |
+| 50 % | 0.528, 0.223 | 0.220, 0.224 | 18.06, 17.20 | -5 % |
+
+At 75 % of 8 processors no run has a number: none got there. The machine of 8 had 8
+channels, one for each core.
+
+- *The interrupts are now as many as the sleeps,* within 0.004 for a request in every row:
+  no core is interrupted for the network while it is awake.
+- *The hypervisor says the same.* On 4 processors by HTTPS, busy for 40-55 %, interrupts
+  from outside fell from 0.488 to 0.146 for a frame, register writes from 0.506 to 0.263,
+  and all intercepts from 1.433 to 1.036. Signals to the host were 0.301 and then 0.383.
+  The seconds of such a class are not equally busy before and after, so that rise may be
+  one of load alone.
+- *It saves more than was reckoned, and why is not known.* On 4 processors by HTTPS it is
+  1.23, 1.02 and 1.64 us at 25, 50 and 75 %, where at most 0.55, 0.74 and 0.70 were
+  expected from the intercepts alone. What an intercept costs the caches was not in that,
+  nor the work of our own handler. How much the difference of two single runs moves by
+  itself was not measured here either.
+- *One connection waits no longer that could be shown.* P50 of `plaintext` with 1,000
+  requests a second, 6 starts of each in turns: by HTTP/3 426 us (418 to 434) before and
+  432 (426 to 444) after, where a difference of 4.8 % would probably have shown. By HTTPS
+  it is below 392 and below 396 us, mostly the load tool's own delay, so it says little.
+- *A request on 8 processors is as much dearer as before:* 14 % at 50 % by HTTPS, before
+  and after.
 
 **Bytes of images** (`footprint.py diff` against ba95f63fc215, 2026-12-31, `.text`):
 `hello_web_hyperv` and `hello_web` on `kvm-x86_64`, `hello_web` on `kvm-x86_64-1core`:
