@@ -52,7 +52,11 @@ other side is a stranger to a client too.
 - Who can write (text, a slice, a flush, an end, a refusal's page), and what can happen
   meanwhile (a stop, a write under way, a shut window, a reset, others ready)? The table of
   the two is walked once for the design and once for the tests, and a choice (a level) is
-  tried at each call that takes it. The stand-in below waits and fails too.
+  tried at each call that takes it. The stand-in below waits and fails too, and holds what
+  the real layer may hold (TCP keeps a `write`'s tail to its turn's end): "that can't
+  happen" is said after one case over the native stack, not before.
+- What may a handler have said when its input fails (nothing, a part, a status, a trailer,
+  an explicit end)? Each has its answer in a list, the same in every version.
 - How much of each pool is held while every stream or connection only waits? A count at the
   end of a test doesn't see it.
 - What does a random test forgive? Write it before the code runs, and ask of each clause
