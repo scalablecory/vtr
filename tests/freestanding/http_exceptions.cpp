@@ -8,8 +8,8 @@
 //   before its head: each is answered 500 with an empty body. Inside the server's catch
 //   (on_failure) two exception records live, the exception and the rethrow's dependent
 //   one, however many connections fail: nothing is held across a suspension;
-// - late: a streaming handler throws after its head and part of its body went out: the
-//   stream is aborted, with no last chunk;
+// - late: a streaming handler throws after its head and part of its body went out, in an
+//   answer that only the close ends (HTTP/1.0): the stream is aborted;
 // - buffered: a buffered handler throws (one record in the catch: no rethrow), is answered
 //   500, and the connection serves its next request.
 #include <cstddef>
@@ -154,7 +154,7 @@ bool streaming_cases() {
   stream_type* streams = state->streams;
   for (std::size_t i = 0; i < early_count; ++i)
     feed(streams[i], "GET /early HTTP/1.1\r\nHost: a\r\n\r\n");
-  feed(streams[late_index], "GET /late HTTP/1.1\r\nHost: a\r\n\r\n");
+  feed(streams[late_index], "GET /late HTTP/1.0\r\nHost: a\r\n\r\n");
   vtr::exec::run(e.ex, serve_all(e.ex, h, cfg, stats, 0, early_count + 1), e.source);
   bool early = true;
   for (std::size_t i = 0; i < early_count; ++i)
@@ -162,8 +162,8 @@ bool streaming_cases() {
             has(streams[i], "Content-Length: 0\r\n") && !streams[i].aborted();
   early = early && h.seen.peak_records == 2 && live_now() == 0;
   const stream_type& cut = streams[late_index];
-  const bool late = cut.wire().starts_with("HTTP/1.1 200 OK\r\n") && has(cut, "partial ") &&
-                    !has(cut, "\r\n0\r\n\r\n") && cut.aborted();
+  const bool late =
+      cut.wire().starts_with("HTTP/1.1 200 OK\r\n") && has(cut, "partial ") && cut.aborted();
   const bool counted = stats.handler_failures == early_count + 1 && h.seen.calls == early_count + 1;
   vtr::platform::print("http early %s: %d connections answered 500, %d records in the catch\n",
                        early ? "ok" : "FAILED", static_cast<int>(early_count),

@@ -131,7 +131,7 @@ pool (a borrowed view is not touched after the throw); the values are its outcom
   prior shutdown the peer sees no close_notify (a truncation). `abort()` closes through
   the transport's `abort()` (a TCP reset): no close_notify and no alert, and what
   `plain` and `out` hold is dropped, so the peer's reads throw rather than end. The HTTP
-  server aborts a response whose handler threw after its head (decision 0096 item 19),
+  server aborts a cut response that only the close would end (decision 0096 item 19),
   through `io::legacy_stream<tls::stream<...>>`, which keeps `abort()`.
 
 ## Limits and frames

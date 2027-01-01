@@ -143,7 +143,7 @@ detected by generation and ignored.
 - The block device's durability model (decision 0051) is in the concept's comment.
 - `abortable_stream` refines `byte_stream` with `abort() noexcept`: the peer's reads fail
   with `connection_reset`, never end of stream (TCP's reset; decision 0096 item 19, for
-  the HTTP server's response whose handler threw after its head). Native TCP, io_uring's
+  the HTTP server's cut response that only the close would end). Native TCP, io_uring's
   TCP socket and the simulated stream have it; the contract's `abort_resets_peer` and
   `abort_before_read` cases are no-ops for a stream without it.
 - `testing/scripted_stream.hpp` is a test double, not an implementation of the
