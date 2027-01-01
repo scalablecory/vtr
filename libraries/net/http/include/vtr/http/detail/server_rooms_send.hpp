@@ -28,7 +28,8 @@ namespace vtr::http {
 
 // The long slices of one send, in the front's buffer behind the table. They and that buffer are
 // let go together, when the table's lease goes: a send whose coroutine is destroyed keeps them
-// for as long as the system reads them.
+// for as long as the system reads them. (On a stream without a gathering write the slices are
+// lent one by one, and such a send gives them back at once.)
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 struct connection<Stream, Timers, Handler, Frames>::room_response::gathered {
   // One range is the front's, and one is for what follows the last of them.

@@ -1,7 +1,8 @@
 // The handler boundary (server.hpp's header comment; decision 0096 item 19): a handler
 // that throws before its response head went out is answered 500 with an empty body and
 // none of what it set, the connection kept by the usual rules; one that throws after it
-// gets a reset (a close on a stream without abort()), never a complete-looking body.
+// ends the connection, never with a complete-looking body: its framing shows the cut, or, where
+// the close ends the body, a reset does (a close on a stream without abort()).
 // Both are counted and reach the handler's on_failure; a handler of any kind with a
 // failure_response answers a failure before its head itself. A request the parser refuses
 // stays a value. Over simulated streams; the native stack and io_uring run it in
@@ -119,7 +120,7 @@ struct streaming_thrower {
 
 // streaming_thrower that answers its own failures, as answering_thrower: before the head
 // what failure_response writes goes out with a Content-Length, none of what the handler
-// buffered; after it the stream is reset as before, failure_response not called.
+// buffered; after it the connection closes as before, failure_response not called.
 struct answering_streamer : streaming_thrower {
   int answered = 0;
   bool emptied = false; // whether failure_response was given an emptied 500
@@ -337,8 +338,8 @@ TEST_CASE("http boundary: a streaming handler that throws after its body failed 
   CHECK_EQ(f.stats.handler_failures, 1u);
 }
 
-TEST_CASE("http boundary: a streaming handler's throw after its head resets the stream: no "
-          "last chunk, and the client reads a reset, not end of stream") {
+TEST_CASE("http boundary: a streaming handler's throw after its head closes the connection: "
+          "no last chunk, and nothing behind it") {
   fixture_t<streaming_thrower> f;
   transcript seen;
   REQUIRE(f.run(converse(f, get("/late") + std::string(get_fine), &seen)));
@@ -346,8 +347,7 @@ TEST_CASE("http boundary: a streaming handler's throw after its head resets the 
   CHECK_EQ(count(seen.bytes, "partial "), 1u);
   CHECK_EQ(count(seen.bytes, "\r\n0\r\n\r\n"), 0u);
   CHECK_EQ(count(seen.bytes, status_500), 0u);
-  CHECK(!seen.eof);
-  CHECK(seen.error == io::error::connection_reset);
+  CHECK(seen.eof);
   CHECK_EQ(f.stats.handler_failures, 1u);
   CHECK_EQ(f.stats.requests, 1u); // the pipelined request behind it is never served
   CHECK(f.h.log.last_target == "/late");
@@ -413,14 +413,15 @@ TEST_CASE("http boundary: a streaming handler that throws after its body failed 
 }
 
 TEST_CASE("http boundary: a streaming handler's failure_response is not called for a throw "
-          "after its head: the stream is reset") {
+          "after its head: the connection closes") {
   fixture_t<answering_streamer> f;
   transcript seen;
   REQUIRE(f.run(converse(f, get("/late") + std::string(get_fine), &seen)));
   CHECK_EQ(count(seen.bytes, "partial "), 1u);
   CHECK_EQ(count(seen.bytes, "failed: "), 0u);
   CHECK_EQ(count(seen.bytes, status_500), 0u);
-  CHECK(seen.error == io::error::connection_reset);
+  CHECK_EQ(count(seen.bytes, "\r\n0\r\n\r\n"), 0u);
+  CHECK(seen.eof);
   CHECK_EQ(f.h.answered, 0);
   CHECK_EQ(f.h.log.failures, 1);
 }

@@ -14,39 +14,51 @@ constexpr time::instant at(int seconds) { return time::instant{} + time::seconds
 
 TEST_CASE("http ending: what the close does, for every combination that there can be") {
   enum class last { none, more, write, flush, end, flush_end };
-  int reset = 0, flushed = 0, orderly = 0;
-  for (const last sent :
-       {last::none, last::more, last::write, last::flush, last::end, last::flush_end})
-    for (const bool waited : {false, true})
-      for (const bool cut : {false, true})
-        for (const bool stopped : {false, true}) {
-          if (waited && cut) // an answer that was cut is a request's
-            continue;
-          connection_ending e;
-          if (sent != last::none) {
-            const io::write_mode mode = sent == last::more    ? io::write_mode(io::more)
-                                        : sent == last::write ? io::write_mode(io::write)
-                                        : sent == last::flush ? io::write_mode(io::flush)
-                                        : sent == last::end   ? io::write | io::end
-                                                              : io::flush | io::end;
-            (void)e.begins(mode, at(0), timeout, false);
-            e.sending(true);
-            e.sending(false);
+  int reset = 0, late = 0, flushed = 0, orderly = 0;
+  const auto walk = [&](bool answered) {
+    for (const last sent :
+         {last::none, last::more, last::write, last::flush, last::end, last::flush_end})
+      for (const bool waited : {false, true})
+        for (const bool cut : {false, true})
+          for (const bool stopped : {false, true}) {
+            if (waited && cut) // an answer that was cut is a request's
+              continue;
+            connection_ending e;
+            if (answered)
+              e.answered();
+            if (sent != last::none) {
+              const io::write_mode mode = sent == last::more    ? io::write_mode(io::more)
+                                          : sent == last::write ? io::write_mode(io::write)
+                                          : sent == last::flush ? io::write_mode(io::flush)
+                                          : sent == last::end   ? io::write | io::end
+                                                                : io::flush | io::end;
+              (void)e.begins(mode, at(0), timeout, false);
+              e.sending(true);
+              e.sending(false);
+            }
+            const bool keeps = sent == last::more || sent == last::write;
+            CHECK_EQ(e.may_keep(), keeps);
+            if (waited)
+              e.without_request(true);
+            if (cut)
+              e.cut_short();
+            const how does = e.how(stopped);
+            CHECK(does == (cut                ? (answered ? how::late_reset : how::reset)
+                           : keeps && stopped ? how::flush_first
+                                              : how::orderly));
+            CHECK_EQ(e.ends_with_stop(), waited);
+            ++(does == how::reset         ? reset
+               : does == how::late_reset  ? late
+               : does == how::flush_first ? flushed
+                                          : orderly);
           }
-          const bool keeps = sent == last::more || sent == last::write;
-          CHECK_EQ(e.may_keep(), keeps);
-          if (waited)
-            e.without_request(true);
-          if (cut)
-            e.cut_short();
-          const how does = e.how(stopped);
-          CHECK(does == (cut ? how::reset : keeps && stopped ? how::flush_first : how::orderly));
-          CHECK_EQ(e.ends_with_stop(), waited);
-          ++(does == how::reset ? reset : does == how::flush_first ? flushed : orderly);
-        }
+  };
+  walk(false);
+  walk(true);
   CHECK_EQ(reset, 12);
-  CHECK_EQ(flushed, 4);
-  CHECK_EQ(orderly, 20);
+  CHECK_EQ(late, 12);
+  CHECK_EQ(flushed, 8);
+  CHECK_EQ(orderly, 40);
 }
 
 TEST_CASE("http ending: a send before the stop has its own time") {

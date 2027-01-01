@@ -282,7 +282,12 @@ The handler boundary, for `http` and 12d's `web`:
   `io::abortable_stream` of `io::byte_stream`: `noexcept`, it queues the RST and releases
   the stream without awaiting, so the server calls it after leaving the `catch`); the
   native TCP stream, io_uring's TCP socket and the simulated stream have it, and a stream
-  without it (a serial line, TLS until it forwards one) is closed instead. The body
+  without it (a serial line, TLS until it forwards one) is closed instead.
+  Amended (2027-01-01, phase 16): behind the head, only an answer that nothing but the
+  close ends (HTTP/1.0 without a length) is reset, after a wait when a whole answer went
+  before it. Chunks without a last one, or fewer bytes than the `Content-Length`, close in
+  good order: the missing end shows the cut, and a reset could take the answer before it
+  along. The body
   never carries `what()` or a type name: that would leak internals to the client. Each case is counted in `server_stats` (`handler_failures`), and a handler
   that declares `void on_failure(const request_head&, const std::exception*) noexcept`
   (detected at compile time, as `unix_time()` is) is called inside the `catch`, with

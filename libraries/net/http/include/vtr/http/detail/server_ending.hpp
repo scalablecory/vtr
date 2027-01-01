@@ -10,6 +10,7 @@
 //                         short`, which is an answer's
 //   cut short             an answer that has begun isn't whole, and the client couldn't tell: it
 //                         never will be, or is not yet and the connection's end would end it
+//   answered              a whole answer went before this request's. With any other
 //   the sends' end        unset until the stop comes during a send, or a send comes after the stop
 #pragma once
 
@@ -24,6 +25,7 @@ public:
   // What the close does.
   enum class close : std::uint8_t {
     reset,       // the client must not take a part of an answer for the whole
+    late_reset,  // the same, once the whole answer before that part has had time to arrive
     flush_first, // what the stream still keeps goes down, and then the output ends
     orderly      // the output ends
   };
@@ -66,12 +68,15 @@ public:
   // The last byte of the answer has gone, or none of it ever will.
   void whole() noexcept { cut_ = false; }
   [[nodiscard]] bool cut() const noexcept { return cut_; }
+  // A request was answered whole, and the connection goes on. A reset drops what the stream still
+  // has of that answer, and what its client has received and not read (RFC 9293 3.10.7.4).
+  void answered() noexcept { answered_ = true; }
 
   // The close drops what the stream still has of an answer that was to keep the connection (TLS
   // has a part until TCP takes it), and the stop chooses no good moment.
   [[nodiscard]] close how(bool stopped) const noexcept {
     if (cut_)
-      return close::reset;
+      return answered_ ? close::late_reset : close::reset;
     return kept_ && stopped ? close::flush_first : close::orderly;
   }
   // Whether the stop ends the reading behind the close too: no request is unanswered, and no
@@ -80,7 +85,7 @@ public:
 
 private:
   time::instant until_{}; // when all sends after the stop end; unset until it is known
-  bool sending_ = false, kept_ = false, waited_ = false, cut_ = false;
+  bool sending_ = false, kept_ = false, waited_ = false, cut_ = false, answered_ = false;
 };
 
 } // namespace vtr::http::detail

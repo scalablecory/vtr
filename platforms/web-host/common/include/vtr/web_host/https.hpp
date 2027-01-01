@@ -53,6 +53,7 @@
 #include <vtr/random/entropy.hpp>
 #include <vtr/telemetry/counters.hpp>
 #include <vtr/tls/server.hpp>
+#include <vtr/tls_stream/input_owner.hpp>
 #include <vtr/tls_stream/stream.hpp>
 #include <vtr/web_host/crypto_features.hpp>
 #include <vtr/web_host/delivery.hpp>
@@ -277,11 +278,12 @@ struct converted_of<io::legacy_stream<S>> {
 };
 
 // One TLS connection's memory, taken by the accept loop and given back by the connection's
-// task; its frames from `Frames`. The buffers are not cleared: the TLS stream writes each
-// before it reads it. `Provider`: tls_provider_for (tls_quic_provider with web::h3). `Hook`:
-// the TLS stream's pump hook (tls_pump_marks when the event log follows the connection).
+// task, or by the read that the system still has then (the base: who owns `in`); its frames from
+// `Frames`. The buffers are not cleared: the TLS stream writes each before it reads it.
+// `Provider`: tls_provider_for (tls_quic_provider with web::h3). `Hook`: the TLS stream's pump
+// hook (tls_pump_marks when the event log follows the connection).
 template <class Stream, class Frames, class Provider = tls_provider, class Hook = tls::no_pump_hook>
-struct tls_slot {
+struct tls_slot : tls::input_owner {
   using conn_type = tls::server<Provider, tls_signer>;
   using state_type =
       tls::stream_state<conn_type, typename converted_of<Stream>::type, Frames, Hook>;
@@ -291,6 +293,7 @@ struct tls_slot {
   std::array<std::byte, tls_storage_size> storage;
   std::optional<conn_type> conn;
   std::optional<state_type> state;
+  alloc::arena_memory* home = nullptr; // whose heap it came from
 };
 
 // The time since `timers` started, in milliseconds, standing in for a wall clock where a
@@ -361,7 +364,8 @@ public:
   [[nodiscard]] unsigned slots_in_use() const noexcept { return slots_in_use_; }
 
   // Both accept loops until `stop`; every connection's coroutine frames from `frames`, its
-  // requests' arenas over `memory` (which must outlive the loops).
+  // requests' arenas over `memory` (which must outlive the loops, and the reads that the system
+  // still has after them).
   template <io::stream_listener Plain, io::timer_service Timers, http::spawner Spawner,
             class Handler>
   vtr::task<void> serve(Plain& plain, Listener& secure, Timers& timers, Spawner& sp,
@@ -434,12 +438,21 @@ private:
       return nullptr;
     }
     ++slots_in_use_;
-    return ::new (place) slot_type;
+    auto* const made = ::new (place) slot_type;
+    made->home = memory_;
+    return made;
   }
+  // The heap has the slot back when no read has its `in`: now, or when the system lets go of one.
   void give_slot(slot_type* sl) noexcept {
-    sl->~slot_type();
-    memory_->give(memory_->ctx, sl, sizeof(slot_type), alignof(slot_type));
+    sl->state.reset();
+    sl->conn.reset();
     --slots_in_use_;
+    sl->when_free([](tls::input_owner* owner) noexcept {
+      auto* const free = static_cast<slot_type*>(owner);
+      alloc::arena_memory* const home = free->home;
+      free->~slot_type();
+      home->give(home->ctx, free, sizeof(slot_type), alignof(slot_type));
+    });
   }
 
   // The admissions of the two accept loops (io::accept_policy): plain_policy's by the

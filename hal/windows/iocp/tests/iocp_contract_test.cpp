@@ -116,6 +116,10 @@ TEST_CASE("iocp: stream contract: a read into a full lease and a write after shu
 TEST_CASE("iocp: stream contract: a write whose token was requested before it sends nothing") {
   CHECK(stream_case("precanceled_write"));
 }
+TEST_CASE("iocp: stream contract: a read waits through many writes of its own end") {
+  CHECK(stream_case("read_through_writes"));
+  CHECK(stream_case("read_through_writes", true)); // and the writes wait, each for room
+}
 TEST_CASE("iocp: with 4 KiB socket buffers, sends that shut down deliver every byte, then EOF") {
   for (const char* name : {"gather_shutdown", "write_modes", "owned_shutdown", "bulk"})
     CHECK(stream_case(name, true));

@@ -57,8 +57,11 @@
 // a type not derived from std::exception; an empty head when the handler took the request's arena,
 // whose bytes the head's views name), and after the catch: before the response head went out,
 // discards the response and answers `500` with an empty body (what() never reaches the client), the
-// connection kept by the usual rules; after it, aborts the stream (io::abortable_stream; closed
-// otherwise), so the client never takes the truncated body for a whole one. A handler of any kind
+// connection kept by the usual rules; after it, closes the connection: the last chunk or the rest
+// of the length is missing. Where only the close ends the body (HTTP/1.0 without a length), it
+// aborts the stream (io::abortable_stream; closed otherwise), up to server_config::linger later
+// when a whole answer went before. So the client never takes the truncated body for a whole one. A
+// handler of any kind
 // may answer its own failures instead of the bare 500 (decision 0105): a member
 // `void failure_response(const request_head&, const std::exception*, response&) noexcept` is called
 // inside the catch, after on_failure, with the response emptied to a 500, and what it writes and
@@ -73,6 +76,10 @@
 // What the server refuses itself (400 to 505, before the handler, or for want of a buffer or of
 // room for a connection) has a line of text for its body, and a handler with a
 // refusal_response (refusing_handler, handler.hpp) writes that body in its place.
+//
+// A stream with a `void no_more_requests() noexcept` is told when the connection begins to close,
+// unless it is reset at once: what is read from it after that is discarded, and is no request. For
+// a wrapper that counts requests or ends idle reads (web-server's).
 //
 // What a handler is given (request, response, body_stream, retained) and the concepts of the kinds
 // are in handler.hpp, included here. The connection's parts are defined in detail headers included
@@ -94,6 +101,7 @@
 #include <vtr/charconv/integer.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/http/detail/lent_room.hpp>
 #include <vtr/http/detail/server_ending.hpp>
 #include <vtr/http/handler.hpp> // IWYU pragma: export
 #include <vtr/http/parser.hpp>
@@ -183,6 +191,9 @@ public:
       // allocator at the first request and kept until the connection ends, so a kept-alive
       // connection allocates no frame per request at this level.
       request_frames frames(frames_.get());
+      [[maybe_unused]] own_room room(frames_.get(), in);
+      if constexpr (lends_room)
+        room_ = &room;
       for (std::uint32_t left = cfg_->max_requests_per_connection; left > 0 && !stop.requested();
            left -= left != no_limit ? 1u : 0u) {
         // The last request this connection may carry is answered with Connection: close
@@ -195,6 +206,8 @@ public:
           h_->response_written();
         if (!keep)
           break;
+        if constexpr (streaming || mixed)
+          ending_.answered();
       }
     }
     co_await finish(in, stop); // one call site (see `failure`)
@@ -236,6 +249,14 @@ private:
   // Whether the connection watches the peer while the handler runs (awaited and mixed
   // handlers; a streaming-only handler has no stop token for the peer's drop).
   static constexpr bool watches_peer = awaited || mixed;
+  // Whether a read may fill the connection's buffer behind a request that a handler has
+  // (detail/lent_room.hpp): the watch's, or the body's reader's.
+  static constexpr bool lends_room = watches_peer || has_stream;
+  struct lends_nothing {
+    template <class... Args>
+    explicit lends_nothing(Args&&...) noexcept {}
+  };
+  using own_room = std::conditional_t<lends_room, detail::lent_room<Frames>, lends_nothing>;
   // The handler answers its own failures (failure_response, decision 0105).
   static constexpr bool answers_failures =
       requires(Handler& h, const request_head& hd, const std::exception* e, response& rs) {
@@ -286,7 +307,7 @@ private:
   enum class body_buffered : std::uint8_t { incomplete, complete, more };
   // How a peer watch ended: still watching, the peer ended its stream, or a read failed.
   enum class peer_loss : std::uint8_t { none, eof, failed };
-  // The peer watch of one request (detail/server_head.hpp's watch_peer): one read of `in`'s
+  // The peer watch of one request (detail/server_watch.hpp's watch_peer): one read of `in`'s
   // spare room at a time, by either the watch or the request's body reader, never both.
   // `reader` is the request's body reader when it has one (a mixed request, or a pulling
   // request); the watch reads body bytes into `in` for it (not steals them), keeps
@@ -356,11 +377,14 @@ private:
     std::size_t spilled = 0, room = 0;
   };
   enum class chunk_step : std::uint8_t { more, done, failed };
-  // Reads more input into `in` (appending, up to its capacity).
-  auto read_more(vtr::lease& in, read_phase& ph, io::cancel_token stop) -> vtr::task<read_result>;
-  // Reads more of a request's head into `in`: the lease, with the bytes `in` already holds,
-  // goes to the stream, so a stream wrapper sees a request begun before the read returns.
-  auto read_head(vtr::lease& in, read_phase& ph, io::cancel_token stop) -> vtr::task<read_result>;
+  // Reads more of a body into run()'s `in`, behind what a handler has of it (room_): the lease
+  // itself stays. Throws: what a refused frame throws, for room_'s block.
+  auto read_more(vtr::lease& in, read_phase& ph, io::cancel_token stop) -> vtr::task<read_result>
+    requires(lends_room);
+  // Reads more into `in` (appending, up to its capacity) while no handler has it: the lease, with
+  // the bytes `in` already holds, goes to the stream, so a stream wrapper sees a request begun
+  // before the read returns.
+  auto read_in(vtr::lease& in, read_phase& ph, io::cancel_token stop) -> vtr::task<read_result>;
   // Parses the located head in `in` into the request's arena (arena_): the head's bytes are
   // copied there and parsed, so the head and its field entries live with the arena. The
   // failure to answer (503 when the arena's memory refused, the parser's status for a bad
@@ -590,6 +614,9 @@ private:
   io::cancel_token stop_{};          // run()'s, for the sends
   detail::connection_ending ending_; // what the sends and the stop leave for the close
   vtr::lease held_;                  // responses waiting to leave with the next one
+  // The spare room of run()'s `in`, for the reads beside a handler.
+  struct no_room {};
+  [[no_unique_address]] std::conditional_t<lends_room, own_room*, no_room> room_{};
   // A mixed handler's streamed request's stop and peer watch (only a mixed handler's).
   [[no_unique_address]] std::conditional_t<mixed, streamed_watch, not_pulled> watch_{};
 };
@@ -601,6 +628,7 @@ private:
 #include <vtr/http/detail/server_response.hpp>   // IWYU pragma: export
 #include <vtr/http/detail/server_rooms.hpp>      // IWYU pragma: export
 #include <vtr/http/detail/server_rooms_send.hpp> // IWYU pragma: export
+#include <vtr/http/detail/server_watch.hpp>      // IWYU pragma: export
 
 namespace vtr::http {
 

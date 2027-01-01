@@ -45,18 +45,19 @@
 // part of a record may have gone, so the stream's output ends (close it). One whose token was
 // requested before it began takes nothing, and the output goes on.
 //
-// Reading. read() returns application data from the records received, as much as the
-// lease's spare room takes (the rest stays for the next read). 0 (EOF) means the peer's
-// close_notify arrived. A KeyUpdate or alert the connection answers while reading goes out
-// through the pump. A read canceled by its token returns canceled with its lease and the
-// stream usable; destroying a read's awaiter while it waits on the transport abandons the
-// transport read (the transport may still write into `in`), so later reads throw
-// io_failure. A read or handshake that waits for room in `out` (the transport has not
-// taken what the connection must send first, such as the answers to a peer's KeyUpdates
-// while that peer does not read) observes its token as a waiting write does: a
-// cancellation cancels the transport write in flight, the operation completes with
-// canceled, and the stream's output ends. The handshake's failure path, waiting for its
-// alert to go out, ends the same way and throws the failure.
+// Reading. read() returns application data from the records received, as much as the lease's spare
+// room takes (the rest stays for the next read). 0 (EOF) means the peer's close_notify arrived. A
+// KeyUpdate or alert the connection answers while reading goes out through the pump. A read
+// canceled by its token returns canceled with its lease and the stream usable; destroying a read's
+// awaiter while it waits on the transport abandons the transport read (the transport may still
+// write into `in`, which then has to outlive the state: stream_buffers::owner), so later reads
+// throw io_failure. A read may have to wait for room in `out` (the transport has not taken what the
+// connection must send first, such as the answers to a peer's KeyUpdates while that peer does not
+// read). It reads the transport meanwhile, and that read is what a cancellation ends: the output
+// goes on. Only when there is nothing to read, since `in` is full, the transport's input has ended
+// or failed, or an earlier read was abandoned, does a cancellation end the output, as a waiting
+// write's does. What came before such an end is read first. So does that of a handshake that waits
+// for room, and of a failed one that waits for its alert to go out, which then throws the failure.
 //
 // Errors (decision 0096; the README's "### Errors" has the guarantees). Values: a read's
 // byte count, 0 at close_notify (item 4.2); a write's bytes accepted; `canceled` for an
@@ -134,6 +135,7 @@
 #include <vtr/tls/alert.hpp>
 #include <vtr/tls/connection.hpp>
 #include <vtr/tls/record.hpp>
+#include <vtr/tls_stream/input_owner.hpp>
 
 namespace vtr::tls {
 
@@ -146,11 +148,14 @@ concept stream_connection = requires(C& c, std::span<std::byte> b, std::span<con
   { c.connected() } -> std::convertible_to<bool>;
 };
 
-// The caller's three buffers (the file comment gives their sizes).
+// The caller's three buffers (the file comment gives their sizes), and who owns `in` while a read
+// of the transport writes into it: without an owner `in` has to outlive each such read itself,
+// an abandoned one too.
 struct stream_buffers {
   std::span<std::byte> in;
   std::span<std::byte> out;
   std::span<std::byte> plain;
+  input_owner* owner = nullptr;
 };
 
 // The pump's hook that observes nothing (the file comment, "The pump's hook").
@@ -387,7 +392,7 @@ public:
   stream_state(Conn& connection, Inner inner, stream_buffers buffers,
                Frames& frames = vtr::default_frames) noexcept
       : conn_(&connection), inner_(std::move(inner)), in_(buffers.in), q_(buffers.out),
-        plain_(buffers.plain), frames_(frames) {
+        plain_(buffers.plain), owner_(buffers.owner), frames_(frames) {
     VTR_ASSERT(in_.size() >= max_record);
     VTR_ASSERT(q_.size() >= min_out);
     VTR_ASSERT(!plain_.empty());
@@ -510,7 +515,10 @@ private:
     return {*this, token, slot};
   }
   next advance() noexcept;
-  vtr::task<io::outcome<void>> fill_input(io::cancel_token token);
+  // Reads more of the transport into `in`, which has room. Its end is a truncation, but for a
+  // read that waits `for_room` in `out`: that one ends without a failure, and keeps the
+  // transport's for later.
+  vtr::task<io::outcome<void>> fill_input(io::cancel_token token, bool for_room = false);
   void drop_input(std::size_t count) noexcept;
   // What the next transport read waits for (read_wait): `in` holds the unread start of one
   // record when a read is needed.
@@ -528,6 +536,11 @@ private:
   [[nodiscard]] bool owes_level() const noexcept {
     return !shutdown_wanted_ && (flush_wanted_ || (transport_waits_ && !more_follows_));
   }
+  // The rest of `in`, for one read of the transport.
+  [[nodiscard]] vtr::lease rest_of_in() noexcept {
+    const std::span<std::byte> room = in_.subspan(in_len_);
+    return owner_ != nullptr ? owner_->lend(room) : vtr::lease::borrow(room);
+  }
   // What the transport is told of `out`'s bytes.
   [[nodiscard]] io::write_mode level_below() const noexcept;
   void fill_queue() noexcept;
@@ -536,6 +549,7 @@ private:
   Conn* conn_;
   Inner inner_;
   std::span<std::byte> in_, q_, plain_;
+  input_owner* owner_; // of `in`, or null
   [[no_unique_address]] vtr::alloc::held_allocator<Frames> frames_;
   static constexpr bool hooked = !std::same_as<Hook, no_pump_hook>;
   [[no_unique_address]] Hook hook_{}; // told by fill_queue and the pump (the file comment)
@@ -548,13 +562,19 @@ private:
   // it, and where in `out` the last byte ends that wasn't.
   std::size_t promised_ = 0, due_ = 0;
   io::cancel_source pump_cancel_; // cancels the pump's transport write
+  // Ends the transport read of a read that waits for room in `out`, while it does.
+  std::optional<io::linked_cancel_source> room_wait_;
   std::coroutine_handle<> writer_wait_{}, reader_wait_{}, drain_wait_{};
   // The failure of each direction as a code (an alert's is to_errc of alert_); set once.
   std::optional<io::error> in_error_, out_error_;
+  // How a transport read failed beside a read that waited for room: told once, when `in` has no
+  // more to give, and then the transport is asked again.
+  std::optional<io::error> in_failed_;
   std::optional<alert> alert_;
   bool alert_from_peer_ = false;
   bool started_ = false, handshake_done_ = false, closed_ = false;
   bool peer_closed_ = false, reading_ = false;
+  bool in_ended_ = false; // the transport's end, while `in` may still hold what came before it
   bool write_shut_ = false, shutdown_wanted_ = false, close_queued_ = false;
   bool transport_shut_ = false, flush_wanted_ = false, pump_running_ = false;
   bool alert_pending_ = false;

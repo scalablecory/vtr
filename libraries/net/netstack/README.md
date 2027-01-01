@@ -780,7 +780,7 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
 
 ## Verification
 
-- `netstack_test` (85 cases), `netstack_levels_test` (21: which bytes `io::more`,
+- `netstack_test` (86 cases), `netstack_levels_test` (21: which bytes `io::more`,
   `io::write` and `io::flush` hold), `netstack_orphan_test` (2), `netstack_unpinged_test`
   (6), `netstack_ipv4_test`, `netstack_ipv6_test` (with their `_minimal_cubic` builds, the
   TCP features off), `netstack_udp_memory_test` (2: full UDP sockets leave memory to a

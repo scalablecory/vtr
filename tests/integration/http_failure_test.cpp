@@ -4,8 +4,9 @@
 //
 // A handler that throws before its response head went out is answered 500 with an empty
 // body, and the connection goes on to the next request; one that throws after its head
-// went out aborts the connection, which the client sees as a reset (TCP RST), never as an
-// end of stream that would make the truncated body look whole.
+// went out, in an answer that only the close ends (HTTP/1.0), aborts the connection, which the
+// client sees as a reset (TCP RST), never as an end of stream that would make the truncated body
+// look whole.
 #include <vtr/net/testing/sim_network.hpp>
 
 #include <cstdio>
@@ -84,7 +85,7 @@ task<void> converse(Stream& s, buffer_pool& pool, std::string request, bool half
 constexpr std::string_view early_then_ok = "GET /early HTTP/1.1\r\nHost: a\r\n\r\n"
                                            "GET /odd HTTP/1.1\r\nHost: a\r\n\r\n"
                                            "GET /fine HTTP/1.1\r\nHost: a\r\n\r\n";
-constexpr std::string_view late = "GET /late HTTP/1.1\r\nHost: a\r\n\r\n";
+constexpr std::string_view late = "GET /late HTTP/1.0\r\nHost: a\r\n\r\n";
 
 std::size_t count(const std::string& s, std::string_view what) {
   std::size_t n = 0;
@@ -190,7 +191,8 @@ TEST_CASE("http failure, native stack: a throw before the head is a 500 and the 
   CHECK_EQ(o.handler.without_std, 1);
 }
 
-TEST_CASE("http failure, native stack: a throw after the head resets the connection") {
+TEST_CASE("http failure, native stack: a throw after the head resets a connection whose end is "
+          "the answer's") {
   native_outcome o;
   run_native(late, false, o);
   CHECK(o.finished);
@@ -217,7 +219,8 @@ TEST_CASE("http failure, io_uring: a throw before the head is a 500 and the conn
   CHECK_EQ(o.handler.without_std, 1);
 }
 
-TEST_CASE("http failure, io_uring: a throw after the head resets the connection") {
+TEST_CASE("http failure, io_uring: a throw after the head resets a connection whose end is the "
+          "answer's") {
   uring_outcome o;
   run_uring(late, false, o);
   CHECK(o.connected);

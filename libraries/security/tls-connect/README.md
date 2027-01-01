@@ -54,7 +54,9 @@ Footprint gate: `tls-connect_footprint`
 A `secure_stream` owns one block of pages with the transport, the keys, the buffers and
 the frames that its end needs. Moving it moves a pointer. When it goes it hangs up. A send
 that the system still has ends by itself within a second, and the block goes back then,
-wiped; the network has to outlive that, as `net::run` sees to.
+wiped; the network has to outlive that, as `net::run` sees to. A read that the system
+still has, since its task was destroyed, keeps the block too, the received bytes in it
+until then and all else wiped at once.
 
 No certificate is accepted while the clock shows a time before 2025, when vtr did not
 exist: such a clock was never set, and an old certificate would be good to it.
@@ -71,7 +73,7 @@ goodbye is `connection_reset`. `close`, `abort` and the destructor throw nothing
 
 ## Limits and frames
 
-59,040 bytes for each connection on a 64-bit machine, which are 64 KiB of pages: a record
+59,184 bytes for each connection on a 64-bit machine, which are 64 KiB of pages: a record
 in, a record out, 4 KiB for small writes and 16 KiB for messages of the handshake.
 
 ## Known hazards
@@ -103,7 +105,8 @@ in, a record out, 4 KiB for small writes and 16 KiB for messages of the handshak
   that was never set; each thing that a server can do wrong; what a bare network lacks; a
   stop and the time limit at each step, and whose fault that was; streams that go while
   they send, and behind a goodbye that nobody takes.
-- `tls_connect_memory_test` (2 cases): no memory left; a block that is wiped.
+- `tls_connect_memory_test` (3 cases): no memory left; a block that is wiped; one that
+  stays while the system reads into it.
 - `mail_hello_runs`, against servers of Python and OpenSSL; `lamp_app_test_runs`.
 - Mutations: `tests/mutations.json`.
 
