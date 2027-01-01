@@ -205,6 +205,9 @@
   runs, 36 change, all rightly: 7 of `load_server_cpu_test`, 29 of 14 disabled tests.
   `check.py test --repeat` goes on after a skip and counts passed, skipped and failed
   runs. (Shares' tests self-review, 2026-12-31.)
+- [ ] **B97.** `mutate.py --check-spec` warns of an entry whose quote is newer than its last
+  verdict: "run it". `--unproven` knows, but tells only who asks. (Write levels 4, HTTP/2
+  self-review, 2026-12-31.)
 
 Done:
 

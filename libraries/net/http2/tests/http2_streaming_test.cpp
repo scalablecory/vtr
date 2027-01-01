@@ -926,19 +926,13 @@ TEST_CASE("h2 mixed: a mixed handler that pulls bodies streams the requests it c
   CHECK_EQ(f.h.streamed_calls, 1);
 }
 
-TEST_CASE("h2 mixed: a streamed write goes before the handler's rest only with io::write or "
-          "io::flush") {
-  struct expected {
-    const char* path;
-    const char* first; // what comes first: before the handler's rest, or after it
-  };
-  for (const expected& e :
-       {expected{"/s/plain", "ab"}, {"/s/more", "ab"}, {"/s/write", "a"}, {"/s/flush", "a"}}) {
+TEST_CASE("h2 mixed: a streamed write goes before the handler's rest, whatever its level") {
+  for (const char* const path : {"/s/plain", "/s/more", "/s/write", "/s/flush"}) {
     stream_fixture<mixed_h> f;
     f.start();
-    peer_stream& asked = open(f.st, "GET", e.path, 0);
-    REQUIRE(f.until([&] { return !asked.got.empty(); }, seconds(70)));
-    CHECK_EQ(asked.got, e.first);
+    peer_stream& asked = open(f.st, "GET", path, 0);
+    REQUIRE(f.until([&] { return !asked.got.empty(); }, seconds(1)));
+    CHECK_EQ(asked.got, "a");
     REQUIRE(f.until([&] { return asked.ended; }, seconds(70)));
     CHECK_EQ(text(asked), "ab");
   }

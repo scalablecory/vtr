@@ -4,6 +4,51 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: what a streaming handler writes with `io::more`, the default, goes when the
+  handler waits for something. Before, it stayed until a buffer was full, a flush or the
+  end, so an event stream without flushes stood still. Such a handler's head goes with the
+  first bytes: without `content-length` unless it declared one, and a throw after that
+  resets the stream instead of giving `failure_response`'s answer. A handler that returns
+  without a wait is answered as before. `window_timeout` counts for these bytes too.
+- Changed: a write returns false once the head of a response without a body (HEAD, 204,
+  304) has gone, and after `finish()`.
+- Fixed: a graceful stop cut an answer whose handler had returned while its last piece
+  waited behind another.
+- Changed: a streaming handler that returns at the server's stop has its response ended as
+  a whole one. Before, the client saw a reset, for an event stream too.
+- Changed: no write, flush or `send_room()` of a streaming handler fails because of the
+  server's stop. What is left of the streamed responses `write_timeout` after it is reset,
+  counted in `server_stats::stop_timeouts`. Before, the first write that had to wait after
+  the stop reset its response, also for a handler that said a last word. A handler that
+  writes without an end and does not listen to its stop ends later than before.
+- Changed: from the stop on a response waits for window at most for `write_timeout`, when
+  `window_timeout` is zero. Before, a client that opened no window could hold an ending
+  server for ever.
+- Changed: GOAWAY goes at once at the stop. Before, it waited for the output to be empty,
+  which a handler that always writes never let happen.
+- Fixed: one of several tasks that write a response's text failed when it stood in line
+  for longer than `write_timeout`, though the client read. Its time starts anew with each
+  piece that goes.
+- Fixed: a stream that waits for its next event kept the response buffer of the last one,
+  and a stream that was reset could keep one until its connection closed.
+- Fixed: the page of `refusal_response` for a streamed request had no end, so its client
+  waited for ever.
+- Added: the concept `http2::gives_rounds` (`rounds.hpp`), for a program that puts a
+  server together to say that its timer service can let ready handlers share packets.
+- The connection tells its stream which writes more will follow (`io::more`), and that
+  nothing does (`io::write`), so TLS and TCP can fill their records and segments
+  (decision 0293, step 4). A streamed answer costs 159 to 321 instructions more, and eight
+  at once 1,573 to 2,790, at most 1.6 %. A connection has 40 bytes more with a streaming
+  handler, and 8 without.
+- Streaming handlers that are ready again at once share packets: the connection lets the
+  ready tasks run again, up to 16 times, before it sends what they wrote with `io::more`.
+  Eight of them that write 50 bytes each time take 8 segments and not 21.
+- The documented size of a connection's state is 109,184 bytes now. The 108,392 and
+  108,456 given before left out the 752 bytes of its `connection`.
+- `connection::next_stream()` looks at the first of the streams that can send, not at
+  every stream each time, and names the same one as before. With 64 requests at once a
+  small answer costs 920 instructions less. Alone it costs the connection 29 more, though
+  a served answer as a whole costs 85 less. A connection has 64 bytes more.
 - Added: rooms (`vtr/http/room.hpp`, decision 0294): `co_await out.send_room()` and
   `out.write(slice, level)` for a handler whose `stream` takes
   `http::room_stream auto& out`. At most four buffers of a response are on their way to a

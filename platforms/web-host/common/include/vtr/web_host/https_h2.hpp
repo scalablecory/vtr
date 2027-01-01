@@ -73,6 +73,7 @@ struct h1_h2 {
   vtr::task<void> serve(Stream& stream, Timers& timers, buffer_pool& conn_pool,
                         buffer_pool& resp_pool, Handler& handler, alloc::arena_memory& memory,
                         io::cancel_token stop) {
+    static_assert(http2::gives_rounds<Timers>, "busy streamed answers share no packets");
     return http2::serve_connection<h2_storage>(std::move(stream), timers, conn_pool, resp_pool,
                                                handler, cfg, stats, stop, memory);
   }

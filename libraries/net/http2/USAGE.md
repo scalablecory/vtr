@@ -190,16 +190,22 @@ SETTINGS and a GOAWAY (`PROTOCOL_ERROR`) and closes, which curl reads as no HTTP
 there is no upgrade from HTTP/1.1 (RFC 9113 removed it), so a program that wants both
 versions on one port chooses by TLS's ALPN, as `platforms/web-host` does.
 
-A handler that has something to show before it is done calls `out.flush()`, or writes the
-last piece as `out.write(piece, io::flush)`. What it wrote goes at the connection's next
-turn, when this handler and those ready before it wait for something: a computation right
-after the flush comes first.
+What a handler writes goes to the client when the handler next waits for something, a
+timer or a database: it needs no flush. So an event stream is a loop that waits for an
+event and writes it. A long computation right after a write comes before the bytes; for
+that there is `out.write(piece, io::flush)`, which waits until the connection has them.
+
+With the first bytes the response has begun. From there on its status stands, a throw
+resets the stream instead of giving the client a 500, and the client was told no length
+unless the handler had set `out.content_length`. A handler that may still fail does that
+part before its first write. One that writes and returns without waiting is answered
+whole, with its length.
 
 What it costs: each connection holds a buffer of `connections` for its input for its life
 and one for its output while it has something to write, and each stream with a body up to
 five more while its handler runs, with no limit for a connection of streaming handlers. A
 streamed response holds two of `answers`: one being sent, one being filled. A connection's
-state (100 streams' slots, the decoded fields' room, the streams it reset) is 108,392
+state (100 streams' slots, the decoded fields' room, the streams it reset) is 109,168
 bytes with GCC 14 for this program, in the connection's coroutine frame, which comes from
 the heap; the HPACK table the client fills grows on the heap beside it, up to 4096 octets.
 A pool that is empty is answered at once: a streamed response whose write finds no buffer
@@ -232,10 +238,11 @@ vtr::task<void> sketch(http::room_stream auto& out) {
 }
 ```
 
-`io::flush` sends what is written now, `io::more` lets it wait for more. `consume` says
-that these bytes are done with, and the next slice begins behind them. Without it a second
-`buf.slice(0, 6)` ends the program at that line, the first time it runs: it would write
-over the page's own text.
+`io::more`, the default, says that more comes: the bytes may wait for it, at most until
+the handler next waits for something. `io::flush` sends what is written now. `consume`
+says that these bytes are done with, and the next slice begins behind them. Without it a
+second `buf.slice(0, 6)` ends the program at that line, the first time it runs: it would
+write over the page's own text.
 
 A client that shuts its window keeps what waits for it: up to four buffers for a response,
 and one more for each further task that writes, so 64 KiB or more with buffers of 16 KiB,
@@ -581,6 +588,7 @@ The server answers what it can tell from the frames before or without the handle
 | asked a buffered handler when no response buffer or arena memory was left | 503, or the connection closes when no output buffer is left | `no_response_buffer`, `arena_refusals`, `no_buffer` |
 | met a streaming handler whose write found no buffer of `answers` | 503 once the handler returns, if the response has not started; after it, RST_STREAM INTERNAL_ERROR at once | `no_response_buffer` |
 | opened a stream past the 100 slots, or within them while handlers of streams it reset still run after 100 ms | RST_STREAM REFUSED_STREAM: safe to retry | `stats.protocol` (`streams_refused`), `refused_no_slot` |
+| still had some of a streamed response to come `write_timeout` after the server's stop | RST_STREAM CANCEL | `stop_timeouts` |
 | opened a stream after the server's stop, before its final GOAWAY | RST_STREAM REFUSED_STREAM: safe to retry | `refused_stopping` |
 | sent a buffered handler's body past `max_request_buffers` (a streaming handler's bodies are not counted: each holds at most five buffers, the connection at most its streams' five each) | RST_STREAM REFUSED_STREAM | `refused_no_buffer` |
 | sent a streaming handler's body when no buffer was left | 503, or the stream is reset after its head | `refused_no_buffer` |
