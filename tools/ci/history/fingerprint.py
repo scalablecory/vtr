@@ -19,10 +19,9 @@ and can be computed for any recorded snapshot of any worktree.
   a "test" entry    the fingerprints of its tests on its preset, with the mutated file
   every entry       its own text (from, to, test, filter, preset, expect)
 
-The input sets are read from the current tree (its build trees and its files) and applied
-to the blobs of the snapshot asked for, so a recorded run and the tree as it is now are
-compared over the same files: a file a change adds to a test's inputs makes its earlier
-fingerprints differ, as it should.
+The input sets are read from the current tree (its build trees and its files). So a run's
+fingerprint is computed when it is recorded, in its own checkout (record.py): later, or in
+another, the sets and the flags are not those that it ran with.
 
 A target that was never built has no record of its headers: the files of its component's
 include/ stand for them and the fingerprint is coarse. A preset with no build tree has
@@ -45,7 +44,8 @@ from . import graph as graphs
 from . import pydeps
 from . import snapshot as snapshots
 
-VERSION = 'fp-1'
+# fp-2: a result's own at its run (record.py). Those before could be by another checkout's inputs.
+VERSION = 'fp-2'
 SPEC = re.compile(r'(?:^|[/_-])mutations\.json$')
 DOCUMENT = re.compile(r'(?:^|/)(?:README|CHANGELOG|USAGE)\.md$')
 TOOLS = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -290,6 +290,12 @@ class State:
                                        cache=cache)
         return self.tests[preset]
 
+    def again(self, preset):
+        """of(), read anew: after a build."""
+        self.tests.pop(preset, None)
+        self._memo = {}
+        return self.of(preset)
+
     def key(self, presets):
         """The cache key of the current fingerprints over `presets`' trees."""
         return hashlib.sha256(json.dumps([VERSION, self.snap.key() if self.snap else None,
@@ -361,9 +367,3 @@ class State:
                 text.append(fp)
                 coarse = coarse or c
         return digest('\n'.join(text), [p for p in paths if p], blobs), coarse
-
-    def at(self, snap):
-        """{path: blob} at a snapshot (snapshot.Snapshot); None when its commit is gone."""
-        if self.snap and snap.key() == self.snap.key():
-            return self.current
-        return self.blobs.at(snap)

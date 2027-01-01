@@ -42,7 +42,6 @@ def judged(root, spec_list, db):
         h = history.History(root, db, preset, specs=spec_list)
         # History takes an entry that names no preset at whatever its own is.
         items = [it for it in h.entries() if (it.entry.get('preset') or default) == preset]
-        h.resolve()
         h.current(items)
         h.facts(items)
         out += [(it.spec, it.index, state(it.facts), it.facts.last and it.facts.last['outcome'])

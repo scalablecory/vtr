@@ -688,6 +688,7 @@ def run_ctest(preset):
 
 def run_selected(preset, tests, select):
     """The exit status of one ctest run of `select`, whose `tests` ctest listed."""
+    record_history(lambda record: record.begin(ROOT, preset))
     rc, out = ctest_streamed(['ctest', '--preset', preset] + ctest_jobs() +
                              ['--no-tests=error'] + select)
     record_history(lambda record: record.from_ctest_output(ROOT, preset, out))
@@ -790,6 +791,7 @@ def stage_preset(preset, select, dl, dry, must_run=False, only=None, tag=None):
     if os.path.exists(junit):
         os.remove(junit)
     stop = time.strftime('%H:%M:%S', time.localtime(time.time() + dl.left() - 5))
+    record_history(lambda record: record.begin(ROOT, preset))
     run_cmd(['ctest', '--preset', preset] + ctest_jobs() +
             ['--tests-from-file', lst, '--stop-time', stop, '--output-junit', junit],
             log, dl.left() + 30)
