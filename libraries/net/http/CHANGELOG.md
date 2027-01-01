@@ -4,6 +4,30 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: a connection whose task was destroyed while a read filled its buffer (the watch
+  beside a waiting handler, a body's reader, the drain behind a last answer) gave that
+  buffer back to its pool at once, and the system could still write into it when another
+  connection had it. The buffer goes back when the read has ended. The pools and the
+  allocator of the frames have to outlive such reads, not only the connections.
+  Usage guide unchanged: its programs let their servers end.
+- Fixed: a handler that destroyed a `body.read()` while it waited, and then read again or
+  returned, could have two reads write into one place, or the connection's watch resume
+  the read that was gone. The next read fails now, and that one connection ends.
+  Usage guide unchanged: none of its handlers gives up a read.
+
+- Changed behaviour: a text handler that throws after its head went out no longer resets
+  the connection when the answer's framing shows the cut (chunks without a last one, fewer
+  bytes than the `Content-Length`): it closes in good order, as rooms do. Over HTTP/1.0
+  without a length it is a reset, as before. A client that waited for `connection_reset`
+  sees the end of the stream inside a message instead.
+  Usage guide unchanged: it speaks of a cut connection, which it still is.
+- Fixed: the reset that cuts such an HTTP/1.0 answer threw away the whole answer to the
+  pipelined request before it, while that was still on its way. It waits up to `linger`
+  now, when a whole answer went before. New hazard: "A reset can take the answer before it
+  along, from a client slower than `linger`".
+- Added: a stream's optional `no_more_requests()`, called when the connection begins to
+  close: what is read after it is no request.
+  Usage guide unchanged: only a wrapper around a stream has a use for it.
 - Changed behaviour: the server's stop cuts no answer. What a handler writes after its
   stop reaches the client, as over HTTP/2; over io_uring and on Windows it was lost
   before. A send that is under way at the stop goes on for its own `write_timeout`, and

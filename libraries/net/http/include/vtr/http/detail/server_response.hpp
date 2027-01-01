@@ -815,6 +815,9 @@ connection<Stream, Timers, Handler, Frames>::error_response(std::uint16_t status
 // discarding: a lingering connection holding a second one emptied the pool under churn
 // (wrk reconnecting every max_requests_per_connection), and new connections were then
 // turned away. Without a buffer (it went into an error response), any free one serves.
+// Where a reset has to cut an answer, the same wait comes before it when a whole answer went
+// before the cut one, which the reset would take along; the connection's first answer is cut at
+// once.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 vtr::task<void> connection<Stream, Timers, Handler, Frames>::finish(vtr::lease& scratch,
                                                                     io::cancel_token stop) {
@@ -833,7 +836,15 @@ vtr::task<void> connection<Stream, Timers, Handler, Frames>::finish(vtr::lease& 
     auto leaving = send_held(io::flush | io::end);
     (void)co_await std::move(leaving);
   }
-  (void)s_->shutdown_write();
+  if constexpr (requires { s_->no_more_requests(); })
+    s_->no_more_requests();
+  // A reset that waits says nothing of an end before it: the client would take that for the end of
+  // the answer that was cut.
+  bool resets = false;
+  if constexpr (streaming || mixed)
+    resets = how == detail::connection_ending::close::late_reset;
+  if (!resets)
+    (void)s_->shutdown_write();
   // The client may have sent more than was read, and the server's stop makes no reset out of its
   // answer. A connection that waited for a request ends with the stop.
   const io::cancel_token ends = ending_.ends_with_stop() ? stop : cfg_->cut;
@@ -842,14 +853,22 @@ vtr::task<void> connection<Stream, Timers, Handler, Frames>::finish(vtr::lease& 
     scratch = conn_pool_->try_acquire();
   if (scratch.empty())
     scratch = resp_pool_->try_acquire();
-  read_phase linger = phase(until, ends);
-  while (!scratch.empty() && t_->now() < until && !ends.requested()) {
-    scratch.clear();
-    const auto r = co_await read_more(scratch, linger, ends);
-    if (r != read_result::data)
-      break;
+  auto r = read_result::data;
+  { // the phase ends before the wait below begins, which has its room in the frame then
+    read_phase linger = phase(until, ends);
+    while (!scratch.empty() && t_->now() < until && !ends.requested()) {
+      scratch.clear();
+      r = co_await read_in(scratch, linger, ends);
+      if (r != read_result::data)
+        break;
+    }
   }
-  s_->close();
+  if constexpr (streaming || mixed) {
+    if (resets && r == read_result::eof) // it has sent all, and may still read
+      co_await io::pause_until(*t_, until, ends);
+  }
+  if (!resets) // else the destructor's
+    s_->close();
 }
 
 } // namespace vtr::http

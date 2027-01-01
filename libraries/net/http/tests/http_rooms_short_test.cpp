@@ -246,46 +246,6 @@ std::string get(std::string_view path, std::string_view version = "1.1") {
 
 using site = over_http1_of<4096>::twin<short_site>;
 
-// Writes `text` to the server and has the `nth` frame from there on refused: the client takes none
-// behind this, and the server has not looked yet.
-template <class Twin>
-task<void> arms(Twin& f, typename Twin::answer_type& one, std::string text, std::size_t nth,
-                std::optional<refused_frames::refuse_nth>& refusal) {
-  lease piece = f.client_pool.try_acquire();
-  std::memcpy(piece.append(static_cast<std::uint32_t>(text.size())).data(), text.data(),
-              text.size());
-  (void)co_await one.client.write(std::move(piece));
-  refusal.emplace(nth);
-}
-
-// Runs `request` with each of the server's frames refused in its turn, and calls `ended` with what
-// the client has at the connection's end, or when `done`. Not for a frame of the connection itself
-// (its reads, the coroutine of a request), whose refusal ends it without an answer, whatever its
-// handler is: server_stats::frame_refusals counts those. Returns how many were refused.
-template <class Site, class Below = simulated_below>
-std::size_t each_refused(const std::string& request, auto&& ready, auto&& done, auto&& ended) {
-  for (std::size_t nth = 1; nth < 100; ++nth) {
-    std::optional<refused_frames::refuse_nth> refusal; // after the twin's end, no frame is refused
-    typename over_http1_of<4096, 1, false, Below>::template twin<Site> f(ends::options{});
-    ready(f);
-    auto& s = f.send("");
-    f.pass(milliseconds(1)); // the connection waits for a request
-    f.ex.spawn(arms(f, s, request, nth, refusal));
-    REQUIRE(f.until([&] { return f.connections() == 0 || done(f, s); }, seconds(30)));
-    const bool any = refusal->refused() != 0;
-    refusal.reset(); // (the test takes frames too)
-    f.pass(milliseconds(1));
-    if (f.stats.frame_refusals == 0)
-      ended(s, any);
-    f.stop();
-    REQUIRE(f.until([&] { return f.connections() == 0; }, seconds(30)));
-    CHECK_EQ(f.held(), 0u);
-    if (!any)
-      return nth - 1;
-  }
-  return 0;
-}
-
 } // namespace
 
 TEST_CASE("http rooms: a status that changes between the writes loses none of their bytes") {

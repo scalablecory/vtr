@@ -163,7 +163,9 @@ alone wakes it), the twin with no deadline open after ten seconds; a request who
   acknowledgment that comes before a later idle deadline; and serve returning in the
   moment of the last connection's close, which its client hears; a client refused after
   the stop, and served when the server serves again. A server without clients that gets a
-  datagram of garbage, or refuses a client, serves on and answers the next one.
+  datagram of garbage, or refuses a client, serves on and answers the next one. Over a
+  socket with several sends on their way, one that is stuck for 3 s and whose client's
+  slot has had another since: the stop ends with that send.
 - `http3_cut_test`: the cut at, before and after the stop, and again with the next serve.
   A send that the socket never ends, begun before the stop, at it, before the end or at
   it, holds neither the cut nor `drain_timeout` longer than `last_words`, to the
@@ -188,6 +190,15 @@ alone wakes it), the twin with no deadline open after ten seconds; a request who
 - `http3_flush_lost_test`: a body of a wrong length ends the stream before and during a
   write and a flush: none says true, the client hears of it at once; a flush behind
   `finish()`, with and without trailers, waits for the end.
+- `http3_rounds_test`: eight streams that write a little each round fill their datagrams,
+  each of which goes as soon as it is full; a piece goes at once, in one turn, when no
+  task is ready, and after the first round that brings nothing though somebody is ready;
+  one who writes an octet each round holds another's bytes for 16 rounds; a `write` or a
+  flush takes the others' bytes along in the next turn; a head waits with the piece behind
+  it; full datagrams don't wait, and the end of QUIC's buffer waits for the rest of a long
+  response; at the stop nothing waits. And 40 random worlds, half of them over a line that
+  loses packets, with every level mixed: every octet arrives, and once the handlers rest
+  nothing is held back. The seeds 1 to 6,000 passed once over each kind of socket.
 - `http3_server_scenario.hpp`: the bench the server tests share (the simulator's network,
   a server with its QUIC slots, the test client, metered heaps).
 
@@ -208,6 +219,6 @@ alone wakes it), the twin with no deadline open after ten seconds; a request who
 
 ## Mutations
 
-`tests/mutations.json`. Two entries survive by design: the 431 test of a decoded list size
-the decoder already reports as overflow, and `protocol_answers`' count at a connection's
-end, which no case reaches after the last turn's count.
+`tests/mutations.json`. Eleven entries survive by design, each with its reason in its
+`why`: most are second guards behind one that has its test, two cost only time, and three
+need an order of events that no case stages.

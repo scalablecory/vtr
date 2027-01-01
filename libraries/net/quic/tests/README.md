@@ -110,7 +110,53 @@ more than 64 datagrams from one connection; bytes written outside a turn; a wake
 connection that has ended, and for its slot's next client; a reset or destroyed connection
 whose turn waits, and one that ends in its turn; 400 delayed ACKs due at once, in whose
 midst a datagram is received and a stop is heard; a handler that wakes its connection at
-every turn; no buffer for two connections, which send once there is one.
+every turn; no buffer for two connections, which send once there is one. The server, its
+clients and its socket are `hall.hpp`.
+
+`quic_turns_together_test` is the same program over a socket that says its sends cost less
+together, whose sends end at once.
+
+## quic_together_test
+
+19 cases over that socket, which holds the sends until the test ends each, in the order
+and with the answer that it chooses: several connections' datagrams answered out of order;
+a turn of four, which ends with its last answer and keeps its connection from another turn
+until then, while another connection has one; no room for one of several, and a refusal
+for good; a card without room while others are on their way, which is waited for by time
+and not by their ends; a socket that never has room, asked each 16 ms; the seventeenth
+datagram; a pool that is empty while the sends have its buffers, also when a datagram
+comes then; the buffers and frames of a quiet server; an answer for a connection that has
+gone with its memory, also while it stood in line for its next turn, and for a slot with a
+new client; a stop; a server that is destroyed, and the next one; no memory for a place; a
+send that throws; and 25 random runs of five clients that are sent bytes while the answers
+come in any order with refusals between them: every byte arrives, and each turn is told of
+once.
+
+What a destroyed server rests on, that the socket keeps the buffer of a send that is
+abandoned, is `uring_test`'s ("UDP sends that are destroyed before the kernel saw them").
+
+## quic_rounds_test
+
+A handler whose first one, two or three connections wait for a round after each of their
+turns, for ever, beside a task that counts the rounds: one turn for each round, over 300
+of them; 40 datagrams of others are read and answered within 8 rounds, and those that
+gather have their rounds meanwhile; who is woken behind one that gathers, and before
+another, has its turn in the same round; one that gathers and whose card has no room,
+which waits by time and has no turn for each round; and a connection that goes while it
+waits. The program is built for each kind of socket: `quic_rounds_test`;
+`quic_rounds_together_test`, with a case of its own, in which a connection has its turn
+and is read while another's datagrams are on their way; and `quic_rounds_plain_test`,
+whose socket can't say what waits, as an image's and Windows'. There each datagram takes a
+wait, and so a round.
+
+## quic_shared_packets_test
+
+9 cases of two connections in memory, the client's with `share_packets()`, whose packets
+are opened on the way: three streams that fill a packet together; what goes along with
+another's flush; `release_held()`, and what comes after it; eleven streams where a packet
+has ten frames; a shut window of the connection, of a stream and of the congestion
+control, behind which nothing counts as waiting; and the tail of a full buffer, which
+stays only while acknowledgments are due that give its writer room.
 
 ## quic_backlog_test
 

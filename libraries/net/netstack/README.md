@@ -785,7 +785,7 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
 
 ## Verification
 
-- `netstack_test` (85 cases), `netstack_levels_test` (21: which bytes `io::more`,
+- `netstack_test` (86 cases), `netstack_levels_test` (21: which bytes `io::more`,
   `io::write` and `io::flush` hold), `netstack_full_card_test` (13: what a UDP socket and
   a ping say when the card refuses, what TCP keeps, and who waits for an IPv4 neighbor),
   `netstack_orphan_test` (2), `netstack_unpinged_test` (6), `netstack_ipv4_test`,

@@ -33,6 +33,11 @@
 // order (detail/backlog.hpp: at most 8 MiB, 64 KiB once it was needed). Nothing wakes the
 // server for it, and a handler is not interrupted. With another socket none of it is there.
 //
+// Over a socket whose sends cost less together (io::together_datagram_socket), serve has up to 16
+// datagrams on their way, of one connection or of several, and goes on meanwhile. A connection's
+// turn is over when its last one has its answer, as without it (detail/together.hpp). Each of the
+// 16 places takes a coroutine's frame from `frames` when it is first needed.
+//
 // One socket: the connection's local path index is always 0 here. Client migration to a
 // second socket is the connection's API (migrate) and is not wired in this driver.
 #pragma once
@@ -48,6 +53,8 @@
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/concepts.hpp>
+#include <vtr/io/rounds.hpp>
+#include <vtr/io/sends_together.hpp>
 #include <vtr/io/timer.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/quic/connection.hpp>
@@ -115,6 +122,16 @@ public:
     end_wait();
   }
 
+  // Whether datagrams that serve made are on their way to the socket, in `sent` and `missed`
+  // besides those that they tell of: a `stop` would take them back. Never over a socket whose
+  // sends are waited for one by one.
+  [[nodiscard]] bool sends_pending() const noexcept {
+    if constexpr (sends_together)
+      return on_the_way_ != 0;
+    else
+      return false;
+  }
+
   // Runs a client connection (already connect()ed) until it is closed or `stop`.
   // `handler(connection&)` runs every turn: poll events, read, write.
   template <class Handler>
@@ -137,12 +154,19 @@ public:
   // closes a server's connection at once (a stateless reset drains it). The connections
   // accepted advertise the pool's buffer size as their receive limit
   // (endpoint::limit_receive). A handler with `sent(connection&) noexcept` is told after each
-  // turn's send loop, once what that turn packed has been handed to the socket (what
+  // turn, once the socket has taken what that turn packed (what
   // connection::send_ended and unsent then say of a stream was sent). One with
   // `missed(connection&) noexcept` is told just before when the socket did not take one of these
   // datagrams: what was in it counts as lost, and goes again. In both, endpoint::any_ready says
-  // whether any connection, this one too, has more to send now. A handler without them pays
-  // nothing.
+  // whether any connection, this one too, has more to send now. With Timers that run the tasks too
+  // (io::gives_rounds), one with `gathers(connection&) noexcept` is asked after a turn that sent
+  // all there was whether the connection waits for a round: then it has its next turn when all
+  // tasks that are ready have had one. It is asked each time, and bounds their number. The driver
+  // lets them run only when no other connection has a turn to come and no datagram waits at the
+  // socket; a datagram or a timer of the connection's own ends its wait too. Over a socket with
+  // several sends on their way, one with `all_sent() noexcept` is told when the last of all has
+  // its answer and its connection has gone, so that `sent` tells nobody. A handler without them
+  // pays nothing.
   template <class Handler>
   vtr::task<void> serve(endpoint& ep, Handler& handler, io::cancel_token stop);
 
@@ -169,8 +193,22 @@ private:
       waiting_->request_cancel();
   }
 
+  // A server connection's handler and its due timers. False: the idle timeout closed it.
+  template <class Handler>
+  bool take_turn(Handler& handler, connection& c, time::instant now);
+  // Whether the next wait has a buffer to receive into besides the reserve.
+  bool can_receive() noexcept;
+  // Whether no datagram waits, here or at the socket, which is looked at.
+  static constexpr bool keeps_backlog = io::waiting_datagram_socket<Socket>;
+  bool nothing_came() noexcept
+    requires keeps_backlog;
+  // `buffer` with these octets instead of its own, or an empty lease when they do not fit.
+  static vtr::lease refilled(vtr::lease buffer, std::span<const std::byte> with) noexcept;
+  // Whether the socket takes a datagram now, as far as it can say.
+  bool has_room() const noexcept;
   // The connection's next datagram, in a buffer of its own, and where it goes. An empty lease:
-  // there is none, and `ended` says why; what found no buffer stays with the connection.
+  // there is none, and `ended` says why; what found no buffer, or no room, stays with the
+  // connection.
   vtr::lease next_datagram(connection& c, endpoint_type& to, send_end& ended) noexcept;
   // Datagrams of one connection in a row before the others are next.
   static constexpr int most_datagrams = 64;
@@ -189,6 +227,14 @@ private:
   // reserve and drops what comes (the header comment). After a failed receive it only waits,
   // until the next may begin. Its value: how it ended.
   class waiting;
+  // serve's datagrams on their way, several at once over a socket that gains by it; without one
+  // each send is waited for.
+  static constexpr bool sends_together = io::together_datagram_socket<Socket>;
+  template <class Handler>
+  class together;
+  struct one_by_one {
+    explicit constexpr one_by_one(const auto&...) noexcept {}
+  };
   // What a receive brought: into `in`, or counted.
   wait_result received(io::completion<io::datagram_info<endpoint_type>> got, bool dropping,
                        vtr::lease& in) noexcept;
@@ -214,10 +260,12 @@ private:
   vtr::lease reserve_;
   endpoint_type source_{};
   // What serve took from the socket and has not looked at yet.
-  static constexpr bool keeps_backlog = io::waiting_datagram_socket<Socket>;
   [[no_unique_address]] typename detail::backlog_of<Socket>::type backlog_;
+  // Datagrams on their way over a socket that takes several; written by `together` alone.
+  [[no_unique_address]] std::conditional_t<sends_together, std::uint8_t, one_by_one> on_the_way_{};
 };
 
 } // namespace vtr::quic
 
 #include <vtr/quic/detail/adapter_impl.hpp> // IWYU pragma: export
+#include <vtr/quic/detail/together.hpp>     // IWYU pragma: export

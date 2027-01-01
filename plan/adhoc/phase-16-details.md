@@ -546,11 +546,30 @@ delays a lone answer isn't one.
           handler may compute for long behind them (`http3_flushed_test`, and over a
           `net::machine` `web_server_units_test`): step 8 of 0293, first part, by
           [these rows](phase-16-http2-levels.md#step-8-first-part-http3s-awaited-flush).
-    - [ ] The rest of step 8: each datagram of HTTP/3 is a send of its own, and the driver
-          waits for it before it makes the next (32 answers of one moment: 67 to 77
-          `io_uring_enter`; 1 MiB: 1,026 to 1,042). `more` and `write` change nothing.
-          What was counted, and a proposal in five steps: [QUIC's batches and
+    - [ ] The rest of step 8: each datagram of HTTP/3 is a send of its own. What was
+          counted, and five steps, of which two are built: [QUIC's batches and
           levels](phase-16-quic-batches.md).
+      - [x] Its step 1: several sends on the way at once, for io_uring: 32 answers of one
+            moment take 38 `io_uring_enter` and not 68, 1 MiB 142 to 172 and not 1,026 to
+            1,042 (`quic_together_test`).
+      - [x] Its step 2: rounds for HTTP/3, as HTTP/2 has them: ten busy streams' small
+            pieces take 10 datagrams and not 20 or 21, 1 MiB 903 and not up to 989
+            (`http3_rounds_test`, `quic_shared_packets_test`).
+      - [ ] The client's side, `driver::run`, still awaits each send before it makes the
+            next datagram: an upload has an `io_uring_enter` for each.
+      - [ ] Its step 3: the card told once a turn, with step 6 of 0293, for TCP and UDP
+            together.
+      - [ ] Its step 4: equal datagrams in one send (`UDP_SEGMENT` on Linux,
+            `UDP_SEND_MSG_SIZE` on Windows), after a measurement: instructions for a byte
+            of a program that sends pairs both ways. Expected (Claude's, not measured): a
+            gain on Windows, where each `WSASendTo` is a call, 989 to 483 for 1 MiB; none
+            to speak of on Linux behind step 1.
+      - [ ] Its step 5: datagrams of 1,452 bytes where the path takes them (RFC 8899's
+            probe): 797 or 798 for 1 MiB and not 988 or 989. The largest gain for a file;
+            to be built after steps 1 and 2.
+      - [x] 45 datagrams of each MiB sent again in the image were the counting program's
+            fault: its client's socket held 8 waiting datagrams and dropped the others.
+            With `hold_datagrams` at both ends nothing is lost.
     - [ ] Step 6, the card's batch: the Intel cards and the GEM are told of every frame
           (48 register writes for 16 answers of three frames in QEMU, 1.1 in a trial);
           virtio and NetVSC ask the host, which seldom wants to hear. What was counted,
@@ -688,7 +707,7 @@ delays a lone answer isn't one.
     - [ ] Text over HTTP/1.1, older than rooms: a handler that writes and then flushes
           (or fills a buffer) before its end, and a refused frame of that first send (two
           on GCC): the connection ends without an answer, where rooms give a 503. Seen on
-          2026-12-31 with `each_refused` of `http_rooms_short_test.cpp` and a handler
+          2026-12-31 with `each_refused` (now in `rooms_twin.hpp`) and a handler
           `write("sm"); flush(); write("all")`. Behind the head such a frame cuts the
           answer. Rooms await the stream's writes in the loop itself; the same in
           `response_stream`'s sends changes the frames and the bytes of every program.
@@ -1141,17 +1160,20 @@ rule in a batch of their own.
       `linger` (1 s), though its client has no answer to lose: only one that waits for a
       request's first byte closes at once (`idle_`). A server whose clients are all in
       the middle of a head ends that second later. Read in the code, not timed.
-- [ ] A reset that cuts one answer takes a finished one before it along, over TLS at
-      least. An HTTP/1.0 answer without a length can be cut only by a reset; when its
-      handler gives up while the answer to the pipelined request before it is still on its
-      way, the client gets that one's head and none of its 75 bytes. Seed 979952148 of
-      `http_rooms_random_test`'s TLS case (`VTR_SEEDS=979952148-979952148`; no frame
-      refused; a pipe of 50 bytes each 10 ms) breaks the rule "page 1 is not whole", at
-      c52fbdd56 too, and holds when the third handler returns instead. None of the seeds 1
-      to 7200 over TLS shows it. Only a client that pipelines meets it, and it can ask
-      again. A likely repair: what was finished is awaited, for `write_timeout` at most,
-      before the head of an answer that only a reset can cut. Text has the same end
-      (`~connection`); not run.
+- [x] A reset that cuts an HTTP/1.0 answer without a length waits up to `linger` when a
+      whole answer went before it on the connection, which it took along before, for rooms
+      and text (`http_late_reset_test`; seed 979952148 of `http_rooms_random_test` over
+      TLS found it). The wait is the ordinary close's: it reads and discards, and a
+      stranger holds the connection no longer by it. It doesn't ask what the client has
+      acknowledged: that is no proof of what its program has read, a client's stack may
+      drop it at the reset, and over TLS it says nothing of the record's reader. Native
+      TCP could tell (`unsent_or_unacked()`), the stream doesn't pass it on; of Linux
+      (`SIOCOUTQ`) and Windows (`SIO_TCP_INFO`) we know only that they can be asked,
+      without an event, and neither was tried.
+  - [x] Text that throws behind its head over HTTP/1.1, or with a declared length, closes
+        in good order, as rooms do: no reset where the framing shows the cut. This narrows
+        decision 0096 item 19's "never a graceful close" to answers that only the close
+        ends, which is the case that the record gives as its reason.
 
 **The price:** a server on `http` itself can take a `write_timeout` (30 s by default) to
 end, when a client reads slowly or nothing. Who wants a shorter end gives

@@ -288,6 +288,69 @@ TEST_CASE("sim: stream contract: a read into a full lease and a write after shut
 TEST_CASE("sim: stream contract: a write whose token was requested before it sends nothing") {
   CHECK(stream_case("precanceled_write"));
 }
+TEST_CASE("sim: stream contract: a read waits through many writes of its own end") {
+  CHECK(stream_case("read_through_writes"));
+}
+
+namespace {
+// sim::stream with a fault: a read that waits ends as canceled, which nobody asked for, once
+// its own end has begun more than `patience` writes beside it.
+struct impatient_stream {
+  sim::stream inner;
+  unsigned patience = 0;
+  unsigned beside = 0;                  // writes begun since the waiting read began
+  io::cancel_source* waiting = nullptr; // the waiting read's; null: none waits
+
+  struct reading {
+    impatient_stream* owner;
+    io::linked_cancel_source either;
+    decltype(std::declval<sim::stream&>().read(lease{}, io::cancel_token{})) inner;
+    reading(impatient_stream& from, lease into, io::cancel_token stop)
+        : owner(&from), either(stop), inner(from.inner.read(std::move(into), either.token())) {
+      from.beside = 0;
+      from.waiting = &either.source();
+    }
+    reading(const reading&) = delete;
+    ~reading() { owner->waiting = nullptr; }
+    bool await_ready() { return inner.await_ready(); }
+    decltype(auto) await_suspend(std::coroutine_handle<> h) { return inner.await_suspend(h); }
+    io::completion<std::size_t> await_resume() { return inner.await_resume(); }
+  };
+  reading read(lease into, io::cancel_token stop = {}) { return {*this, std::move(into), stop}; }
+  auto write(lease from, io::cancel_token stop = {}, io::write_mode mode = io::write) {
+    if (waiting != nullptr && ++beside > patience)
+      waiting->request_cancel();
+    return inner.write(std::move(from), stop, mode);
+  }
+  void shutdown_write() { inner.shutdown_write(); }
+  void close() noexcept { inner.close(); }
+  void abort() noexcept { inner.abort(); }
+};
+struct impatient_fixture : stream_fixture {
+  using stream_type = impatient_stream;
+  explicit impatient_fixture(unsigned writes) : stream_fixture(1, {}), patience(writes) {}
+  unsigned patience;
+  task<std::pair<impatient_stream, impatient_stream>> connect() {
+    auto [a, c] = sim::make_stream_pair(b, cfg);
+    co_return std::pair{impatient_stream{std::move(a), patience},
+                        impatient_stream{std::move(c), patience}};
+  }
+};
+bool patient_enough(const char* name, unsigned writes) {
+  impatient_fixture f(writes);
+  return io::testing::run_stream_case(f, name).ok();
+}
+} // namespace
+
+TEST_CASE("sim: stream contract: a read that many writes of its own end stop is found") {
+  CHECK(!patient_enough("read_through_writes", 0));
+  CHECK(!patient_enough("read_through_writes", 95));
+  CHECK(patient_enough("read_through_writes", 96)); // the adapter itself is no fault
+  // No other case has a read that waits so long: they don't see the fault.
+  for (const char* name : io::testing::stream_case_names)
+    if (std::string_view(name) != "read_through_writes")
+      CHECK(patient_enough(name, 95));
+}
 
 namespace {
 // Reads `s` until EOF or a thrown failure: the bytes, and how it ended.

@@ -4,9 +4,10 @@ What each test shows, in more detail than the README's Verification. All of them
 rings, so they are registered only where io_uring works (`VTR_URING_RUNS`: not under
 qemu-user).
 
-- `uring_test` (61 cases): the stream, datagram, clock and socket source contracts over
+- `uring_test` (64 cases): the stream, datagram, clock and socket source contracts over
   loopback; the write levels' contract, less a held `io::more`;
-  abandonment; operations in flight growing the table past a chunk, and one that cannot
+  abandonment, also of datagrams that the kernel has not seen yet, whose buffers stay with
+  the ring; operations in flight growing the table past a chunk, and one that cannot
   get memory failing at once; deferred submissions neither reaped inside `flush` nor
   retried in a spin; cancels sent later when the submission queue is full; shutdown writes
   that need two SQEs, to a reset peer, and abandoned; zero-copy sends, abandoned and
@@ -45,7 +46,7 @@ qemu-user).
   rearming it; a full queue's descriptors (`limit`, and one for the overflow it closes)
   keeping EMFILE from the request, and one fewer letting it end it; a second accept
   panicking.
-- `uring_ipv6_test` (23 cases): the stream, datagram, socket source and stream source
+- `uring_ipv6_test` (24 cases): the stream, datagram, socket source and stream source
   contracts over ::1 and over IPv4 through dual-stack sockets; IPv4 peers seen mapped, the
   port taken in both families, IPv4 still through them with `net.ipv6.bindv6only` set.
 - `uring_reuse_port_test` (4 cases): two UDP sockets on one port only when both have
@@ -60,7 +61,7 @@ qemu-user).
   with the lease back; refusals, each with its kind: a file under one block, block sizes
   that are not a power of two or under 512, a transfer limit of 0, a character device, a
   missing file, the partial last block, writes when read-only.
-- `uring_exchange_test` (27 cases, with `uring_exchange_progress.cpp`): decision 0054's
+- `uring_exchange_test` (28 cases, with `uring_exchange_progress.cpp`): decision 0054's
   stream contract and its panics over loopback through `tcp_exchange_stream`; an idle
   read holding no buffer; readers holding more buffers than the kernel's ring has slots; a
   read ending `no_buffer_space` at once while the buffer ring is empty and the pool dry,

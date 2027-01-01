@@ -118,7 +118,19 @@ went; when the socket refused a packet of the connection, until the client has
 acknowledged it all. All is the head with what QPACK's encoder stream says for it, the
 pieces, and behind `finish()` the response's end. Both are false when the stream was reset
 meanwhile, whoever did it, and its octets with it. One task at a time writes or flushes a
-response. With `stall_timeout`
+response.
+
+What handlers write with `io::more`, or without a level, shares datagrams. Full ones go at
+once. Less than one waits while the tasks that are ready run once, and goes with what they
+bring; that repeats while each round brings more, 16 times at most. An `io::write`, a
+flush, a response's end or an acknowledgment takes it along at once. So on a server with
+nothing else to do it goes at once, and behind a handler that computes for long it waits
+for that, unless it was flushed. The last octets of a full stream buffer, less than a
+datagram, wait for the client's next acknowledgment, when more of that response is to
+come. Timers that can't run the ready tasks (`io::gives_rounds`) send everything at each
+turn.
+
+With `stall_timeout`
 set, a response whose octets, queued here or held by QUIC and not acknowledged, make no
 progress for that long is reset (H3_REQUEST_CANCELLED, `stall_timeouts`), each octet taken
 or acknowledged restarting it; an answered request's record then stays until the client
@@ -301,14 +313,16 @@ What each test checks is in `tests/README.md`.
 - `http3_server_many_test` (3 cases): the instructions of a request with 1,000 connections
   against those with 10, a slot taken by another client while the first one's handler
   runs, and the server's end with 1,000 requests under way.
-- `http3_server_stop_test` (19 cases, the same bench): the stop's GOAWAY, a request taken
+- `http3_server_stop_test` (20 cases, the same bench): the stop's GOAWAY, a request taken
   let end and a later one refused, a connection kept open after its last answer closed a
   closing period after its client has acknowledged it all (also over a lossy link, and
   with a client that reads behind its QUIC stack, which gets every octet), one still open
   closed at `drain_timeout` (also beside a stall deadline, and at once with zero), a
   handshake that ends later closed, a later client refused, serve returning with the last
   close, or at once with no connection open, and serving again; without a stop, a stray
-  datagram or a refused client does not end a server that has no client.
+  datagram or a refused client does not end a server that has no client. Over a socket
+  with several sends on their way, one more: the stop ends with the last of them, though
+  its client has gone.
 - `http3_server_cut_test` (6 cases, the same bench): an upload that the server's end or
   the time cuts, and what its handler then says or does not say.
 - `http3_flushed_test` (22 cases, the same bench): what the socket has when a flush says
@@ -322,6 +336,10 @@ What each test checks is in `tests/README.md`.
 - `http3_cut_test` (9 cases, the same bench): `server_config::cut` before, at and after
   the stop, and that nobody holds the server's end: a client that comes, one that answers
   late, a socket that takes nothing or never ends a send.
+- `http3_rounds_test` (11 cases, the same bench): how many datagrams the small writes of
+  several streams take, and that what waits goes.
+- Eight of these suites run again over a socket whose sends cost less together, where
+  QUIC's driver has several on their way (`http3_cut_together_test` and the like).
 - `http3_late_status_test` (3 cases, the same bench): a status that changes after the
   first write, a write of nothing that sends the head, and each piece of memory that a
   streamed answer asks for refused in turn.
@@ -330,7 +348,8 @@ What each test checks is in `tests/README.md`.
 - The usage guide's examples (`http3_first_runs` asked by curl over HTTP/3,
   `http3_test_runs`, `http3_connection_runs`); `vtr_freestanding_probe` on every
   freestanding preset.
-- Mutations: `tests/mutations.json`, two entries surviving by design (`tests/README.md`).
+- Mutations: `tests/mutations.json`, eleven entries surviving by design
+  (`tests/README.md`).
 
 ## Benchmarks
 

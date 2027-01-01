@@ -58,6 +58,9 @@ TEST_CASE("rio: stream contract: an empty shutdown write gives the end") {
 TEST_CASE("rio: stream contract: a canceled read loses no bytes") {
   CHECK(stream_case("cancel_read_local"));
 }
+TEST_CASE("rio: stream contract: a read waits through many writes of its own end") {
+  CHECK(stream_case("read_through_writes"));
+}
 TEST_CASE("rio: stream contract: operations with a canceled token end canceled") {
   CHECK(stream_case("precanceled"));
 }

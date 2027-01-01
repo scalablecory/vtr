@@ -92,7 +92,18 @@ vtr::task<void> driver<Socket, Timers, Frames>::serve(endpoint& ep, Handler& han
   unsigned turns = 0; // since the last look at the socket
   bool held = false;  // there was no buffer to send with: only due timers have turns
   time::duration hold = time::milliseconds(1);
+  using sends_type = typename std::conditional_t<sends_together, together<Handler>, one_by_one>;
+  [[maybe_unused]] sends_type sends(*this, ep, handler, stop);
+  constexpr bool rounds =
+      io::gives_rounds<Timers> && requires(connection& c) { handler.gathers(c); };
   while (!stop.requested()) {
+    if constexpr (sends_together) {
+      sends.rethrow();
+      if (std::exchange(sends.went, false))
+        hold = time::milliseconds(1);
+      if (std::exchange(sends.was_held, false)) [[unlikely]]
+        held = true;
+    }
     if (all_) {
       all_ = false;
       ep.ready_all();
@@ -103,23 +114,36 @@ vtr::task<void> driver<Socket, Timers, Frames>::serve(endpoint& ep, Handler& han
         backlog_.take(*sock_, pool_->buffer_size(), *stats_);
     connection* const conn = turns < turns_between_looks ? ep.next_turn(now, held) : nullptr;
     if (conn != nullptr) {
-      ++turns;
-      ++stats_->turns;
-      handler(*conn);
-      if (conn->next_timeout() <= now) {
-        conn->on_timeout(now);
-        if (conn->state() == conn_state::closed) { // the idle timeout: its closed event
-          ++stats_->turns;
-          handler(*conn);
+      if constexpr (sends_together) {
+        if (sends.puts_off(*conn))
           continue;
-        }
       }
+      ++turns;
+      if (!take_turn(handler, *conn, now))
+        continue;
       send_end sent = send_end::more;
       constexpr bool hears_missed = requires { handler.missed(*conn); };
       [[maybe_unused]] bool missed = false;
       for (int i = 0; i < most_datagrams && sent == send_end::more && !stop.requested(); ++i) {
+        if constexpr (sends_together)
+          while (sends.full())
+            co_await typename sends_type::one_ended{sends};
         endpoint_type to{};
         vtr::lease out = next_datagram(*conn, to, sent);
+        if constexpr (sends_together) {
+          if (out.empty()) {
+            if (sent == send_end::all || !sends.any() || !has_room())
+              break;             // no end of a send says that the card has room
+            --stats_->no_buffer; // it is made yet: those on their way give theirs back
+            sent = send_end::more;
+            co_await typename sends_type::one_ended{sends};
+          } else if (!sends.begin(*conn, out, to)) [[unlikely]] {
+            sends.sent_alone(co_await sending(*this, std::move(out), to, stop));
+          }
+          if (sends.held()) [[unlikely]]
+            sent = send_end::held;
+          continue;
+        }
         if (out.empty())
           break;
         const taken how = co_await sending(*this, std::move(out), to, stop);
@@ -132,6 +156,16 @@ vtr::task<void> driver<Socket, Timers, Frames>::serve(endpoint& ep, Handler& han
       }
       if (sent != send_end::all)
         ep.ready(*conn); // before `sent`, which may ask whether anybody has more to send
+      else if constexpr (rounds)
+        if (handler.gathers(*conn))
+          ep.after_round(*conn);
+      if constexpr (sends_together) {
+        if (sent == send_end::held)
+          held = true;
+        ep.settle(*conn); // for the driver's wait, which may be under way when these have ended
+        sends.turn_over(*conn);
+        continue;
+      }
       if constexpr (hears_missed)
         if (missed) [[unlikely]]
           handler.missed(*conn);
@@ -144,6 +178,19 @@ vtr::task<void> driver<Socket, Timers, Frames>::serve(endpoint& ep, Handler& han
       ep.settle(*conn);
       continue;
     }
+    // Nobody can have a turn now, so what came is read. When nothing did, those that gather have
+    // their round of the ready tasks: here where the socket can be asked, else in the wait below.
+    if constexpr (sends_together)
+      if (sends.any() && !can_receive()) { // those on their way give their buffers back
+        co_await typename sends_type::one_ended{sends};
+        continue;
+      }
+    if constexpr (rounds && keeps_backlog)
+      if (ep.only_gathering() && nothing_came()) {
+        co_await timers_->yield();
+        ep.round_over();
+        continue;
+      }
     // With turns left to give, only what the socket has already.
     time::instant at = !held && (all_ || ep.any_ready()) ? now : ep.next_timeout();
     turns = 0;
@@ -153,7 +200,14 @@ vtr::task<void> driver<Socket, Timers, Frames>::serve(endpoint& ep, Handler& han
     }
     woken_ = false; // whom it was for is ready, and `at` knows
     vtr::lease in;
-    const wait_result r = co_await waiting(*this, at, in, stop);
+    wait_result r = wait_result::timeout;
+    {
+      waiting wait(*this, at, in, stop);
+      r = co_await wait;
+      if constexpr (rounds)
+        if (wait.waited())
+          ep.round_over(); // the ready tasks have run
+    }
     if (r == wait_result::dropped)
       continue; // no connection saw it, and there is still no buffer
     held = false;
@@ -165,29 +219,76 @@ vtr::task<void> driver<Socket, Timers, Frames>::serve(endpoint& ep, Handler& han
     if (o.conn != nullptr)
       ep.ready_first(*o.conn);
     if (o.reply) {
-      vtr::lease out = std::move(in);
-      out.clear(out.headroom());
-      const auto spare = out.spare();
-      if (spare.size() >= o.reply) {
-        for (std::size_t i = 0; i < o.reply; ++i)
-          spare[i] = reply_buf[i];
-        out.commit(static_cast<std::uint32_t>(o.reply));
-        const endpoint_type to =
-            o.evicted.host_len == 0 ? from : from_path<endpoint_type>(o.evicted);
+      vtr::lease out = refilled(std::move(in), std::span(reply_buf).first(o.reply));
+      const endpoint_type to = o.evicted.host_len == 0 ? from : from_path<endpoint_type>(o.evicted);
+      if (!out.empty())
         (void)co_await sending(*this, std::move(out), to, stop);
-      }
     }
   }
+  if constexpr (sends_together) {
+    while (sends.any())
+      co_await typename sends_type::one_ended{sends};
+    sends.rethrow();
+  }
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Frames>
+template <class Handler>
+bool driver<Socket, Timers, Frames>::take_turn(Handler& handler, connection& c, time::instant now) {
+  ++stats_->turns;
+  handler(c);
+  if (c.next_timeout() > now)
+    return true;
+  c.on_timeout(now);
+  if (c.state() != conn_state::closed)
+    return true;
+  ++stats_->turns; // the idle timeout: its closed event
+  handler(c);
+  return false;
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Frames>
+bool driver<Socket, Timers, Frames>::can_receive() noexcept {
+  if (reserve_.empty())
+    reserve_ = pool_->try_acquire();
+  return !pool_->try_acquire().empty();
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Frames>
+bool driver<Socket, Timers, Frames>::nothing_came() noexcept
+  requires keeps_backlog
+{
+  if (backlog_.empty())
+    backlog_.take(*sock_, pool_->buffer_size(), *stats_);
+  return backlog_.empty();
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Frames>
+vtr::lease driver<Socket, Timers, Frames>::refilled(vtr::lease buffer,
+                                                    std::span<const std::byte> with) noexcept {
+  buffer.clear(buffer.headroom());
+  const auto spare = buffer.spare();
+  if (spare.size() < with.size())
+    return {};
+  for (std::size_t i = 0; i < with.size(); ++i)
+    spare[i] = with[i];
+  buffer.commit(static_cast<std::uint32_t>(with.size()));
+  return buffer;
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Frames>
+bool driver<Socket, Timers, Frames>::has_room() const noexcept {
+  if constexpr (requires { sock_->room_to_send(); })
+    return sock_->room_to_send();
+  else
+    return true;
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Frames>
 vtr::lease driver<Socket, Timers, Frames>::next_datagram(connection& c, endpoint_type& to,
                                                          send_end& ended) noexcept {
   // Before send(), which notes what it makes as sent.
-  bool room = true;
-  if constexpr (requires { sock_->room_to_send(); })
-    room = sock_->room_to_send();
-  vtr::lease out = room ? pool_->try_acquire() : vtr::lease{};
+  vtr::lease out = has_room() ? pool_->try_acquire() : vtr::lease{};
   if (out.empty()) {
     ++stats_->no_buffer;
     ended = send_end::held;
@@ -274,6 +375,8 @@ public:
       receive_.~receive_type();
   }
 
+  // Whether its end was not known at once.
+  [[nodiscard]] bool waited() const noexcept { return on_ != what::nothing; }
   bool await_ready() {
     return on_ == what::nothing ||
            (on_ == what::time ? pause_.await_ready() : receive_.await_ready());

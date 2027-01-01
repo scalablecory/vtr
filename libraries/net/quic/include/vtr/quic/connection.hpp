@@ -246,6 +246,12 @@ public:
   // of `data` is taken; a partial write does not shut down.
   [[nodiscard]] std::expected<std::size_t, stream_error>
   write(stream_id id, std::span<const std::byte> data, io::write_mode mode = io::write) noexcept;
+  // For who writes for all streams: what io::more holds back goes along in any packet, or in one
+  // that it fills. holds(): some waits for release_held(), no window; that is true, with `now`
+  // false, when a full ring's tail stays for what ACKs will give room.
+  void share_packets() noexcept { shares_ = true; }
+  [[nodiscard]] bool holds() const noexcept;
+  bool release_held(bool now = true) noexcept;
   // Reads in-order bytes; `fin` turns true when the end has been read. 0 bytes and no fin:
   // nothing yet.
   [[nodiscard]] std::expected<std::size_t, stream_error>
@@ -762,6 +768,7 @@ private:
   bool may_send_new(const space& s) const noexcept;
   // Whether stream `s` has data or control frames to send.
   bool stream_sendable(const detail::stream_slot& s) const noexcept;
+  bool held_fills_packet() const noexcept; // what io::more holds (shared_packets.cpp)
   // Writes one protected packet of level `l` into `out` (padded to min_size), records it,
   // and returns its size; 0 when nothing is sent.
   std::size_t build_packet(level l, std::span<std::byte> out, std::size_t path_index,
@@ -965,8 +972,8 @@ private:
   bool streams_blocked_bidi_pending_ = false, streams_blocked_uni_pending_ = false;
   std::uint64_t streams_blocked_bidi_at_ = ~std::uint64_t{0},
                 streams_blocked_uni_at_ = ~std::uint64_t{0};
-  std::size_t rr_ = 0;                  // round-robin start among streams
-  bool handshake_done_pending_ = false; // server: HANDSHAKE_DONE owed
+  std::size_t rr_ = 0;                                   // round-robin start among streams
+  bool shares_ = false, handshake_done_pending_ = false; // share_packets; server: it is owed
 
   // Timers and closing.
   instant handshake_deadline_ = instant::max(); // config::handshake_timeout from start

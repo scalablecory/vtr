@@ -4,6 +4,16 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Fixed: with `web::https` the pages of a connection went back at once, though the system
+  might still write into them after a handler had given up a read of the body. They go back
+  when that read has ended.
+Usage guide unchanged: no call changed.
+- Fixed: the server's end took the time away in which a finished answer arrives before the
+  reset that cuts the next one (HTTP/1.0 without a length), so its client lost both. It
+  took the time behind the last answer away too, when that request had come together with
+  the one before. And what a client sent behind its last answer was counted as a request
+  that the end waits for.
+Usage guide unchanged: "The end" there promises that open answers arrive.
 - The end cuts a connection of HTTP/2 through `http2::server_config::cut` and no stream of
   its own: nothing that a user sees changes.
 Usage guide unchanged: for that reason.
