@@ -239,7 +239,10 @@ TEST_CASE("http held: with any one frame refused, a held answer is lost only wit
   }
   // Served: a refused frame of either request's watch, of the second handler's own task, and of
   // the held answer's send, without which that answer leaves with the next one; and none.
-  CHECK(served >= 5);
-  if constexpr (!vtr::testing::elides_awaited_frames)
-    CHECK(broken > 0); // Clang's connection has the frames of its sends in its own
+  if constexpr (vtr::testing::elides_awaited_frames) {
+    CHECK(served >= 5);
+  } else { // the held answer's send is two frames, and a connection's own can be refused
+    CHECK(served >= 6);
+    CHECK(broken > 0);
+  }
 }
