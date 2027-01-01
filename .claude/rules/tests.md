@@ -361,7 +361,9 @@ Verification names the file. Where a composition's spec holds a library's mutati
   promised order is sorted first. A bad input differs from the good one in something that
   the answer shows, or a wrong answer passes for the right one.
 - A stand-in that waits, in a test of a tool, ends before `mutate.py` gives up (20 s) and
-  with the program that started it, whatever else it waits for, and an entry names the one test that kills it when others in its file wait.
+  with the program that started it, and an entry names the one test that kills it when
+  others in its file wait. A tool's decision is tested first by playing what it asks for
+  (the functions between its files), then with one real server.
 - A mutant that makes code only slower, or lets it take more memory, survives a test of
   answers: bound the time or count the memory.
 - `--quiet` prints what was not killed, the summary and a line a minute: use it for output

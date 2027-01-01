@@ -212,7 +212,10 @@ On the Windows PC (`uname -r` says `microsoft`):
   (`beside.at_normal_priority`), still on its few processors.
 - 32 threads, shared by several workers: `nice`, and 2 to 4 jobs. Unset `DEBUGINFOD_URLS`
   before gates and `ci.sh deps` (74 s, not 15 minutes). QEMU is in
-  `~/.local/opt/qemu-11.1.4/bin`.
+  `~/.local/opt/qemu-11.1.4/bin`. To show that a test holds on a busy computer, run it
+  beside real builds under `timeout` (`CCACHE_DISABLE=1 nice tools/check.py build --all`
+  on two presets), look at the load after the first seconds, and count skips apart from
+  passes.
 - Nothing may show a window on the desktop. A browser runs through
   `tools/browser/browser.py` alone: Edge, headless, with a profile of its own.
 - Hyper-V: only when the brief allows it, and only through `tools/hyperv/hv_run.py`. A
