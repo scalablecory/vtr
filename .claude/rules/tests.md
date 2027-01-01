@@ -529,7 +529,9 @@ purpose (a delay in the fake, a longer build): the old test fails with it, the n
 No "..." in an expected output stands over a number that changes from run to run: find
 what changes it, and let the peer order its writes. In a test that refuses memory, what
 waits is a loop and not a coroutine, whose own frame would be refused too; it runs on
-linux-gcc after every edit, since GCC makes the frames that Clang leaves out.
+linux-gcc after every edit, since GCC makes the frames that Clang leaves out. Its handler
+reads again what it was lent after each call that may fail, under linux-asan: one such line
+would have found a use after free that the test ran through.
 
 A test "at every cut" or "at every step" says what its model of the medium forgives (a torn
 sector that can be read, a failure that passes), and goes through a table of states, faults
