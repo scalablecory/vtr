@@ -1,7 +1,7 @@
 // A deterministic endpoint for contract tests and playback without a physical device.
 #pragma once
 
-#include <vtr/audio_output/detail/callback_gate.hpp>
+#include <vtr/audio_output/backend_support/callback_gate.hpp>
 #include <vtr/audio_output/output.hpp>
 
 #include <limits>
@@ -89,11 +89,12 @@ public:
     if (block.empty() || block.size() % actual_.channels != 0 ||
         block.size() / actual_.channels > actual_.max_callback_frames)
       vtr::raise<vtr::invalid_argument>(error::invalid_request);
-    in_callback_ = true;
-    const bool invoked = callback_gate_.invoke(callback_, block);
-    in_callback_ = false;
-    if (!invoked)
+    if (!callback_gate_.begin())
       vtr::raise<vtr::state_conflict>(error::invalid_state);
+    in_callback_ = true;
+    callback_.render(callback_.context, block);
+    callback_gate_.end();
+    in_callback_ = false;
     if (stats_.callback_calls != std::numeric_limits<std::uint64_t>::max())
       ++stats_.callback_calls;
     const std::uint64_t frames = block.size() / actual_.channels;
@@ -117,7 +118,7 @@ private:
   simulated_options options_;
   format actual_{};
   callback callback_{};
-  audio_output::detail::callback_gate callback_gate_{};
+  audio_output::backend_support::callback_gate callback_gate_{};
   audio_output::stats stats_{};
   bool in_callback_ = false;
 };
