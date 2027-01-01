@@ -9,6 +9,7 @@ import io
 import json
 import os
 import pathlib
+import shutil
 import struct
 import subprocess
 import sys
@@ -160,6 +161,71 @@ class Taking(unittest.TestCase):
                 ('vtr-databases', True, 'has no disk yet'), ('qemu', False, 'has no disk yet')):
             with self.subTest(name), self.assertRaisesRegex(database.Missing, words):
                 place.take(name, windows, self.folder)
+
+    def checkouts(self):
+        """A checkout and a worktree of it: their folders for the disk."""
+        main, tree = (os.path.join(self.folder, name) for name in ('main one', 'tree'))
+        for words in (['init', '-q', main], ['-C', main, '-c', 'user.name=a', '-c', 'user.email=b',
+                                             'commit', '-q', '--allow-empty', '-m', 'it'],
+                      ['-C', main, 'worktree', 'add', '-q', '--detach', tree]):
+            subprocess.run(['git', *words], check=True, capture_output=True)
+        self.tree, self.main = tree, main
+        return [os.path.join(each, 'build/databases-machine') for each in (tree, main)]
+
+    def disk(self, folder):
+        os.makedirs(folder, exist_ok=True)
+        pathlib.Path(folder, 'databases.vhdx').touch()
+
+    def taken(self, root):
+        """The folder that a run of the checkout `root` starts the machine from."""
+        seen = []
+
+        def machine_of(_, folder):
+            seen.append(folder)
+            raise database.Missing('no machine here')
+        with (mock.patch.object(place, 'machine_of', machine_of),
+              mock.patch.object(place, 'folders', lambda real=place.folders: real(root)),
+              contextlib.redirect_stderr(io.StringIO()),
+              self.assertRaises(database.Missing) as why):
+            place.take('vtr-databases', True)
+        return seen[0] if seen else str(why.exception)
+
+    def test_a_worktree_takes_its_own_disk_and_else_that_of_the_main_checkout(self):
+        own, main = self.checkouts()
+        self.disk(main)
+        self.assertEqual(self.taken(self.tree), main)
+        os.makedirs(own)
+        self.assertEqual(self.taken(self.tree), main)
+        gone = os.path.join(own, 'databases.vhdx')
+        os.symlink(os.path.join(self.folder, 'removed'), gone)  # into a worktree that was removed
+        self.assertEqual(self.taken(self.tree), main)
+        os.remove(gone)
+        self.disk(own)
+        self.assertEqual(self.taken(self.tree), own)
+        self.assertEqual(self.taken(self.main), main)
+
+    def test_without_a_disk_the_places_that_were_looked_at_are_named(self):
+        own, main = self.checkouts()
+        self.assertEqual(
+            self.taken(self.tree),
+            "the databases' machine has no disk yet, not in %s and not in %s:"
+            " benchmarks/suite/machine/make_disk.py --folder '%s' makes it, for all worktrees" % (
+                own, main, main))
+        self.disk(own)  # a worktree's is not the main checkout's
+        self.assertEqual(
+            self.taken(self.main), "the databases' machine has no disk yet, not in %s:"
+            " benchmarks/suite/machine/make_disk.py --folder '%s' makes it" % (main, main))
+        shutil.rmtree(os.path.join(self.main, '.git'))  # a copy without its history
+        self.assertEqual(self.taken(self.main).count('not in'), 1)
+
+    def test_the_relay_is_built_in_this_checkout_wherever_the_disk_is(self):
+        built = []
+        self.enterContext(mock.patch.object(in_hyperv.relay, 'build', built.append))
+        self.enterContext(mock.patch.object(
+            in_hyperv.hv_run, 'started', mock.Mock(side_effect=in_hyperv.hv_run.Busy('in use'))))
+        with self.assertRaises(database.Missing):
+            in_hyperv.Machine(self.folder)
+        self.assertEqual(built, [pathlib.Path(place.ROOT, 'build/databases-relay')])
 
     def test_without_a_name_nothing_is_started(self):
         place.take(None, False, self.folder)

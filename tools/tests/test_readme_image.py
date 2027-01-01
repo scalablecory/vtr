@@ -563,6 +563,39 @@ class Measure(unittest.TestCase):
                                  'tools/readme_image.py -->` block'])
         self.assertEqual(self.text(), before)
 
+    def test_a_conflict_in_the_block_is_written_over(self):
+        self.measure('--date', '2030-01-02')
+        want = self.text()
+        begin, end = BLOCK.split('old numbers\n')
+        for middle in ('', '||||||| base\n1 KB, measured on 2029-01-01\n'):
+            write(self.root, SHOWCASE, showcase(block=(
+                begin + '<<<<<<< HEAD\n2 KB, measured on 2030-01-01\n' + middle +
+                '=======\n3 KB, measured on 2029-12-31\n>>>>>>> origin/main\n' + end)))
+            before = self.text()
+            self.assertEqual(self.measure('--check')[0], 1)
+            self.assertEqual(self.text(), before)
+            self.assertEqual(self.measure('--date', '2030-01-02')[0], 0)
+            self.assertEqual(self.text(), want)
+
+    def test_a_conflict_that_reaches_outside_the_block_is_refused_with_its_line(self):
+        whole = showcase()
+        sides = '<<<<<<< HEAD\na\n=======\nb\n>>>>>>> origin/main\n'
+        first = '<<<<<<< HEAD\n' + BLOCK + '=======\n' + BLOCK + '>>>>>>> origin/main\n'
+        opened = BLOCK.replace('<!-- end', '>>>>>>> origin/main\n<!-- end')
+        for text, marker in ((sides + whole, '<<<<<<<'), (whole + sides, '<<<<<<<'),
+                             (whole.replace(BLOCK, first), '<<<<<<<'),
+                             (whole.replace(BLOCK, '||||||| base\n' + opened), '|||||||'),
+                             (whole + '>>>>>>> origin/main\n', '>>>>>>>')):
+            write(self.root, SHOWCASE, text)
+            line = 1 + [each[:7] for each in text.splitlines()].index(marker)
+            for extra in ((), ('--check',)):
+                self.assertEqual(self.measure(*extra), (2, [
+                    'readme_image: showcases/hello-web.md:%d: a conflict outside the generated '
+                    'block: resolve it first' % line]))
+            self.assertEqual(self.text(), text)
+        write(self.root, SHOWCASE, 'A heading\n=======\n' + whole)
+        self.assertEqual(self.measure()[0], 0)
+
     @unittest.skipUnless(shutil.which('ld.lld-20') and shutil.which('llvm-ar-20'),
                          'needs ld.lld-20 and llvm-ar-20')
     def test_a_linked_image_s_map_places_anonymous_functions_and_initializers(self):

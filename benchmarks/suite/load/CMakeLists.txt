@@ -71,7 +71,7 @@ if(TARGET load AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND NOT CMAKE_CROSSCOMPILI
       LABELS "build-target:load;build-target:load_plain_server")
   endforeach()
   foreach(name beside_test compare_test compare_odds_test conformance_output_test connections_test
-      databases_test evenly_test looks_test share_cell_test suite_test suite_long_test suite_all_test
+      count_runs_test databases_test evenly_test looks_test share_cell_test suite_test suite_long_test suite_all_test
       suite_check_test suite_contract_test suite_ends_test on_hyperv_test trips_test warming_test)
     add_test(NAME ${name} COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/${name}.py)

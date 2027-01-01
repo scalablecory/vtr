@@ -347,6 +347,12 @@ other calls are `json` and `plaintext`, for which its cores share nothing, while
 of `cached-queries` lie behind one lock. A trial has a folder of its own, and its title
 says what was asked.
 
+`../count_runs.py FOLDER` runs the machine at these shares on 4 and on 8 processors, and
+tells what it did for one request: passes, sleeps, interrupts, frames and processor time.
+Beside that it has the hypercalls and the other stops that the hypervisor counted
+meanwhile. It answers whether a request costs more work on more cores, or the same work
+takes longer.
+
 For HTTP/3 this program opens UDP ports that are connected to the machine
 (`--h3-to-machine`). Windows may ask about its firewall then: `--ways
 http1,https,h2c,h2` leaves HTTP/3 out. The column needs the runner of
@@ -913,6 +919,9 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   a cell of shares gets. `evenly_test`: the range by chance against all ways to put a few
   connections on cores and against draws of many, and the line of a machine's cores.
   `looks_test`: `looks.py` beside a program with a child that computes and ends.
+- `count_runs_test`: `count_runs.py` over results and files of typeperf that are made up:
+  the numbers for a request and for a frame, what it leaves out, and that a check which
+  did not run has no table.
 - `suite_ends_test`: however a run of `suite.py`, `suite_all.py`, `suite_check.py` or
   `suite_trace.py` ends, `kill -9` among them, nothing that it started is left, and all of
   it ran on the processors of its shell, the server, this program and the databases apart.
