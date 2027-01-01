@@ -1003,6 +1003,15 @@ rule in a batch of their own.
       takes nothing holds the end for the whole `write_timeout`. It is no matter of a
       line: `http2`'s `run(ending, cut)` means by `cut` the handlers' stop, and
       `http2::serve_connection` takes one token.
+- [ ] A rejected connection's 503 is given to the stream in one `write`
+      (`served::reject` in `http`, `reject_plain` in the web host), so a stream that takes
+      a part of it cuts it there. Seen on a simulated pipe of 50 bytes, older than these
+      repairs. `io::write_all` is the likely repair; it needs its frame, and a place for
+      it when memory is short, which is when these answers are sent.
+- [ ] A connection whose request's head has come in part lingers at the stop, up to
+      `linger` (1 s), though its client has no answer to lose: only one that waits for a
+      request's first byte closes at once (`idle_`). A server whose clients are all in
+      the middle of a head ends that second later. Read in the code, not timed.
 
 **The price:** a server on `http` itself can take a `write_timeout` (30 s by default) to
 end, when a client reads slowly or nothing. Who wants a shorter end gives

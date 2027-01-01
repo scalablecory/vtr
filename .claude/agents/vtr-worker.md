@@ -767,6 +767,12 @@ On the Windows PC (`uname -r` says `microsoft`):
 
 ## Quality
 
+- **A repair's test runs on the old code first,** before the repair is written, and is red
+  there. For something lost or late it is a sweep (sizes, delays, when the peer reads):
+  the value that fails is kept, with its neighbors. One number guessed from the repair's
+  reason was green on the old code three times of four.
+- **Who changes what a client gets** at an error greps the tests of the components above
+  for the old answer, silence included.
 - Every behaviour you add or fix has a named test that fails without it, shown with
   `tools/mutate.py` and kept in the component's `tests/mutations.json`
   (`.claude/rules/tests.md`, "Proving a test", which also says how to rerun specs after
