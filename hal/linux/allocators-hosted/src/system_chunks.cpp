@@ -57,4 +57,9 @@ void give_system_chunks(void* p, std::size_t bytes) noexcept {
   reuse = p;
 }
 
+// The next write to such a page gives it memory again, a page fault each.
+void cool_system_pages(void* pages, std::size_t bytes) noexcept {
+  ::madvise(pages, bytes, MADV_DONTNEED);
+}
+
 } // namespace vtr::alloc

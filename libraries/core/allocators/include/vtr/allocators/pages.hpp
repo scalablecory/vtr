@@ -262,6 +262,11 @@ private:
 // only by the system page heap, under its lock: neither needs a lock of its own.
 void* take_system_chunks(std::size_t bytes, std::size_t align) noexcept;
 void give_system_chunks(void* chunks, std::size_t bytes) noexcept;
+// Hosted programs only: the third one, a cooling_source's (chunk_heap.hpp). It takes the memory
+// of free pages back, and they stay usable, with zeros in them or what was there before: who
+// takes a run finds anything in it, as in one that was never cooled. It may do nothing. Called
+// without the lock.
+void cool_system_pages(void* pages, std::size_t bytes) noexcept;
 
 // The system page source as a chunk_source.
 struct system_chunks {
@@ -269,6 +274,9 @@ struct system_chunks {
     return take_system_chunks(bytes, align);
   }
   static void give(void* chunks, std::size_t bytes) noexcept { give_system_chunks(chunks, bytes); }
+#if __STDC_HOSTED__ // in an image nobody else could use the memory
+  static void cool(void* pages, std::size_t bytes) noexcept { cool_system_pages(pages, bytes); }
+#endif
 };
 
 #if !VTR_ALLOC_PAGES_FROM_NEW

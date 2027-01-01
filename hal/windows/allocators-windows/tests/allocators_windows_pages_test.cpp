@@ -9,6 +9,8 @@
 #define NOMINMAX
 #include <Windows.h>
 
+#include <Psapi.h>
+
 #include <cstdint>
 #include <cstring>
 
@@ -55,6 +57,29 @@ TEST_CASE("windows pages: the reuse list is last in, first out") {
   CHECK(take_system_chunks(chunk, chunk) == a);
   give_system_chunks(a, chunk);
   give_system_chunks(b, chunk);
+}
+
+TEST_CASE("windows pages: cooled pages leave memory, stay committed, and can be written again") {
+  auto* const a = static_cast<std::byte*>(take_system_chunks(chunk, chunk));
+  REQUIRE(a);
+  std::memset(a, 0x3c, chunk);
+  const auto resident = [&](std::size_t page) {
+    PSAPI_WORKING_SET_EX_INFORMATION one{};
+    one.VirtualAddress = a + page * page_bytes;
+    REQUIRE(::K32QueryWorkingSetEx(::GetCurrentProcess(), &one, sizeof one));
+    return one.VirtualAttributes.Valid != 0;
+  };
+  CHECK(resident(4));
+  cool_system_pages(a + 4 * page_bytes, 4 * page_bytes);
+  CHECK(resident(3));
+  for (std::size_t page = 4; page < 8; ++page)
+    CHECK(!resident(page));
+  CHECK(resident(8));
+  CHECK(state_of(a + 4 * page_bytes) == MEM_COMMIT); // nothing that could be refused comes next
+  a[5 * page_bytes] = std::byte{1};
+  CHECK(resident(5));
+  CHECK(!resident(6));
+  give_system_chunks(a, chunk);
 }
 
 TEST_CASE("windows pages: a run of several chunks is aligned, and released when given back") {

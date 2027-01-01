@@ -32,6 +32,13 @@
 //     back; its compare-and-swap then fails on the tag, so Source must leave a chunk it
 //     took back readable (hosted: the pages are released, not unmapped). The current
 //     chunk (the bump's) is never given back; an empty one may be the spare.
+//   - Cold runs: where Source can take memory back from under a free run (cooling_source), free
+//     runs of 16 KiB and more are warm or cold. Cold ones have no memory until somebody writes to
+//     them: they were never used, or Source has cooled them. An allocation takes a warm one first.
+//     A few of each size stay warm (warm_runs), so that a load that is steady cools nothing; a
+//     deallocate that makes them a quarter more cools what is over, neighbors in one call. It takes
+//     the whole warm stack for that and puts back what stays, so nobody can pop a run that is
+//     being cooled, and no lock is held meanwhile.
 //   - The lock: a spin lock serializing Source's calls (take and give back) and the
 //     give-back's walk of the stacks; never held in an interrupt handler or across a
 //     co_await, and nothing under it allocates. With `local` it compiles to nothing.
@@ -63,6 +70,13 @@ template <class S>
 concept chunk_source = requires(S& s, void* p, std::size_t n) {
   { s.take(n, n) } noexcept -> std::same_as<void*>;
   { s.give(p, n) } noexcept -> std::same_as<void>;
+};
+// One that can also take the memory of free pages back while their chunk stays: after cool(p,
+// bytes) they can be read and written as before, and what they held is lost. Called without the
+// heap's lock, by several threads at once, for pages that nobody else has.
+template <class S>
+concept cooling_source = chunk_source<S> && requires(S& s, void* p, std::size_t n) {
+  { s.cool(p, n) } noexcept -> std::same_as<void>;
 };
 
 // A chunk_source over a provider, which must outlive it.
@@ -118,6 +132,18 @@ public:
   // up to `orders` - 1 from Source directly.
   static constexpr unsigned chunk_orders = static_cast<unsigned>(std::bit_width(chunk_pages)) - 1;
   static constexpr unsigned orders = 32;
+  // Whether runs of this order are warm or cold.
+  [[nodiscard]] static constexpr bool cools(unsigned order) noexcept {
+    return cooling_source<Source> && order >= 2 && order < chunk_orders;
+  }
+  // How many free runs of an order that cools stay warm: 64, and no more than 4 MiB of them, but
+  // four of any size. What 64 cost a server whose 2,000 secure connections are busy for a second
+  // and quiet for two, again and again, on Linux: 0.4 % of a processor, and 1.1 % when all others
+  // are busy. Both are computed, from counted calls and page faults and the price of each.
+  [[nodiscard]] static constexpr unsigned warm_runs(unsigned order) noexcept {
+    const std::size_t fit = (std::size_t{4} << 20) / (page_bytes << order);
+    return fit < 4 ? 4 : fit > 64 ? 64 : static_cast<unsigned>(fit);
+  }
 
   constexpr chunk_page_heap() noexcept = default; // Source default constructed
   explicit chunk_page_heap(Source source) noexcept : source_(source) {}
@@ -141,7 +167,7 @@ public:
     const std::size_t run = std::size_t{1} << order;
     if (order >= chunk_orders)
       return take_direct(run * page_bytes, run * page_bytes);
-    word i = pop(order);
+    word i = pop_free(order);
     if (i == no_page)
       i = fresh(run, run);
     if (i == no_page)
@@ -230,6 +256,35 @@ private:
       w = static_cast<std::uint32_t>(next);
   }
 
+  // The free stacks: one for each order, whose runs are warm where the order cools, and then one of
+  // cold runs for each order.
+  static constexpr unsigned stacks = cooling_source<Source> ? 2 * chunk_orders : chunk_orders;
+  [[nodiscard]] static constexpr unsigned order_of(unsigned stack) noexcept {
+    return stack % chunk_orders;
+  }
+  // How many runs each warm stack has; for a moment wrong, and then also negative, while another
+  // thread pushes or pops.
+  struct warm_counts {
+    typename Sync::template atomic<std::int32_t> of[chunk_orders]{};
+  };
+  struct no_counts {};
+
+  // A free run of the order, a warm one first.
+  word pop_free(unsigned order) noexcept {
+    const word i = pop(order);
+    if constexpr (cooling_source<Source>) {
+      if (cools(order)) {
+        if (i == no_page)
+          return pop(order + chunk_orders);
+        warm_.of[order].fetch_sub(1, std::memory_order_relaxed);
+      }
+    }
+    return i;
+  }
+  void cool_surplus(unsigned order) noexcept
+    requires cooling_source<Source>;
+
+  // Of stack `o`, as push and take_all.
   word pop(unsigned o) noexcept;
   void push(unsigned o, word i) noexcept { push_chain(o, i, i); }
   void push_chain(unsigned o, word first, word last) noexcept;
@@ -250,7 +305,8 @@ private:
   // The bump: the current chunk's next fresh page (index; at least the chunk's first + 1,
   // at most its first + chunk_pages), or 0 before the first install.
   typename Sync::template atomic<word> bump_{0};
-  typename Sync::template atomic<word> heads_[chunk_orders]{};
+  typename Sync::template atomic<word> heads_[stacks]{};
+  [[no_unique_address]] std::conditional_t<cooling_source<Source>, warm_counts, no_counts> warm_{};
   typename Sync::template atomic<std::size_t> chunks_{0};
   typename Sync::template atomic<std::size_t> given_back_{0};
   typename Sync::template atomic<std::size_t> refusals_{0};

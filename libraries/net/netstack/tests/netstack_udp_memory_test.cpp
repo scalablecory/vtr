@@ -25,6 +25,7 @@ void give_system_chunks(void* block, std::size_t bytes) noexcept {
   chunks_out -= bytes / chunk;
   ::operator delete(block, std::align_val_t{chunk});
 }
+void cool_system_pages(void*, std::size_t) noexcept {}
 } // namespace vtr::alloc
 
 namespace {

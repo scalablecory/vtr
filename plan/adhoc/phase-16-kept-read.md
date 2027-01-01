@@ -44,8 +44,17 @@ then chose the small version that is described here.
       until then.
 - [x] The read is kept over HTTP/1.1, where nothing is in the way (`http_kept_read_test`,
       and over TLS, an exchange stream and io_uring's sockets).
-- [ ] Right after it: a quiet connection gives its read buffer back, and TLS's block
-      ("Tens of thousands of quiet connections").
+- [x] A quiet connection gives its read buffer back, and TLS's block ("Tens of thousands
+      of quiet connections"; what it brought: "What came back").
+  - [ ] `http`'s own read buffer isn't wiped when it goes back: over TLS it held opened
+        requests. `http` doesn't know how much of the 16 KiB was written; to wipe all of
+        it gives memory to pages that nobody touched, and a mark is work for every read of
+        a busy connection.
+  - [ ] An alert or a KeyUpdate that fits the small `in` wakes the connection, which takes
+        its 64 KiB for it. What a record holds is known only when it is opened, and that
+        needs the large part today.
+  - [ ] With `web::h2` in the clear, a client that connects and says nothing holds the
+        16 KiB for its first bytes until `times::silence`.
 - [ ] Then HTTP/2's connection, 81 KB for each, the largest of all: one decoding room for
       each core, and places for streams as they come ("HTTP/2's connection").
 - [ ] HTTP/2, only once its three conditions have an answer ("HTTP/2, not with this").
@@ -240,6 +249,38 @@ other two columns are worked out from the sizes above, not run.
 **What follows from it.** HTTP/2 holds most wherever it is spoken, then TLS, then TCP's
 rings (not in this batch), then the buffer that the first design was about. The buffer
 comes first all the same: its time limit is what tells TLS that the connection is quiet.
+
+### What came back
+
+2027-01-01, `web::serve` with one route, Linux, Clang 20, 2,000 connections that came at
+once. KiB for each: resident, as the process had it; taken and held, as the page heap
+counts.
+
+| | http: resident | taken | held | https: resident | taken | held |
+|---|---|---|---|---|---|---|
+| Before this, always | 11.7 | | | 31.5 | | |
+| After the burst | 11.7 | 28.7 | 23.6 | 35.5 | 127.0 | 99.3 |
+| **After the pause** | **8.2** | 29.7 | 7.9 | **20.5** | 128.0 | 19.7 |
+| One in ten awake | 8.5 | 29.7 | 9.5 | 22.1 | 128.0 | 27.7 |
+| All asked again | 12.0 | | | 36.0 | | |
+| After the second pause | 8.2 | | | 20.5 | | |
+
+**Without a change of the page heap https was worse than before, 79.8 KiB after the
+pause:** what a connection keeps holds its chunk of 2 MiB, and the free runs beside it
+kept their memory. So the heap cools free runs when hosted (decision 0113, its last
+amendment). A busy connection over https holds 72 KiB where it was 64.
+
+**A load that swings,** 2,000 over https busy for a second and quiet for two: some 590
+calls a second, 3,500 to 3,760 page faults a second for 1,770 to 1,960 without cooling,
+and 22.4 KiB resident in the pause for 31.6 to 32.2. By the counted prices (2.4 us a call,
+1.5 a fault) that is 0.4 % of a processor, and 1.1 % by their prices beside seven busy
+threads. The time of the processor didn't show it: three pairs by turns gave 117, 154 and
+133 ms a second with, 153, 135 and 152 without. An answer after a pause pays some 7.5 us
+of faults, and a connection whose end cools 32 runs, the most, some 77 us.
+
+In an image nothing is cooled, and what goes back is free for others alone (1,000
+connections; taken and held): http 67.6 and 42.7, where 58.4 were held; https 149.5 and
+53.8, where 125.5 were.
 
 ### The design
 

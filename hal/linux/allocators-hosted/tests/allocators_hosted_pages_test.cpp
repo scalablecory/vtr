@@ -40,6 +40,26 @@ TEST_CASE("hosted pages: a chunk is aligned to its size and taken again first on
   give_system_chunks(again, chunk);
 }
 
+TEST_CASE("hosted pages: cooled pages have no memory until they are written to again") {
+  auto* const a = static_cast<std::byte*>(take_system_chunks(chunk, chunk));
+  REQUIRE(a);
+  std::memset(a, 0x3c, chunk);
+  const auto resident = [&](std::size_t page) {
+    unsigned char there = 0;
+    return ::mincore(a + page * page_bytes, page_bytes, &there) == 0 && (there & 1) != 0;
+  };
+  CHECK(resident(4));
+  cool_system_pages(a + 4 * page_bytes, 4 * page_bytes);
+  CHECK(resident(3));
+  for (std::size_t page = 4; page < 8; ++page)
+    CHECK(!resident(page));
+  CHECK(resident(8));
+  a[5 * page_bytes] = std::byte{1};
+  CHECK(resident(5));
+  CHECK(!resident(6));
+  give_system_chunks(a, chunk);
+}
+
 TEST_CASE("hosted pages: a run of several chunks is aligned, and unmapped when given back") {
   void* big = take_system_chunks(4 * chunk, 4 * chunk);
   REQUIRE(big);

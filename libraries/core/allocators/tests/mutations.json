@@ -162,8 +162,8 @@
  },
  {
   "file": "libraries/core/allocators/include/vtr/allocators/detail/chunk_heap_impl.hpp",
-  "from": "if (spare_ != chunk && spare_found == data_pages)",
-  "to": "if (spare_ != chunk)",
+  "from": "    if (spare_found == data_pages)",
+  "to": "    if (spare_found <= data_pages)",
   "test": "allocators_chunk_heap_test",
   "filter": "a wholly free chunk goes back only when another is held free",
   "why": "a wholly free chunk goes back with no spare held"
@@ -178,12 +178,11 @@
  },
  {
   "file": "libraries/core/allocators/include/vtr/allocators/detail/chunk_heap_impl.hpp",
-  "from": "if (found == data_pages && chunk != current) {",
-  "to": "if (found == data_pages && (chunk != current || true)) {",
-  "test": "allocators_chunk_heap_test",
-  "filter": "four threads racing pops and give-backs hand out no page twice",
-  "expect": "survives",
-  "why": "defensive: the current chunk's tail is on no stack until it retires, so it is found wholly free only when the bump has reached its end, and then giving it back is safe (grow's retire reads its header, which the source keeps readable)"
+  "from": "if (chunk == spare_ || chunk == chunk_of(bump_.load(std::memory_order_relaxed) - 1))",
+  "to": "if (chunk == spare_)",
+  "test": "allocators_cold_runs_test",
+  "filter": "emptying the spare or the current chunk again walks no stack",
+  "why": "one client alone in the current chunk walks all free runs each time it goes"
  },
  {
   "file": "libraries/core/allocators/include/vtr/allocators/detail/chunk_heap_impl.hpp",
@@ -244,7 +243,7 @@
  },
  {
   "file": "libraries/core/allocators/include/vtr/allocators/detail/chunk_heap_impl.hpp",
-  "from": "      free += std::size_t{1} << o;",
+  "from": "      free += std::size_t{1} << order_of(o);",
   "to": "      free += 1;",
   "test": "allocators_chunk_heap_test",
   "filter": "the gauge counts the chunks' pages taken, held and free",

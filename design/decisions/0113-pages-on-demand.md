@@ -859,6 +859,38 @@ The alternative: a public target that each program links, with a linker message 
 it. It keeps the system out of `allocators`' link line, and costs every user a line that
 nobody can guess.
 
+## Amendment (auto-accepted, 2027-01-01): free runs give their memory back when hosted
+
+Item 4 gives a chunk back when all of it is free. A server with 2,000 quiet connections
+over https gave 64 KiB of each back to the page heap, and the process had as much memory
+as before: each connection's 8 KiB that stay hold their chunk.
+
+- When hosted, free runs of 16 KiB and more are **warm or cold**. A cold one has no memory
+  until somebody writes to it. An allocation takes a warm one first. When more than 64 of
+  a size are warm (at most 4 MiB of them, and 4 of any size), and a quarter more, the free
+  that made them so cools what is over, neighbors in one call.
+- **By count, with no clock:** a steady load asks the system for nothing, and a quiet
+  program needs no timer to give back.
+- No lock is held during the call. The warm stack is taken whole, as by item 4's
+  give-back, so no other core can pop a run on its way back; it finds fewer free runs in
+  that moment.
+- **The source has a third function**, `cool_system_pages`, in hosted builds alone. Linux
+  takes `MADV_DONTNEED`. Windows takes `MEM_RESET` and `VirtualUnlock`, which leave the
+  pages committed: `MEM_DECOMMIT` costs less in all, but its later commit can be refused
+  and would be a call before each use.
+- An image compiles nothing of it: nobody else there could use the memory. Cutting a
+  larger free run for smaller requests, which is what helps an image, is 13i's item.
+- A source over huge pages that were asked for on purpose (`provider_chunks` over
+  `hugetlb_provider`) has no such function, and its chunks stay whole.
+- **Item 4's walk is left out** when the chunk that became free is the spare or the
+  current one: nothing would change. One client that came and went beside 10,000 free runs
+  paid 194 us each time.
+
+Resident memory on Linux after the pause, 2,000 connections that came at once, KiB for
+each: http 8.2 (11.7 before quiet connections gave anything back), https 20.5 (31.5). The
+alternative was smaller chunks: more system calls for every program, and a header page for
+each.
+
 ## Consequences
 
 - An image's memory follows its load: idle, it holds the chunks its live objects touch;

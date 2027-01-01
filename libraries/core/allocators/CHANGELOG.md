@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: in a hosted program free page runs of 16 KiB and more give their memory back to
+  the system when more than 64 of a size are free (fewer above 64 KiB), also while other
+  runs hold their chunk. An image has no code for it. A program with a page source of its
+  own defines a third function, `cool_system_pages`, which may do nothing.
+- Changed: a free run that empties the spare or the current chunk walks no free runs: 0.01
+  us beside 10,000 free runs of 64 KiB, where it was 194 us.
+Usage guide unchanged: nothing that a program calls has changed.
+
 - New: AddressSanitizer reports a use of a block that went back to `default_pool`, a
   coroutine's frame above all, and a block freed twice. The pool takes its memory in large
   chunks, so it saw neither. Images are the same to the byte.

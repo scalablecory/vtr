@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- New: `cool_system_pages`, by which the system page heap gives the memory of free pages
+  back while others of their chunk are in use.
+
 - Any thread may call either provider: what they count is atomic. Two heaps over one, as a
   heap with options of its own makes, raced on it.
 Usage guide unchanged: it shows one provider in one thread.

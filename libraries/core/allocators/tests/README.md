@@ -49,8 +49,23 @@ address of its choosing; also under linux-tsan.
   (a deterministic interleaving) hands out no page of it; four threads allocating and
   freeing hand out no page twice, give chunks back and hold at most two at the end.
 
-Mutations: `mutations.json` (the `chunk_heap` entries; two kept as `survives`, each with
-its reason).
+Mutations: `mutations.json` (the `chunk_heap` entries; one kept as `survives`, with its
+reason).
+
+## allocators_cold_runs_test
+
+`tests/allocators_cold_runs_test.cpp` (decision 0113, its amendment on cold runs), with
+256 KiB chunks over a source that writes over what it cools; also under linux-asan and
+linux-tsan.
+
+- What is cooled: the runs over the limit that were freed first, neighbors in one call;
+  none below 16 KiB, none for a load that stays within the limit. A warm run is taken
+  before a cold one, and a cold one before a new chunk.
+- Another core that takes all it can while runs are being cooled gets none of them, and
+  one that frees a chunk's last run then doesn't leave the chunk behind.
+- A run that empties the spare or the current chunk costs one pop and one push.
+- 40 random loads of 6,000 steps against a list of what is held: no run is given twice,
+  none that somebody has is cooled, no page is lost; the same with four threads.
 
 ## allocators_giveback_test
 
