@@ -133,7 +133,7 @@ public:
     }
     flooded = flooded || i == 256;
     for (i = 0; i < 256; ++i) {
-      const auto d = server.send(buf, now);
+      const auto d = server.send(std::span(buf).first(server_room), now);
       if (d.size == 0) {
         break;
       }
@@ -146,8 +146,9 @@ public:
     flooded = flooded || i == 256;
     return any;
   }
-  bool flooded = false; // set by flush: a side sent 256 datagrams at one instant
-  bool stalled = false; // set by run_until: virtual time stopped, or a side flooded
+  std::size_t server_room = 1500; // of the buffers that the server's datagrams are made in
+  bool flooded = false;           // set by flush: a side sent 256 datagrams at one instant
+  bool stalled = false;           // set by run_until: virtual time stopped, or a side flooded
 
   // One step: send, deliver what is due, fire timers; if nothing happened, advance the
   // clock to the next event. False when there is no next event.

@@ -3,6 +3,7 @@
 // When a validation runs out is in closing.cpp, the connection's IDs in connection_ids.cpp.
 #include <algorithm>
 #include <vtr/quic/connection.hpp>
+#include <vtr/quic/larger_datagrams.hpp>
 
 namespace vtr::quic {
 
@@ -159,6 +160,8 @@ void connection::spare_an_id(bool needed) noexcept {
 }
 
 void connection::measure_anew() noexcept {
+  if (mem_.larger != nullptr)
+    mem_.larger->calls_.new_host(*this);
   cc_.reset(cfg_.max_datagram_size);
   rtt_.reset();
   epoch_ = ++last_epoch_;
@@ -176,6 +179,8 @@ void connection::measures_follow(std::size_t old, std::size_t p) noexcept {
     epoch_ = kept_.epoch;
     epoch_from_ = spaces_[lvl(level::application)].next_pn; // some before went elsewhere
     kept_.live = false;
+    if (mem_.larger != nullptr)
+      mem_.larger->calls_.new_host(*this);
     return;
   }
   // kept_ is of the proven host already when the way here led over another unproven one.

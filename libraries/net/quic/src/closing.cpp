@@ -59,6 +59,15 @@ bool connection::ping() noexcept {
   return true;
 }
 
+void connection::on_close_frame(const frame& f, instant now) noexcept {
+  close_ = close_info{};
+  close_.local = false;
+  close_.app = f.type == frame_type::connection_close_app;
+  close_.code = f.error_code;
+  close_.frame = f.frame_kind;
+  enter_draining(now);
+}
+
 void connection::enter_draining(instant now) noexcept {
   enter(conn_state::draining);
   close_pending_ = false;
@@ -146,6 +155,10 @@ std::uint64_t connection::integrity_limit() const noexcept {
   if (cfg_.integrity_limit)
     return cfg_.integrity_limit;
   return limits_of(app_read_.valid() ? app_read_.suite() : spaces_[1].read->suite()).integrity;
+}
+
+bool connection::peer_completed_address_validation() const noexcept {
+  return role_ == role::server || handshake_ack_received_ || confirmed_;
 }
 
 instant connection::next_timeout() const noexcept {

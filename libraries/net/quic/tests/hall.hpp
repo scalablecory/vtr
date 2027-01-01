@@ -143,6 +143,7 @@ struct failing_socket {
   }
 #endif
   void set_ttl(std::uint8_t) {}
+  bool never_fragment() noexcept { return true; } // the simulator's network cuts nothing
   [[nodiscard]] io::ipv4_endpoint local_endpoint() const noexcept { return real.local_endpoint(); }
 };
 
@@ -159,7 +160,7 @@ inline void held_send::await_suspend(std::coroutine_handle<> h) noexcept {
 }
 inline io::completion<std::size_t> held_send::await_resume() {
   if (throws)
-    vtr::raise<vtr::state_conflict>(vtr::errc::closed);
+    io::raise_failure(failure.value_or(io::error::closed));
   if (!failure && to.port() == on.bad_port)
     failure = on.sending;
   if (failure)

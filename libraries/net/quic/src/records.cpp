@@ -2,6 +2,7 @@
 // what is in flight, decision 0063), ACK-only packets' send times for RTT samples (RFC
 // 9002 5.1), and the frames of a lost packet queued again.
 #include <vtr/quic/connection.hpp>
+#include <vtr/quic/larger_datagrams.hpp>
 
 namespace vtr::quic {
 
@@ -43,6 +44,8 @@ detail::sent_packet* connection::slot_for_record(level l, instant) noexcept {
     auto& old = s.ring[s.head];
     ++stats_.evicted_records;
     requeue(l, old);
+    if (mem_.larger != nullptr && mem_.larger->is_probe(old))
+      (void)mem_.larger->calls_.lost(*this, old);
     if (new_reno* const window = window_of(old); window != nullptr && old.in_flight)
       window->on_discarded(old.size);
     if (old.ack_eliciting && s.ack_eliciting_in_flight)
@@ -66,6 +69,29 @@ void connection::record(level l, const detail::sent_packet& rec, instant now) no
     ++s.ack_eliciting_in_flight;
     s.last_ack_eliciting = now;
   }
+}
+
+void connection::discard(level which) noexcept {
+  auto& s = spaces_[lvl(which)];
+  if (s.discarded)
+    return;
+  s.discarded = true;
+  for (std::size_t i = 0; i < s.count; ++i) {
+    auto& rec = s.ring[(s.head + i) % s.ring.size()];
+    if (rec.live && rec.in_flight)
+      cc_.on_discarded(rec.size);
+    rec.live = false;
+  }
+  s.head = s.count = 0;
+  s.ack_eliciting_in_flight = 0;
+  s.loss_time = instant::max();
+  s.ack_pending = false;
+  s.ack_deadline = instant::max();
+  s.probe = false;
+  s.read->clear();
+  s.write->clear();
+  pto_count_ = 0;
+  set_loss_timer(now_);
 }
 
 void connection::note_ack_only(space& s, std::uint64_t pn, instant time) noexcept {

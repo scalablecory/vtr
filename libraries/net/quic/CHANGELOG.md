@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `larger_datagrams`, for a connection whose memory has one
+  (`connection_memory::larger`): after 16 full datagrams it asks its path with one probe
+  for datagrams of 1,444 bytes, and uses them where they arrive.
+  Usage guide unchanged: its programs run over sockets that may cut a datagram into
+  fragments, where it must not be used.
+- Changed: a datagram that the socket refuses as too large for the link
+  (`io::whole_datagram_socket`) is a lost one for the driver. It ended `serve` before.
+  Usage guide unchanged: nothing of it is a caller's.
 - Fixed: a stream could stand still for good when many packets were lost and those sent
   again had another size than the first ones. The receiver remembers 7 gaps now and keeps
   its eighth range for bytes in order, which it dropped before; and a sender whose probe

@@ -302,7 +302,22 @@ public:
     return send_.await_suspend(waiter);
   }
   taken await_resume() {
-    const auto s = send_.await_resume();
+    if constexpr (io::whole_datagram_socket<Socket>) {
+      try {
+        return answered(send_.await_resume());
+      } catch (const vtr::failure& failure) { // one larger than the link takes is a lost one
+        if (!failure.is(io::error::message_too_long))
+          throw;
+      }
+      ++by_.stats_->socket_errors;
+      return taken::lost;
+    } else {
+      return answered(send_.await_resume());
+    }
+  }
+
+private:
+  taken answered(const io::completion<std::size_t>& s) noexcept {
     if (s.status) {
       ++by_.stats_->datagrams_out;
       return taken::yes;
@@ -315,7 +330,6 @@ public:
     return io::is_outcome(e) ? taken::held : taken::lost;
   }
 
-private:
   driver& by_;
   decltype(std::declval<Socket&>().send_to(std::declval<vtr::lease>(),
                                            std::declval<endpoint_type>(),

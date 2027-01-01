@@ -111,6 +111,25 @@ TEST_CASE("quic new_reno: congestion avoidance adds one datagram per window ackn
   CHECK_EQ(cc.window(), w + 1200);
 }
 
+TEST_CASE("quic new_reno: with datagrams of another size the window stays, and its steps and "
+          "minimum follow (RFC 8899 3)") {
+  new_reno cc(1200);
+  cc.on_sent(1200);
+  cc.on_lost(1200);
+  cc.on_congestion_event(t0, t0 + ms(10)); // window 6000, ssthresh 6000
+  cc.on_sent(1000);
+  cc.set_datagram(1444);
+  CHECK_EQ(cc.window(), 6000u);
+  CHECK_EQ(cc.ssthresh(), 6000u);
+  CHECK_EQ(cc.in_flight(), 1000u);
+  CHECK_EQ(cc.minimum_window(), 2888u);
+  for (int i = 0; i < 6; ++i) {
+    cc.on_sent(1000);
+    cc.on_acked(1000, t0 + ms(20), false);
+  }
+  CHECK_EQ(cc.window(), 7444u);
+}
+
 TEST_CASE("quic new_reno: app-limited ACKs do not grow the window (7.8)") {
   new_reno cc(1200);
   cc.on_sent(1200);

@@ -53,6 +53,7 @@
 namespace vtr::quic {
 
 class connection;
+class larger_datagrams;
 
 inline constexpr std::size_t max_frames_per_packet = 10; // retransmittable frames recorded
 
@@ -207,6 +208,9 @@ struct connection_memory {
   connection_pools* pools = nullptr;
   detail::ring_holder* holder = nullptr;     // whose `moved` is as long as `streams`
   std::span<detail::small_ring> small_rings; // only with pools (lean_connection_storage)
+  // Datagrams as large as the path takes (larger_datagrams.hpp), one for this connection. Null:
+  // they stay at config::max_datagram_size.
+  larger_datagrams* larger = nullptr;
 };
 
 // Streams: slots for streams of both sides at once (the peer's limits come out of the

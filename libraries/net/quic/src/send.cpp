@@ -3,6 +3,7 @@
 // timeout (RFC 9002), and key updates (RFC 9001 6).
 #include <algorithm>
 #include <vtr/quic/connection.hpp>
+#include <vtr/quic/larger_datagrams.hpp>
 
 namespace vtr::quic {
 
@@ -223,12 +224,21 @@ connection::datagram connection::send(std::span<std::byte> out, instant now) noe
     pad = role_ == role::client;
   if (paths_[p].response_pending || paths_[p].challenge_pending)
     pad = true;
-  const std::size_t target = pad ? std::min(limit, min_initial_datagram) : 0;
+  std::size_t target = pad ? std::min(limit, min_initial_datagram) : 0;
+  if (mem_.larger != nullptr && !probe)
+    if (const std::size_t larger = mem_.larger->calls_.next(*this, out.size(), limit);
+        larger != 0) {
+      limit = target = larger; // a probe of the path, in a packet of its own
+      ls[0] = level::application;
+      n = 1;
+    }
   std::size_t used = 0;
   for (std::size_t i = 0; i < n; ++i) {
     const std::size_t min_size = (i + 1 == n && target > used) ? target - used : 0;
     used += build_packet(ls[i], out.subspan(used, limit - used), p, min_size, probe, now);
   }
+  if (mem_.larger != nullptr && !probe)
+    mem_.larger->calls_.sent(*this, used);
   if (state_ == conn_state::closing)
     close_pending_ = false;
   if (used == 0)
@@ -560,6 +570,11 @@ void connection::add_frames(builder& b, level l, std::size_t p, bool probe) noex
         [&](writer& w) { write_connection_close(w, app_frame, code, close_.frame, reason); });
     return;
   }
+  if (mem_.larger != nullptr && mem_.larger->now_.sending) {
+    b.w.u8(static_cast<std::uint8_t>(frame_type::ping)); // and padding: it may well be lost (14.4)
+    b.eliciting = true;
+    return;
+  }
   // Not where a path is only probed: nobody may be there to read it.
   if (!probe && !s.received.empty() && (s.ack_pending || s.unacked_eliciting > 0))
     write_ack_frame(b, l, now_);
@@ -744,6 +759,8 @@ bool connection::on_ack(level l, const frame& f, instant now) noexcept {
         }
         eliciting |= rec.ack_eliciting;
         current_phase |= rec.pn >= phase_start_pn_;
+        if (mem_.larger != nullptr)
+          mem_.larger->calls_.acked(*this, rec);
         on_packet_acked(l, rec);
       }
       --i;
@@ -820,6 +837,10 @@ void connection::detect_lost(level l, instant now) noexcept {
     if (rec.pn > s.largest_acked)
       break;
     if (rec.time <= lost_before || s.largest_acked >= rec.pn + packet_threshold) {
+      if (mem_.larger != nullptr && mem_.larger->calls_.lost(*this, rec)) {
+        on_packet_lost(l, rec); // and nothing of the path's load (9000 14.4)
+        continue;
+      }
       const bool here = rec.epoch == epoch_; // a loss elsewhere says nothing of this path (9.4)
       if (rec.in_flight && here) {
         any_lost = true;
@@ -849,10 +870,6 @@ void connection::detect_lost(level l, instant now) noexcept {
     ++stats_.persistent_congestions;
   }
   compact(s);
-}
-
-bool connection::peer_completed_address_validation() const noexcept {
-  return role_ == role::server || handshake_ack_received_ || confirmed_;
 }
 
 duration connection::pto() const noexcept {
@@ -943,7 +960,8 @@ void connection::on_loss_timer(instant now) noexcept {
     auto& s = spaces_[ps];
     for (std::size_t i = 0; i < s.count; ++i) {
       const auto& rec = s.ring[(s.head + i) % s.ring.size()];
-      if (rec.live && rec.ack_eliciting) {
+      if (rec.live && rec.ack_eliciting &&
+          (mem_.larger == nullptr || !mem_.larger->is_probe(rec))) {
         // Unanswered, it may lie behind more gaps than the peer remembers (buffer_ranges).
         requeue(static_cast<level>(ps), rec, pto_count_ != 0);
         break;
@@ -954,29 +972,6 @@ void connection::on_loss_timer(instant now) noexcept {
   ++pto_count_;
   ++stats_.pto_count;
   set_loss_timer(now);
-}
-
-void connection::discard(level l) noexcept {
-  auto& s = spaces_[lvl(l)];
-  if (s.discarded)
-    return;
-  s.discarded = true;
-  for (std::size_t i = 0; i < s.count; ++i) {
-    auto& rec = s.ring[(s.head + i) % s.ring.size()];
-    if (rec.live && rec.in_flight)
-      cc_.on_discarded(rec.size);
-    rec.live = false;
-  }
-  s.head = s.count = 0;
-  s.ack_eliciting_in_flight = 0;
-  s.loss_time = instant::max();
-  s.ack_pending = false;
-  s.ack_deadline = instant::max();
-  s.probe = false;
-  s.read->clear();
-  s.write->clear();
-  pto_count_ = 0;
-  set_loss_timer(now_);
 }
 
 bool connection::update_keys() noexcept {

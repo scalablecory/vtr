@@ -9,7 +9,8 @@ vtr_library(NAME quic KIND portable
   SOURCES src/protection.cpp src/packet.cpp src/frame.cpp src/transport_params.cpp
   src/recovery.cpp src/buffers.cpp src/connection.cpp src/connection_ids.cpp src/closing.cpp
   src/on_demand.cpp src/streams.cpp src/send.cpp src/records.cpp src/endpoint.cpp src/endpoint_check.cpp
-  src/endpoint_slots.cpp src/id_table.cpp src/paths.cpp src/shared_packets.cpp)
+  src/endpoint_slots.cpp src/id_table.cpp src/larger_datagrams.cpp src/paths.cpp
+  src/shared_packets.cpp)
 vtr_test(NAME quic_protection_test SOURCES tests/protection_test.cpp DEPS quic)
 vtr_test(NAME quic_codec_test SOURCES tests/codec_test.cpp DEPS quic)
 vtr_test(NAME quic_recovery_test SOURCES tests/recovery_test.cpp DEPS quic)
@@ -35,6 +36,9 @@ vtr_test(NAME quic_handshake_test SOURCES tests/quic_handshake_test.cpp DEPS qui
 # Paths: validation datagrams' sizes, what moves the connection, 9.3.3's check of the
 # previous path, NO_VIABLE_PATH.
 vtr_test(NAME quic_paths_test SOURCES tests/quic_paths_test.cpp DEPS quic)
+# The search for larger datagrams, over paths that take less than they say.
+vtr_test(NAME quic_larger_datagrams_test SOURCES tests/quic_larger_datagrams_test.cpp DEPS quic
+  TIMEOUT 600)
 # Timing on the virtual clock: ACKs, RTT samples, losses, the PTO, idle and keep-alive,
 # closing.
 vtr_test(NAME quic_timing_test SOURCES tests/quic_timing_test.cpp DEPS quic)
@@ -46,7 +50,7 @@ vtr_test(NAME quic_short_of_rings_test SOURCES tests/quic_short_of_rings_test.cp
 vtr_test(NAME quic_shared_rings_test SOURCES tests/quic_shared_rings_test.cpp DEPS quic)
 # The suites above with the connections' memory on demand (harness.hpp's `storage`).
 foreach(suite IN ITEMS connection misbehaviour quic_streams quic_handshake quic_paths quic_timing
-    endpoint)
+    endpoint quic_larger_datagrams)
   string(REPLACE "quic_" "" topic ${suite})
   vtr_test(NAME quic_${topic}_on_demand_test SOURCES tests/${suite}_test.cpp DEPS quic TIMEOUT 900)
   if(TARGET quic_${topic}_on_demand_test)

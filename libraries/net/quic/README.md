@@ -68,6 +68,8 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
 - `include/vtr/quic/connection_memory.hpp`: what a connection works in:
   `connection_storage`, all of it from the start, or `lean_connection_storage`, whose
   rings and handshake memory come from two pools as they are needed.
+- `include/vtr/quic/larger_datagrams.hpp`, `src/larger_datagrams.cpp`: `larger_datagrams`,
+  a connection's search for datagrams of 1,444 bytes where its path takes them.
 - `include/vtr/quic/connection_user.hpp`: `connection_user`, what a protocol over QUIC
   keeps for a connection.
 - `include/vtr/quic/endpoint.hpp`: `endpoint`, the server side of a port: routing by
@@ -210,6 +212,14 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   its socket after at most 64 turns (`driver::turns_between_looks`), after two when a
   datagram was there. The datagram's connection has the first of them; connections that
   were woken and those whose timers are due then go by turns, each kind in its order.
+- Datagrams are `config::max_datagram_size` (1,200 bytes by default). A connection whose
+  memory has a `larger_datagrams` (`connection_memory::larger`) asks its path for 1,444
+  with one probe, after 16 full datagrams and only when there is more to send. Three lost
+  probes, or three times that larger ones stopped arriving, and it waits ten minutes. Over
+  a path that takes one in three of the larger ones a file of 2 MB fell back 1.65 times on
+  average, 3 at most, and took 1,647 ms instead of 1,170 (simulated, 100 seeds). Its
+  socket must never cut a datagram into fragments (`io::whole_datagram_socket`), or the
+  probe proves nothing. Nothing of it is on by itself.
 - `max_frames_per_packet` (10) retransmittable frames recorded per packet;
   `max_local_cids` (8) and `max_peer_cids` (8) connection IDs; `received_ranges` (16)
   packet number ranges per space (the lowest is forgotten, and older packets count as
@@ -335,7 +345,7 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
 
 ## Not supported
 0-RTT, NEW_TOKEN issuance (a client ignores the frame), use of preferred_address (it is
-validated), ECN, DPLPMTUD (datagrams are `max_datagram_size`, 1200 by default), QUIC
+validated), ECN, a search for the path's exact size (one larger size is tried), QUIC
 version 2, the datagram and ACK frequency extensions, pacing, CUBIC (tcp's is compiled
 into tcp and cannot be shared, decision 0063), buffering of packets that arrive before
 their keys (they are dropped; the peer's retransmission recovers them), client
@@ -362,11 +372,13 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
   connections. `quic_endpoint_names_test` (12) and `quic_id_table_test` (6): the index,
   also without memory. `quic_turns_test` (25): who has a turn at a server of up to 400
   connections, also when sends or receives fail, and again over a socket whose sends cost
-  less together (`quic_turns_together_test`). `quic_together_test` (18): how sends that
-  are on their way at once end. `quic_rounds_test` (4): connections that wait for a round
-  of the ready tasks beside others, over each kind of socket. `quic_backlog_test` (8):
-  what the driver keeps of a burst. `quic_shared_packets_test` (9): small writes of
-  several streams in packets that they fill together.
+  less together (`quic_turns_together_test`). `quic_together_test` (19): how sends that
+  are on their way at once end. `quic_larger_datagrams_test` (14): the probe, what its
+  loss means, and paths that take less than they did, one way only or some of the time.
+  `quic_rounds_test` (4): connections that wait for a round of the ready tasks beside
+  others, over each kind of socket. `quic_backlog_test` (8): what the driver keeps of a
+  burst. `quic_shared_packets_test` (9): small writes of several streams in packets that
+  they fill together.
 - `quic_on_demand_test` (25): what a connection with memory on demand holds and until
   when, and its pools without a buffer. `quic_short_of_rings_test` (7): what counts of a
   packet for whose bytes there is no ring, and that nothing of it counts twice.

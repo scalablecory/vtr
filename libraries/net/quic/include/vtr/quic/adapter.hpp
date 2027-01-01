@@ -6,7 +6,8 @@
 // on the connections that something happens to, not on how many there are.
 //
 // A datagram that the socket fails to send (no route, a refusal that ICMP reports, which
-// anybody can forge) is lost, as on the way, and counted in driver_stats::socket_errors: its
+// anybody can forge, or, from an io::whole_datagram_socket, one that is too large for the link)
+// is lost, as on the way, and counted in driver_stats::socket_errors: its
 // connection sends it again by its own timer, and nobody waits for it. After a failed receive
 // the next one is begun 1 ms later, doubling to 1 s (to 16 ms when the socket had no room);
 // what ICMP reports of an earlier datagram takes no wait the first time and 1 ms after that.
@@ -44,6 +45,7 @@
 #include <span>
 #include <type_traits>
 #include <utility>
+#include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
@@ -51,6 +53,7 @@
 #include <vtr/io/rounds.hpp>
 #include <vtr/io/sends_together.hpp>
 #include <vtr/io/timer.hpp>
+#include <vtr/io/whole_datagrams.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/quic/connection.hpp>
 #include <vtr/quic/detail/backlog.hpp>

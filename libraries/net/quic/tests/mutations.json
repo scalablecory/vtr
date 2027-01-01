@@ -97,8 +97,8 @@
  },
  {
   "file": "libraries/net/quic/src/send.cpp",
-  "from": "const std::size_t target = pad ? std::min(limit, min_initial_datagram) : 0;",
-  "to": "const std::size_t target = 0; (void)pad;",
+  "from": "std::size_t target = pad ? std::min(limit, min_initial_datagram) : 0;",
+  "to": "std::size_t target = 0; (void)pad;",
   "test": "quic_connection_test",
   "why": "client Initial datagrams padded to 1200 bytes (14.1)",
   "filter": "padded to 1200"
@@ -1171,5 +1171,7 @@
  {"file": "libraries/net/quic/src/buffers.cpp", "from": "  const bool keeps_one = off > read && contiguous() == 0;", "to": "  const bool keeps_one = off > read;", "test": "quic_misbehaviour_test", "filter": "bytes that come in order", "why": "bytes in order that wait for their reader cost a gap's place"},
  {"file": "libraries/net/quic/src/send.cpp", "from": "rec, pto_count_ != 0);", "to": "rec, false);", "test": "quic_timing_test", "filter": "second PTO in a row", "why": "each probe timeout sends the same bytes, which a peer without room for another gap drops each time"},
  {"file": "libraries/net/quic/src/send.cpp", "from": "rec, pto_count_ != 0);", "to": "rec, true);", "test": "quic_timing_test", "filter": "second PTO in a row", "why": "the first probe timeout sends the oldest packet's bytes, as before"},
- {"file": "libraries/net/quic/include/vtr/quic/detail/stream_slot.hpp", "from": "    on_lost(base, base + len < next ? base + len : next);", "to": "    on_lost(base, base + len);", "test": "quic_timing_test", "filter": "first bytes only those", "why": "bytes that were never sent count as lost"}
+ {"file": "libraries/net/quic/include/vtr/quic/detail/stream_slot.hpp", "from": "    on_lost(base, base + len < next ? base + len : next);", "to": "    on_lost(base, base + len);", "test": "quic_timing_test", "filter": "first bytes only those", "why": "bytes that were never sent count as lost"},
+ {"file": "libraries/net/quic/include/vtr/quic/detail/adapter_impl.hpp", "from": "        if (!failure.is(io::error::message_too_long))\n          throw;", "to": "        throw;", "test": "quic_together_test", "filter": "too large for the link", "why": "one probe over a link that doesn't take it ends the server for all its clients"},
+ {"file": "libraries/net/quic/include/vtr/quic/detail/adapter_impl.hpp", "from": "        if (!failure.is(io::error::message_too_long))\n          throw;", "to": "        (void)failure;", "test": "quic_together_test", "filter": "what a send throws ends the server", "why": "the server goes on over a closed socket"}
 ]

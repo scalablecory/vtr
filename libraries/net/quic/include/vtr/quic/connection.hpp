@@ -330,8 +330,7 @@ public:
   [[nodiscard]] path_address peer_address() const noexcept { return paths_[active_].addr; }
   [[nodiscard]] std::uint8_t local_path() const noexcept { return paths_[active_].local; }
   [[nodiscard]] bool address_validated() const noexcept { return paths_[active_].validated; }
-  // Whether a datagram whose first packet carries `dcid` belongs here (the endpoint's
-  // routing): one of our live connection IDs, or the client's Initial DCID.
+  // For the endpoint's routing: `dcid` is one of our live IDs, or the client's Initial DCID.
   [[nodiscard]] bool owns_cid(std::span<const std::byte> dcid) const noexcept;
   [[nodiscard]] std::size_t local_cid_length() const noexcept { return cfg_.local_cid_length; }
   [[nodiscard]] std::span<const std::byte> original_dcid() const noexcept { return odcid_.bytes(); }
@@ -351,6 +350,7 @@ public:
 private:
   friend class endpoint;         // its seats, and since when its handshake goes on
   friend class connection_pools; // ring_deadline and give_way
+  friend class larger_datagrams; // our part of its search
 
   // Conventions of the private members below: a `bool` handler of peer input returns false
   // when the packet is to be dropped or the connection has failed (fail() was called and
@@ -811,8 +811,8 @@ private:
   bool peer_completed_address_validation() const noexcept;
   // The probe timeout: the RTT estimator's base plus the peer's max_ack_delay.
   duration pto() const noexcept;
-  // Drops level `l`'s keys and its records (RFC 9001 4.9), taking them out of flight.
-  void discard(level l) noexcept;
+  // Drops a level's keys and its records (RFC 9001 4.9), taking them out of flight.
+  void discard(level which) noexcept;
   // Advances the ring's head past records no longer live.
   void compact(space& s) noexcept;
   // A free record in level `l`'s ring; when every record is live, the oldest is evicted

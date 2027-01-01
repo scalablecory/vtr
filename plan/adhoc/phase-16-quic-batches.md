@@ -206,8 +206,8 @@ the pairs show it.
 
 A probe of the path, as RFC 9000 14 and RFC 8899 describe it: 1,200 until a larger
 datagram was acknowledged. A larger default without that would leave clients behind a
-tunnel or a smaller link without an answer. What follows is a design, not built
-(2027-01-01), and Claude's where no RFC is named.
+tunnel or a smaller link without an answer. What follows is the design, Claude's where no
+RFC is named; "Built" below says what is there.
 
 **What it saves**, counted on Linux at the code of b90071a61, with `max_datagram_size` set
 from the start and so without the first round trip at 1,200; the server's datagrams:
@@ -268,8 +268,11 @@ refused, by the size of the link alone. False, or no such member: no probe at al
 | the pool's buffers are smaller | the probe is as large as the buffer, or there is none | | a pool of 1,300 |
 | a larger link (jumbo) | not sought: the pool's buffers are 2,048 | | none |
 | a message says "too big" | not read, neither by us nor by the socket's system | 14.2.1 (MAY) | |
-| the system refuses a datagram (the link's own size fell) | as one that was lost: the probe, or three large ones | | a socket that answers `message_too_long` |
-| the connection ends, or a flush waits | neither waits for the probe: it has no stream bytes | | a flush with the probe on its way |
+| the system refuses a datagram (the link's own size fell) | as one that was lost: the probe, or three large ones. Linux's and Windows' sockets throw it, which ended `serve` for everybody until the driver took it for a lost one | | a socket that throws `message_too_long` |
+| the connection ends | no probe any more: its CONNECTION_CLOSE would go in one, and not arrive | 10.2 | a close with bytes that wait, over a line of 1,200 |
+| a flush waits | not for the probe: it has no stream bytes | | none of its own: each file's end is flushed |
+| large ones arrive in one direction only | each side searches for itself: one sends 1,444, the other stays at 1,200 after three probes | 14.3 | both files arrive |
+| one in three of the large ones arrives (a tunnel with more than one way) | it falls and rises, and after the third fall waits 600 s | 8899 4.3 | see "Built" |
 | bytes held by `more` when the size rises | fewer than now fill a packet stay held until the flush, as promised | | |
 | a peer acknowledges a probe that never came | it harms its own connection, and gets a fall | | none |
 | somebody on the way drops only large ones | 1,200 after three falls: slower, never stopped | | the black hole's |
@@ -284,6 +287,25 @@ window's `set_datagram`). Its counters are in the same state.
 **What needs others' files:** netstack's `never_fragment` (an image gains nothing before
 it), and passing it on in net-config. `next_datagram` needs no change: the buffer that it
 lends already bounds the datagram.
+
+**Built** (2027-01-01) in quic (`larger_datagrams`), with `never_fragment()` on Linux's
+and Windows' sockets. All simulated, 2 MB or 200 KB from the server:
+
+| What | With | Without |
+|---|---|---|
+| a path of 50 ms that takes 1,300 from datagram 60 on | stood 149.0 ms, with one PTO | |
+| the same from datagram 100 or 200 on | stood 50.0 ms | |
+| one in three of the large ones arrives, 2 MB, 100 seeds | 1,646.9 ms; 1.65 falls, 3 at most | 1,170.0 ms |
+| 2 % lost, 200 KB, 100 seeds | 312.9 ms, 155.5 datagrams, no fall, 1.02 probes | 347.2 ms, 180.6 datagrams |
+
+On Windows the option was seen to be set; what goes on the wire was not looked at.
+
+**What it found.** A stream could stand still for good when lost packets came again in
+another size: the receiver remembers eight ranges, and a ninth gap threw away bytes in
+order too. It keeps the eighth for these now, and a sender's second PTO sends the first
+missing bytes. Without larger datagrams it never came (0 over 3 s). A download of 100 KB
+before and after, 1,000 seeds, the mean: 146.2 and 146.2 ms with 2 % lost, 454.3 and 454.4
+with 10 %, 3,245.5 and 3,241.6 with 25 %.
 
 ## Not worth building
 

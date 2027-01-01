@@ -5,6 +5,7 @@
 #include <new>
 #include <vtr/crypto/bytes.hpp>
 #include <vtr/quic/connection.hpp>
+#include <vtr/quic/larger_datagrams.hpp>
 
 namespace vtr::quic {
 
@@ -38,6 +39,8 @@ connection::connection(const connection_memory& mem) noexcept : sink_(*this), me
   last.write = &app_write_;
   for (auto& s : mem_.streams)
     s.clear();
+  if (mem_.larger != nullptr)
+    mem_.larger->now_ = {};
   if (mem_.pools != nullptr)
     (this->*pooled().begin)();
 }
@@ -828,15 +831,6 @@ bool connection::on_handshake_done() noexcept {
     discard(level::handshake);
   }
   return true;
-}
-
-void connection::on_close_frame(const frame& f, instant now) noexcept {
-  close_ = close_info{};
-  close_.local = false;
-  close_.app = f.type == frame_type::connection_close_app;
-  close_.code = f.error_code;
-  close_.frame = f.frame_kind;
-  enter_draining(now);
 }
 
 // ---------------------------------------------------------------------------------------
