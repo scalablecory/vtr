@@ -135,6 +135,15 @@ struct short_site {
       out.status = 404;
       put(out, first, "no");
       put(out, second, "ne");
+    } else if (path == "/head-then-two") { // asks for the head with a room in hand, then another
+      auto first = co_await out.send_room();
+      co_await pause(milliseconds(1));
+      (void)co_await out.write(std::string_view(), io::write);
+      auto second = co_await out.send_room();
+      if (!second)
+        co_return true;
+      put(out, first, "fi");
+      put(out, second, "ne");
     } else if (path == "/late-waits") { // looks for it in a database first
       co_await pause(milliseconds(2));
       co_await says_404(out);
@@ -439,6 +448,19 @@ TEST_CASE("http rooms: two buffers are enough on the native TCP stack too, which
     CHECK(!s.reset);
     CHECK_EQ(s.status, 200);
     CHECK(s.got == f.h.wrote);
+  }
+}
+
+TEST_CASE("http rooms: a second room waits for a head that is asked for, which needs the last "
+          "buffer, and for an earlier answer before it") {
+  for (const bool behind : {false, true}) {
+    over_http1_of<4096>::twin<short_mixed> f({.takes = 250, .latency = milliseconds(10)});
+    const auto others = leaves(f, 2);
+    wire_answer& s = f.send((behind ? get("/plain-full") : "") + get("/head-then-two"));
+    const auto last = [&] { return behind ? answer_bytes::looked_at(s.behind) : answer_bytes(s); };
+    REQUIRE(f.until([&] { return s.closed || (s.ended && last().ended); }));
+    CHECK_EQ(last().status, 200);
+    CHECK_EQ(last().got, "fine");
   }
 }
 

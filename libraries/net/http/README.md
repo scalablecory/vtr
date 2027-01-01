@@ -538,7 +538,7 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   `http_rooms_ends_test`, the suite that `http2` runs too) and what it puts on the wire
   (17 cases of `http_rooms_test`; 4 of `http_rooms_random_test`, over random connections,
   native TCP and TLS), the same with a short pool, refused frames and a body that fails
-  (15 cases of `http_rooms_short_test`, some over native TCP or TLS) and over real streams
+  (16 cases of `http_rooms_short_test`, some over native TCP or TLS) and over real streams
   (2 cases of `http_rooms_streams_test`, 1 of `http_rooms_linux_test`), arenas and
   budgets, handler failures and refused frames.
 - The client and `pipelined_client` over scripted streams and the simulator.

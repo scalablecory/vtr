@@ -119,7 +119,7 @@ What each test covers, the evidence behind the README's Verification.
 - `tests/http_rooms_ends_test.cpp` (`http_rooms_ends_test`, 29 cases): the suite
   `vtr/http/testing/room_ends.hpp` over HTTP/1.1 (`tests/rooms_twin.hpp`), for a streaming
   handler and for a mixed one.
-- `tests/http_rooms_short_test.cpp` (`http_rooms_short_test`, 15 cases): rooms when
+- `tests/http_rooms_short_test.cpp` (`http_rooms_short_test`, 16 cases): rooms when
   something runs short: two buffers for a handler with slices and text, also on native
   TCP, which keeps what it sent until it is acknowledged; a pool that is empty under a
   long answer, before the status is chosen, or while an earlier answer is on its way; each
