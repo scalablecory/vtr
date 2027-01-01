@@ -17,10 +17,20 @@
     64 events are open at once. The kernel keeps the events' numbers for who may read
     `/sys/kernel/tracing`; nobody guesses them, and without them the page says how to get
     them (`plan/briefs/linux-baseline.md` has the command).
-  - [ ] No real system call was watched by it yet: the numbers are not here, so the tests
-    use page faults in their place. The first trace with them says whether the parts add
-    up to the kernel's line, what the watching costs at a server's rate, and how many
-    threads .NET shows. The lead asks the owner whether they may be read once in WSL.
+  - [x] Real system calls were watched in WSL, with the numbers that the owner allowed to
+    be read once (2026-12-31): first a small program whose calls are known, then each
+    server on Linux for some seconds at 3,000 requests a second and a load of 5 to 13 (a
+    trial of the tool, no result). The parts stay below the kernel's line, with 9 to 42 %
+    of the processor time in no call. .NET needs 4 threads of the 16 and, for 64 events
+    at once, 5 rounds; the others 1 thread and 2 rounds. Repaired: each record made an
+    interrupt (a write of 3.5 us for the small program, 0.5 since); the calls' times,
+    which have the watching in them, were parts of a time without it, and came to more
+    than the kernel's; the page says by how much a second differs by itself; `ioctl`,
+    `membarrier` and `getrandom` were not counted.
+  - [ ] What the watching costs a server is known coarsely: 17 to 59 % of its processor
+    time while times are taken, where one second differed from another by 11 to 31 %. That
+    is more for each call than in the small program, and why was not looked into. So "us
+    for each" is an upper limit, and the number of calls is what to go by.
   - [ ] vtr's ring is not divided by operation: io_uring tells how many there were, and
     only a counter in the server could say which.
   - [ ] On Windows the kernel's line is not divided. What would do it is Windows' own
@@ -193,6 +203,13 @@
   and then in the main checkout's (`git rev-parse --git-common-dir`). A link whose target
   is gone counts as no disk. When neither has it, both are named, with the command that
   makes it in the main checkout. (13g step 9 self-review, 2026-12-31.)
+- [x] **H85.** Two tests of the suite no longer hang on who has the processor; both had
+  failed in a round of checks at a load of 9 to 13 (2026-12-31). `suite_long_test` asks
+  for its looks itself: its watch's thread looked every 10 ms, and a `stop()` that came
+  later than that found one more. `load_result_test` plays the runs whose times are mostly
+  the tool's own (`load_played_page`, `benchmarks/suite/load/tests/played_page.cpp`) where
+  it crowded a real processor. The suite's 19 tests that start no built program passed
+  three times each beside eight busy programs on four processors, so no other was changed.
 
 Done:
 

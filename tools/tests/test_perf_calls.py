@@ -3,10 +3,12 @@ time by system call. No event of a system call is opened here, since their numbe
 everybody: page faults stand in for them, of which the kernel tells a begin and an end too.
 Mutations: tools/tests/perf_calls_mutations.json."""
 import ctypes
+import itertools
 import json
 import mmap
 import os
 from pathlib import Path
+import select
 import struct
 import subprocess
 import sys
@@ -255,6 +257,20 @@ class Live(unittest.TestCase):
         self.assertAlmostEqual(number / took['page faults'], 1, delta=0.2)
         self.assertTrue(50 * number < computed < 1e9 * took['seconds'], into)
 
+    def test_no_record_wakes_a_reader_up(self):
+        """Each wake-up is an interrupt: it made the calls of a small program six times as dear."""
+        ring = sampling.Ring(sampling.opened(sampling.SOFTWARE, FAULT_BEGINS, 0, 1, calls.TIME), 64)
+        try:
+            with mmap.mmap(-1, 8 * mmap.PAGESIZE) as pages:
+                for at in range(0, len(pages), mmap.PAGESIZE):
+                    pages[at] = 1
+            waiting = select.poll()
+            waiting.register(ring.file, select.POLLIN)
+            self.assertEqual(waiting.poll(0), [])
+            self.assertGreaterEqual(len(ring.raw()), 8 * 16)
+        finally:
+            ring.close()
+
     def test_a_program_that_ended_is_said_to_have_ended(self):
         program = subprocess.Popen(['true'])
         program.wait()
@@ -287,11 +303,13 @@ class Watch(unittest.TestCase):
         known = {(side, kind): number for number, (side, kind) in enumerate(
             (side, kind) for kind in calls.KINDS[:-1] for side in (ENTER, EXIT))}
         looks = mock.Mock(side_effect=[before, threads])
+        plain = [took(1, 0.2), took(1, 0.26), *[took(1, 0.18)] * (calls.PIECES - 2)]
         with mock.patch.object(calls, 'kernel_times', looks), \
                 mock.patch.object(calls, 'PLAIN', 0), \
                 mock.patch.object(calls, 'during', during), \
-                mock.patch.object(kernel_side, 'now', lambda _: None), \
-                mock.patch.object(kernel_side, 'between', lambda *_: took(5, 0.2)):
+                mock.patch.object(kernel_side, 'now', mock.Mock(side_effect=itertools.count())), \
+                mock.patch.object(kernel_side, 'between', lambda then, later: (
+                    self.assertEqual(later, then + 1), plain.pop(0))[1]):
             found = calls.watch(1, 10, known, lambda: over.append(1))
         self.assertEqual(over, [1])
         return found, opened
@@ -319,6 +337,8 @@ class Watch(unittest.TestCase):
             kind: {'calls': 0.5, 'computed': 0.05, 'waited': 0} for kind in ('futex', 'read')})
         self.assertEqual(found['calls a second']['futex'], 50)
         self.assertAlmostEqual(calls.cost(found, 'timing'), 0.5 / 0.3 - 1)
+        self.assertEqual([round(each, 9) for each in found['each second before']],
+                         [0.3, 0.36, 0.28, 0.28, 0.28])
 
     def test_the_threads_with_the_kernels_time_are_watched_the_busiest_first(self):
         self.assertEqual(calls.busiest({1: 5}, {1: 5, 2: 1, 3: 3}), ([3, 2], 1))
@@ -340,18 +360,18 @@ class Page(unittest.TestCase):
              'calls a second': {'io_uring_enter': 1000, 'futex': 500, 'close': 10, 'read': 0},
              'times a second': {'futex': {'calls': 500, 'computed': 0.04, 'waited': 1},
                                 'io_uring_enter': {'calls': 1000, 'computed': 0.2, 'waited': 0}},
-             'rounds': 2, 'without a number': []}
+             'rounds': 2, 'without a number': [], 'each second before': [0.38, 0.4, 0.42]}
 
     def lines(self, held=True, **more):
         return calls.lines({**self.FOUND, **more}, 1000, held)
 
     def test_each_call_has_its_share_its_number_and_its_time(self):
         lines = self.lines()
-        self.assertIn('the kernel had 75.0 % of the processor time', lines[1])
+        self.assertIn('the kernel had 77.8 % of the processor time (75.0 % before', lines[1])
         self.assertEqual([line.split() for line in lines[4:6]], [
-            ['50.0', '%', '1', '200.00', '0.0', 'io_uring_enter'],
-            ['10.0', '%', '0.5', '80.00', '2000.0', 'futex']])
-        self.assertTrue(lines[6].startswith('  15.0 %') and 'in no call above' in lines[6])
+            ['44.4', '%', '1', '200.00', '0.0', 'io_uring_enter'],
+            ['8.9', '%', '0.5', '80.00', '2000.0', 'futex']])
+        self.assertTrue(lines[6].startswith('  24.4 %') and 'in no call above' in lines[6])
         self.assertIn('counted alone, for a request: close 0.01', lines)
         self.assertIn('io_uring: 2 operations for each io_uring_enter', lines)
         self.assertIn('2 threads were watched, with 97 % of the time in the kernel', lines)
@@ -360,6 +380,7 @@ class Page(unittest.TestCase):
     def test_what_the_watching_cost_is_told_when_the_load_was_the_same(self):
         text = '\n'.join(self.lines())
         self.assertIn('+2 % of processor time while it counted, and +12 % while it took', text)
+        self.assertIn('\nwithout it, one second differed from another by up to 10 %', text)
         self.assertIn('that is much', text)
         self.assertNotIn('that is much', '\n'.join(self.lines(timing=took(10, 0.33))))
         self.assertIn('not known without a rate', '\n'.join(self.lines(held=False)))
@@ -369,10 +390,12 @@ class Page(unittest.TestCase):
         text = '\n'.join(self.lines())
         for more, said in (({'lost': 5}, '5 records were lost'), ({'rounds': 7}, 'in 7 rounds'),
                            ({'without a number': ['ppoll']}, 'has no number of ppoll'),
-                           ({'plain': took(5, 0.2)}, 'THE CALLS ARE MORE')):
+                           ({'timing': took(5, 0.2)}, 'THE CALLS ARE MORE')):
             self.assertNotIn(said, text)
             self.assertIn(said, '\n'.join(self.lines(**more)))
         self.assertEqual(len(self.lines(plain=took(5, 0, 0))), 1)
+        nothing = {'seconds': 0, 'kernel': 0, 'own code': 0, 'operations': 0}
+        self.assertEqual(self.lines(timing=nothing), ['it made no system call that is known here'])
 
 
 if __name__ == '__main__':
