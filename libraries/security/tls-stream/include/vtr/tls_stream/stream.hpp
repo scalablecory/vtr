@@ -571,8 +571,8 @@ private:
   // The large buffers again, with what came into the small `in`.
   void wake() noexcept
     requires rooms_hook<Hook>;
-  // The large `out` and `plain`, where `in` is large already and the small ones hold nothing:
-  // output that is on its way when the stream wakes goes through the small ones to its end.
+  // The large `out` and `plain`, where `in` is large already and the small `out` holds nothing:
+  // what is in it when the stream wakes goes out first. Text that waits in `plain` comes along.
   void widen_output() noexcept
     requires rooms_hook<Hook>;
   // What the next transport read waits for (read_wait): `in` holds the unread start of one
@@ -581,7 +581,15 @@ private:
   void ensure_pump() noexcept;
   void lose_output() noexcept;
   // `n` more bytes in `out` that nobody promised to follow with more.
-  void queued(std::size_t n) noexcept { due_ = q_len_ += n; }
+  void queued(std::size_t n) noexcept {
+    due_ = q_len_ += n;
+    marks_out();
+  }
+  // Tells the hook how far `out` has been written, each time that more was.
+  void marks_out() noexcept {
+    if constexpr (rooms_hook<Hook>)
+      hook_.used_out(q_len_);
+  }
   // Whether `plain` has something that doesn't wait for more, or has no room for more.
   [[nodiscard]] bool sealing() const noexcept {
     return plain_len_ > promised_ || (plain_len_ != 0 && plain_len_ == plain_.size());

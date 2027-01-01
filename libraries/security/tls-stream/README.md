@@ -87,9 +87,11 @@ decides when it is quiet, ends its read, and calls it; `can_rest()` says before 
 that would cut anything: output that the peer hasn't taken, a record or a handshake
 message that has begun, text that nobody has read (memory: decision 0295). What is written
 to a stream that rests goes out in records of some 60 bytes; from the next bytes that come
-on they are large again. Of the large buffers only what was written is wiped, so that no
-page gets memory for it. At the connection's end all is wiped at once but an `in` that the
-system may still write into.
+on they are large again. Of the large buffers `in` and `out` are wiped as far as they were
+used, so that no page gets memory for it, and the two with text and messages whole; what a
+transport read that failed left in `in` stays there, records that nobody has opened. At
+the connection's end all is wiped at once but an `in` that the system may still write
+into.
 
 Cancellation: a read's token cancels its transport read (the stream stays usable, as the
 contract requires). A write's token, while the write waits for the transport, cancels the
@@ -218,7 +220,7 @@ inside the first read or write (the composition runs `handshake()` and bounds it
   lets go of it, below TLS too, and what doesn't: a new key, a canceled write.
 - `tls_stream_abandoned_test` (2 cases): a stream that goes while the system has a read of
   its transport; what is wiped then, and when its pages go back.
-- `tls_stream_resting_test` (10 cases): when a stream gives its large buffers back, and
+- `tls_stream_resting_test` (13 cases): when a stream gives its large buffers back, and
   what keeps them; the next record of any size in any pieces, a KeyUpdate, what is written
   meanwhile, and its end; that nothing is left in them, nor in the small ones at the end.
 - `tls_stream_refused_test`: each frame of a connection's life refused in its turn; that

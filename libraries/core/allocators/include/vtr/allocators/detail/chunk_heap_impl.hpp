@@ -26,20 +26,21 @@ void chunk_page_heap<Sync, Source, ChunkBytes>::deallocate_order(void* run_start
   const std::uint32_t before =
       header_of(i).held.fetch_sub(static_cast<std::uint32_t>(run), std::memory_order_acq_rel);
   VTR_ASSERT(before >= run);
-  push(order, i);
-  bool surplus = false;
+  const bool last = before == run;
+  if (last) {
+    guard g(lock_);
+    push(order, i);
+    give_back(chunk_of(i));
+  } else {
+    push(order, i);
+  }
   if constexpr (cooling_source<Source>) {
     if (cools(order)) {
       const int most = static_cast<int>(warm_runs(order));
-      surplus = warm_.of[order].fetch_add(1, std::memory_order_relaxed) >= most + most / 4 - 1;
+      const int had = warm_.of[order].fetch_add(1, std::memory_order_relaxed);
+      if (!last && had >= most + most / 4 - 1)
+        cool_surplus(order);
     }
-  }
-  if (before == run) {
-    guard g(lock_);
-    give_back(chunk_of(i));
-  } else if constexpr (cooling_source<Source>) {
-    if (surplus)
-      cool_surplus(order);
   }
 }
 
@@ -89,18 +90,17 @@ void chunk_page_heap<Sync, Source, ChunkBytes>::cool_surplus(unsigned order) noe
       }
     }
   }
+  // Who freed the last other run of a chunk meanwhile didn't find these, and left the chunk here.
+  guard g(lock_);
   for (unsigned n = 0; n < count; ++n)
     push(order + chunk_orders, ours[n]);
-  // Who freed the last other run of a chunk meanwhile didn't find these, and left the chunk here.
   for (unsigned n = 0; n < count; ++n) {
     const word chunk = chunk_of(ours[n]);
     bool looked_at = false;
     for (unsigned k = 0; k < n && !looked_at; ++k)
       looked_at = chunk_of(ours[k]) == chunk;
-    if (!looked_at && header_of(chunk).held.load(std::memory_order_acquire) == 0) {
-      guard g(lock_);
+    if (!looked_at)
       give_back(chunk);
-    }
   }
 }
 
@@ -254,36 +254,38 @@ void chunk_page_heap<Sync, Source, ChunkBytes>::recycle(word i, word end) noexce
   }
 }
 
-// Under the lock: gives `chunk` (its first index) back if every page of it is on the
-// stacks and the spare is wholly free too, else makes it the spare when it is wholly free.
+// Under the lock: where nobody holds a page of `chunk` (its first index), makes it the spare, or
+// gives it back if the spare is wholly free too and every page of it is on the stacks. Only then
+// are they walked: no client that comes and goes can have that done at each of its turns. The
+// caller pushed a run of the chunk under this same lock, so the chunk is still the heap's: its
+// header may be read. (Once it has gone back, those bytes are Source's or somebody else's.)
 template <class Sync, chunk_source Source, std::size_t ChunkBytes>
 void chunk_page_heap<Sync, Source, ChunkBytes>::give_back(word chunk) noexcept {
   // The current chunk is never given back nor made the spare (its tail is not on the
-  // stacks until it retires, and then grow() tries it again), and the spare stays the spare: one
-  // client that comes and goes empties the same chunk each time, and nothing is walked for it.
+  // stacks until it retires, and then grow() tries it again), and the spare stays the spare.
   if (chunk == spare_ || chunk == chunk_of(bump_.load(std::memory_order_relaxed) - 1))
     return;
+  const auto in_use = [&](word of) {
+    return header_of(of).held.load(std::memory_order_relaxed) != 0;
+  };
+  if (in_use(chunk)) // whoever frees the last run of it asks
+    return;
+  // A spare in use is replaced: whoever frees the last run of it asks for it again.
+  if (spare_ == 0 || in_use(spare_)) {
+    spare_ = chunk;
+    return;
+  }
   word tops[stacks];
-  std::size_t found = 0, spare_found = 0;
+  std::size_t found = 0;
   for (unsigned o = 0; o < stacks; ++o) {
     tops[o] = take_all(o);
-    for (word t = tops[o]; t != 0; t = load_link(t - 1)) {
-      const word owner = chunk_of(t - 1);
-      if (owner == chunk)
+    for (word t = tops[o]; t != 0; t = load_link(t - 1))
+      if (chunk_of(t - 1) == chunk)
         found += std::size_t{1} << order_of(o);
-      else if (owner == spare_)
-        spare_found += std::size_t{1} << order_of(o);
-    }
   }
-  // A spare not wholly free any more is replaced; a wholly free one stays, and the chunk goes
-  // back.
-  bool give = false;
-  if (found == data_pages) {
-    if (spare_found == data_pages)
-      give = true;
-    else
-      spare_ = chunk;
-  }
+  // Else another thread has some: it takes them, or cools them and asks again (this header's
+  // comment says when nobody does).
+  const bool give = found == data_pages;
   // Every run goes back but the given chunk's, one chain per order.
   for (unsigned o = 0; o < stacks; ++o) {
     word first = no_page, last = no_page;

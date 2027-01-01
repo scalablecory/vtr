@@ -162,16 +162,16 @@
  },
  {
   "file": "libraries/core/allocators/include/vtr/allocators/detail/chunk_heap_impl.hpp",
-  "from": "    if (spare_found == data_pages)",
-  "to": "    if (spare_found <= data_pages)",
+  "from": "  if (spare_ == 0 || in_use(spare_)) {",
+  "to": "  if (false && (spare_ == 0 || in_use(spare_))) {",
   "test": "allocators_chunk_heap_test",
   "filter": "a wholly free chunk goes back only when another is held free",
   "why": "a wholly free chunk goes back with no spare held"
  },
  {
   "file": "libraries/core/allocators/include/vtr/allocators/detail/chunk_heap_impl.hpp",
-  "from": "      spare_ = chunk;",
-  "to": "      (void)0;",
+  "from": "    spare_ = chunk;",
+  "to": "    (void)0;",
   "test": "allocators_chunk_heap_test",
   "filter": "a wholly free chunk goes back only when another is held free",
   "why": "no chunk becomes the spare: nothing ever goes back"
@@ -195,8 +195,8 @@
  },
  {
   "file": "libraries/core/allocators/include/vtr/allocators/detail/chunk_heap_impl.hpp",
-  "from": "if (before == run) {",
-  "to": "if (false && before == run) {",
+  "from": "const bool last = before == run;",
+  "to": "const bool last = false && before == run;",
   "test": "allocators_chunk_heap_test",
   "filter": "a wholly free chunk goes back only when another is held free",
   "why": "freeing a chunk's last page never tries the give-back"

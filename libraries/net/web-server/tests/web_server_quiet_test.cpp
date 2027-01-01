@@ -103,6 +103,8 @@ TEST_CASE("web server quiet: before times::quiet nothing goes back, and never wi
   keeps(4_s, {.quiet = 5_s});
   keeps(20_s, {.quiet = {}});
   keeps(4_s, {.silence = 10_s, .quiet = 11_s});
+  CHECK(web::times{.quiet = {}}.valid());
+  CHECK(!web::times{.quiet = time::nanoseconds(-1)}.valid());
 }
 
 TEST_CASE("web server quiet: also behind a password") {
@@ -130,18 +132,29 @@ TEST_CASE("web server quiet: also behind a password") {
 namespace {
 std::string_view off() { return "off"; }
 struct dark : web::routes<web::get<"/porch", off>> {};
+template <class Caller>
 task<void> ask_cores(made_up_network& net, counted* seen) {
-  co_await ask_and_rest<caller>(net, get("/porch"), 1500_ms, seen);
+  co_await ask_and_rest<Caller>(net, get("/porch"), 1500_ms, seen);
   net.press_ctrl_c();
+}
+// What came back for each connection of a server on two cores.
+template <class Caller, class Serves>
+std::size_t back_from_cores(Serves serves) {
+  made_up_network net;
+  counted seen;
+  net::testing::made_up_cores on(net, 2);
+  net.after(100_ms, [&] { REQUIRE(net.loop().spawn(ask_cores<Caller>(net, &seen))); });
+  on.run(serves);
+  CHECK_EQ(seen.answers, int{2 * many});
+  return seen.bytes_back() / many;
 }
 } // namespace
 
 TEST_CASE("web server quiet: also on every core") {
-  made_up_network net;
-  counted seen;
-  net::testing::made_up_cores on(net, 2);
-  net.after(10_ms, [&] { REQUIRE(net.loop().spawn(ask_cores(net, &seen))); });
-  on.run([](auto& own) { return web::serve<dark>(own); });
-  CHECK_EQ(seen.answers, int{2 * many});
-  CHECK(!counts || seen.bytes_back() / many >= 15'000);
+  const std::size_t plain =
+      back_from_cores<caller>([](auto& own) { return web::serve<dark>(own); });
+  const std::size_t secure =
+      back_from_cores<secure_caller>([](auto& own) { return web::serve<dark>(own, safe); });
+  CHECK(!counts || plain >= 15'000);
+  CHECK(!counts || secure >= 79'000);
 }

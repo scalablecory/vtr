@@ -268,6 +268,9 @@ auto stream_state<Conn, Inner, Frames, Hook>::advance() noexcept -> next {
     }
   }
   const step st = conn_->receive(in_.first(in_len_), q_.subspan(q_len_));
+  if constexpr (rooms_hook<Hook>)
+    if (conn_->keeps_messages())
+      hook_.used_messages();
   if (st.written != 0) {
     queued(st.written);
     ensure_pump();
@@ -334,10 +337,6 @@ auto stream_state<Conn, Inner, Frames, Hook>::fill_input(io::cancel_token token,
   } else if constexpr (read_wait_hook<Hook>) { // decision 0244 amendment A4
     hook_.reading(read_wait_now());
   }
-  if constexpr (rooms_hook<Hook>) {
-    if (conn_->keeps_messages()) // before the wait for the next part of one
-      hook_.used_messages();
-  }
   if (!in_ended_) {
     reading_ = true;
     auto c = co_await transport_read(rest_of_in(), token);
@@ -401,10 +400,10 @@ template <stream_connection Conn, io::converted_stream Inner, class Frames, pump
 void stream_state<Conn, Inner, Frames, Hook>::widen_output() noexcept
   requires rooms_hook<Hook>
 {
-  if (in_.size() < max_record || q_.size() >= max_record || pump_running_ || q_len_ != 0 ||
-      plain_len_ != 0)
+  if (in_.size() < max_record || q_.size() >= max_record || q_len_ != 0)
     return;
   const stream_buffers large = hook_.take().buffers;
+  std::memcpy(large.plain.data(), plain_.data(), plain_len_);
   q_ = large.out;
   plain_ = large.plain;
 }
@@ -477,6 +476,7 @@ auto stream_state<Conn, Inner, Frames, Hook>::fill_queue() noexcept -> void {
       return;
     }
     q_len_ += w->written;
+    marks_out();
     if (due)
       due_ = q_len_;
     std::memmove(plain_.data(), plain_.data() + w->consumed, plain_len_ - w->consumed);
@@ -522,8 +522,6 @@ auto stream_state<Conn, Inner, Frames, Hook>::pump() -> vtr::task<void> {
     if (q_len_ == 0 && !owes_level())
       break;
     const io::write_mode o = level_below();
-    if constexpr (rooms_hook<Hook>)
-      hook_.used_out(q_len_);
     vtr::lease out = vtr::lease::borrow(q_.first(q_len_));
     out.set_region(0, static_cast<std::uint32_t>(q_len_));
     auto c = co_await transport_write(std::move(out), pump_cancel_.token(), o);
@@ -555,6 +553,8 @@ auto stream_state<Conn, Inner, Frames, Hook>::pump() -> vtr::task<void> {
       alert_pending_ = false; // the alert is out; nothing more is sent (6.2)
       break;
     }
+    if constexpr (rooms_hook<Hook>)
+      widen_output();
     if (room_wait_) // room in `out`
       room_wait_->source().request_cancel();
     detail::wake(reader_wait_);

@@ -63,7 +63,8 @@ linux-tsan.
   before a cold one, and a cold one before a new chunk.
 - Another core that takes all it can while runs are being cooled gets none of them, and
   one that frees a chunk's last run then doesn't leave the chunk behind.
-- A run that empties the spare or the current chunk costs one pop and one push.
+- A run that empties the spare or the current chunk costs one pop and one push; so do two
+  clients by turns, each alone in its chunk, who change the spare each time.
 - 40 random loads of 6,000 steps against a list of what is held: no run is given twice,
   none that somebody has is cooled, no page is lost; the same with four threads.
 

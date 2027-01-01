@@ -280,6 +280,40 @@ TEST_CASE("cold runs: emptying the spare or the current chunk again walks no sta
   }
 }
 
+// Two clients by turns, each alone in a chunk of its own, neither the current one: whoever goes
+// empties a chunk while the other's is in use, so that the spare changes at each turn.
+TEST_CASE("cold runs: two clients that come and go by turns walk no stack") {
+  machine m;
+  chunk_page_heap<counted, source, chunk> h(source{&m});
+  std::vector<void*> all;
+  for (int i = 0; i < 31; ++i) // two chunks full, and one in the current chunk
+    all.push_back(h.allocate(run));
+  const auto chunk_at = [](void* p) { return reinterpret_cast<std::uintptr_t>(p) / chunk; };
+  REQUIRE(chunk_at(all[14]) != chunk_at(all[15]));
+  REQUIRE(chunk_at(all[29]) != chunk_at(all[30]));
+  // Each client's is freed last but one, so that it is what an allocation finds first.
+  for (const int i : {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14})
+    h.deallocate(all[static_cast<std::size_t>(i)], run);
+  for (const int i : {16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29})
+    h.deallocate(all[static_cast<std::size_t>(i)], run);
+  void *one = all[0], *two = all[15];
+  const std::uint64_t chunks = h.stats().chunks;
+  counted::swaps = 0;
+  for (int i = 0; i < 100; ++i) {
+    h.deallocate(one, run);
+    one = h.allocate(run);
+    h.deallocate(two, run);
+    two = h.allocate(run);
+  }
+  CHECK_EQ(counted::swaps, 400u);
+  CHECK_EQ(h.stats().chunks, chunks);
+  // Both go: one chunk stays as the spare, the other goes back.
+  h.deallocate(one, run);
+  h.deallocate(two, run);
+  CHECK_EQ(h.stats().chunks, chunks - 1);
+  h.deallocate(all[30], run);
+}
+
 // Random loads against a list of what is held: what somebody has is never cooled, no run is given
 // twice, and the heap's own count is right at the end of each.
 TEST_CASE("cold runs: random loads keep what is held and lose no page") {

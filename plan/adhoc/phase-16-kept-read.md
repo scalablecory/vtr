@@ -24,6 +24,16 @@ then chose the small version that is described here.
         write. A read would return at once where the input has ended, and where `in` is
         full there is no room for one. It would need a new ability of every stream, to
         wake its caller from its own loop.
+  - [ ] **Over https a client that asks, ends its side and then reads slowly loses the end
+        of its answer**, without a stop and without any KeyUpdate: up to what TLS holds
+        (`plain` and `out`), once `http` has handed all of it over. Seen in the simulator
+        over ordinary TLS: 12 KB of 44,000 to 47,000 bytes came. `connection::finish`
+        waits for the client's end, which is there already, and then closes the stream;
+        TCP's close sends what it has, TLS's drops it. These lines are older than the
+        quiet connection. `openssl s_client` with its input from a file does this. To be
+        shown by the case "over TLS the server's stop leaves an answer whole" without its
+        stop, from 44,000 bytes up. A repair to consider: `finish` waits until the stream
+        has sent all, `write_timeout` at most.
 - [x] The stream contract has a read that waits through many writes, on every stream
       (`read_through_writes`, in both suites): the simulated streams, native TCP,
       `uring::tcp_stream` and `tcp_exchange_stream`, IOCP, RIO, TLS and the two UARTs. None

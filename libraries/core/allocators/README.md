@@ -288,7 +288,7 @@ first for a size past `max_request` too (decision 0256 item 20). Nothing else he
   alignments up to 64 KiB, exhaustion, four threads, and the adapters.
 - `allocators_chunk_heap_test` (13 cases, 12 under the sanitizers): the page heap's
   growth, give-back, refusals and races.
-- `allocators_cold_runs_test` (10 cases): which free runs give their memory back and when,
+- `allocators_cold_runs_test` (11 cases): which free runs give their memory back and when,
   that nobody has one meanwhile, and random loads against a list of what is held.
 - `allocators_giveback_test` (9 cases): the default pool's chunks given back.
 - `allocators_burst_test` (13 cases): what giving a burst back costs, in blocks looked at,

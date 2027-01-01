@@ -10,6 +10,7 @@
 #include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/sim/exchange_stream.hpp>
 #include <vtr/testing/testing.hpp>
+#include <vtr/tls_stream/resting_pages.hpp>
 
 namespace {
 
@@ -36,6 +37,11 @@ struct server_twin : simulated_world {
 };
 
 task<void> keeps_sum(task<std::size_t> of, std::size_t* out) { *out = co_await std::move(of); }
+template <class S>
+task<void> asks_by_itself(S& way, buffer_pool& buffers, std::size_t* body) {
+  const bool answered = co_await asks_once(way, buffers, *body);
+  CHECK(answered);
+}
 
 // Counts the body's bytes of one read. `more` is false at the end.
 template <class S>
@@ -132,6 +138,131 @@ TEST_CASE(
     "read up") {
   check_rests(rests_first{});
   check_rests(rests_ready{});
+}
+
+namespace {
+// The server's end of TLS whose large buffers go back while nobody asks anything.
+class resting_line {
+public:
+  using end_type = tls::server<tls::default_provider, tls::testing::signer>;
+  using state_type =
+      tls::stream_state<end_type, sim::stream, alloc::default_pool, tls::resting_hook>;
+  resting_line(tls::two_rooms& rooms, const tls::stream_rooms& first, crypto::hmac_drbg& chance,
+               const tls::testing::identity& who, sim::stream below)
+      : end_({.random = chance,
+              .clock = tls::clock_ref(time_),
+              .certificates = who.chain,
+              .key = who.key,
+              .alpn = who.alpn},
+             first.messages),
+        state_(end_, std::move(below), first.buffers) {
+    state_.hook().use(rooms);
+  }
+  state_type& state() noexcept { return state_; }
+
+private:
+  tls::testing::no_time time_;
+  end_type end_;
+  state_type state_;
+};
+// One connection over it, whose client is secure_below's.
+struct resting_twin : server_twin {
+  using pages = tls::resting_pages<resting_line>;
+  using client_type = secure_below::client;
+  secure_below tls;
+  pages* block = nullptr;
+  rests_first handler{{&ex}};
+  std::optional<client_type> client;
+  std::optional<task<void>> serving;
+
+  explicit resting_twin(const sim::stream_config& pipe) {
+    auto [near, far] = sim::make_stream_pair(b, pipe);
+    auto& one = tls.clients.emplace_back(tls, std::move(near));
+    block = pages::make(tls.chance, tls.theirs.who(), std::move(far));
+    REQUIRE(run(greets(one, block->inside())));
+    client.emplace(one.state.handle());
+  }
+  static task<void> greets(secure_below::side& one, resting_line& other) {
+    co_await vtr::when_all(secure_below::hears(one), answers(other));
+  }
+  static task<void> answers(resting_line& one) {
+    const bool secure = co_await one.state().handshake();
+    REQUIRE(secure);
+  }
+  void serves_it() {
+    using way = io::legacy_stream<decltype(block->inside().state().handle())>;
+    static_assert(http::resting_stream<way>);
+    serving.emplace(http::serve_connection(way(block->inside().state().handle()), ex, conn_pool,
+                                           resp_pool, handler, cfg, stats, stop.token(), frames,
+                                           memory));
+    serving->handle().resume();
+  }
+  void passes(duration time) {
+    (void)run_until([] { return false; }, time);
+  }
+  // Before the states and their buffers go.
+  void ends() {
+    client.reset();
+    REQUIRE(run_until([&] { return serving->handle().done(); }, seconds(60)));
+    serving.reset();
+    REQUIRE(run(quiet(block->inside())));
+    pages::free(block);
+    tls.end(*this);
+  }
+  static task<void> quiet(resting_line& one) {
+    one.state().close();
+    co_await one.state().quiesce();
+  }
+};
+} // namespace
+
+TEST_CASE("http kept read: over TLS that rests, requests with pauses between them are answered") {
+  resting_twin at({});
+  at.serves_it();
+  std::size_t body = 0;
+  for (int n = 0; n < 4; ++n) {
+    const std::size_t seen = body;
+    REQUIRE(at.run(asks_by_itself(*at.client, at.client_pool, &body)));
+    CHECK_EQ(body, seen + 4);
+#if VTR_ALLOC_PAGES_FROM_NEW // (the gauge doesn't see those)
+    at.passes(milliseconds(20));
+#else
+    const std::size_t busy = alloc::system_pages_gauge().held;
+    at.passes(milliseconds(20));
+    CHECK(alloc::system_pages_gauge().held + 16 <= busy); // 64 KiB
+#endif
+  }
+  at.ends();
+}
+
+// The read of TLS waits for room behind an answer that the client takes slowly, and to end that
+// read ends the output. The quiet time passes in the middle of it.
+TEST_CASE("http kept read: over TLS that rests, an answer that the client takes after the quiet "
+          "time is whole") {
+  for (std::size_t size = 44'000; size <= 62'000; size += 1000) {
+    resting_twin at({.capacity = 1000});
+    at.handler.size = size;
+    at.serves_it();
+    lease ask = at.client_pool.try_acquire();
+    REQUIRE(at.run(send_text(*at.client, std::move(ask), "GET / HTTP/1.1\r\nHost: a\r\n\r\n")));
+    std::size_t body = 0;
+    bool broken = false;
+    for (int records = 0; records < 3; ++records)
+      REQUIRE(at.run(reads_one(*at.client, at.client_pool, &body, &broken)));
+    for (int n = 0; n < 400; ++n) {
+      REQUIRE(at.tls.clients.front().state.update_key(true));
+      if (n % 30 == 0)
+        at.passes(milliseconds(1));
+    }
+    at.passes(milliseconds(200));
+    CHECK_EQ(at.handler.calls, 1u);
+    CHECK(!at.serving->handle().done());
+    for (int records = 0; body < size && !broken && records < 1000; ++records)
+      REQUIRE(at.run(reads_one(*at.client, at.client_pool, &body, &broken)));
+    CHECK_EQ(body, size);
+    CHECK(!broken);
+    at.ends();
+  }
 }
 
 TEST_CASE("http kept read: over TLS each request is one read, and none is canceled") {

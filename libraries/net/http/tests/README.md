@@ -128,18 +128,20 @@ What each test covers, the evidence behind the README's Verification.
   beside a handler and is the next request's, over the same stream: what it saves, when it
   is not kept, what comes or ends while the answer is on its way, that a client which
   leaves then touches no frame that has ended, and random connections.
-- `tests/http_kept_read_streams_test.cpp` (`http_kept_read_streams_test`, 4 cases): the
+- `tests/http_kept_read_streams_test.cpp` (`http_kept_read_streams_test`, 6 cases): the
   same over an exchange stream with each block refused, and quiet between its requests,
   and over TLS: the count of reads, and a stop while a large answer is written and the
-  read waits for room behind it.
+  read waits for room behind it; TLS whose large buffers go back in each pause, and a
+  quiet time that passes while the read waits behind an answer of 44,000 to 62,000 bytes.
 - `tests/http_quiet_test.cpp` (`http_quiet_test`, 14 cases): the connection that gives its
   buffer back while nobody asks anything, over the same stream: when it does and when it
   never does, each way in which the wait ends, the next request whole whatever its pieces,
   a stream with memory of its own, which is asked first, and its own end after it said no,
   the small room after the connection's
   destruction, and the slabs of 200 such connections.
-- `tests/http_kept_read_linux_test.cpp` (`http_kept_read_linux_test`, 2 cases): the count
-  of reads over io_uring's sockets, as byte streams and as exchange streams.
+- `tests/http_kept_read_linux_test.cpp` (`http_kept_read_linux_test`, 3 cases): the count
+  of reads over io_uring's sockets, as byte streams and as exchange streams, and a quiet
+  connection over both.
 - `tests/http_late_reset_test.cpp` (`http_late_reset_test`, 7 cases): an HTTP/1.0 answer
   cut behind a whole one, for rooms and text: the whole one arrives, over sweeps of its
   size on slow TLS and on native TCP, also at a client that has closed its side; the

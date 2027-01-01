@@ -20,14 +20,17 @@
 //   - Large runs: a tracked run of more than half a chunk, and an untracked request of
 //     more than half a chunk (in size or alignment), go to Source directly, under the lock;
 //     a tracked one goes back to Source on deallocate.
-//   - Give-back: deallocate lowers the chunk's held count, then pushes the run. A count
-//     that reaches 0 tries to give the chunk back under the lock: it takes every order's
-//     stack (one read-modify-write each, which bumps the head's tag) and counts the
-//     chunk's pages found. All of them found means no one holds or is popping any: then,
-//     if the heap holds another wholly free chunk (its spare, checked the same way), the
-//     chunk's runs are dropped and the chunk goes back to Source; otherwise it becomes the
-//     spare. Every other run goes back on its stack, as one chain per order. A pop that
-//     raced the take finds its stack empty and takes fresh pages (a transient overdraw).
+//   - Give-back: deallocate lowers the chunk's held count, then pushes the run. Who lowers
+//     it to 0 pushes under the lock and looks at the chunk: where the heap has no other
+//     chunk that nobody holds a page of (its spare), the chunk becomes the spare. Else it
+//     can go back: the heap takes every order's stack (one read-modify-write each, which
+//     bumps the head's tag) and counts the chunk's pages found. All of them found means no
+//     one is popping or pushing any: its runs are dropped and it goes back to Source. Every
+//     other run goes back on its stack, as one chain per order. A pop that raced the take
+//     finds its stack empty and takes fresh pages (a transient overdraw). When another
+//     thread has lowered the count and not pushed its run yet, or is putting warm runs back,
+//     the chunk isn't found whole and stays, until a run of it is used and freed again: that
+//     is a chunk for each such race at most, and its runs serve the next allocations.
 //     A pop that read a head before the take may read a link in a chunk already given
 //     back; its compare-and-swap then fails on the tag, so Source must leave a chunk it
 //     took back readable (hosted: the pages are released, not unmapped). The current

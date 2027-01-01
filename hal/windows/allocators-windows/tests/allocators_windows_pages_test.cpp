@@ -70,7 +70,9 @@ TEST_CASE("windows pages: cooled pages leave memory, stay committed, and can be 
     return one.VirtualAttributes.Valid != 0;
   };
   CHECK(resident(4));
+  ::SetLastError(ERROR_FILE_NOT_FOUND);
   cool_system_pages(a + 4 * page_bytes, 4 * page_bytes);
+  CHECK_EQ(::GetLastError(), DWORD{ERROR_FILE_NOT_FOUND}); // a free says nothing of it
   CHECK(resident(3));
   for (std::size_t page = 4; page < 8; ++page)
     CHECK(!resident(page));

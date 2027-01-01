@@ -73,8 +73,10 @@ None of its own: the process's address space and `RLIMIT_AS`. No coroutines, no 
 - **A server that falls quiet has no transparent huge pages left.** The page source asks
   for none, so this is about a system that gives them to everybody (`enabled` is
   `always`): what the system page heap cools breaks the huge page that it lies in. A busy
-  one cools nothing and keeps them. Whether the kernel makes huge pages of a quiet
-  server's chunks again, and so gives the memory back to it, was not looked at.
+  one cools nothing and keeps them. `VmRSS` falls at once, but the kernel has the memory
+  only when it splits that page, and its `khugepaged` may fill cold parts again.
+- **A program whose memory is locked (`mlockall`) gets nothing back while it is quiet**:
+  the kernel refuses to take locked pages, and the system page heap asks all the same.
 - **A transparent huge page is a request.** `page_bytes` says what the kernel was asked
   for; short of free 2 MiB blocks it uses base pages (`/proc/self/smaps`, `AnonHugePages`,
   shows which), and decommitting part of one breaks it.

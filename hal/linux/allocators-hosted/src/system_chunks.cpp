@@ -7,6 +7,7 @@
 // runs are unmapped. Called only by the system page heap, under its lock.
 #include <vtr/allocators/pages.hpp>
 
+#include <cerrno>
 #include <cstdint>
 #include <cstring>
 #include <sys/mman.h>
@@ -57,9 +58,12 @@ void give_system_chunks(void* p, std::size_t bytes) noexcept {
   reuse = p;
 }
 
-// The next write to such a page gives it memory again, a page fault each.
+// The next write to such a page gives it memory again, a page fault each. Locked pages refuse and
+// keep theirs. A free may be between a call of the program's and its look at errno.
 void cool_system_pages(void* pages, std::size_t bytes) noexcept {
+  const int kept = errno;
   ::madvise(pages, bytes, MADV_DONTNEED);
+  errno = kept;
 }
 
 } // namespace vtr::alloc

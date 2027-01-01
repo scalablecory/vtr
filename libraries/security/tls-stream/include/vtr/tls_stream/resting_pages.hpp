@@ -14,8 +14,10 @@
 //   ...
 //   tls::resting_pages<line>::free(pages); // after state().quiesce()
 //
-// Both parts are wiped before they go back, the large one at each pause. Of the large one only what
-// was written is, so that a page that nobody touched stays one that the system never gave.
+// Both parts are wiped before they go back, the large one at each pause. Of the large one that is
+// `plain`, `messages` if they held anything, and `in` and `out` as far as they were used, so that a
+// page that nobody touched stays one that the system never gave. Not wiped is what a transport read
+// that failed has left in `in`: records that nobody has opened.
 #pragma once
 
 #include <algorithm>

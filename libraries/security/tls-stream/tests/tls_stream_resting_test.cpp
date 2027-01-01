@@ -93,12 +93,15 @@ struct world {
   std::string ended; // how the server's last read did
   std::optional<task<void>> shaking, reading, writing;
 
-  world() {
+  // Before its handshake is over only when asked for; `says` is the client's first message then.
+  explicit world(bool connected = true) {
     shaking.emplace(shakes(block->inside()));
     shaking->handle().resume();
     const auto n = client.start(room.out);
     REQUIRE(n.has_value());
     says.assign(reinterpret_cast<const char*>(room.out.data()), *n);
+    if (!connected)
+      return;
     for (int turns = 0; turns < 8 && !(client.connected() && shaking->handle().done()); ++turns) {
       sends(says.size());
       hears();
@@ -441,9 +444,14 @@ TEST_CASE("tls stream: what is written while it rests arrives, also when the cli
       at.sends(at.says.size());
       CHECK(at.has(true));
     }
-    for (int turns = 0; at.on.writing && turns < 1000; ++turns)
+    int turns = 0;
+    for (; at.on.writing && turns < 1000; ++turns)
       at.on.take_write();
     REQUIRE(at.writing->handle().done());
+    if (speaks) // large records from the second on, though there was always more to send
+      CHECK(turns < 8);
+    else
+      CHECK(turns > 100);
     at.hears();
     CHECK(at.at_client == text);
     if (speaks)
@@ -452,6 +460,68 @@ TEST_CASE("tls stream: what is written while it rests arrives, also when the cli
     at.falls_quiet();
     CHECK(at.has(false));
   }
+}
+
+TEST_CASE(
+    "tls stream: text that waits for more while it rests comes along when the client speaks") {
+  world at;
+  at.reads_on();
+  at.falls_quiet();
+  at.begins_read();
+  at.server_writes("and", io::more);
+  at.client_writes("hello");
+  at.sends(at.says.size());
+  const std::size_t before = at.on.went.size();
+  at.server_writes(pattern(4000));
+  CHECK_EQ(at.on.went.size() - before, 4003u + 22); // one record
+  at.hears();
+  CHECK(at.at_client == "and" + pattern(4000));
+}
+
+// The answer to a KeyUpdate is put behind a record that is being written, and moves to the front
+// afterwards.
+TEST_CASE("tls stream: nothing is left of what was queued while a write was under way") {
+  world at;
+  at.reads_on();
+  at.on.writes_wait = true;
+  at.server_writes(pattern(4096));
+  const auto n = at.client.update_key(true, at.room.out);
+  REQUIRE(n.has_value());
+  at.says.append(reinterpret_cast<const char*>(at.room.out.data()), *n);
+  at.sends(at.says.size());
+  for (int turns = 0; at.on.writing && turns < 10; ++turns)
+    at.on.take_write();
+  at.hears();
+  CHECK_EQ(at.client.stats().key_updates_received, 1u);
+  at.falls_quiet();
+  bool clean = false;
+  CHECK(at.gave_back(&clean) || pages_from_new);
+  CHECK(clean || pages_from_new);
+}
+
+// One delivery has the first part of a handshake message, which is kept, and a record that ends the
+// connection before anything else is read.
+TEST_CASE("tls stream: nothing is left of a handshake message whose connection failed at once") {
+  world at(false);
+  const std::string hello = std::exchange(at.says, {}).substr(5);
+  const auto record = [](char type, std::string_view text) {
+    return std::string{type, 3, 1, 0, static_cast<char>(text.size())} + std::string(text);
+  };
+  at.says = record(22, hello.substr(0, 100)) + record(99, "no such type");
+  at.sends(at.says.size());
+  REQUIRE(at.shaking->handle().done());
+  CHECK(at.block->inside().connection().keeps_messages());
+  at.shaking.reset();
+  const std::byte* const large = at.block->inside().large;
+  at.goes();
+  void* const again = alloc::pages::allocate(large_size);
+  if (again == large) {
+    const std::span all(static_cast<const std::byte*>(again), large_size);
+    CHECK(std::ranges::count(all, std::byte{0}) == std::ptrdiff_t{large_size});
+  } else {
+    CHECK(pages_from_new);
+  }
+  alloc::pages::deallocate(again, large_size);
 }
 
 TEST_CASE("tls stream: a transport read that outlives a connection keeps its pages, resting or "

@@ -4,6 +4,7 @@
 #include <vtr/allocators/pages.hpp>
 #include <vtr/testing/testing.hpp>
 
+#include <cerrno>
 #include <cstdint>
 #include <cstring>
 #include <sys/mman.h>
@@ -57,6 +58,13 @@ TEST_CASE("hosted pages: cooled pages have no memory until they are written to a
   a[5 * page_bytes] = std::byte{1};
   CHECK(resident(5));
   CHECK(!resident(6));
+  // The kernel refuses for a locked page, and a free says nothing of that.
+  REQUIRE(::mlock(a + 9 * page_bytes, page_bytes) == 0);
+  errno = ENOENT;
+  cool_system_pages(a + 9 * page_bytes, page_bytes);
+  CHECK_EQ(errno, ENOENT);
+  CHECK(resident(9));
+  REQUIRE(::munlock(a + 9 * page_bytes, page_bytes) == 0);
   give_system_chunks(a, chunk);
 }
 
