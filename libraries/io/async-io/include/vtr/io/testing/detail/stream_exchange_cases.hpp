@@ -301,7 +301,7 @@ vtr::task<void> cancel_read_local(F& fixture, report& rep) {
 }
 
 // With a token canceled before the call, a read completes canceled and a write completes
-// canceled with nothing sent.
+// canceled with nothing sent and no end, with bytes and without.
 template <class F>
 vtr::task<void> precanceled(F& fixture, report& rep) {
   auto [left, right] = co_await fixture.connect();
@@ -310,8 +310,11 @@ vtr::task<void> precanceled(F& fixture, report& rep) {
   co_await read_expect_canceled(right, source.token(), rep);
   if (!rep.ok())
     co_return;
-  outcome<void> never = co_await left.write(text("never"), io::flush, source.token());
-  VTR_CONTRACT(rep, !never.has_value() && never.error() == error::canceled);
+  for (const write_mode mode : {write_mode(io::more), write_mode(io::flush), io::flush | io::end})
+    for (const std::string_view chars : {"never", ""}) {
+      outcome<void> never = co_await left.write(text(chars), mode, source.token());
+      VTR_CONTRACT(rep, !never.has_value() && never.error() == error::canceled);
+    }
   VTR_CONTRACT(rep, written(co_await left.write(text("after"))));
   std::byte in[5];
   co_await read_into(right, in, rep);

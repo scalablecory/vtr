@@ -144,6 +144,8 @@ auto stream_state<Conn, Inner, Frames, Hook>::run_write(vtr::lease buffer, io::c
     co_return done_type{std::unexpected(io::error::not_connected), std::move(buffer)};
   if (out_error_)
     co_return done_type{std::unexpected(*out_error_), std::move(buffer)};
+  if (token.requested()) // before it began: nothing is taken, and the output goes on
+    co_return done_type{std::unexpected(io::error::canceled), std::move(buffer)};
   const auto data = buffer.bytes();
   const bool more = mode.level() == io::more && !mode.ends();
   std::size_t done = 0;

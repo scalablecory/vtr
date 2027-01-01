@@ -42,7 +42,8 @@
 // shutdown_write() does the same without data: the pump sends what is held, then
 // close_notify, then the transport's shutdown. A write waits while `plain` is full.
 // Canceling a write that waits for the transport cancels the transport write in flight:
-// part of a record may have gone, so the stream's output ends (close it).
+// part of a record may have gone, so the stream's output ends (close it). One whose token was
+// requested before it began takes nothing, and the output goes on.
 //
 // Reading. read() returns application data from the records received, as much as the
 // lease's spare room takes (the rest stays for the next read). 0 (EOF) means the peer's

@@ -285,6 +285,9 @@ TEST_CASE("sim: stream contract: a closed end's reads, writes and shutdown throw
 TEST_CASE("sim: stream contract: a read into a full lease and a write after shutdown throw") {
   CHECK(stream_case("misuse_throws"));
 }
+TEST_CASE("sim: stream contract: a write whose token was requested before it sends nothing") {
+  CHECK(stream_case("precanceled_write"));
+}
 
 namespace {
 // Reads `s` until EOF or a thrown failure: the bytes, and how it ended.

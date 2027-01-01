@@ -4,7 +4,7 @@ What each test shows, in more detail than the README's Verification. All of them
 rings, so they are registered only where io_uring works (`VTR_URING_RUNS`: not under
 qemu-user).
 
-- `uring_test` (60 cases): the stream, datagram, clock and socket source contracts over
+- `uring_test` (61 cases): the stream, datagram, clock and socket source contracts over
   loopback; the write levels' contract, less a held `io::more`;
   abandonment; operations in flight growing the table past a chunk, and one that cannot
   get memory failing at once; deferred submissions neither reaped inside `flush` nor

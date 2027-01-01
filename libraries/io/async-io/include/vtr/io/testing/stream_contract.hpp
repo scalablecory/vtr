@@ -18,6 +18,7 @@
 #include <vtr/coro/when_all.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/stream_util.hpp>
+#include <vtr/io/testing/detail/stream_cancel_cases.hpp>
 #include <vtr/io/testing/report.hpp>
 
 namespace vtr::io::testing {
@@ -27,16 +28,6 @@ namespace stream_cases {
 // The byte at offset `at` of the stream a case with `seed` writes; readers check it.
 constexpr std::byte pattern_byte(std::uint32_t seed, std::size_t at) noexcept {
   return static_cast<std::byte>((seed + at) * 2654435761u >> 24);
-}
-
-template <class S>
-vtr::task<void> read_exact(S& s, vtr::lease& l, std::size_t n, report& r) {
-  while (l.size() < n) {
-    auto c = co_await s.read(std::move(l));
-    l = std::move(c.buffer);
-    VTR_CONTRACT(r, c.status.has_value());
-    VTR_CONTRACT(r, *c.status > 0);
-  }
 }
 
 template <class F>
@@ -409,48 +400,6 @@ vtr::task<void> owned_shutdown(F& f, report& r) {
   }
 }
 
-template <class F, class S>
-vtr::task<void> read_expect_canceled(F& f, S& s, cancel_token t, report& r) {
-  auto c = co_await s.read(f.buffer(), t);
-  VTR_CONTRACT(r, !c.status.has_value());
-  VTR_CONTRACT(r, c.status.error() == error::canceled);
-  VTR_CONTRACT(r, !c.buffer.empty()); // cancellation still returns the buffer
-}
-
-inline vtr::task<void> cancel_now(cancel_source& src) {
-  src.request_cancel();
-  co_return;
-}
-
-template <class F>
-vtr::task<void> cancel_pending_read(F& f, report& r) {
-  auto [a, b] = co_await f.connect();
-  cancel_source src;
-  // The read suspends first; then the second child requests cancellation.
-  co_await vtr::when_all(read_expect_canceled(f, b, src.token(), r), cancel_now(src));
-  if (!r.ok())
-    co_return;
-  // The stream stays usable after a canceled read.
-  auto out = f.buffer();
-  std::memcpy(out.append(1).data(), "x", 1);
-  auto w = co_await write_all(a, std::move(out));
-  VTR_CONTRACT(r, w.status.has_value());
-  auto in = f.buffer();
-  co_await read_exact(b, in, 1, r);
-  a.close();
-  b.close();
-}
-
-template <class F>
-vtr::task<void> precanceled(F& f, report& r) {
-  auto [a, b] = co_await f.connect();
-  cancel_source src;
-  src.request_cancel();
-  co_await read_expect_canceled(f, b, src.token(), r);
-  a.close();
-  b.close();
-}
-
 template <class F>
 vtr::task<void> peer_close_gives_eof(F& f, report& r) {
   auto [a, b] = co_await f.connect();
@@ -618,7 +567,8 @@ inline constexpr const char* stream_case_names[] = {"transfer",           "bulk"
                                                     "gather_shutdown",    "gather_shutdown_empty",
                                                     "gather_sends_plain", "gather_shutdown_plain",
                                                     "abort_resets_peer",  "abort_before_read",
-                                                    "closed_end_throws",  "misuse_throws"};
+                                                    "closed_end_throws",  "misuse_throws",
+                                                    "precanceled_write"};
 
 template <class F>
 report run_stream_case(F& f, std::string_view name) {
@@ -648,6 +598,7 @@ report run_stream_case(F& f, std::string_view name) {
       {"abort_before_read", &abort_before_read<F>},
       {"closed_end_throws", &closed_end_throws<F>},
       {"misuse_throws", &misuse_throws<F>},
+      {"precanceled_write", &precanceled_write<F>},
   };
   static_assert(std::size(cases) == std::size(stream_case_names));
   report r;
