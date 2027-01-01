@@ -64,15 +64,40 @@ struct echo_handler {
 // frame asks for `natural`, a single-instance pool for its block's alignment.
 using frame_set = vtr::testing::counting_frames;
 
-// One simulated world with an executor, the server's pools and config, and a client pool.
-template <class Handler, std::size_t RespSize = 4096>
-struct fixture_t {
-  fixture_t() : b(w), clock(w), ex(clock_ref(clock)) {}
-  frame_set* frames = nullptr; // the connections' frames when set, else the default pool
+// A world with an executor, and what runs both.
+struct simulated_world {
+  simulated_world() : b(w), clock(w), ex(clock_ref(clock)) {}
   sim::world w;
   sim::io_backend b;
   sim::virtual_clock clock;
   exec::executor ex;
+
+  template <class Done>
+  bool run_until(Done&& done, duration limit) {
+    const instant end = w.now() + limit;
+    while (!done()) {
+      bool progress = ex.fire_timers() > 0;
+      progress |= ex.run_ready(64) > 0;
+      progress |= w.poll();
+      if (progress)
+        continue;
+      const instant d = std::min(ex.next_timer(), w.next_event());
+      if (d == instant::max() || d > end)
+        return false;
+      w.wait(d);
+    }
+    return true;
+  }
+};
+
+// One world (or one with hosts in it: rooms_below.hpp), the server's pools and config, and a client
+// pool.
+template <class Handler, std::size_t RespSize = 4096, class World = simulated_world>
+struct fixture_t : World {
+  using World::ex;
+  using World::run_until;
+  using World::w;
+  frame_set* frames = nullptr; // the connections' frames when set, else the default pool
   fixed_buffer_pool<16384, 8> conn_pool;
   fixed_buffer_pool<RespSize, 8> resp_pool;
   fixed_buffer_pool<4096, 32> client_pool;
@@ -95,28 +120,13 @@ struct fixture_t {
     start_detached(std::move(t), &hook);
     return run_until([&] { return hook.done; }, limit);
   }
-  template <class Done>
-  bool run_until(Done&& done, duration limit) {
-    const instant end = w.now() + limit;
-    while (!done()) {
-      bool progress = ex.fire_timers() > 0;
-      progress |= ex.run_ready(64) > 0;
-      progress |= w.poll();
-      if (progress)
-        continue;
-      const instant d = std::min(ex.next_timer(), w.next_event());
-      if (d == instant::max() || d > end)
-        return false;
-      w.wait(d);
-    }
-    return true;
-  }
 };
 
 using fixture = fixture_t<echo_handler>;
 
 // Writes `text` (at most `buffer`'s capacity) through `buffer` to `s`.
-task<void> send_text(sim::legacy::stream& s, lease buffer, std::string_view text) {
+template <class Stream>
+task<void> send_text(Stream& s, lease buffer, std::string_view text) {
   std::memcpy(buffer.append(static_cast<std::uint32_t>(text.size())).data(), text.data(),
               text.size());
   (void)co_await io::write_all(s, std::move(buffer));
@@ -176,7 +186,7 @@ struct queue_listener {
 };
 static_assert(io::stream_listener<queue_listener>);
 
-std::size_t count(const std::string& s, std::string_view what) {
+[[maybe_unused]] std::size_t count(const std::string& s, std::string_view what) {
   std::size_t n = 0;
   for (auto p = s.find(what); p != std::string::npos; p = s.find(what, p + 1))
     ++n;

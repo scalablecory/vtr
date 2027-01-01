@@ -113,6 +113,39 @@ What each test covers, the evidence behind the README's Verification.
   nothing, a writer without an end and one that is late, a send without a frame; how long
   the connection stays; and `server_config::cut` during a send, before one, while the
   connection lingers and while it waits for a request.
+- `tests/http_ending_test.cpp` (`http_ending_test`, 5 cases): the same end without a
+  connection: what the close does for every combination of the last send, a request that
+  was waited for, a cut answer and the stop; and until when sends go on.
+- `tests/http_rooms_ends_test.cpp` (`http_rooms_ends_test`, 29 cases): the suite
+  `vtr/http/testing/room_ends.hpp` over HTTP/1.1 (`tests/rooms_twin.hpp`), for a streaming
+  handler and for a mixed one.
+- `tests/http_rooms_short_test.cpp` (`http_rooms_short_test`, 16 cases): rooms when
+  something runs short: two buffers for a handler with slices and text, also on native
+  TCP, which keeps what it sent until it is acknowledged; a pool that is empty under a
+  long answer, before the status is chosen, or while an earlier answer is on its way; each
+  frame refused in its turn, over TLS too; the `write_timeout` of an answer that was held;
+  a request's body that fails behind a refused handler or a throw; and a status that
+  changes between the writes, an answer given up before it began. `tests/rooms_below.hpp`
+  has the native stack and TLS below the server and its client.
+- `tests/http_rooms_streams_test.cpp` (`http_rooms_streams_test`, 2 cases) and
+  `tests/http_rooms_linux_test.cpp` (`http_rooms_linux_test`, 1 case): the suite
+  `vtr/http/testing/rooms.hpp` over HTTP/1.1 on simulated, native and io_uring streams
+  (`tests/rooms_over.hpp`; `tests/answer_bytes.hpp` reads the answers). On Windows the
+  second runs over IOCP's sockets (`iocp_http_rooms_test` in `tests/windows`).
+- `tests/http_rooms_test.cpp` (`http_rooms_test`, 17 cases): what rooms put on the wire
+  that HTTP/1.1 alone has: one send with its length, one chunk for many slices, long
+  slices and short ones, a declared length, HTTP/1.0 (with each frame refused in its turn,
+  and with a request's body that doesn't come, as text too), answers behind one another,
+  one held in front of another, `Expect`, a request body that is not read, trailers
+  without a place, a flush of nothing, two writers over a stream that holds `io::more`,
+  and a connection that is destroyed under a send.
+- `tests/http_rooms_random_test.cpp` (`http_rooms_random_test`, 4 cases): random pipelined
+  requests answered by random writers, with rooms and with text, over a random stream and
+  a pool of one to six buffers, with a stop, a client that leaves or takes nothing, a body
+  that doesn't come, and a refused frame: every answer whole, or one that the client can
+  tell isn't, for a reason that is there and with the status of its handler, and
+  `finish()` says which. 1,500 connections each, and with rooms 200 over native TCP and
+  200 over TLS, without refused frames there (the short test has them).
 - `tests/http_expect_test.cpp` (`http_expect_test`, 2 cases): `100 Continue` goes ahead of
   an answer that is written and not sent, and never behind the answer's head.
 - `tests/http_levels_test.cpp` (`http_levels_test`, 5 cases): which writes of a streamed
@@ -124,9 +157,7 @@ What each test covers, the evidence behind the README's Verification.
 - `tests/http_room_test.cpp` (`http_room_test`, 21 cases, one of them in a Debug build
   only): a room, its slices and the list of what was written, without a server: the order,
   what stops the program, who holds a buffer and until when, refused memory, who waits in
-  line, and random writers beside a plain string. Served, rooms are `http2`'s
-  (`http2_rooms_test`, `http2_rooms_ends_test`), by the suites in
-  `vtr/http/testing/rooms.hpp` and `vtr/http/testing/room_ends.hpp`.
+  line, and random writers beside a plain string.
 - `tests/http_bodies_test.cpp` (`http_bodies_test`, 9 cases): bodies and responses past
   one buffer: a 60 KiB Content-Length body (and a request pipelined after it) and a 60 KiB
   chunked one with its trailer to a buffered handler, a 100 KiB buffered response, its
@@ -179,11 +210,13 @@ which the stream's destruction right after repeats.
 - `tests/interop_test.py` (`http_interop`): `tests/http_hello_server.cpp` on io_uring
   sockets against curl (chunked upload, connection reuse, HEAD), Python `http.client` and
   raw pipelining. The M1 web-app tests repeat this over the native stack on TAP and QEMU,
-  and check Date per composition. `http_interop_exchange` and
-  `http_pipeline_interop_exchange` run the same and the pipelined client's test against
-  `tests/http_hello_exchange_server.cpp`: the server unchanged on
-  `uring::tcp_exchange_stream` (decision 0054) through `io::stream_as_byte_stream`
-  (`tests/http_exchange_listener.hpp`), which `http_uring_bench` uses too.
+  and check Date per composition. `http_stream_interop` runs it against
+  `tests/http_stream_hello_server.cpp`, whose handler streams its text.
+  `http_interop_exchange` and `http_pipeline_interop_exchange` run the same and the
+  pipelined client's test against `tests/http_hello_exchange_server.cpp`: the server
+  unchanged on `uring::tcp_exchange_stream` (decision 0054) through
+  `io::stream_as_byte_stream` (`tests/http_exchange_listener.hpp`), which
+  `http_uring_bench` uses too.
 
 ## The usage guide's examples
 

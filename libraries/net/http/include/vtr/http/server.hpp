@@ -94,6 +94,7 @@
 #include <vtr/charconv/integer.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/http/detail/server_ending.hpp>
 #include <vtr/http/handler.hpp> // IWYU pragma: export
 #include <vtr/http/parser.hpp>
 #include <vtr/http/peer.hpp>
@@ -107,6 +108,15 @@
 #include <vtr/pools/buffer_pool.hpp>
 
 namespace vtr::http {
+
+namespace detail {
+// A handler's answer as a task, for an awaiter that isn't one. Not a connection's member, so that
+// servers over several kinds of stream have one of it.
+template <class Frames, class Answer>
+vtr::task<void> wait_for(std::allocator_arg_t, Frames&, Answer& answer) {
+  co_await std::move(answer);
+}
+} // namespace detail
 
 // `Frames` is where the connection's coroutine frames come from (its own, not a streaming
 // handler's): any allocator of the family (decision 0040), the default pool by default. A
@@ -136,6 +146,18 @@ public:
         cfg_(&cfg), stats_(&stats), frames_(frames), arena_(memory) {}
   connection(const connection&) = delete;
   connection& operator=(const connection&) = delete;
+  // An answer that is cut where the client couldn't tell ends with a reset, whatever ended run(): a
+  // refused frame throws out of it. A stream that can't send one closes.
+  ~connection() {
+    if constexpr (streaming || mixed) { // (the others' answers have a length)
+      if (!ending_.cut())
+        return;
+      if constexpr (io::abortable_stream<Stream>)
+        s_->abort();
+      else
+        s_->close();
+    }
+  }
 
   // Member coroutines take their frames from `Frames`.
   [[nodiscard]] decltype(auto) coroutine_frame_allocator() const noexcept { return frames_.get(); }
@@ -184,19 +206,20 @@ public:
   class read_phase;      // one deadline for every read of a phase
   class body_reader;     // the request body a streaming handler pulls
   class response_stream; // the response a streaming handler writes
+  class room_response;   // the same with rooms (room.hpp, detail/server_rooms.hpp)
+  // Whether the handler takes rooms, and what it writes to.
+  static constexpr bool roomy = room_handler<Handler, body_reader>;
+  using streamed_response = std::conditional_t<roomy, room_response, response_stream>;
 
 private:
   class send_limit; // how long one send may take (detail/server_response.hpp)
-  class under_way;  // that one is under way (sending_)
+  class under_way;  // that one is under way
   enum class read_result : std::uint8_t { data, eof, timeout, failed };
 
   static constexpr bool has_stream =
-      requires(Handler& h, const request_head& hd, body_reader& b, response_stream& w) {
+      requires(Handler& h, const request_head& hd, body_reader& b, streamed_response& w) {
         { h.stream(hd, b, w) } -> std::same_as<vtr::task<void>>;
       };
-  static_assert(!room_handler<Handler, body_reader> || has_stream,
-                "this handler's stream() wants a response with rooms, which HTTP/1.1 doesn't give "
-                "yet: write one beside it that takes `http::plain_stream auto& out` (room.hpp)");
   // Awaited, and streaming for the requests `streams(head)` claims (mixed_handler).
   static constexpr bool mixed = has_stream && mixed_handler<Handler> &&
                                 requires(Handler& h, const request& rq, response& rs) {
@@ -416,11 +439,6 @@ private:
     }
     void await_resume() { started.handle().promise().rethrow_failure(); }
   };
-  // A handler's answer as a task, for an awaiter that isn't one.
-  template <class Answer>
-  vtr::task<void> wait_for(Answer& answer) {
-    co_await std::move(answer);
-  }
   // Runs a handler to its first suspension or its end, before it is awaited (by `finished`):
   // the task that it returned, or one that awaits `answer`, which must outlive it. Empty, with
   // nothing run, when there is no memory for that one.
@@ -431,7 +449,8 @@ private:
       call = std::move(answer);
     } else {
       try {
-        call = wait_for(answer);
+        auto&& f = coroutine_frame_allocator();
+        call = detail::wait_for(std::allocator_arg, f, answer);
       } catch (...) {
         return call;
       }
@@ -457,6 +476,23 @@ private:
                      io::cancel_token stop) noexcept;
   vtr::task<bool> stream_request(vtr::lease& in, std::size_t head_size, request_head& head,
                                  io::cancel_token stop);
+  // stream_request's steps for a handler with rooms (detail/server_rooms_send.hpp). A task that
+  // is empty has nothing to do, or its frame was refused, which fails the answer.
+  // The handler, as a task that tells the connection of its end.
+  vtr::task<void> run_with_rooms(const request_head& head, body_reader& body, room_response& out);
+  // Starts it, and sends what it writes until it ends.
+  vtr::task<void> serve_rooms(const request_head& head, body_reader& body,
+                              room_response& out) noexcept;
+  // Whether nothing more can come of its answer: the connection closes, and ending_ knows how.
+  bool torn(const room_response& out, bool threw) noexcept;
+  // Ends the answer and sends the rest of it: before the rest of the request is read, when a part
+  // was asked to go or has gone; else after it.
+  vtr::task<void> rest_of(room_response& out) noexcept;
+  vtr::task<void> rest_before_drain(room_response& out, const body_reader& body,
+                                    bool threw) noexcept;
+  vtr::task<void> rest_after_drain(room_response& out, bool threw, bool keep) noexcept;
+  // The answer in its place, when its memory was refused or its head can't be sent.
+  void note_refusal(const room_response& out, bool threw, failure& error) noexcept;
   // A mixed handler's streamed request (decision 0117 item 6): its stop is the server's or
   // the peer's drop; the request is watched for that drop (watch_peer, reading into `in`'s
   // spare room) while the handler streams, sharing the reads with its body reader. Set by
@@ -487,6 +523,14 @@ private:
   // failure_response's answer, or the bare 500 (the header comment).
   void stream_failed(const request_head& head, const std::exception* what,
                      response_stream& out) noexcept;
+  // One of the two, as the handler is.
+  void stream_threw(const request_head& head, const std::exception* what,
+                    response_stream& out) noexcept {
+    if constexpr (answers_failures)
+      stream_failed(head, what, out);
+    else
+      handler_failed(head, what);
+  }
 
   // The response (detail/server_response.hpp).
   bool write_head(vtr::lease& out, const response_fields& rs, body_kind kind, std::uint64_t length,
@@ -538,27 +582,25 @@ private:
   // effect): the head's bytes went with it. Cleared when the request ends.
   bool arena_taken_ = false;
   bool last_ = false;    // the request being served is the connection's last
-  bool sending_ = false; // a send is under way (under_way)
-  bool kept_ = false;    // the last send was no io::flush: the stream may still keep its bytes
-  bool abort_ = false;   // a streamed answer ended after its head and isn't whole: finish() resets
   bool to_head_ = false; // the request being served is a HEAD, whose answer has no content
-  bool idle_ = false;    // the connection ended while it waited for a request: none is unanswered
   // That request's head for a refusing_handler; null while there is none that could be read.
   struct no_head {};
   [[no_unique_address]]
   std::conditional_t<refusing_handler<Handler>, const request_head*, no_head> refused_{};
-  io::cancel_token stop_{};     // run()'s, for the sends
-  time::instant sends_until_{}; // when all sends after the stop end; unset until it is known
-  vtr::lease held_;             // responses waiting to leave with the next one
+  io::cancel_token stop_{};          // run()'s, for the sends
+  detail::connection_ending ending_; // what the sends and the stop leave for the close
+  vtr::lease held_;                  // responses waiting to leave with the next one
   // A mixed handler's streamed request's stop and peer watch (only a mixed handler's).
   [[no_unique_address]] std::conditional_t<mixed, streamed_watch, not_pulled> watch_{};
 };
 
 } // namespace vtr::http
 
-#include <vtr/http/detail/server_body.hpp>     // IWYU pragma: export
-#include <vtr/http/detail/server_head.hpp>     // IWYU pragma: export
-#include <vtr/http/detail/server_response.hpp> // IWYU pragma: export
+#include <vtr/http/detail/server_body.hpp>       // IWYU pragma: export
+#include <vtr/http/detail/server_head.hpp>       // IWYU pragma: export
+#include <vtr/http/detail/server_response.hpp>   // IWYU pragma: export
+#include <vtr/http/detail/server_rooms.hpp>      // IWYU pragma: export
+#include <vtr/http/detail/server_rooms_send.hpp> // IWYU pragma: export
 
 namespace vtr::http {
 

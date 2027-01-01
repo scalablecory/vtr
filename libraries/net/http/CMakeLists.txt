@@ -47,7 +47,20 @@ vtr_test(NAME http_expect_test SOURCES tests/http_expect_test.cpp DEPS http exec
 vtr_test(NAME http_held_test SOURCES tests/http_held_test.cpp DEPS http executor simulation)
 vtr_test(NAME http_levels_test SOURCES tests/http_levels_test.cpp DEPS http executor simulation)
 vtr_test(NAME http_room_test SOURCES tests/http_room_test.cpp DEPS http arena pools)
+vtr_test(NAME http_ending_test SOURCES tests/http_ending_test.cpp DEPS http)
 vtr_test(NAME http_stop_test SOURCES tests/http_stop_test.cpp DEPS http executor simulation)
+vtr_test(NAME http_rooms_test SOURCES tests/http_rooms_test.cpp
+  DEPS http executor simulation REFUSES_NTH)
+vtr_test(NAME http_rooms_random_test SOURCES tests/http_rooms_random_test.cpp
+  DEPS http executor netstack simulation tls-connect REFUSES_NTH)
+vtr_test(NAME http_rooms_short_test SOURCES tests/http_rooms_short_test.cpp
+  DEPS http executor netstack simulation tls-connect REFUSES_NTH)
+vtr_test(NAME http_rooms_streams_test SOURCES tests/http_rooms_streams_test.cpp
+  DEPS http netstack executor simulation)
+vtr_test(NAME http_rooms_linux_test SOURCES tests/http_rooms_linux_test.cpp
+  DEPS http uring executor)
+vtr_test(NAME http_rooms_ends_test SOURCES tests/http_rooms_ends_test.cpp
+  DEPS http executor simulation REFUSES_NTH)
 vtr_test(NAME http_prepared_test SOURCES tests/http_prepared_test.cpp DEPS http)
 vtr_test(NAME http_date_test SOURCES tests/http_date_test.cpp DEPS http)
 vtr_test(NAME http_scan_test SOURCES tests/http_scan_test.cpp DEPS http)
@@ -92,6 +105,8 @@ vtr_example(NAME http_count_test SOURCES examples/http_count_test.cpp examples/w
   simulation OUTPUT examples/http_count_test.out)
 vtr_example(NAME http_report SOURCES examples/http_report.cpp DEPS http uring executor pools
   OUTPUT examples/http_report.out DRIVER examples/http_report.py)
+vtr_example(NAME http_bill SOURCES examples/http_bill.cpp DEPS http uring executor pools
+  OUTPUT examples/http_bill.out DRIVER examples/http_bill.py)
 vtr_example(NAME http_fetch SOURCES examples/http_fetch.cpp DEPS http uring executor pools arena
   OUTPUT examples/http_fetch.out DRIVER examples/http_fetch.py)
 # The interop tests' servers and client, and the footprint gates' program (http's own, and
@@ -103,6 +118,16 @@ if(TARGET http_hello AND VTR_BUILD_TESTS AND VTR_URING_RUNS)
   add_test(NAME http_interop COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py $<TARGET_FILE:http_hello>)
   set_tests_properties(http_interop PROPERTIES TIMEOUT 60 LABELS "build-target:http_hello")
+endif()
+# The same answers from a streaming handler that writes text: what a program without rooms
+# pays for its stream is measured on it.
+vtr_example(NAME http_stream_hello SOURCES tests/http_stream_hello_server.cpp
+  DEPS http uring executor pools)
+if(TARGET http_stream_hello AND VTR_BUILD_TESTS AND VTR_URING_RUNS)
+  add_test(NAME http_stream_interop COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py $<TARGET_FILE:http_stream_hello>)
+  set_tests_properties(http_stream_interop PROPERTIES TIMEOUT 60
+    LABELS "build-target:http_stream_hello")
 endif()
 # The same server on uring::tcp_exchange_stream (decision 0054) through
 # io::stream_as_byte_stream; the interop tests run against it too.

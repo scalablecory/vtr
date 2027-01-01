@@ -1,6 +1,6 @@
 """Starts http2_rooms (the command given) on a file of a million bytes and some and asks it with
 curl: the two halves, the lines, the file whole and eight times at once, what is not there, and
-a page over HTTP/1.1."""
+two of them over HTTP/1.1."""
 import os
 import random
 import subprocess
@@ -48,10 +48,13 @@ with tempfile.TemporaryDirectory() as folder:
 
         print('GET /other')
         print('  ' + curl('--http2-prior-knowledge', h2 + '/other')[1].decode().rstrip())
+        print('GET /sketch over HTTP/1.1')
+        head, _, text = curl('--http1.1', '-i', h1 + '/sketch')[1].decode().partition('\r\n\r\n')
+        size = [line for line in head.split('\r\n') if line.lower().startswith('content-length')]
+        print(f'  {size[0] if size else "no length"}: {text}')
         print('GET /file over HTTP/1.1')
-        _, got = curl('--http1.1', '-w', '%{response_code}', h1 + '/file')
-        text, status = got.decode().rsplit('\n', 1)
-        print(f'  {status} {text}')
+        code, got = curl('--http1.1', h1 + '/file')
+        print(f'  {len(got)} bytes, the file\'s: {"yes" if got == data and code == 0 else "no"}')
     finally:
         server.kill()
         server.wait()

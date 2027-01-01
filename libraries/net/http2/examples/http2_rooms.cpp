@@ -1,7 +1,7 @@
 // Three pages written into the response's own buffers (rooms.hpp), over HTTP/2 on io_uring's
-// sockets, the file read by io_uring too. A second port speaks HTTP/1.1, whose responses have no
-// rooms yet: it says so. Usage: http2_rooms [FILE [H2_PORT [H1_PORT]]] (0: any free port; without
-// a FILE it serves itself); ends with Ctrl-C.
+// sockets, the file read by io_uring too. A second port serves the same over HTTP/1.1.
+// Usage: http2_rooms [FILE [H2_PORT [H1_PORT]]] (0: any free port; without a FILE it serves
+// itself); ends with Ctrl-C.
 // Try: curl --http2-prior-knowledge http://127.0.0.1:8082/sketch
 #include "rooms.hpp"
 #include <charconv>

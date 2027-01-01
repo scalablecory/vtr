@@ -373,6 +373,7 @@ vtr::task<void> past_the_end(Client& client, Site& site, io::testing::report& re
   site.refusals = 0;
   const rooms_answer late = co_await client.ask("GET", "/late");
   VTR_CONTRACT(results, late.whole && late.body == "abcd");
+  VTR_CONTRACT(results, co_await client.settled(0)); // the handler goes on after its finish()
   VTR_CONTRACT(results, site.refusals == 3 && site.wrong == 0);
   const rooms_answer kept = co_await client.ask("GET", "/kept");
   VTR_CONTRACT(results, kept.whole && kept.body == "abcd");
