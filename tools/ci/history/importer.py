@@ -10,10 +10,10 @@ table holds its path, size and time); a result's source says where it came from:
   import:proven        build/mutate/proven.json: the verdicts proven at their code (a
                        record there that differs is no result), at the file's time
   import:history.json  tools/mutate/history.json: verdicts at a commit, which gives them a
-                       snapshot and so a fingerprint
+                       snapshot
 
-These have no snapshot but the last, so they count as runs and times, not as runs at a
-known code. build/mutate/times.json is read where it is (pack.py's prices), not copied."""
+None has a fingerprint, so they count as runs and times, not as runs at a known code.
+build/mutate/times.json is read where it is (pack.py's prices), not copied."""
 import calendar
 import json
 import os

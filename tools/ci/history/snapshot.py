@@ -1,7 +1,7 @@
 """The state of a checkout's files, cheaply: its commit, and git's blob id of each path that
 differs from it (staged, unstaged or untracked and not ignored; a deleted one has none).
-With the commit's own tree that tells the blob of every file at the moment of a run, so a
-fingerprint can be computed later, from any worktree of the repository (fingerprint.py).
+With the commit's own tree that tells the blob of every file at the moment of a run, which
+a fingerprint is computed from (fingerprint.py).
 
 Taking one runs three git commands side by side (about 40 ms on a 35,000-file tree) and
 hashes the files that differ."""
@@ -21,10 +21,6 @@ class Snapshot:
 
     def dirty_json(self):
         return json.dumps(self.dirty, sort_keys=True)
-
-    @classmethod
-    def of_row(cls, commit, dirty_json):
-        return cls(commit, json.loads(dirty_json))
 
 
 def blob_of_file(path):
