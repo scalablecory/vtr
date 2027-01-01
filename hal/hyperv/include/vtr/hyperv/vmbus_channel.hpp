@@ -196,8 +196,8 @@ public:
   void detach(vmbus_channel& channel) noexcept;
 
   // Said by the owner of the core's loop, before the first attach (else it panics): whatever puts
-  // the core to sleep calls before_sleep() first, right after a turn of the loop that found
-  // nothing to do. Saying it again changes nothing. asking_idle.hpp says and does both.
+  // the core to sleep calls before_sleep() first, right after a turn of the loop whose polls
+  // found nothing. Saying it again changes nothing. asking_idle.hpp says and does both.
   void asks_before_sleep() noexcept;
   // Whether the core may sleep: the next packet of a polled channel interrupts from now on. If
   // not, one has come, and the loop goes round again.

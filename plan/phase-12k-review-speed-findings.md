@@ -265,7 +265,8 @@ instead, and 12k runs one worker.
     With it, GAP-27's companion items:
     - multishot accept (1);
     - registered buffers for zero-copy sends and `block_file` (2);
-    - one enter instead of two when a loop pass both submits and waits (4);
+    - (4), one enter instead of two when a loop pass both submits and waits, is built
+      (`plan/adhoc/phase-16-enters.md`, row 1);
     - a registered ring descriptor (6).
   - [ ] Later, below the items above, each measured first:
     - direct descriptors and `IORING_OP_CLOSE` (GAP-27 item 5);
@@ -505,7 +506,7 @@ items over there do not cite these ids yet, so the review index counts them as n
 
 | Finding | Ids | Where it is |
 |---|---|---|
-| Two kernel entries when a pass submits and waits (`ring.cpp:466-497`) | WR-I1 | 12h, the I/O path; the review would take it before its neighbours, since each request at low load pays it |
+| Two kernel entries when a pass submits and waits (`ring.cpp:466-497`) | WR-I1 | Built in phase 16: `uring` leaves new operations for the call that sleeps, and the loop makes no empty pass before it (decision 0016, amendment) |
 | A UDP socket's queue of 8; HTTP/2's fixed storage; TLS slots | part of WR-N9 | 12h, R1 to R3 |
 | `Date` formatted for each response | part of WR-N8 | 12h, prepared heads |
 | No gate on instruction counts | WR-T10 | `plan/tools.md`, "an instruction-count ratchet per benchmark"; worth doing before item 10, to keep the gains |

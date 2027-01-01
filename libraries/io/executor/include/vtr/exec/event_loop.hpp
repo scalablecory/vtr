@@ -1,10 +1,23 @@
 // The run loop: alternates executor work and I/O polling with bounded budgets, and idles in
 // the one blocking source when there is nothing to do (decision 0016).
 //
-// Race-free idle: the loop only blocks after a full pass in which no timer fired, no task
-// ran and no source made progress. Work that arrives later can only come from the blocking
-// source (kernel completions, device interrupts, virtual events), whose wait() returns as
-// soon as such work exists, so nothing is ever left pending while the core sleeps.
+// Race-free idle: the loop blocks only after polling every source, when none of them had
+// something and no task is ready. That timers fired or tasks ran in the same pass asks for no
+// further pass, since each is before the polls. What can happen in a pass, and who sees it:
+// - A timer fired, or a task ran: what it gave to a source (a write, a cancel) is there when
+//   the source is polled after it. A task that it woke is ready. A timer that it armed is in
+//   the deadline, which is read last; one that is due already ends the wait at once.
+// - A source had something: poll() says so, and the loop goes round again. So a task that it
+//   resumed inside poll() may give work to any source, polled before or after this one.
+// - A source woke a task by posting it: the task is ready, whatever poll() returned.
+// - The last of these made `done()` true: it is asked again before the wait.
+// - Anything from outside (a completion, a device's interrupt, another core's message) after
+//   the source was polled: wait() of the blocking source looks itself, in such a way that
+//   nothing comes between its look and its sleep, and returns.
+// So a source's poll() returns true when it did anything that another source could see, and
+// work that it puts off is in its next_deadline(). A source that puts work off and has no
+// next_deadline() must be woken through the blocking one. And `done()` only asks: the loop
+// calls it up to twice in a pass, and sleeps after the second without another look.
 #pragma once
 
 #include <concepts>
@@ -69,9 +82,9 @@ void event_loop(executor& ex, const loop_config& cfg, Done&& done, Blocking& blo
     if (done())
       return;
     ++ex.mutable_stats().loop_iterations;
-    bool progress = ex.fire_timers() > 0;
-    progress |= ex.run_ready(cfg.ready_budget) > 0;
-    progress |= blocking.poll();
+    ex.fire_timers();
+    ex.run_ready(cfg.ready_budget);
+    bool progress = blocking.poll(); // a source's alone: see "Race-free idle"
     ((progress |= polled.poll()), ...);
     if (progress || ex.has_ready())
       continue;

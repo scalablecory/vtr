@@ -256,14 +256,14 @@ public:
     return n;
   }
 
-  // One pass; false if nothing happened.
+  // One pass, as exec::event_loop makes it (change both); false if the loop would sleep.
   bool pass() {
-    bool progress = ex.fire_timers() > 0;
-    progress |= ex.run_ready(64) > 0;
-    progress |= w.poll();
+    ex.fire_timers();
+    ex.run_ready(64);
+    bool progress = w.poll();
     for (auto& h : hosts)
       progress |= h->net.poll();
-    return progress;
+    return progress || ex.has_ready();
   }
   time::instant deadline() const {
     time::instant d = ex.next_timer();
@@ -278,6 +278,12 @@ public:
     while (!done()) {
       if (pass())
         continue;
+      if (done())
+        return true;
+      if (ex.has_ready()) { // a test's `done` may act, and is asked again after a pass
+        pass();
+        continue;
+      }
       const time::instant d = deadline();
       if (d == time::instant::max() && w.pending_events() == 0)
         return false; // stall

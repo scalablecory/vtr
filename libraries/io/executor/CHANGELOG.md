@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: `event_loop` sleeps after the first pass in which no source had anything and no
+  task is ready. A task that ran or a timer that fired brought a second pass before, which
+  found nothing. A polled source of your own must return true from `poll()` when it did
+  anything that another source could see, and have a `next_deadline()` for what it puts
+  off (decision 0016, amendment).
+  Usage guide unchanged: it writes no source of its own.
 - New: `core_use.hpp`, how long a core without an operating system was busy: `core_watch`
   is kept where the core goes to sleep, and `shared_core_watch` can be asked by the
   others. `net-config`'s `watched_board` keeps one for each core of a board.

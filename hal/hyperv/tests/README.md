@@ -208,7 +208,8 @@ while the host has it:
 - `hyperv_guest_test`: a run's result, and the program's own failure before any other; the
   devices stopped and the bus left after each end; no memory to share; a host that is
   silent about the bus, the clock, a device or the leave, how long that is waited for, and
-  the run after it; a text for each code.
+  the run after it; an interrupt between the last poll and the sleep; a text for each
+  code.
 - `hyperv_run_end_test`: the rules of a run's end as a table: for each way in which a
   program, a device and the host can end, what `run` gives, what it tells, and how long
   it waits.

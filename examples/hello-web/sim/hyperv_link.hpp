@@ -109,10 +109,14 @@ public:
   }
   void stop() noexcept { stop_.request_cancel(); }
   [[nodiscard]] bool stopped() const noexcept { return live_ == 0; }
+  // Once stopped(): the machine leaves the bus, and the host lets go of what it kept: an adapter
+  // that was lost while it sent had buffers of the stack's.
+  void leave() { launch(leave_bus(), leave_end_); }
 
   // One pass of the image's run loop, and of the host's: true if anything happened.
   bool step() {
     loop.follow(ex_->now());
+    hyper_.looks();
     bool progress = loop.poll();
     progress |= bus.poll();
     progress |= interrupts_.poll();
@@ -133,8 +137,9 @@ public:
     }
     return progress;
   }
-  // Before each sleep, as the image asks (asking_idle.hpp). If not, another pass comes first.
-  [[nodiscard]] bool may_sleep() noexcept { return interrupts_.before_sleep(); }
+  // Before each sleep, as the image asks (asking_idle.hpp), and no interrupt ends it at once. If
+  // not, another pass comes first.
+  [[nodiscard]] bool may_sleep() noexcept { return interrupts_.before_sleep() && !hyper_.woken(); }
   [[nodiscard]] vtr::time::instant next_deadline() const noexcept {
     return std::min(bus.next_deadline(), loop.next_event());
   }
@@ -200,6 +205,15 @@ private:
     co_await read_time();
     booted = end;
   }
+  vtr::task<void> leave_bus() {
+    try {
+      (void)co_await bus.disconnect();
+      if (network.nic.lost()) // what it was sending comes back now
+        (void)co_await network.nic.stop();
+    } catch (const vtr::failure& e) {
+      std::fprintf(stderr, "the bus was not left: %s\n", e.what());
+    }
+  }
   vtr::task<void> read_time() {
     host_time = co_await hv_guest::read_time(*ex_, bus, interrupts_, 0, guest_pages{&memory_},
                                              &print_hyperv, stop_.token());
@@ -223,7 +237,7 @@ private:
   vtr::fixed_buffer_pool<2048, 64> bridge_;
   vtr::io::cancel_source stop_;
   int live_ = 0; // tasks started here that have not ended
-  task_end boot_end_, bridge_end_, keep_end_, time_end_;
+  task_end boot_end_, bridge_end_, keep_end_, time_end_, leave_end_;
 };
 
 // `Base` (a basic_sim_network) whose host 2, the application's, is on NetVSC, started before
@@ -237,6 +251,8 @@ public:
     if (!link)
       return;
     link->stop();
+    (void)run_until([this] { return link->stopped(); }, vtr::time::seconds(60));
+    link->leave();
     (void)run_until([this] { return link->stopped(); }, vtr::time::seconds(60));
   }
 
@@ -253,10 +269,11 @@ public:
     return host;
   }
 
-  // The base's, with the adapter among what each pass polls.
+  // The base's, with the adapter polled after the tasks have run, like every other source.
   bool pass() {
+    const bool any = Base::pass();
     const bool stepped = link && link->step();
-    return Base::pass() || stepped;
+    return any || stepped || this->ex.has_ready();
   }
   template <class Done>
   bool run_until(Done&& done, vtr::time::duration limit = vtr::time::seconds(600)) {
@@ -264,6 +281,12 @@ public:
     while (!done()) {
       if (pass() || (link && !link->may_sleep()))
         continue;
+      if (done())
+        return true;
+      if (this->ex.has_ready()) { // as in the base's
+        pass();
+        continue;
+      }
       vtr::time::instant next = this->deadline();
       if (link)
         next = std::min(next, link->next_deadline());

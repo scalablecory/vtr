@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0
 
+- `testing::hypervisor::looks()` and `woken()`: an interrupt that came since the last poll
+  ends the next sleep at once, as on the real machine. `testing::machine` asks it. An
+  answer that the simulated host gave within a poll was seen only at the next deadline.
+Usage guide unchanged: a program on the simulated machine sees its answers sooner.
 - The host interrupts a core for the network's packets only while it sleeps, when the
   owner of its loop says so: `vmbus_interrupts::asks_before_sleep()`, `before_sleep()` and
   `attach(channel, channel_user::polls)`, over `ring_reader::set_quiet()` and
