@@ -931,6 +931,12 @@ class SuiteTest(InAFolder):
                 beside.at_normal_priority = not normal
                 asked_for([self.folder, *words])
                 self.assertIs(beside.at_normal_priority, normal, (asked_for.__module__, words))
+        one = [self.folder, '--try', '--normal-priority', '--servers', 'tokio']
+        suite.asked_for([*one, '--windows'])
+        self.assertIs(beside.at_normal_priority, True)
+        for words in (one, [*one[:-1], 'tokio,vtr', '--windows']):
+            with self.assertRaisesRegex(suite.Cannot, 'for one server on Windows'):
+                suite.asked_for(words)
 
     def test_the_page_says_at_which_priority_its_own_starts_ran(self):
         beside = suite.on_windows.beside

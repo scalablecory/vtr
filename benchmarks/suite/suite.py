@@ -51,6 +51,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(ROOT, 'tools/perf'))
+import again  # noqa: E402
 import built  # noqa: E402
 import conformance  # noqa: E402
 import database  # noqa: E402
@@ -864,9 +865,12 @@ def asked_for(words):
                         help='of suite_contract.py: what it asked is not asked again')
     parser.add_argument('--try', action='store_true', dest='trial',
                         help='one start with loads of a second: whether it works')
+    again.add_priority(parser)
     said = parser.parse_args(words)
+    again.look_at_priority(said, said.servers.split(','))
     kind, starts = (Trial, 1) if said.trial else (Suite, 10)
-    on_windows.beside.at_normal_priority = said.windows and not said.trial
+    on_windows.beside.at_normal_priority = said.windows and (
+        not said.trial or said.normal_priority)
     starts = starts if said.starts is None else said.starts
     if starts < 1:
         raise Cannot('--starts takes 1 or more')
