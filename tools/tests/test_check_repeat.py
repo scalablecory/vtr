@@ -39,8 +39,8 @@ class Repeat(unittest.TestCase):
     def test_the_line_holds_the_passes_times_and_load(self):
         got = self.repeat([('', self.side(('ok', 3.0, 'a'), ('fail', 9.0, 'b'), ('ok', 1.0, 'c'),
                                           ('fail', 2.0, 'd')))], 4)
-        self.assertEqual(got, [('', False, '2 of 4 passed; 1.0 / 2.5 / 9.0 s (min / median / '
-                                'max); load 0.5 to 2.0',
+        self.assertEqual(got, [('', 'fail', '2 of 4 passed, 2 failed; 1.0 / 2.5 / 9.0 s (min / '
+                                'median / max); load 0.5 to 2.0',
                                 ['run 2 (9.0 s): why; log: kept-b',
                                  'run 4 (2.0 s): why; log: kept-d'])])
 
@@ -52,13 +52,19 @@ class Repeat(unittest.TestCase):
         got = self.repeat([side('before'), side('now')], 3)
         self.assertEqual(order, ['before', 'now'] * 3)
         self.assertEqual([(label, ok) for label, ok, _, _ in got],
-                         [('before', True), ('now', True)])
+                         [('before', 'ok'), ('now', 'ok')])
 
-    def test_a_skipped_test_has_not_passed_and_runs_once(self):
-        [(_, ok, text, failed)] = self.repeat([('', self.side(('skip', 0.1, 'a')))], 3)
-        self.assertFalse(ok)
-        self.assertTrue(text.startswith('0 of 3 passed'), text)
-        self.assertIn('run 1 SKIPPED', failed[0])
+    def test_runs_that_skip_are_counted_apart_and_the_others_still_run(self):
+        ok, skip, fail = ('ok', 1.0, 'a'), ('skip', 1.0, 'b'), ('fail', 1.0, 'c')
+        skipped = 'SKIPPED, whole or in part, and not passed: run '
+        for runs, verdict, text, said in (
+                ((skip, ok, skip), 'skip', '1 of 3 passed, 2 skipped; ', [skipped + '1, 3']),
+                ((skip, fail, ok), 'fail', '1 of 3 passed, 1 skipped, 1 failed; ',
+                 ['run 2 (1.0 s): why; log: kept-c', skipped + '1']),
+                ((skip, skip, skip), 'skip', '0 of 3 passed, 3 skipped; ',
+                 [skipped + '1, 2, 3'])):
+            [(_, got, line, failed)] = self.repeat([('', self.side(*runs))], 3)
+            self.assertEqual((got, line[:len(text)], failed), (verdict, text, said))
 
     def test_load_keeps_processors_busy_and_ends_with_the_block(self):
         started, popen = [], subprocess.Popen
@@ -205,7 +211,17 @@ class CommandLine(unittest.TestCase):
         self.program(self.build, 'exit 9')
         status, lines = self.repeat({'SKIP_RETURN_CODE': 9})
         self.assertEqual(status, 1)
-        self.assertIn('run 1 SKIPPED', lines[-1])
+        self.assertIn('not passed: run 1, 2', lines[-1])
+
+    def test_one_skip_that_is_not_known_or_a_failure_makes_it_fail(self):
+        self.program(self.build, 'echo x >> n; echo "SKIP: $(wc -l < n)"; '
+                                 'test $(wc -l < n) != "$E" || exit 3; exit 77')
+        for third, whys in (('none', ['a', None]), ('2', ['a'])):
+            (self.root / 'n').unlink(missing_ok=True)
+            with patch.object(check.known_skips, 'why', side_effect=whys):
+                status, lines = self.repeat({'WORKING_DIRECTORY': str(self.root), 'ENVIRONMENT': [
+                    'E=' + third]}, before=False, filt='case')
+            self.assertEqual((status, lines[0][:6]), (1, '[FAIL]'), lines)
 
     def test_a_skip_known_here_ends_as_that_of_one_run(self):
         self.program(self.build, 'echo "SKIP: no kvm"; exit 77')

@@ -17,9 +17,24 @@ DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'known_skips.jso
 START = re.compile(r'^\s*Start\s+(\d+): (\S+)$')
 CTEST_SKIP = re.compile(r'^\s*\d+/\d+ Test\s+#(\d+): (\S+) \.+\*+Skipped')
 OUTPUT = re.compile(r'^(\d+): (.*)$')
-# A script's `SKIP: why`, the harness's `skipped: why` and `SKIPPED: case`.
+# A script's `SKIP: why`, the harness's `skipped: why` and `SKIPPED: case`, and unittest's sum.
 REASON = re.compile(r'\b(?:SKIP|skipped): *(\S.*)')
-CASE = re.compile(r'^SKIPPED: ')
+CASE = re.compile(r'^SKIPPED: |^OK \(.*\bskipped=')
+# What a test, or ctest about it, says when not all of it ran, though it ended with 0. ctest's
+# -V puts the test's number before each of its lines. "Not Run" is ctest's of a disabled test.
+NOT_WHOLE = re.compile(r'\*\*\*(?:Skipped|Not Run)|\btests? skipped|, \d+ skipped$|'
+                       r'^(?:\d+: )?(?:SKIPPED: |SKIP: |OK \(.*\bskipped=)', re.M)
+
+
+# ctest's options beside --output-junit: of a test that passed it keeps 1 KiB from the start, and
+# the sums stand at the end.
+JUNIT_OUTPUT = ['--test-output-size-passed', '4096', '--test-output-truncation', 'middle']
+
+
+def junit_skipped(case):
+    """Whether the `testcase` of ctest's JUnit file, which ended with 0, skipped something."""
+    said = case.find('system-out')
+    return said is not None and bool(NOT_WHOLE.search(said.text or ''))
 
 
 def here(path=DATA, release=None):

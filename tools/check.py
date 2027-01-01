@@ -88,15 +88,15 @@ meanwhile; every test's log ends with its peak resident size (`--show 'peak resi
 never under ctest's own, about 16 MB. A TEST that only other presets register fails and names them.
 The logs of failed tests, configures and builds are kept, the last five of each test and preset
 (build/logs/*.failed-TIME*.log). `test --repeat N` prints one line per test: how many of N runs
-passed, their least, median and greatest time, and the load; `--load K` keeps K processors busy
-meanwhile. Every failed run's log is kept. `--before DIR` runs the test's command in turn with the
-files in DIR and with this tree's. `build --at REV --out DIR` makes those files: it builds TARGETs
-from REV's sources with REV's own CMake files in a temporary worktree, removed at the end however
-the run ends (one killed outright leaves it to the next run), and copies them to DIR with the logs.
-When REV is too old it says so and leaves nothing: it lacks the preset (its presets are listed), or
-its configure or build fails with this machine's tools (the first errors are shown). A binary that
-opens a source file by its compiled-in path does not find it afterwards. `includers` and
-`affected-tests` read the sources' #includes and build.ninja (tools/reach.py). An `[INCOMPLETE]`
+passed, skipped and failed, their least, median and greatest time, and the load; `--load K` keeps K
+processors busy meanwhile. Every failed run's log is kept. `--before DIR` runs the test's command in
+turn with the files in DIR and with this tree's. `build --at REV --out DIR` makes those files: it
+builds TARGETs from REV's sources with REV's own CMake files in a temporary worktree, removed at the
+end however the run ends (one killed outright leaves it to the next run), and copies them to DIR
+with the logs. When REV is too old it says so and leaves nothing: it lacks the preset (its presets
+are listed), or its configure or build fails with this machine's tools (the first errors are shown).
+A binary that opens a source file by its compiled-in path does not find it afterwards. `includers`
+and `affected-tests` read the sources' #includes and build.ninja (tools/reach.py). An `[INCOMPLETE]`
 line (on stderr) says what they cannot know, and their count is then "at least": a preset that does
 not compile some of the sources, or is not configured, a generated header not written yet, a test
 that names no target. `affected-tests -p all` needs no build tree (tools/preset_reach.py): each
@@ -569,11 +569,24 @@ def ctest_file_command(build_dir, name):
 
 
 def test_names(preset):
+    """The tests that ctest runs on `preset`: without those that a CMake file disabled, of which
+    ctest says "Not Run" and ends with 0."""
     p = subprocess.run(['ctest', '--preset', preset, '--show-only=json-v1'], cwd=ROOT,
                        capture_output=True, text=True)
     if p.returncode != 0:
         return []
-    return [t['name'] for t in json.loads(p.stdout).get('tests', [])]
+    return [t['name'] for t in json.loads(p.stdout).get('tests', []) if not disabled(t)]
+
+
+def disabled(test):
+    """Whether a CMake file disabled the `test` of ctest's listing."""
+    return any(p['name'] == 'DISABLED' and p['value'] for p in test.get('properties', ()))
+
+
+def is_disabled(presets, name):
+    """Whether one of `presets` has the test `name`, disabled."""
+    return any(bool(props.get('DISABLED')) for p in presets
+               for _, props in ctest_infos(p, [name]).values())
 
 
 def without_number(line):
@@ -769,6 +782,9 @@ def nearest(name, names):
 
 def tell_unknown(presets, name):
     """Prints that none of `presets` has a test `name`, and what may have been meant."""
+    if is_disabled(presets, name):
+        print('[FAIL] %s is disabled in its CMake file: ctest never runs it' % name)
+        return
     names = list(dict.fromkeys(n for p in presets for n in test_names(p)))
     close = nearest(name, names)
     print('[FAIL] no ctest test named %r in %s%s' % (
@@ -804,6 +820,9 @@ def sort_absent(presets, absent):
     presets that have it], [those that no preset has])."""
     others, unknown = [], []
     for name in absent:
+        if is_disabled(presets, name):
+            unknown.append(name)
+            continue
         having = presets_with(name)
         rest = [p for p in having if p not in presets]
         if rest:
@@ -1441,12 +1460,10 @@ def outcome(st, out, direct, skip_status=77):
     """'ok', 'fail' or 'skip' of a test's run. ctest's exit status counts a skipped test, or
     a binary with some cases skipped, as passed: it is not. `direct`: the test ran without
     ctest, so its own status can say that it was skipped."""
-    if st == 0 and re.search(r'\*\*\*Skipped|\btests? skipped|, \d+ skipped$|^SKIPPED: ', out,
-                             re.M):
+    if st == 0 and known_skips.NOT_WHOLE.search(out) or st == skip_status and direct:
         return 'skip'
-    if st == skip_status and direct:
-        return 'skip'
-    return 'ok' if st == 0 else 'fail'
+    # ctest ends with 0 also when it has no such test.
+    return 'ok' if st == 0 and 'No tests were found!!!' not in out else 'fail'
 
 
 # ctest's line for a test that one of these signals ended: `1/1 Test #7: x ....Subprocess
@@ -1611,16 +1628,18 @@ def repeat_one_test(args, preset, build_dir, name, command, props):
             printed.setdefault(label, []).append(repeat_test.own_lines(out, direct))
             got = outcome(st, out, direct, skip_status)
             if got == 'skip':
-                skips[label] = known_skips.why(preset, name, out, known_skips.here())
+                skips.setdefault(label, []).append(
+                    known_skips.why(preset, name, out, known_skips.here()))
             return got, secs, log, ended_notes(st, out, direct) + test_excerpt(out)
         return label, once
     statuses = []
-    for label, ok, text, failed in repeat_test.repeat(
+    for label, got, text, failed in repeat_test.repeat(
             [side(*c) for c in commands], args.repeat, args.load or 0,
             lambda log: os.path.relpath(keep_failed(log, most=max(args.repeat, KEEP_FAILED)),
                                         ROOT)):
-        # As one run says it, when nothing but the skip kept it from passing.
-        known = skips.get(label) if len(failed) == 1 else None
+        # As one run says it, when nothing but known skips kept it from passing.
+        ok, whys = got == 'ok', skips.get(label, [])
+        known = ', '.join(dict.fromkeys(whys)) if got == 'skip' and all(whys) else None
         statuses.append(0 if ok else KNOWN_SKIPS if known else 1)
         print('[%s] repeat %s %s%s: %s%s' % (
             'ok' if ok else 'SKIP' if known else 'FAIL', preset, name,
@@ -2112,7 +2131,7 @@ def component_tests(preset, name, build_first=True, leave=None, left_out=None):
         return [], False
     build_dir = os.path.join(ROOT, 'build', preset)
     prefix = os.path.join(build_dir, 'vtr', name) + os.sep
-    listed = json.loads(p.stdout).get('tests', [])
+    listed = [t for t in json.loads(p.stdout).get('tests', []) if not disabled(t)]
     cdir = component_dir(name)
     own = component_test_names(preset, name, cdir, [t['name'] for t in listed]) if cdir else []
     if own is None:
