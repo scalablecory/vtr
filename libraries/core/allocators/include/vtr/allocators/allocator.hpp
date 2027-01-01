@@ -1,8 +1,15 @@
 // The allocator concept shared by the allocator family (decision 0040), and the
 // synchronization policies the family's data structures take.
 //
-//   void* allocate(std::size_t size, std::size_t align) noexcept;       nullptr: out of memory
+//   void* allocate(std::size_t size, std::size_t align) noexcept;       never nullptr
 //   void deallocate(void* p, std::size_t size, std::size_t align) noexcept;
+//
+// An allocator that has no memory ends the program with what it was asked for
+// (vtr/core/out_of_memory.hpp, decision 0295), so its callers have no case for that. One with
+// a limit that the program set (limited.hpp) is the exception: it says so with
+// `static constexpr bool can_refuse = true`, and nullptr then means that the limit is reached.
+// What takes its memory from such a one can refuse too, and says so as well. So a request
+// whose size a stranger names is checked before it is made, or goes to one with a limit.
 //
 // `align` is a power of two, or `natural` (0, the default). The memory is aligned to
 // `align`, and never to less than `alignment` (16 bytes, the default `new` alignment).
@@ -75,9 +82,9 @@ namespace vtr::alloc {
 inline constexpr std::size_t alignment = 16; // the least any allocation is aligned to
 inline constexpr std::size_t max_natural_alignment = 64;
 inline constexpr std::size_t natural = 0; // the default `align`: natural_alignment(size)
-// The largest size or alignment any member of the family accepts; above it allocate
-// returns nullptr. A size near SIZE_MAX (an overflowed multiplication) must fail, not wrap
-// to a small block when rounded up.
+// The largest size or alignment any member of the family accepts; for more there is never
+// memory. A size near SIZE_MAX (an overflowed multiplication) must not wrap to a small block
+// when rounded up.
 inline constexpr std::size_t max_request = SIZE_MAX / 4;
 
 constexpr std::size_t natural_alignment(std::size_t n) noexcept {
@@ -114,6 +121,12 @@ constexpr unsigned page_order(std::size_t bytes, std::size_t align = natural) no
       align <= page_bytes ? 0 : static_cast<unsigned>(std::countr_zero(align / page_bytes));
   return o > oa ? o : oa;
 }
+// The bytes of a run of that order; SIZE_MAX when they are more than a size can say.
+constexpr std::size_t page_order_bytes(unsigned order) noexcept {
+  return order < static_cast<unsigned>(std::countl_zero(page_bytes)) + 1 ? page_bytes << order
+                                                                         : SIZE_MAX;
+}
+static_assert(page_order_bytes(0) == page_bytes && page_order_bytes(200) == SIZE_MAX);
 
 // Allocation only (the untracked page allocator, which cannot give memory back).
 template <class A>
@@ -128,6 +141,11 @@ concept allocator = allocation_source<A> && requires(A& a, void* p, std::size_t 
 
 template <class A>
 inline constexpr bool deallocate_is_noop = requires { requires A::deallocate_is_noop; };
+
+// Whether A's allocate can return nullptr, for a limit that the program set (the top of this
+// file).
+template <class A>
+inline constexpr bool can_refuse = requires { requires A::can_refuse; };
 
 template <class A>
 inline constexpr bool is_stateless = std::is_empty_v<A> && std::is_default_constructible_v<A>;
@@ -162,11 +180,15 @@ void deallocate(A& a, void* p) noexcept {
     a.deallocate(p, Size, Align);
 }
 
-// A T built in memory from `a` (sizeof and alignof T, at compile time), or nullptr.
+// A T built in memory from `a` (sizeof and alignof T, at compile time). nullptr only when `a`
+// can refuse and did.
 template <class T, allocation_source A, class... Args>
 [[nodiscard]] T* create(A& a, Args&&... args) noexcept {
   void* p = allocate<sizeof(T), alignof(T)>(a);
-  return p ? ::new (p) T(std::forward<Args>(args)...) : nullptr;
+  if constexpr (can_refuse<A>)
+    if (!p)
+      return nullptr;
+  return ::new (p) T(std::forward<Args>(args)...);
 }
 // Destroys a T made by create<T>(a) and gives its memory back.
 template <class T, allocator A>
@@ -184,6 +206,7 @@ template <allocation_source A>
 class allocator_ref {
 public:
   static constexpr bool deallocate_is_noop = vtr::alloc::deallocate_is_noop<A>;
+  static constexpr bool can_refuse = vtr::alloc::can_refuse<A>;
   constexpr allocator_ref(A& a) noexcept : a_(&a) {} // NOLINT(google-explicit-constructor)
   void* allocate(std::size_t n, std::size_t align = natural) noexcept {
     return a_->allocate(n, align);
@@ -196,6 +219,12 @@ public:
   template <std::size_t Size, std::size_t Align = natural>
   void* allocate() noexcept {
     return vtr::alloc::allocate<Size, Align>(*a_);
+  }
+  // nullptr when A is full, for an A that can be asked so (free_list_heap).
+  void* try_allocate(std::size_t bytes, std::size_t align = natural) noexcept
+    requires requires(A& a) { a.try_allocate(bytes, align); }
+  {
+    return a_->try_allocate(bytes, align);
   }
   template <std::size_t Size, std::size_t Align = natural>
   void deallocate(void* p) noexcept

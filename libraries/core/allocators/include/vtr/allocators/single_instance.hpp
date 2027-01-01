@@ -25,6 +25,7 @@
 #include <type_traits>
 #include <vtr/allocators/allocator.hpp>
 #include <vtr/allocators/pool.hpp>
+#include <vtr/core/panic.hpp>
 
 namespace vtr::alloc {
 
@@ -32,6 +33,7 @@ template <allocation_source Source = default_pool>
 class single_instance_pool {
 public:
   static constexpr bool deallocate_is_noop = true;
+  static constexpr bool can_refuse = vtr::alloc::can_refuse<Source>;
 
   single_instance_pool() noexcept
     requires std::is_default_constructible_v<Source>
@@ -74,8 +76,7 @@ public:
 
 private:
   [[gnu::noinline]] void* replace(std::size_t n, std::size_t align) noexcept {
-    if (n == 0 || !valid_alignment(align))
-      return nullptr;
+    VTR_ASSERT(n != 0 && valid_alignment(align));
     const std::size_t bytes = n > size_ ? n : size_;
     // Natural for the new size, raised to what this request (or the old block) needed,
     // so the block keeps serving every request it served before.
@@ -84,8 +85,9 @@ private:
     keep = asked > keep ? asked : keep;
     keep = align_ > keep ? align_ : keep;
     void* fresh = source_.allocate(bytes, keep);
-    if (!fresh)
-      return nullptr; // the old block, if any, stays
+    if constexpr (can_refuse)
+      if (!fresh)
+        return nullptr; // the old block, if any, stays
     if (block_)
       release_to(source_, block_, size_, align_);
     block_ = fresh;

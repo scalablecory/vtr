@@ -3,7 +3,9 @@
 // `free_list_heap` is an implementation over one region of the program's own, for one thread
 // or core: address-ordered first fit with immediate coalescing, so a call walks the free
 // blocks. It is an allocator of the family too (allocator.hpp), so containers take it
-// through allocator_ref or global (first_of.hpp).
+// through allocator_ref or global (first_of.hpp). When its region has no room, allocate ends
+// the program ("out of memory: free-list heap"); try_allocate is for who has another heap to
+// ask then.
 #pragma once
 
 #include <cstddef>
@@ -11,6 +13,8 @@
 #include <span>
 #include <vtr/allocators/allocator.hpp>
 #include <vtr/allocators/provider.hpp>
+#include <vtr/core/out_of_memory.hpp>
+#include <vtr/core/panic.hpp>
 
 namespace vtr::alloc {
 
@@ -19,11 +23,12 @@ struct heap_stats {
   std::size_t used = 0; // including block headers
   std::size_t high_water = 0;
   std::size_t allocations = 0;
-  std::size_t failures = 0;
+  std::size_t failures = 0; // try_allocate calls that found no room
 };
 
 class heap {
 public:
+  // Never nullptr: a heap without the room ends the program.
   virtual void* allocate(std::size_t n, std::size_t align) noexcept = 0;
   virtual void deallocate(void* p) noexcept = 0;
   [[nodiscard]] virtual heap_stats stats() const noexcept = 0;
@@ -50,12 +55,20 @@ public:
   }
 
   void* allocate(std::size_t n, std::size_t align = natural) noexcept override {
-    if (n > max_request || align > max_request || !valid_alignment(align)) {
+    void* const data = try_allocate(n, align);
+    if (data == nullptr) [[unlikely]]
+      out_of_memory("free-list heap", n);
+    return data;
+  }
+  // The same, but nullptr when the region has no such block (counted in failures).
+  void* try_allocate(std::size_t bytes, std::size_t align = natural) noexcept {
+    VTR_ASSERT(valid_alignment(align));
+    if (bytes > max_request || align > max_request) {
       ++stats_.failures;
       return nullptr;
     }
-    const std::size_t boundary = resolve_alignment(n, align);
-    const std::size_t need = align_up((n == 0 ? 1 : n) + header, granule);
+    const std::size_t boundary = resolve_alignment(bytes, align);
+    const std::size_t need = align_up((bytes == 0 ? 1 : bytes) + header, granule);
     block** link = &free_;
     for (block* b = free_; b; link = &b->next, b = b->next) {
       const std::size_t gap = gap_before(b, boundary);

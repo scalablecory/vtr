@@ -24,8 +24,15 @@ namespace vtr::alloc {
 template <auto& Object>
   requires allocator<std::remove_reference_t<decltype(Object)>>
 struct global {
+  static constexpr bool can_refuse =
+      vtr::alloc::can_refuse<std::remove_reference_t<decltype(Object)>>;
   static void* allocate(std::size_t bytes, std::size_t align = natural) noexcept {
     return Object.allocate(bytes, align);
+  }
+  static void* try_allocate(std::size_t bytes, std::size_t align = natural) noexcept
+    requires requires { Object.try_allocate(bytes, align); }
+  {
+    return Object.try_allocate(bytes, align);
   }
   static void deallocate(void* block, std::size_t bytes, std::size_t align = natural) noexcept {
     Object.deallocate(block, bytes, align);
@@ -44,7 +51,23 @@ concept knows_its_own = allocator<A> && requires(const A& a, const void* block) 
   { a.owns(block) } noexcept -> std::same_as<bool>;
 };
 
+// An allocator that can say that it is full: by try_allocate, as free_list_heap, or by
+// allocate itself, as one with a limit (allocator.hpp).
+template <class A>
+concept tells_when_full = can_refuse<A> || requires(A& a, std::size_t n) {
+  { a.try_allocate(n, n) } noexcept -> std::same_as<void*>;
+};
+
 namespace first_of_detail {
+// A's block, or nullptr when it is full.
+template <class A>
+void* ask(A&& a, std::size_t bytes, std::size_t align) noexcept {
+  if constexpr (requires { a.try_allocate(bytes, align); })
+    return a.try_allocate(bytes, align);
+  else
+    return a.allocate(bytes, align);
+}
+
 // The two allocators of a first_of. Two without state are not kept at all: as empty members
 // they would still make each container a pointer larger on Windows.
 template <class First, class Second>
@@ -69,19 +92,29 @@ struct two_allocators<First, Second> {
 } // namespace first_of_detail
 
 // First while it has room, then Second. Both are held by value: allocator_ref for one with
-// state. A request that First refuses for any reason, its size or alignment too, goes to
-// Second, and is refused only when both refuse.
+// state. What First has no room for, its size or alignment too, goes to Second, whose answer
+// is the answer: without memory it ends the program, and with a limit it can refuse.
 template <knows_its_own First, allocator Second>
+  requires tells_when_full<First>
 class first_of : first_of_detail::two_allocators<First, Second> {
   using both = first_of_detail::two_allocators<First, Second>;
 
 public:
+  static constexpr bool can_refuse = vtr::alloc::can_refuse<Second>;
+
   constexpr first_of() noexcept = default;
   constexpr first_of(First first, Second second) noexcept : both{first, second} {}
 
   void* allocate(std::size_t bytes, std::size_t align = natural) noexcept {
-    void* block = both::first().allocate(bytes, align);
+    void* block = first_of_detail::ask(both::first(), bytes, align);
     return block ? block : both::second().allocate(bytes, align);
+  }
+  // nullptr when both are full, so that a first_of can be the First of another.
+  void* try_allocate(std::size_t bytes, std::size_t align = natural) noexcept
+    requires tells_when_full<Second>
+  {
+    void* block = first_of_detail::ask(both::first(), bytes, align);
+    return block ? block : first_of_detail::ask(both::second(), bytes, align);
   }
   void deallocate(void* block, std::size_t bytes, std::size_t align = natural) noexcept {
     if (both::first().owns(block))

@@ -128,6 +128,7 @@ template <memory_provider Inner, page_size_set Map>
 class mapped_provider {
 public:
   static constexpr bool takes_pages = false; // may_take_pages
+  static constexpr bool answers_when_out = alloc::answers_when_out<Inner>;
 
   constexpr explicit mapped_provider(Inner& inner) noexcept : inner_(&inner) {
     VTR_ASSERT(inner.page_size() == Map.smallest());

@@ -9,7 +9,7 @@
 //   - Indexes: a page is named by its index from a base fixed at the first chunk's
 //     install, chunk aligned and half the 32-bit index range below that chunk (0 if lower):
 //     every chunk within 8 TiB of the first is served, lower ones included; Source giving
-//     one outside that window is a refusal (the chunk goes back at once). A run's chunk is
+//     one outside that window counts as none (the chunk goes back at once). A run's chunk is
 //     its index rounded down to the chunk's pages; its link is in that chunk's table.
 //   - Growth: a run comes from its order's free stack, else from the current chunk's bump
 //     (a compare-and-swap, as page_heap's), else the heap takes a chunk from Source under
@@ -35,7 +35,8 @@
 //   - The lock: a spin lock serializing Source's calls (take and give back) and the
 //     give-back's walk of the stacks; never held in an interrupt handler or across a
 //     co_await, and nothing under it allocates. With `local` it compiles to nothing.
-//   Running out is a null pointer (Source refusing; decision 0113 item 1), never a panic.
+//   Where Source has no chunk the program ends, once the lock is free again: the panic may
+//   print, and what prints may want pages.
 //   Pointers are 64 bits wide (the index takes 32 bits of a head, the tag 32).
 // provider_chunks<P>: a Source over a memory_provider (a test's span_provider, a
 //   platform's region_provider).
@@ -50,6 +51,7 @@
 #include <type_traits>
 #include <vtr/allocators/allocator.hpp>
 #include <vtr/allocators/provider.hpp>
+#include <vtr/core/out_of_memory.hpp>
 #include <vtr/core/panic.hpp>
 
 namespace vtr::alloc {
@@ -87,7 +89,6 @@ private:
 struct chunk_heap_stats {
   std::size_t chunks = 0;     // chunks held now (the large runs not counted)
   std::size_t given_back = 0; // chunks given back to Source since construction
-  std::size_t refusals = 0;   // takes Source refused (or answered outside the index window)
 };
 
 // Where the pages of the chunks a chunk_page_heap holds are now (chunk_page_heap::gauge), in
@@ -124,10 +125,9 @@ public:
   chunk_page_heap(const chunk_page_heap&) = delete;
   chunk_page_heap& operator=(const chunk_page_heap&) = delete;
 
-  // Tracked: a run of 2^page_order(bytes, align) pages aligned to its size, or nullptr.
+  // Tracked: a run of 2^page_order(bytes, align) pages aligned to its size.
   void* allocate(std::size_t bytes, std::size_t align = natural) noexcept {
-    if (!valid_alignment(align))
-      return nullptr;
+    VTR_ASSERT(valid_alignment(align));
     return allocate_order(page_order(bytes, align));
   }
   // `run` and the size and alignment given to allocate.
@@ -136,8 +136,8 @@ public:
   }
   // The same, with the order computed by the caller.
   void* allocate_order(unsigned order) noexcept {
-    if (order >= orders)
-      return nullptr;
+    if (order >= orders) [[unlikely]]
+      out_of_memory("page heap", page_order_bytes(order));
     const std::size_t run = std::size_t{1} << order;
     if (order >= chunk_orders)
       return take_direct(run * page_bytes, run * page_bytes);
@@ -146,21 +146,20 @@ public:
       i = fresh(run, run);
     if (i == no_page)
       i = grow(order, run, run);
-    if (i == no_page)
-      return nullptr;
+    if (i == no_page) [[unlikely]]
+      out_of_memory("page heap", run * page_bytes);
     header_of(i).held.fetch_add(static_cast<std::uint32_t>(run), std::memory_order_relaxed);
     return page(i);
   }
   void deallocate_order(void* run, unsigned order) noexcept;
 
   // Untracked: ceil(bytes / page) pages aligned to `align` (a power of two; at least a
-  // page), never given back, or nullptr. Their chunk is never given back either.
+  // page), never given back. Their chunk is never given back either.
   void* allocate_untracked(std::size_t bytes, std::size_t align = page_bytes) noexcept;
 
   [[nodiscard]] static constexpr std::size_t page_size() noexcept { return page_bytes; }
   [[nodiscard]] chunk_heap_stats stats() const noexcept {
-    return {chunks_.load(std::memory_order_relaxed), given_back_.load(std::memory_order_relaxed),
-            refusals_.load(std::memory_order_relaxed)};
+    return {chunks_.load(std::memory_order_relaxed), given_back_.load(std::memory_order_relaxed)};
   }
   // The pages taken, held and free now, read on demand: a walk of the free stacks (a page
   // count, bounded by the pages held in chunks), nothing counted on allocate or free. Exact
@@ -253,7 +252,6 @@ private:
   typename Sync::template atomic<word> heads_[chunk_orders]{};
   typename Sync::template atomic<std::size_t> chunks_{0};
   typename Sync::template atomic<std::size_t> given_back_{0};
-  typename Sync::template atomic<std::size_t> refusals_{0};
 };
 
 } // namespace vtr::alloc

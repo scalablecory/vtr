@@ -9,7 +9,8 @@ failure, bytes in a given order, intrusive lists, addresses that are not pointer
 Header-only and freestanding; nothing allocates but a throw, in the C++ runtime.
 [USAGE.md](USAGE.md) shows it in use.
 
-- `VTR_ASSERT` and `vtr::panic` for broken invariants.
+- `VTR_ASSERT` and `vtr::panic` for broken invariants, and `vtr::out_of_memory` for who
+  has no memory to give.
 - One root exception, `vtr::failure`, with eight kinds, a code for each failure and a
   library's own codes beside it; `vtr::raise` throws them.
 - An intrusive list, with a hook that leaves it by itself, and a first-in, first-out queue
@@ -41,6 +42,8 @@ Footprint gate: `core_footprint`.
 
 - `include/vtr/core/panic.hpp`: `vtr::panic`, the `vtr_panic_handler` a platform
   supplies, `VTR_ASSERT` and `VTR_DEBUG_ASSERT`; on Windows `panic_hook`.
+- `include/vtr/core/out_of_memory.hpp`: `vtr::out_of_memory`, how a program ends when a
+  source of memory has none (decision 0295).
 - `include/vtr/core/failure.hpp`: `errc` (`io::error` is its alias), `errc_name`,
   `to_string`, `error_domain`, the `library_error` concept (a library's enum with
   `domain_of` and `to_errc`), `list_errors`, `error_list` and the `listed_error` concept
@@ -157,6 +160,8 @@ one; `intrusive_list::size()` and `intrusive_queue::remove()` walk the elements.
 - `tests/core_output_test.cpp`: `end_of_output` with a full disk, a reader that has gone,
   no buffer, and a failure in the middle; `tests/core_output_refused.cpp`: an image has
   none.
+- `tests/core_out_of_memory_test.cpp` (2 cases): what `out_of_memory` says, the longest
+  number and name included.
 - `core_raise_footprint`: `raise` is no larger than the throw in it, at each preset's
   flags.
 - The examples' output, compared line for line.

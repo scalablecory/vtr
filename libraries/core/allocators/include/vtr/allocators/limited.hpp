@@ -1,5 +1,7 @@
 // An allocator with a limit: it refuses what would bring the bytes that are out above it.
-// For what strangers make a program allocate.
+// For what strangers make a program allocate: the one allocator that answers nullptr, and a
+// container on it throws out_of_space (std_adapter.hpp). The limit is the program's; where
+// the memory below it is out, the program ends as everywhere.
 //
 //   constinit vtr::alloc::limited<> uploads(64 * 1024);
 //   using upload = std::vector<char, alloc::std_allocator<char, alloc::global<uploads>>>;
@@ -25,6 +27,8 @@ template <allocator Memory = default_pool,
               std::conditional_t<(__STDC_HOSTED__ || VTR_ALLOC_MAX_CPUS > 1), concurrent, local>>
 class limited {
 public:
+  static constexpr bool can_refuse = true;
+
   constexpr explicit limited(std::size_t bytes, Memory memory = {}) noexcept
       : left_(bytes), memory_(memory) {}
   limited(const limited&) = delete;
@@ -38,8 +42,9 @@ public:
         return nullptr;
     } while (!left_.compare_exchange_weak(before, before - bytes, std::memory_order_relaxed));
     void* block = memory_.allocate(bytes, align);
-    if (!block)
-      left_.fetch_add(bytes, std::memory_order_relaxed);
+    if constexpr (vtr::alloc::can_refuse<Memory>) // a limit within a limit
+      if (!block)
+        left_.fetch_add(bytes, std::memory_order_relaxed);
     return block;
   }
   void deallocate(void* block, std::size_t bytes, std::size_t align = natural) noexcept {

@@ -1,4 +1,6 @@
 [
+ {"file": "libraries/core/core/include/vtr/core/out_of_memory.hpp", "from": "  add(source, 47);", "to": "  add(source, 46);", "test": "core_out_of_memory_test", "filter": "a name that is too long", "why": "a name is cut where the header says"},
+ {"file": "libraries/core/core/include/vtr/core/out_of_memory.hpp", "from": "  } while (bytes != 0);", "to": "  } while (bytes > 9);", "test": "core_out_of_memory_test", "filter": "ends the program with the source", "why": "every digit of the number is said"},
  {
   "file": "tools/testing/src/child_posix.cpp",
   "from": "::alarm(seconds);",

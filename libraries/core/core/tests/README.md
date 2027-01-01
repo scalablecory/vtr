@@ -42,6 +42,8 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
   flush that failed in the middle and a stdout that works again after it); a program that
   printed nothing; `std::cout`. `core_output_refused.cpp` is compiled only: it compiles as
   a hosted program, and with `-ffreestanding` there is no `end_of_output`.
+- `core_out_of_memory_test.cpp`: the panic's text for a source and a size, for no bytes,
+  for the largest number, and for a name that is cut.
 - `core_raise_footprint` (`core_raise_probe.cpp`, an object built with each preset's
   flags): each form of `raise` is no larger than a copy of its throw, so a program pays
   nothing in `raise` for a feature it does not use (decision 0105: a throw's trace is

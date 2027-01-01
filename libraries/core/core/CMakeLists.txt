@@ -9,6 +9,7 @@ vtr_test(NAME core_failure_test SOURCES tests/core_failure_test.cpp DEPS core)
 vtr_test(NAME core_failure_note_test SOURCES tests/core_failure_note_test.cpp DEPS core)
 vtr_test(NAME core_bytes_test SOURCES tests/core_bytes_test.cpp DEPS core)
 vtr_test(NAME core_output_test SOURCES tests/core_output_test.cpp DEPS core)
+vtr_test(NAME core_out_of_memory_test SOURCES tests/core_out_of_memory_test.cpp DEPS core)
 if(TARGET core_bytes_test AND VTR_COMPILE_TESTS)
   # What a header refuses does not compile and says why: tests/<name>.cpp, whose case 0 is
   # what it takes and compiles, and whose case N gives the Nth of the texts.
