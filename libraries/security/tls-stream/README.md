@@ -68,13 +68,17 @@ contract requires). A write's token, while the write waits for the transport, ca
 pump's transport write: part of a record may have gone, so the output ends (later writes
 throw `state_conflict` (`canceled`)). One whose token was requested before it began takes
 nothing, and the output goes on. The handshake takes a token (a deadline is the
-caller's: the HTTPS example's is 10 s). A read or handshake waiting for room in `out` (the
-transport has not taken what the connection must send first: a flight, or the answers to
-a peer's KeyUpdates while that peer does not read) observes its token in the same way:
-the pump's transport write is canceled, the operation completes with `canceled`, and the
-output ends; a failed handshake waiting for its alert to go out ends the wait and throws
-the failure. So a peer that floods KeyUpdate requests and never reads holds a connection
-only until the caller's timeout.
+caller's: the HTTPS example's is 10 s).
+
+A read may have to wait for room in `out`: the transport has not taken what the connection
+must send first, such as the answers to a peer's KeyUpdates while that peer does not read.
+It reads the transport meanwhile, and a cancellation ends that read: the operation
+completes with `canceled`, and the output stays whole. When `in` is full or the peer has
+ended its side, there is nothing to read, and then the cancellation cancels the pump's
+transport write and the output ends. A handshake that waits for room ends so too; a failed
+one that waits for its alert to go out ends the wait and throws the failure. So a peer
+that floods KeyUpdate requests and never reads holds a connection only until the caller's
+timeout.
 
 Frames: the state's coroutines take their frames from `Frames` (decision 0040, the default
 pool by default); each pump start also takes a starter frame from the default pool. When a

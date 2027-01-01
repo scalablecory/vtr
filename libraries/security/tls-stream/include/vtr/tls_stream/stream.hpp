@@ -51,12 +51,13 @@
 // through the pump. A read canceled by its token returns canceled with its lease and the
 // stream usable; destroying a read's awaiter while it waits on the transport abandons the
 // transport read (the transport may still write into `in`), so later reads throw
-// io_failure. A read or handshake that waits for room in `out` (the transport has not
-// taken what the connection must send first, such as the answers to a peer's KeyUpdates
-// while that peer does not read) observes its token as a waiting write does: a
-// cancellation cancels the transport write in flight, the operation completes with
-// canceled, and the stream's output ends. The handshake's failure path, waiting for its
-// alert to go out, ends the same way and throws the failure.
+// io_failure. A read may have to wait for room in `out` (the transport has not taken what the
+// connection must send first, such as the answers to a peer's KeyUpdates while that peer does
+// not read). It reads the transport meanwhile, and that read is what a cancellation ends: the
+// output goes on. Only when there is nothing to read, since `in` is full or the peer has ended
+// its side, does a cancellation end the output, as a waiting write's does. So does that of a
+// handshake that waits for room, and of a failed one that waits for its alert to go out,
+// which then throws the failure.
 //
 // Errors (decision 0096; the README's "### Errors" has the guarantees). Values: a read's
 // byte count, 0 at close_notify (item 4.2); a write's bytes accepted; `canceled` for an
@@ -511,6 +512,9 @@ private:
   }
   next advance() noexcept;
   vtr::task<io::outcome<void>> fill_input(io::cancel_token token);
+  // run_read's wait for room in `out`, which leaves the output as it is: reads the transport
+  // into the room that `in` has until there may be room, something came or `token` is canceled.
+  vtr::task<io::outcome<void>> read_ahead(io::cancel_token token);
   void drop_input(std::size_t count) noexcept;
   // What the next transport read waits for (read_wait): `in` holds the unread start of one
   // record when a read is needed.
@@ -547,7 +551,8 @@ private:
   // How many of `plain`'s last bytes were given with io::more since the last write without
   // it, and where in `out` the last byte ends that wasn't.
   std::size_t promised_ = 0, due_ = 0;
-  io::cancel_source pump_cancel_; // cancels the pump's transport write
+  io::cancel_source pump_cancel_;          // cancels the pump's transport write
+  io::cancel_source* room_wait_ = nullptr; // read_ahead()'s, while it waits: the pump ends it
   std::coroutine_handle<> writer_wait_{}, reader_wait_{}, drain_wait_{};
   // The failure of each direction as a code (an alert's is to_errc of alert_); set once.
   std::optional<io::error> in_error_, out_error_;
@@ -555,6 +560,7 @@ private:
   bool alert_from_peer_ = false;
   bool started_ = false, handshake_done_ = false, closed_ = false;
   bool peer_closed_ = false, reading_ = false;
+  bool in_ended_ = false; // the transport's end, while `in` may still hold what came before it
   bool write_shut_ = false, shutdown_wanted_ = false, close_queued_ = false;
   bool transport_shut_ = false, flush_wanted_ = false, pump_running_ = false;
   bool alert_pending_ = false;

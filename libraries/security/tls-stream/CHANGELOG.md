@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Fixed: canceling a read cut what was being written, when the read had to answer a
+  KeyUpdate behind a large write that the peer had not taken. The output goes on now,
+  unless `in` is full or the peer has ended its side.
+Usage guide unchanged: no call changed.
+
 - Fixed: a write that waited for room could fail for want of a frame after it had taken
   bytes, with the stream still usable and no word of how many. The wait needs no memory
   now.

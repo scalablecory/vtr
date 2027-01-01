@@ -8,8 +8,11 @@ then chose the small version that is described here.
 - [x] A read that is under way owns the buffer that it writes into ("Who owns the
       buffer"): it was a fault of the watch, of the body's reader and of the drain behind
       a last answer (`http_abandoned_read_test`).
-- [ ] Over TLS a canceled read can cut an answer that is on its way ("The server stops"):
-      a fault of today, repaired in `tls-stream`.
+- [x] Over TLS a canceled read leaves an answer that is on its way whole ("The server
+      stops"), in `tls-stream`.
+  - [ ] Not when the peer has also ended its side, or sent more than `in` holds, behind
+        that KeyUpdate: there is no transport read for the cancellation to end, so it ends
+        the output as before.
 - [ ] The stream contract has a read that waits through many writes, on every stream.
 - [ ] The read is kept over HTTP/1.1, where nothing is in the way.
 - [ ] Right after it: a quiet connection gives its read buffer back ("Tens of thousands of

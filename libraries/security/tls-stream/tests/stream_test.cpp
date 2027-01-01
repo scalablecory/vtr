@@ -1202,6 +1202,147 @@ TEST_CASE("tls stream: a read waiting for room in `out` observes its cancel toke
   CHECK(p.status.status.error() == io::error::canceled); // a value for the read that asked
 }
 
+namespace {
+
+// What happens to a read that waits for room in `out`, in this order.
+struct room_case {
+  bool peer_ends = false;  // the server ends its side: close_notify and the end of the stream
+  bool peer_sends = false; // the server sends more than `in` holds
+  bool cancels = false;
+  bool abandons = false; // the read's task is destroyed, and another read begins
+  bool partly = false;   // first one transport write goes, and the next is held
+  bool fails = false;    // the transport's writes fail
+};
+struct room_end {
+  cancel_probe probe, second;
+  bool no_room = false, waited = false, early = false;
+  std::string got, rest;
+  ending eof, last, read;
+};
+
+task<void> in_room_case(gated_duo& d, room_case what, room_end* r) {
+  co_await fill_out(d, &r->probe, &r->no_room);
+  auto reading = canceled_reader(d, &r->probe);
+  reading.handle().resume();
+  co_await sim_sleep(d.w, 1000);
+  ending more;
+  if (what.peer_sends)
+    co_await write_one(d.server->state, std::string(40000, 'm'), io::flush, &more);
+  if (what.peer_ends)
+    d.server->state.shutdown_write();
+  co_await sim_sleep(d.w, 1000);
+  r->waited = !r->probe.done;
+  if (what.cancels)
+    r->probe.src.request_cancel();
+  if (what.abandons) {
+    reading = canceled_reader(d, &r->second);
+    reading.handle().resume();
+  }
+  if (what.partly) {
+    d.g.hold = false;
+    d.g.hold_after = d.g.writes;
+    tls::detail::wake(d.g.waiting);
+  }
+  co_await sim_sleep(d.w, 1000);
+  r->early = r->probe.done;
+  d.g.fail = what.fails;
+  d.g.release();
+  co_await write_one(d.client->state, "after", io::flush | io::end, &r->last);
+  if (r->last.failure)
+    d.client->state.close(); // or the server waits for the rest
+  co_await read_all(d.server->state, &r->got, &r->eof);
+  co_await sim_sleep(d.w, 1000);
+  if (!what.peer_ends)
+    d.server->state.shutdown_write();
+  co_await read_all(d.client->state, &r->rest, &r->read);
+}
+
+const std::string whole = std::string(40000, 'f') + "after";
+
+} // namespace
+
+TEST_CASE("tls stream: a canceled read that waited for room in `out` leaves the output whole") {
+  gated_duo d("server.test", {}, 65536);
+  REQUIRE(connect(d));
+  d.g.hold = true;
+  room_end r;
+  REQUIRE(d.w.run(in_room_case(d, {.cancels = true}, &r)));
+  CHECK(r.no_room);
+  CHECK(r.waited);
+  REQUIRE(!r.probe.status.status.has_value());
+  CHECK(r.probe.status.status.error() == io::error::canceled);
+  CHECK(!r.last.failure.has_value());
+  CHECK(r.got == whole);
+  CHECK(r.eof.status.has_value() && *r.eof.status == 0u);
+  CHECK_EQ(r.rest, "data"); // and the next read goes on
+  CHECK(r.read.status.has_value() && *r.read.status == 0u);
+}
+
+TEST_CASE("tls stream: a read that waited for room in `out` goes on when there is room") {
+  gated_duo d("server.test", {}, 65536);
+  REQUIRE(connect(d));
+  d.g.hold = true;
+  room_end r;
+  REQUIRE(d.w.run(in_room_case(d, {.partly = true}, &r)));
+  CHECK(r.waited);
+  CHECK(r.early); // while the output's rest still waits
+  CHECK(r.probe.status.status.has_value() && *r.probe.status.status == 4u); // "data"
+  CHECK(r.got == whole);
+}
+
+TEST_CASE("tls stream: a read that waits for room in `out` gets what has come when the output "
+          "fails") {
+  gated_duo d("server.test", {}, 65536);
+  REQUIRE(connect(d));
+  d.g.hold = true;
+  room_end r;
+  REQUIRE(d.w.run(in_room_case(d, {.fails = true}, &r)));
+  CHECK(r.waited);
+  CHECK(r.probe.status.status.has_value() && *r.probe.status.status == 4u); // "data"
+  CHECK(r.last.failure.has_value());
+}
+
+TEST_CASE("tls stream: the peer's end while a read waits for room in `out` loses nothing") {
+  gated_duo d("server.test", {}, 65536);
+  REQUIRE(connect(d));
+  d.g.hold = true;
+  room_end r;
+  REQUIRE(d.w.run(in_room_case(d, {.peer_ends = true}, &r)));
+  CHECK(r.waited);
+  CHECK(r.probe.status.status.has_value() && *r.probe.status.status == 4u); // "data"
+  CHECK(r.got == whole);
+  CHECK(r.read.status.has_value() && *r.read.status == 0u); // close_notify, no truncation
+}
+
+TEST_CASE("tls stream: a canceled read that waits for room ends also behind the peer's end, or "
+          "a full `in`") {
+  for (const bool ends : {true, false}) {
+    gated_duo d("server.test", {}, 65536);
+    REQUIRE(connect(d));
+    d.g.hold = true;
+    room_end r;
+    REQUIRE(
+        d.w.run(in_room_case(d, {.peer_ends = ends, .peer_sends = !ends, .cancels = true}, &r)));
+    CHECK(r.waited);
+    REQUIRE(!r.probe.status.status.has_value());
+    CHECK(r.probe.status.status.error() == io::error::canceled);
+    CHECK(r.last.failure.has_value()); // no transport read to end, so the output did
+  }
+}
+
+TEST_CASE("tls stream: an abandoned read that waited for room in `out` leaves the output whole") {
+  gated_duo d("server.test", {}, 65536);
+  REQUIRE(connect(d));
+  d.g.hold = true;
+  room_end r;
+  REQUIRE(d.w.run(in_room_case(d, {.abandons = true}, &r)));
+  CHECK(r.waited);
+  CHECK(r.second.status.status.has_value() && *r.second.status.status == 4u); // from `in`
+  REQUIRE(r.read.failure.has_value()); // the transport read is not ours any more
+  CHECK(*r.read.failure == plain("io_failure", io::error::io_failure));
+  CHECK(r.got == whole);
+}
+
 TEST_CASE("tls stream: an operation that did not ask for the cancellation that ended the "
           "output throws state_conflict (canceled)") {
   gated_duo d;
