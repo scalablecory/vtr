@@ -636,7 +636,7 @@ TEST_CASE("quic shared rings: twenty clients are done over four rings, with loss
 }
 
 TEST_CASE("quic shared rings: twenty clients are done beside one that holds all rings it can") {
-  for (const double loss : {0.0, 0.05}) {
+  for (const double loss : {0.0, 0.02}) {
     const outcome out = crowd(8, loss, time::seconds(10));
     CHECK_EQ(out.done, 20u);
     CHECK_EQ(out.right, 20u);
@@ -645,6 +645,12 @@ TEST_CASE("quic shared rings: twenty clients are done beside one that holds all 
     CHECK_EQ(out.held, 0u);
     CHECK(out.took >= time::seconds(10)); // some did wait for it
   }
+  // With more loss all are done at the one ring that is left: bytes that come in order need it
+  // only for a moment, and a second probe timeout sends the first that are missing.
+  const outcome alone = crowd(8, 0.05, time::seconds(10));
+  CHECK_EQ(alone.done, 20u);
+  CHECK_EQ(alone.right, 20u);
+  CHECK(alone.took < time::seconds(10));
   // Without the bound it holds them for good, and that is what the others lacked.
   const outcome out = crowd(8, 0, duration::zero());
   CHECK(out.done < 20u);

@@ -1,6 +1,6 @@
-// The QUIC connection's streams as the application uses them (RFC 9000 2 to 4): writing,
-// reading, the ends of both directions, and which slot a stream has and until when. Opening
-// our own streams and the frames that the peer sends for them are in connection.cpp.
+// The QUIC connection's streams as the application uses them (RFC 9000 2 to 4): opening, writing,
+// reading, the ends of both directions, and which slot a stream has and until when. The frames
+// that the peer sends for them are in connection.cpp.
 #include <algorithm>
 #include <vtr/quic/connection.hpp>
 
@@ -36,6 +36,44 @@ detail::stream_slot* connection::new_slot(stream_id id) noexcept {
   slot->id = id;
   slot->rx_limit = slot->rx.cap;
   return &*slot;
+}
+
+std::expected<stream_id, stream_error> connection::open_stream(stream_kind k) noexcept {
+  if (state_ == conn_state::closing || state_ == conn_state::draining ||
+      state_ == conn_state::closed)
+    return std::unexpected(stream_error::connection_closed);
+  if (!complete_)
+    return std::unexpected(stream_error::not_ready);
+  const bool uni = k == stream_kind::uni;
+  std::uint64_t& count = uni ? next_local_uni_ : next_local_bidi_;
+  const std::uint64_t limit = uni ? peer_max_uni_ : peer_max_bidi_;
+  if (count >= limit) {
+    // STREAMS_BLOCKED once per limit (19.14), however often the application asks.
+    std::uint64_t& at = uni ? streams_blocked_uni_at_ : streams_blocked_bidi_at_;
+    if (at != limit) {
+      at = limit;
+      (uni ? streams_blocked_uni_pending_ : streams_blocked_bidi_pending_) = true;
+    }
+    return std::unexpected(stream_error::limit);
+  }
+  // Slots the peer may still claim stay free.
+  const std::uint64_t peer_open_bidi = next_peer_bidi_ - peer_closed_bidi_;
+  const std::uint64_t peer_open_uni = next_peer_uni_ - peer_closed_uni_;
+  const std::uint64_t reserved =
+      (cfg_.max_streams_bidi > peer_open_bidi ? cfg_.max_streams_bidi - peer_open_bidi : 0) +
+      (cfg_.max_streams_uni > peer_open_uni ? cfg_.max_streams_uni - peer_open_uni : 0);
+  if (free_slots() <= reserved)
+    return std::unexpected(stream_error::limit);
+  const stream_id id = first_stream(role_, k) + 4 * count;
+  auto* s = new_slot(id);
+  if (!s)
+    return std::unexpected(stream_error::limit);
+  ++count;
+  s->tx_state = detail::send_state::ready;
+  s->rx_state = uni ? detail::recv_state::none : detail::recv_state::recv;
+  s->tx_limit =
+      uni ? peer_tp_.initial_max_stream_data_uni : peer_tp_.initial_max_stream_data_bidi_remote;
+  return id;
 }
 
 detail::stream_slot* connection::peer_stream(stream_id id, transport_error& err) noexcept {
@@ -117,11 +155,14 @@ connection::write(stream_id id, std::span<const std::byte> data, io::write_mode 
   if (s->tx.base == s->tx.end)
     ring_moved(s, instant::max()); // from here on it waits for the peer
   const std::size_t n = s->tx.write(data);
-  if (n < data.size())
-    s->was_blocked = true;
+  s->cut = n < data.size();
+  s->was_blocked |= s->cut;
   s->tx_state = detail::send_state::send;
-  if (mode.level() != io::more || mode.ends())
+  if (mode.level() != io::more || mode.ends()) {
     s->flush = true;
+    if (!s->cut)
+      s->promised = static_cast<std::uint32_t>(s->tx.end - s->tx.next);
+  }
   if (mode.ends() && n == data.size()) {
     s->fin = true;
     s->fin_at = s->tx.end;

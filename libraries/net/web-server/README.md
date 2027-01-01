@@ -41,7 +41,9 @@ Windows, on a network that a test makes up, and compiles for boards.
   browser sends all its requests at once over one connection. Without https, clients that
   begin with HTTP/2, such as proxies, get it too.
 - HTTP/3 beside them with one option more, `web::h3`: the server's answers over TCP tell
-  clients of it, and a lost packet then holds up one answer and not all.
+  clients of it, and a lost packet then holds up one answer and not all. Long answers go
+  in datagrams of 1,444 bytes where the path to the client takes them, or with
+  `web::h3_in_small_datagrams` always in such of 1,200 at most.
 
 API: `vtr/web/serve.hpp` (`serve`), `vtr/web/serve_options.hpp` (`port`,
 `from_everywhere`, `at`, `called`, `limits`, `times`, `tells`, `arenas_from`),
@@ -49,7 +51,7 @@ API: `vtr/web/serve.hpp` (`serve`), `vtr/web/serve_options.hpp` (`port`,
 `vtr/web/kept_in.hpp` (`kept_in`); `vtr/web/https.hpp` (`https`), `vtr/web/from_files.hpp`
 (`from_files`, `from_pem`), `vtr/web/kept_identity.hpp` (`kept_identity`),
 `vtr/web/https_error.hpp` (`https_error`); `vtr/web/h2.hpp` (`h2`);
-`vtr/web/h3.hpp` (`h3`); `vtr/web/password.hpp` (`password`,
+`vtr/web/h3.hpp` (`h3`, `h3_in_small_datagrams`); `vtr/web/password.hpp` (`password`,
 `password_over_http`), `vtr/web/kept_password.hpp` (`kept_password`),
 `vtr/web/password_error.hpp` (`password_error`); `vtr/web/found_as.hpp` (`found_as`); for
 tests `vtr/web/testing/caller.hpp` (`web::testing::caller`), over
@@ -458,8 +460,9 @@ page that asks for the password takes another 5,344 from the pool while it is an
 - `web_server_h2_memory_test` (3 cases): each block of a connection of HTTP/2 refused in
   turn, with a page, a slow handler and an event stream; refused while two handlers run,
   one stream is reset and the other one goes on.
-- `web_server_h3_test` (13 cases): the same pages over HTTP/3 and the field that tells of
-  it over TCP, with and without `web::h2`; refusals, a password, the limits on requests
+- `web_server_h3_test` (14 cases): the same pages over HTTP/3 and the field that tells of
+  it over TCP, with and without `web::h2`; a long page in larger datagrams, and in none
+  where the program or the system says no; refusals, a password, the limits on requests
   and on connections of all versions together, and what is told of them; the end with a
   slow page, one that is too slow, an event stream and a quiet client; a UDP port that is
   taken. `web_server_dead_neighbor_test` (1 case): a download over HTTP/3 beside

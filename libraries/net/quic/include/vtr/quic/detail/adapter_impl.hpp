@@ -301,6 +301,8 @@ vtr::lease driver<Socket, Timers, Frames>::next_datagram(connection& c, endpoint
   }
   out.commit(static_cast<std::uint32_t>(d.size));
   to = from_path<endpoint_type>(d.to);
+  if constexpr (io::whole_datagram_socket<Socket>)
+    asks_ = d.asks;
   return out;
 }
 
@@ -308,7 +310,7 @@ template <io::datagram_socket Socket, io::timer_service Timers, class Frames>
 class driver<Socket, Timers, Frames>::sending {
 public:
   sending(driver& by, vtr::lease out, endpoint_type to, io::cancel_token stop)
-      : by_(by), send_(by.sock_->send_to(std::move(out), to, stop)) {}
+      : by_(by), asks_(by), send_(by.sock_->send_to(std::move(out), to, stop)) {}
   sending(const sending&) = delete;
   sending& operator=(const sending&) = delete;
 
@@ -318,7 +320,25 @@ public:
     return send_.await_suspend(waiter);
   }
   taken await_resume() {
-    const auto s = send_.await_resume();
+    if constexpr (io::whole_datagram_socket<Socket>) {
+      // A probe of the path's size has nothing of anybody's in it, so nobody hears that it is lost.
+      const taken lost = asks_.it_does ? taken::yes : taken::lost;
+      try {
+        const taken how = answered(send_.await_resume());
+        return how == taken::lost ? lost : how;
+      } catch (const vtr::failure& failure) { // one larger than the link takes is a lost one
+        if (!failure.is(io::error::message_too_long))
+          throw;
+      }
+      ++by_.stats_->socket_errors;
+      return lost;
+    } else {
+      return answered(send_.await_resume());
+    }
+  }
+
+private:
+  taken answered(const io::completion<std::size_t>& s) noexcept {
     if (s.status) {
       ++by_.stats_->datagrams_out;
       return taken::yes;
@@ -331,8 +351,17 @@ public:
     return io::is_outcome(e) ? taken::held : taken::lost;
   }
 
-private:
+  // connection::datagram::asks of the one that is sent; over other sockets there is none.
+  struct asking {
+    explicit asking(driver& by) noexcept : it_does(by.asks_) {}
+    bool it_does;
+  };
+  struct never {
+    explicit never(driver&) noexcept {}
+  };
+
   driver& by_;
+  [[no_unique_address]] std::conditional_t<io::whole_datagram_socket<Socket>, asking, never> asks_;
   decltype(std::declval<Socket&>().send_to(std::declval<vtr::lease>(),
                                            std::declval<endpoint_type>(),
                                            std::declval<io::cancel_token>())) send_;

@@ -39,22 +39,33 @@ bool connection::holds() const noexcept {
                      [&](const detail::stream_slot& s) { return s.held(credit) != 0; });
 }
 
-// A full ring's tail: the writer has more for it. Two packets on their way, or ready to go, bring
-// an ACK without the peer's delay (RFC 9000 13.2.2), and with it room, or a probe timeout brings a
-// turn. With fewer it goes, as the last that the peer would hear of. So does what a window of the
-// peer's ends in: an ACK does not open that.
+// A full ring's tail: the writer has more for it. What is on its way of this stream brings room
+// with its ACKs, of which the writer hears, or a probe timeout brings a turn. Over a path whose
+// round trip empties the ring, the tail's part of the ring carries nothing meanwhile: so only where
+// that is small. And only where the peer's windows have room for a packet more: else what the
+// writer brings cannot fill this one, and an ACK does not open them. Bytes of a write that was
+// taken whole and flushed have left first: that promise is not the tail's to break (0293 item 3).
+bool connection::tail_waits(const detail::stream_slot& s) const noexcept {
+  // Packets of the stream beside the tail. Two bring an ACK without the peer's delay (RFC 9000
+  // 13.2.2), which is enough for who writes for all streams: another one's packet takes the tail.
+  // A stream alone wants more. With two, a page of 300,000 octets from a ring of 8 KiB took 420 ms
+  // and not 380 (100 Mbit/s, 5 ms each way), though in 258 datagrams and not 381.
+  const std::uint64_t least = shares_ ? 2 : 16;
+  const std::uint64_t packet = cfg_.max_datagram_size;
+  return s.cut && s.promised == 0 && s.tx_state == detail::send_state::send &&
+         s.tx.end - s.tx.base >= (least + 1) * packet && s.tx.end + packet <= s.tx_limit &&
+         s.tx.end - s.tx.next + packet <= left(tx_max_data_, tx_data_);
+}
+
 bool connection::release_held(bool now) noexcept {
-  const std::uint64_t packets =
-      spaces_[static_cast<std::size_t>(level::application)].ack_eliciting_in_flight;
-  const std::uint64_t credit = left(tx_max_data_, tx_data_);
   bool stays = false;
   for (detail::stream_slot& s : mem_.streams) {
     if (!s.used || s.tx.next == s.tx.end)
       continue;
-    const std::uint64_t held = s.held(credit);
-    if (!now && s.was_blocked && held == s.tx.end - s.tx.next &&
-        packets + held / cfg_.max_datagram_size >= 2)
-      stays = true;
+    if (now)
+      s.cut = false;
+    if (tail_waits(s))
+      stays |= !s.flush;
     else
       s.flush = true;
   }

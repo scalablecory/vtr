@@ -81,7 +81,7 @@ public:
     quic::config config{.entropy = random::entropy_ref(entropy_), .static_key = key};
     config.local_cid_length = 8;
     config.idle_timeout = idle;
-    quic::driver_stats stats;
+    config.max_udp_payload_size = datagrams_.buffer_size(); // as a browser tells what it takes
     quic::driver<socket_type, exec::executor> driver(socket, net_->loop(), datagrams_, stats);
     const auto wakes = [&] { driver.wake(); };
     wake_ = wakes;
@@ -99,6 +99,7 @@ public:
   http3::testing::client app;
   time::duration idle = time::minutes(5); // the timeout that it names; none: {}
   bool connected = false;
+  quic::driver_stats stats;
 
 private:
   static inline std::uint64_t callers = 0; // each has connection IDs of its own

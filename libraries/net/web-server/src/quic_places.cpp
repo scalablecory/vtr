@@ -18,9 +18,10 @@ constexpr std::size_t each_in_table = 2 * sizeof(void*) + sizeof(std::uint32_t);
 } // namespace
 
 quic_places::quic_places(const session::config& tls, quic::connection_pools& pools,
-                         const serving& all, unsigned most, server_of_all* of_all)
-    : tls_(&tls), pools_(&pools), all_(&all), most_(most), of_all_(of_all), rooms_(sizeof(place)),
-      sessions_(sizeof(session)) {
+                         const serving& all, unsigned most, server_of_all* of_all,
+                         const behind* larger)
+    : tls_(&tls), pools_(&pools), all_(&all), most_(most), of_all_(of_all), larger_(larger),
+      rooms_(sizeof(place) + (larger == nullptr ? 0 : larger->size)), sessions_(sizeof(session)) {
   static_assert(alignof(place) <= buffer_pool::alignment);
   static_assert(alignof(session) <= buffer_pool::alignment);
   if (!add_place()) {
@@ -67,8 +68,9 @@ bool quic_places::add_place() noexcept {
   lease room = rooms_.try_acquire();
   if (room.empty())
     return false;
-  void* const at = room.storage();
-  place* const it = ::new (at) place(*pools_, std::move(room));
+  std::byte* const at = room.storage();
+  place* const it = ::new (static_cast<void*>(at)) place(
+      *pools_, std::move(room), larger_ == nullptr ? nullptr : larger_->make(at + sizeof(place)));
   const std::size_t number = holes_ != 0 ? table_.holes[--holes_] : used_++;
   table_.connections[number] = &it->conn;
   table_.places[number] = it;

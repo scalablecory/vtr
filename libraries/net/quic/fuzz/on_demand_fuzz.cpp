@@ -12,6 +12,10 @@
 // says), else a packet's frames; bit 3: a write ends its stream, and a packet's bytes are left
 // unread. At most 64 records. Neither side hears the other: each takes only what the input sends.
 //
+// A first octet 'L' before all of this gives both servers a larger_datagrams: each has sent a file
+// and its datagrams are larger ones when the input starts. Bit 4 then makes a write of the server's
+// 4,000 octets long, whatever the input has, so that there are full datagrams to lose.
+//
 // Invariants: a write that finds no ring (stats::no_memory) changed nothing, so the other pair
 // does not get it. A packet that lacks one counted in part: the pair on demand gets its frames
 // again under the next number, with rings enough, and the other pair gets them once, under that
@@ -33,6 +37,7 @@
 #include <cstdio>
 #include <tuple>
 #include <vector>
+#include <vtr/quic/larger_datagrams.hpp>
 #include <vtr/quic/testing/harness.hpp>
 #include <vtr/quic/testing/packets.hpp>
 #include <vtr/testing/cpu_aes.hpp>
@@ -52,6 +57,16 @@ struct fixed_storage : connection_storage<16, ring, ring, 64> {
   // The harness lets a server's TLS session go after the handshake when its storage has this
   // name. After that a client's CRYPTO data ends the connection, so it goes on both sides.
   static constexpr bool handshakes = true;
+};
+// The same with a search for larger datagrams.
+template <class Storage>
+struct searching : Storage {
+  larger_datagrams larger;
+  connection_memory memory() noexcept {
+    connection_memory all = Storage::memory();
+    all.larger = &larger;
+    return all;
+  }
 };
 
 // The portable cipher was most of an input's time.
@@ -117,6 +132,7 @@ void same(const seen& lean, const seen& fixed) {
 
 template <class Storage>
 struct pair_of {
+  static constexpr bool searches = requires(Storage& s) { s.larger; };
   basic_harness<Storage> link;
   std::array<packet_key, 2> keys; // of the packets to the server, and to the client
   std::array<std::vector<std::byte>, 2> cids;
@@ -126,6 +142,8 @@ struct pair_of {
     // Never closed for want of a ring: the other pair would not be.
     link.ccfg->ring_timeout = link.scfg->ring_timeout = duration::zero();
     link.ccfg->cpu = link.scfg->cpu = cpu();
+    if constexpr (searches)
+      link.ccfg->max_udp_payload_size = 1500;
     link.reconfigure_server();
     link.record = true;
     if (!link.handshake())
@@ -134,6 +152,8 @@ struct pair_of {
     const auto id = link.client.open_stream(stream_kind::bidi);
     if (!id || !exchange(link.client, link.server, *id) || !exchange(link.server, link.client, *id))
       __builtin_trap();
+    if constexpr (searches)
+      find_larger(*id);
     if (!link.settle(time::milliseconds(300)))
       __builtin_trap();
     for (const auto& [way, bytes] : link.log)
@@ -160,6 +180,25 @@ struct pair_of {
       const auto got = to.read(id, into, fin);
       return got && *got == 1;
     });
+  }
+
+  // The server sends 40,000 octets, which the client reads: its search ends with larger datagrams.
+  void find_larger(stream_id id) {
+    const std::vector<std::byte> file(40'000);
+    std::size_t written = 0, got = 0;
+    const bool arrived = link.run_until([&] {
+      if (written < file.size())
+        written += link.server.write(id, std::span(file).subspan(written), io::flush).value_or(0);
+      std::array<std::byte, 2048> into{};
+      bool fin = false;
+      while (const auto n = link.client.read(id, into, fin).value_or(0))
+        got += n;
+      return got == file.size();
+    });
+    const larger_datagrams& search = link.ss.front().larger;
+    if (!arrived || !link.settle(time::milliseconds(100)) || search.probes() != 1 ||
+        search.probes_lost() != 0)
+      __builtin_trap();
   }
 
   connection& side(bool client) { return client ? link.client : link.server; }
@@ -247,20 +286,18 @@ void compare(connection& lean, connection& fixed, bool ended, bool skipped) {
       differs("what is acknowledged");
 }
 
-} // namespace
-
-extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
-  const std::vector<std::byte> in = octets_of({data, size});
+template <class Lean, class Fixed>
+void run(std::span<const std::byte> in) {
   if (in.empty())
-    return 0;
-  pair_of<lean_storage> lean;
-  pair_of<fixed_storage> fixed;
+    return;
+  pair_of<Lean> lean;
+  pair_of<Fixed> fixed;
   if (lean.cids != fixed.cids || lean.link.now != fixed.link.now)
     differs("the handshake");
   const std::size_t rings = static_cast<std::size_t>(in[0]) % 5;
   std::array<std::vector<lease>, 2> held; // the server's rings, and the client's
   std::array<bool, 2> ended{}, skipped{}; // the header's "Forgiven", for each side
-  const auto storage_of = [&](bool client) -> lean_storage& {
+  const auto storage_of = [&](bool client) -> Lean& {
     return client ? lean.link.cs.front() : lean.link.ss.front();
   };
   const auto leave_few = [&](bool client) {
@@ -290,9 +327,15 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     const auto control = static_cast<std::uint8_t>(in[at]);
     const std::size_t length =
         std::min<std::size_t>(static_cast<std::uint8_t>(in[at + 1]), in.size() - at - 2);
-    const auto octets = std::span<const std::byte>(in).subspan(at + 2, length);
+    auto octets = in.subspan(at + 2, length);
     at += 2 + length;
     const bool client = (control & 1) != 0;
+    std::vector<std::byte> many;
+    if (pair_of<Lean>::searches && !client && (control & 20) == 20 && length != 0) {
+      many.resize(4'001);
+      many[0] = octets[0]; // the stream
+      octets = many;
+    }
     const bool eighth = (control & 8) != 0;
     connection& target = lean.side(client);
     const std::uint64_t refused = target.statistics().no_memory;
@@ -336,5 +379,15 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         storage_of(client).rings.stats().live_bytes != 0)
       differs("a closed connection holds a ring");
   }
+}
+
+} // namespace
+
+extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
+  const std::span<const std::uint8_t> in(data, size);
+  if (!in.empty() && in[0] == 'L')
+    run<searching<lean_storage>, searching<fixed_storage>>(octets_of(in.subspan(1)));
+  else
+    run<lean_storage, fixed_storage>(octets_of(in));
   return 0;
 }

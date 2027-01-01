@@ -151,12 +151,20 @@ wait, and so a round.
 
 ## quic_shared_packets_test
 
-9 cases of two connections in memory, the client's with `share_packets()`, whose packets
-are opened on the way: three streams that fill a packet together; what goes along with
-another's flush; `release_held()`, and what comes after it; eleven streams where a packet
-has ten frames; a shut window of the connection, of a stream and of the congestion
-control, behind which nothing counts as waiting; and the tail of a full buffer, which
-stays only while acknowledgments are due that give its writer room.
+19 cases of two connections in memory, the client's with `share_packets()` or without,
+whose packets are opened on the way: three streams that fill a packet together; what goes
+along with another's flush; `release_held()`, and what comes after it; eleven streams
+where a packet has ten frames; a shut window of the connection, of a stream and of the
+congestion control, behind which nothing counts as waiting; and the tail of a full buffer,
+which stays only while acknowledgments are due that give its writer room, and never keeps
+bytes whose flush was taken whole.
+
+## quic_small_link_test
+
+2 cases over io_uring's UDP sockets, 200,000 octets there and back, both sides with a
+search: on the loopback interface each side's one probe arrives; on one of 1,400 octets,
+in a network that the test makes for itself, the sockets refuse every probe and nothing
+else, and the file arrives. Where no such network may be made the case is skipped.
 
 ## quic_backlog_test
 
@@ -302,7 +310,8 @@ acknowledge packet numbers the server never sent (correct, RFC 9000 13.1), so
 input paths are still reached.
 
 `quic_on_demand_fuzz` gives the same packets and writes to a pair whose memory comes on
-demand, with 0 to 4 rings a side, and to one with fixed storage; 4 hand-written seeds in
+demand, with 0 to 4 rings a side, and to one with fixed storage, both with
+`larger_datagrams` when the input begins with `L`; 6 hand-written seeds in
 `fuzz/on_demand_corpus`, among them two packets that crashed. What the first pair refuses
 for want of a ring is not given to the second; after each record both must be in the same
 state, with the same events, bytes read, bytes sent and bytes acknowledged. Left out: key

@@ -204,22 +204,225 @@ the pairs show it.
 
 ### 5. Larger datagrams: an item of its own
 
-It needs RFC 8899's search: one probe of 1,452 bytes (1,472 over IPv4) after the
-handshake, and 1,200 until it is acknowledged. A larger default without that search would
-leave clients behind a tunnel or a smaller link without an answer.
+A probe of the path, as RFC 9000 14 and RFC 8899 describe it: 1,200 until a larger
+datagram was acknowledged. A larger default without that would leave clients behind a
+tunnel or a smaller link without an answer. What follows is the design, Claude's where no
+RFC is named; "Built" below says what is there.
 
-| Event | What happens |
+**What it saves**, counted on Linux at the code of b90071a61, with `max_datagram_size` set
+from the start and so without the first round trip at 1,200; the server's datagrams:
+
+| What is sent | 1,200 | 1,444 | 1,452 | 1,472 |
+|---|---|---|---|---|
+| 1 MiB in pieces of 16 KiB, `more` | 903 | 747 | 743 | 732 |
+| the same, `write` | 919 | 762 | 761 | 735 |
+| the same, `flush` | 1,006 | 794 | 770 | 829 |
+| 1 MB in pieces of 1,000, `more` | 862 | 713 | 709 | 699 |
+| the same, `write` | 882 | 730 | 728 | 702 |
+| ten busy streams, 20 pieces of 50, `more` | 10 | 9 | 8 | 8 |
+| the same, `write` | 21 | 20 | 20 | 20 |
+| one answer of 200; 8 or 10 streams of 50 in a turn | 1 | not counted | 1 | 1 |
+| the client's, for the first row | 453 | 375 | 373 | 367 |
+
+So 17 to 19 % fewer for a file, both ways, and nothing for small answers.
+
+**One size, 1,444.** It is what an IPv6 datagram has on a link of 1,492 (PPPoE), and fits
+IPv4 there too. 1,452 saves 4 datagrams of 747 more and fails for everybody behind such a
+link; 1,472 would need the address family. A path that takes less than 1,444 (a VPN of
+1,420) stays at 1,200: RFC 8899 5.3.2 allows few sizes, and a second one costs such a
+client three more lost probes before it gains. To be added when somebody counts such
+clients.
+
+**What the systems do** with a datagram larger than the path, counted in a network
+namespace (links of 1,400, and a route that says 1,400), and asked of Windows:
+
+| System | Today | With the option |
+|---|---|---|
+| Linux, IPv4, IPv6 and mapped | 1,444 over a link of 1,400 goes in two fragments and arrives: a probe would be acknowledged falsely | `IP_MTU_DISCOVER` and `IPV6_MTU_DISCOVER` at `PROBE`: the link refuses it (`EMSGSIZE`); past the link it goes whole with DF, whatever the route says |
+| Windows | `IP_DONTFRAGMENT` and `IPV6_DONTFRAG` are 0 | the same two options are taken at `PROBE`, and both then read 1. What goes on the wire was not looked at |
+| our stack | whole with DF up to the path MTU that it knows, else fragments; `set_dont_fragment` refuses instead, also by what an ICMP message said, down to 576 | missing: refused by the link's size alone. RFC 8899 4.5 asks for that; `set_dont_fragment` would let a forged message stop datagrams of 1,200 |
+
+So a socket gets one optional member, `never_fragment()`: every datagram goes whole or is
+refused, by the size of the link alone. False, or no such member: no probe at all.
+
+**Each event.** "Large" is over 1,200; the clause is RFC 9000's where none is named.
+
+| Event | What happens | Clause | Its test |
+|---|---|---|---|
+| the handshake, Initials, Retry, CONNECTION_CLOSE before the end of it | 1,200; no probe before the handshake is confirmed. There is no 0-RTT here | 14.1, 14.3.1 | sizes of all datagrams of a handshake |
+| a connection with small answers only | no probe: the first is due after 16 full datagrams, and goes only when stream bytes wait and the window has room. So no timer, and never alone | 8899 5.1.1 (MAY) | one answer, and a hundred small ones: the same datagrams as today |
+| the probe | PING and PADDING, 1,444 bytes; counts in the window; one at a time | 14.4; 8899 3 (4) | its frames and size |
+| it is acknowledged | datagrams made from then on are 1,444. The window in bytes stays; only its step and its minimum follow | 8899 3 (7) | the window before and after; the next datagram |
+| it is lost | no congestion event, no part of a run of persistent congestion, nothing to send again; the next one with the next bytes, a round trip later at least. After three: 1,200, and again after 600 s, when there is something to send | 14.4; 8899 3 (7), 5.1.1, 5.1.2 | the window unchanged; three, then none for 600 s |
+| it is lost with all behind it (PTO) | the PTO as today, but the oldest bytes go again and not the PING | 9002 6.2.4 | the PTO's packet has bytes |
+| an acknowledgment comes after it was given up, twice, or out of order | nothing: its record is gone. The next one tells | 8899 3 | late and doubled |
+| its record is pushed out (ring full) | counts as lost | 0063 | a ring of a few records |
+| the path takes less later (a black hole) | three large ones lost, all sent after the last large one that was acknowledged, and a smaller one behind them was: 1,200, what was lost goes in small ones, and the search begins again. At the third such fall the next probe waits 600 s | 8899 4.3 | a line that begins to drop over 1,300: the file arrives; how long it stood |
+| all on their way are large and lost | nothing is acknowledged, so no loss is seen: a PTO's packet is at most 1,200, and its acknowledgment shows the others | 8899 4.3 | the same, in the middle of a file |
+| ordinary loss takes large ones | no fall while a later large one is acknowledged. When only a small last one is: a false fall, mended by the next probe | | 1,000 seeds over a lossy line, old and new |
+| the peer moves to another host | 1,200 and a new search; also on the way back to the proven one, whose window and RTT are kept | 14.2, 9.4 | both ways |
+| only its port changes | the size stays: it is the two addresses' | 14.3 | |
+| a path not yet proven (the 3x limit), or a challenge is owed on it | no probe; the datagram with the challenge is at most 1,200, so that only the address is judged | 8.1, 8.2.1 | |
+| the client moves itself (`migrate`) | 1,200 from the switch on, and a new search | 14.2 | |
+| the peer's `max_udp_payload_size` is less | it is the probe's size when over 1,200, else no probe | 18.2 | 1,300 and 1,200 |
+| the pool's buffers are smaller | the probe is as large as the buffer, or there is none | | a pool of 1,300 |
+| a larger link (jumbo) | not sought: the pool's buffers are 2,048 | | none |
+| a message says "too big" | not read, neither by us nor by the socket's system | 14.2.1 (MAY) | |
+| the system refuses a datagram (the link's own size fell) | as one that was lost: the probe, or three large ones. Linux's and Windows' sockets throw it, which ended `serve` for everybody until the driver took it for a lost one. A refused probe is no `missed` for its connection: it has nothing of a stream in it, and a flush of the same turn is true | | a socket that throws `message_too_long`; `quic_small_link_test`, over the kernel's sockets and a link of 1,400 |
+| the connection ends | no probe any more: its CONNECTION_CLOSE would go in one, and not arrive | 10.2 | a close with bytes that wait, over a line of 1,200 |
+| a flush waits | not for the probe, also when the socket refuses that one: it has no stream bytes. For a refused large one that has some, until they are acknowledged | | both in `http3_flushed_test`, with a socket that says it and one that throws it |
+| large ones arrive in one direction only | each side searches for itself: one sends 1,444, the other stays at 1,200 after three probes | 14.3 | both files arrive |
+| one in three of the large ones arrives (a tunnel with more than one way) | it falls and rises, and after the third fall waits 600 s | 8899 4.3 | see "Built" |
+| bytes held by `more` when the size rises | fewer than now fill a packet stay held until the flush, as promised | | |
+| a peer acknowledges a probe that never came | it harms its own connection, and gets a fall | | none |
+| somebody on the way drops only large ones | 1,200 after three falls: slower, never stopped | | the black hole's |
+
+**What a program pays that does not want it:** one pointer in `connection_memory` (8 bytes
+for each connection) and the tests of it. The state, some 56 bytes, lies in the memory of
+who asks, and with it the table of the functions, as `connection_pools` does it: who never
+names it links none of them. Its counters are in the same state. Measured on x86-64: 407
+bytes of `hello_web`, which does not ask for it (a null test at ten places, with a call
+behind most; 100 to 200 had been estimated), and 1,060 more for who does, which makes
+1,467. The whole step is 798 bytes of `hello_web`: with the 407 the tail rule's 231 and
+the repair's 160. An image without HTTP/3 has the same bytes as before. The repairs after
+the reader (F1 to F4, below) bring 199 more: 997 on x86-64, and 1,280 on AArch64.
+
+The 407 are code in an image that doesn't ask, against pay-for-use. The lead accepted them
+(2027-01-01): a connection that is a template on the option would have none, and isn't
+worth it. They end for the images with HTTP/3 when netstack has `never_fragment()` and the
+images ask. Then `hello_web` is counted again, and if an image with HTTP/3 remains that
+can't ask, this is decided again.
+
+**What needs others' files:** netstack's `never_fragment` (an image gains nothing before
+it), and passing it on in net-config. `next_datagram` needs no change: the buffer that it
+lends already bounds the datagram.
+
+**Judged by another QUIC** (2027-01-01): curl 8.24.0 with ngtcp2 1.26.0 against a
+`web::serve` with `web::h3{}`, on Linux over loopback in a network of its own, the sizes
+taken from a capture, one run of each. Every body of 2,000,000 bytes was right, both ways.
+
+| The server | Download: its datagrams | of 1,444 | Upload: its datagrams | largest |
+|---|---|---|---|---|
+| `web::h3{}` | 1,014 | 986 | 751 | 1,200 |
+| `web::h3_in_small_datagrams{}` | 1,299 | 0 (1,287 of 1,200) | 746 | 1,200 |
+| `web::h3{}`, loopback's MTU 1,400 | 1,651 | 0 (1,639 of 1,200) | 910 | 1,200 |
+
+In an upload the server sends acknowledgments and a short answer, so it asks for no larger
+ones. With the MTU of 1,400 no larger one is in the capture, which fits a system that
+refuses it at the send: a probe lost on the way was not tried with curl. Neither h3spec
+nor the interop runner is installed here, and neither has judged it.
+
+**Built** (2027-01-01) in quic (`larger_datagrams`), with `never_fragment()` on Linux's
+and Windows' sockets. All simulated, 2 MB or 200 KB from the server:
+
+| What | With | Without |
+|---|---|---|
+| a path of 50 ms that takes 1,300 from datagram 60 on | stood 149.0 ms, with one PTO | |
+| the same from datagram 100 or 200 on | stood 50.0 ms | |
+| one in three of the large ones arrives, 2 MB, 100 seeds | 1,646.9 ms; 1.65 falls, 3 at most | 1,170.0 ms |
+| 2 % lost, 200 KB, 100 seeds | 312.9 ms, 155.5 datagrams, no fall, 1.02 probes | 347.2 ms, 180.6 datagrams |
+
+On Windows the option was seen to be set; what goes on the wire was not looked at.
+
+**Part-filled datagrams of a long answer.** `web::serve` on the made-up network sent a
+page of 300,000 bytes in 260 datagrams, and in 275 with small ones: 5 % fewer, where the
+table above has 17 to 19. Of the 260, 116 had 1,444 bytes and 76 had 956. The send ring
+(32 KiB) is full, each acknowledgment frees the 2,400 bytes of two datagrams of 1,200, and
+these go at once as 1,444 and 956, whose acknowledgment frees 2,400 again. At 1,200 they
+were two full ones, which hid it. A delay does not make it go away. Counted over a link of
+100 Mbit/s, a page of 300,000 in one piece; datagrams, and the milliseconds that it took:
+
+| Ring | Client's window | One way, ms | 1,200 before | 1,200 after | 1,444 before | 1,444 after |
+|---|---|---|---|---|---|---|
+| 32,768 | 131,072 | 0.1 | 272, 25.9 | 258, 25.8 | 263, 25.9 | 221, 25.7 |
+| | | 5 | 272, 107.1 | 258, 107.2 | 263, 107.2 | 221, 107.8 |
+| | | 50 | 275, 1,052.0 | 258, 1,052.1 | 254, 1,052.1 | 221, 1,052.7 |
+| 65,536 | 131,072 | 5 | 263, 68.0 | 260, 68.0 | 226, 68.1 | 223, 68.1 |
+| 32,768 | 32,768 | 5 | 275, 178.1 | 273, 178.1 | 230, 178.3 | 228, 178.3 |
+| 65,536 | 16,384 | 5 | 323, 339.2 | 290, 339.2 | 274, 330.1 | 242, 330.1 |
+| 16,384 | 131,072 | 5 | 288, 189.3 | 288, 189.3 | 269, 198.1 | 269, 198.1 |
+| 8,192 | 65,536 | 5 | 381, 380.4 | 381, 380.4 | 297, 372.6 | 297, 372.6 |
+
+So the end of a piece that the ring cut short waits for what its writer brings next
+(`connection::tail_waits`). Its table:
+
+| Event | The tail | Its test in `quic_shared_packets_test` |
+|---|---|---|
+| a flush, the end, or a write that fits, behind it | goes at once | "stays until its writer adds to it" |
+| bytes before it whose flush was taken whole | go at once, and the tail with them: a promise that was given isn't taken back | "whatever is written behind them"; "as soon as the congestion window lets it" |
+| a later tail, when those bytes are sent | stays, as any | "once a flush's bytes are sent" |
+| it is the end of a flush that the ring cut | stays: the call took a part, and the promise is the whole write's | "fills the buffer again and again" |
+| its stream is reset | there is none, and nobody is asked to let it go | "a reset stream has no tail" |
+| the writer hears of room and writes nothing | goes at the next turn | "has heard of room and adds nothing" |
+| the writer neither asks nor writes | goes when fewer than 17 packets' bytes are left of the stream | "goes without its writer" |
+| all before it is lost | goes after the probe timeout and its acknowledgment | "though all before it is lost" |
+| the peer's window leaves less than a packet behind it | goes at once: an acknowledgment opens no window | "nor where the peer's window ends" |
+| another stream sends | doesn't hold that up; room in its packet takes the tail along | "stays until its writer adds to it" |
+| the server stops (`release_held()`) | goes at once | the same |
+| the ring holds less than 17 packets | goes at once | "does not stay in a short buffer" |
+
+**Why 17 packets.** With 3 as the limit, as for who writes for all streams, a ring of
+8,192 needed 258 datagrams and not 381, but the page took 420.2 ms and not 380.4 at 5 ms
+one way, and 521.7 and not 372.6 with large ones. The round trip empties such a ring, and
+the tail's part of it then carries nothing. Who shares packets (the HTTP/3 server) keeps
+its 3: it had them before, also in a ring of 8,192, and its rings for long answers are
+32,768.
+
+The gain in the row of 65,536 and 16,384 comes from another repair: a stream that reached
+its window sent STREAM_DATA_BLOCKED in a datagram of 32 bytes of its own. It goes in the
+packet of the window's last bytes now, where it fits.
+
+`web::serve` sends the page of 300,000 bytes in 224 datagrams with both repairs, and in
+265 with small ones: 15 % fewer (`web_server_h3_test`).
+
+With loss nothing is gained or lost in time. 200,000 bytes in one piece from a ring of
+32,768, 10 ms one way, 1,000 seeds, the mean in ms before and after (a ring of 8,192 gives
+the same to 0.1 %):
+
+| Lost | 1,200 before | 1,200 after | 1,444 before | 1,444 after |
+|---|---|---|---|---|
+| 2 % | 381.6 | 380.6 | 348.0 | 349.8 |
+| 10 % | 1,268.3 | 1,256.7 | 1,079.6 | 1,085.2 |
+| 25 % | 8,797.9 | 8,799.4 | 7,738.9 | 7,741.8 |
+
+**What it found.** A stream could stand still for good when lost packets came again in
+another size: the receiver remembers eight ranges, and a ninth gap threw away bytes in
+order too. It keeps the eighth for these now, and a sender's second PTO sends the first
+missing bytes and no other range of the stream: with the oldest packet's bytes beside them
+it stood still again, when a peer with 7 gaps had no place for those. Clients that share
+few rings gain by it too, for bytes in order need a ring only for a moment: of 20 clients
+at one free ring (`quic_shared_rings_test`, one seed each) 14 were done within a minute
+with 2 % lost and 20 are now, after 17.5 s; with 5 % it was 19.3 s and is 0.7. Without
+larger datagrams it never came (0 over 3 s). A download of 100 KB before and after, 1,000
+seeds, the mean: 146.2 and 146.2 ms with 2 % lost, 454.3 and 454.4 with 10 %, 3,245.5 and
+3,241.6 with 25 %.
+
+### What is left of step 5, in order
+
+A fresh reader read it before the last repairs, and nobody after them. Its findings'
+state; each repair has a test that was red before:
+
+| Finding | State |
 |---|---|
-| the probe is lost | no sign of congestion; twice more, then 1,200 stays |
-| it is acknowledged | packets made from then on are larger; those on the way stay as they are |
-| later the path takes less | several large ones in a row lost and small ones not: back to 1,200, and what was lost goes again in small ones |
-| the client comes from another address | 1,200, and a new probe |
-| the client's `max_udp_payload_size` is less | that is the top, and no probe past it |
-| a message from the network says "too big" | not believed: anybody can write one |
-| the connection ends, or a flush waits | a probe carries no stream bytes, so neither waits for it |
+| F1: a stall behind 7 gaps, the second PTO's packet has a range that the peer drops | repaired (`quic_timing_test`, two cases). Over 200 lossy seeds (10% loss, 200,000 bytes, a ring of 32,768, larger datagrams) before (874b1d60f) and after: one ends sooner, 199 at the same time, none later; the mean is 1,062.1 and 1,061.6 ms. So it is rare, and costs nothing |
+| F2: a flush waits a round trip for a refused probe | repaired (`http3_flushed_test`, two cases) |
+| F3: bytes whose flush was taken whole wait behind a later cut write | repaired (`quic_shared_packets_test`, three cases); 0293's table says what of a cut flush stays |
+| F4: a reset stream counts as having a tail | repaired (the same test) |
+| F5: after 16 full datagrams and before the probe, each datagram with an ACK alone costs a walk over the streams (`has_eliciting`) | left as it is: `add_stream_frames` walks them too, and passing on what `send()` knows was not tried |
+| not shown: a refused probe in a client's `run`, and a real socket | `quic_small_link_test`; the connected socket is an item in the details file |
 
-It is the only step that also makes the client's work less, and the largest gain for a
-file. For small answers it changes nothing.
+1. Done: the lossy seeds (F1's row). Seed 140 is an item in the details file.
+2. Done: the lead accepted the 199 bytes (2027-01-01).
+3. Done: `quic_on_demand_fuzz` has the search too (an input that begins with `L`). A
+   minute of each was clean: 16,263 inputs, and 6,628 of `quic_connection_fuzz`.
+4. Done, on the merge of 7e4eb9db3: the whole sets of quic, http3, web-server and
+   network-testing on linux-gcc; 16 chosen tests on linux-clang, linux-asan and
+   windows-clang; the 32-bit probes; `hello_web`'s tests on kvm-x86_64.
+5. Done: release and lint; no mutation entry whose last run failed (502 of 1,368 have no
+   run on record here in the last 5 days); the showcase's sizes. A GET over HTTP/3,
+   answered and read back, costs 1,110,942 instructions, 1,109,536 before. `ci.sh deps` is
+   the lead's, after the merge.
+6. Left: the merge to main, and the out-of-memory batch after it.
 
 ## Not worth building
 
@@ -270,8 +473,8 @@ Four things differ from the tables above:
 - **The end of QUIC's buffer.** A stream's buffer of 8,192 is 7 full datagrams and a tail.
   The writer waits for room, so no task is ready and no round would come: the tail stayed
   behind alone. It waits now for the acknowledgments that give the writer room, when at
-  least two packets are on their way, so that the client acknowledges at once (RFC 9000
-  13.2.2), and only where the client's own window doesn't end in it.
+  least two packets of its stream are before it, so that the client acknowledges at once
+  (RFC 9000 13.2.2), and only where the client's own window has room to fill its packet.
 - **16 rounds** are counted from the last time that all went, as HTTP/2 counts them. So
   streams that always have more have one datagram in 16 rounds that isn't full.
 

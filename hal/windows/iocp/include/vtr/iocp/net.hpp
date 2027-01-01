@@ -18,6 +18,7 @@
 #include <type_traits>
 #include <utility>
 #include <vtr/coro/task.hpp>
+#include <vtr/io/whole_datagrams.hpp>
 #include <vtr/iocp/port.hpp>
 
 namespace vtr::iocp {
@@ -325,6 +326,9 @@ public:
   // defaults.
   // Throws: state_conflict (closed) on a closed socket; what setsockopt's error maps to.
   void set_ttl(std::uint8_t ttl);
+  // io::whole_datagram_socket's, for the families that it has (IP_PMTUDISC_PROBE: what Windows
+  // has heard of a path's size by ICMP is not asked). False on a Windows without that option.
+  bool never_fragment() noexcept;
   void close() noexcept { socket_.close(); }
   [[nodiscard]] native_socket socket() const noexcept { return socket_.socket(); }
   // For a policy of another component's (io::slot_awaiter) that is made of the ones above.
@@ -341,6 +345,7 @@ static_assert(io::owned_write_stream<tcp_stream> && io::gather_write_stream<tcp_
 static_assert(io::abortable_stream<tcp_stream>);
 static_assert(io::stream_listener<tcp_listener> && io::stream_listener<tcp6_listener>);
 static_assert(io::datagram_socket<udp_socket> && io::datagram_socket<udp6_socket>);
+static_assert(io::whole_datagram_socket<udp_socket> && io::whole_datagram_socket<udp6_socket>);
 
 // Fresh UDP sockets, one per DNS query (`dns::socket_source`), each on a port that says
 // nothing of the next one's (RFC 5452 10). Throws as basic_udp_socket::bind.

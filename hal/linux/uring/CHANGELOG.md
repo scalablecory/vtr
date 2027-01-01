@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: the UDP sockets have `never_fragment()` (`io::whole_datagram_socket`), and
+  `uring::never_fragment(fd)` is the same for others' descriptors.
+  Usage guide unchanged: who looks for larger datagrams asks for it, and no program of the
+  guide does.
 - Added: `has_room(frames)` of both TAP devices (`io::bounded_packet_device`): whether the next
   sends find a place, asked before a packet is made.
 Usage guide unchanged: the network asks, and a program does not.

@@ -563,7 +563,7 @@ TEST_CASE("quic exhaustion: a flood of PATH_CHALLENGE gets one PATH_RESPONSE") {
 TEST_CASE(
     "quic exhaustion: STREAM fragments beyond the reassembly ranges are dropped, then healed") {
   established<> e;
-  // 20 one-byte fragments with gaps: more than the 8 ranges a stream tracks.
+  // 20 one-byte fragments with gaps: more than the 7 a stream tracks beside the bytes in order.
   for (std::uint64_t off = 2; off <= 40; off += 2) {
     const auto f = frames([&](writer& w) {
       write_stream_header(w, 4, off, 1, false);
@@ -586,7 +586,42 @@ TEST_CASE(
   CHECK_EQ(*r, 42u);
   CHECK(fin);
   CHECK_EQ(static_cast<int>(b[41]), 41);
-  CHECK(e.h.server.statistics().range_overflows >= 12); // 20 fragments, 8 ranges
+  CHECK(e.h.server.statistics().range_overflows >= 13); // 20 fragments, 7 places
+}
+
+TEST_CASE(
+    "quic exhaustion: bytes that come in order have room beside all gaps, a part of the first "
+    "gap's too") {
+  established<> e;
+  const auto fragment = [&](std::uint64_t off) {
+    return frames([&](writer& w) {
+      write_stream_header(w, 4, off, 1, false);
+      w.u8(static_cast<std::uint8_t>(off));
+    });
+  };
+  for (std::uint64_t i = 0; i < 9; ++i) // more than it can remember
+    e.to_server(fragment(4 + 4 * i));
+  const auto overflows = e.h.server.statistics().range_overflows;
+  REQUIRE(overflows > 0u);
+  // A sender whose datagrams have another size now: what it sends again fills no gap whole. Were
+  // it refused, every byte after it would wait for it, and it would be refused each time.
+  for (std::uint64_t off = 0; off < 4; ++off) {
+    e.to_server(fragment(off));
+    std::array<std::byte, 64> b{};
+    bool fin = false;
+    const auto r = e.h.server.read(4, b, fin);
+    REQUIRE(r.has_value());
+    CHECK_EQ(*r, off == 3 ? 2u : 1u); // the last one meets the first fragment
+    CHECK_EQ(static_cast<unsigned>(b[0]), off);
+  }
+  CHECK_EQ(e.h.server.statistics().range_overflows, overflows);
+  // Six are left, from 8 to 28. Bytes in order that nobody has read have the range kept for them,
+  // so two more fit beside them: no gap's place is lost for it.
+  e.to_server(fragment(5));
+  e.to_server(fragment(40));
+  CHECK_EQ(e.h.server.statistics().range_overflows, overflows);
+  e.to_server(fragment(44));
+  CHECK_EQ(e.h.server.statistics().range_overflows, overflows + 1);
 }
 
 TEST_CASE("quic exhaustion: a copy of a packet whose fragment did not fit does nothing (12.3)") {
@@ -597,7 +632,7 @@ TEST_CASE("quic exhaustion: a copy of a packet whose fragment did not fit does n
       w.u8(7);
     });
   };
-  for (std::uint64_t i = 0; i < 9; ++i) // the ninth needs a ninth range
+  for (const std::uint64_t i : {0, 1, 2, 3, 4, 5, 6, 8}) // the eighth range is for bytes in order
     e.to_server(fragment(2 + 4 * i));
   const auto& stats = e.h.server.statistics();
   REQUIRE(stats.range_overflows == 1);
@@ -628,9 +663,9 @@ TEST_CASE("quic exhaustion: a packet whose fragment did not fit the ranges is no
     if (crypto && e.h.sessions_done != 0)
       continue; // memory on demand: CRYPTO after the handshake is an error by itself
     const std::uint64_t first = e.pn;
-    // Ten one-byte fragments with gaps, one per packet: the ninth and tenth need a ninth
-    // and tenth range.
-    for (std::uint64_t i = 0; i < 10; ++i) {
+    // Nine one-byte fragments with gaps, one per packet: the eighth and ninth need the range that
+    // is kept for bytes in order, and one more.
+    for (std::uint64_t i = 0; i < 9; ++i) {
       const auto f = frames([&](writer& w) {
         const std::byte one[1] = {static_cast<std::byte>(i)};
         if (crypto)
@@ -663,10 +698,10 @@ TEST_CASE("quic exhaustion: a packet whose fragment did not fit the ranges is no
     e.h.flush();
     (void)e.h.run_until([] { return false; }, time::milliseconds(100));
     auto has = [&](std::uint64_t pn) { return std::ranges::find(acked, pn) != acked.end(); };
-    for (std::uint64_t i = 0; i < 8; ++i)
+    for (std::uint64_t i = 0; i < 7; ++i)
       CHECK(has(first + i));
+    CHECK(!has(first + 7));
     CHECK(!has(first + 8));
-    CHECK(!has(first + 9));
     CHECK(e.h.server.state() == conn_state::established);
   }
 }

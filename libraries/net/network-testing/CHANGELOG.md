@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The made-up UDP sockets have `never_fragment()` (`io::whole_datagram_socket`): this
+  network cuts nothing into fragments.
+Usage guide unchanged: a server's library asks, and a test does not.
 - `made_up_network` and `made_up_cores` have `hold_datagrams`, which `web::h3` needs. Their
   sockets hold all that comes, as before.
 Usage guide unchanged: a server's library asks, and a test does not.

@@ -5,6 +5,7 @@
 #include <new>
 #include <vtr/crypto/bytes.hpp>
 #include <vtr/quic/connection.hpp>
+#include <vtr/quic/larger_datagrams.hpp>
 
 namespace vtr::quic {
 
@@ -38,6 +39,8 @@ connection::connection(const connection_memory& mem) noexcept : sink_(*this), me
   last.write = &app_write_;
   for (auto& s : mem_.streams)
     s.clear();
+  if (mem_.larger != nullptr)
+    mem_.larger->calls_.begin(*mem_.larger);
   if (mem_.pools != nullptr)
     (this->*pooled().begin)();
 }
@@ -830,6 +833,9 @@ bool connection::on_handshake_done() noexcept {
   return true;
 }
 
+// ---------------------------------------------------------------------------------------
+// Streams (received frames)
+
 void connection::on_close_frame(const frame& f, instant now) noexcept {
   close_ = close_info{};
   close_.local = false;
@@ -838,9 +844,6 @@ void connection::on_close_frame(const frame& f, instant now) noexcept {
   close_.frame = f.frame_kind;
   enter_draining(now);
 }
-
-// ---------------------------------------------------------------------------------------
-// Streams (received frames)
 
 bool connection::on_stream(const frame& f) noexcept {
   const std::uint64_t ft = f.wire_type; // 0x08 to 0x0f, as sent
@@ -1027,45 +1030,7 @@ bool connection::on_max_streams(const frame& f) noexcept {
 }
 
 // ---------------------------------------------------------------------------------------
-// Streams (the application's side)
-
-std::expected<stream_id, stream_error> connection::open_stream(stream_kind k) noexcept {
-  if (state_ == conn_state::closing || state_ == conn_state::draining ||
-      state_ == conn_state::closed)
-    return std::unexpected(stream_error::connection_closed);
-  if (!complete_)
-    return std::unexpected(stream_error::not_ready);
-  const bool uni = k == stream_kind::uni;
-  std::uint64_t& count = uni ? next_local_uni_ : next_local_bidi_;
-  const std::uint64_t limit = uni ? peer_max_uni_ : peer_max_bidi_;
-  if (count >= limit) {
-    // STREAMS_BLOCKED once per limit (19.14), however often the application asks.
-    std::uint64_t& at = uni ? streams_blocked_uni_at_ : streams_blocked_bidi_at_;
-    if (at != limit) {
-      at = limit;
-      (uni ? streams_blocked_uni_pending_ : streams_blocked_bidi_pending_) = true;
-    }
-    return std::unexpected(stream_error::limit);
-  }
-  // Slots the peer may still claim stay free.
-  const std::uint64_t peer_open_bidi = next_peer_bidi_ - peer_closed_bidi_;
-  const std::uint64_t peer_open_uni = next_peer_uni_ - peer_closed_uni_;
-  const std::uint64_t reserved =
-      (cfg_.max_streams_bidi > peer_open_bidi ? cfg_.max_streams_bidi - peer_open_bidi : 0) +
-      (cfg_.max_streams_uni > peer_open_uni ? cfg_.max_streams_uni - peer_open_uni : 0);
-  if (free_slots() <= reserved)
-    return std::unexpected(stream_error::limit);
-  const stream_id id = first_stream(role_, k) + 4 * count;
-  auto* s = new_slot(id);
-  if (!s)
-    return std::unexpected(stream_error::limit);
-  ++count;
-  s->tx_state = detail::send_state::ready;
-  s->rx_state = uni ? detail::recv_state::none : detail::recv_state::recv;
-  s->tx_limit =
-      uni ? peer_tp_.initial_max_stream_data_uni : peer_tp_.initial_max_stream_data_bidi_remote;
-  return id;
-}
+// Events
 
 bool connection::poll_event(event& e) noexcept {
   e = event{};
@@ -1102,7 +1067,7 @@ bool connection::poll_event(event& e) noexcept {
     }
     if (s.ev_writable) {
       s.ev_writable = false;
-      s.was_blocked = false;
+      s.was_blocked = s.cut = false;
       give(s, detail::ring_end::acknowledged);
       e.kind = event_kind::writable;
       return true;

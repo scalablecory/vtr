@@ -13,8 +13,9 @@ port serves. [USAGE.md](USAGE.md) shows it in use.
   high-resolution timer. Its operations in flight grow with the memory it can get
   (decision 0124).
 - TCP streams (`io::byte_stream`, owned and gather writes, abort) and listeners.
-- UDP sockets with each datagram's destination, multicast options and TTL, and the socket
-  sources a DNS resolver takes.
+- UDP sockets with each datagram's destination, multicast options and TTL, which can be
+  told never to cut a datagram into fragments, and the socket sources a DNS resolver
+  takes.
 - Everything over IPv4 and over IPv6, where sockets are dual-stack: an IPv4 peer appears
   as a mapped address.
 - A doorbell that any thread rings to wake the port's (decision 0214), also by a ringer
@@ -173,6 +174,8 @@ All run on Windows (decision 0210 item 5), in the `windows-clang` preset, on loo
 - **Not run**: the exchange stream contract (`stream_exchange_contract.hpp`); iocp has no
   native exchange stream.
 - **Not tested**: a layered provider, a wildcard port held against another program.
+- **Not looked at on the wire**: `never_fragment()`. A test sees the option that Windows
+  holds, on sockets bound to loopback, and not on one bound to every address.
 
 ## Benchmarks
 

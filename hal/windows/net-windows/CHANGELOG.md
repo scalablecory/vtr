@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Added: `cores_socket::never_fragment()` (`io::whole_datagram_socket`), of the socket
+  that sends. No test calls it: such a socket is bound to every address.
+Usage guide unchanged: a protocol that looks for larger datagrams asks for it.
 - A listener at port 0 has a number that UDP has free too. Windows chose one that TCP has
   free, and keeps blocks of a hundred numbers back for UDP: there `bind_beside` failed, on
   one start after another.

@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `io::whole_datagram_socket` (`whole_datagrams.hpp`), a datagram socket with
+  `never_fragment()`: each datagram then goes whole or not at all. The datagram suite has
+  the case `never_fragment` for those that have it.
+  Usage guide unchanged: a protocol that looks for larger datagrams asks for it.
 - Added: `io::bounded_packet_device`, a packet device that says with `has_room(frames)`
   whether its queue takes so many frames more, for who notes a packet as sent when it is made.
   The packet suite has the case `room_is_kept`, and asks a failed device too.

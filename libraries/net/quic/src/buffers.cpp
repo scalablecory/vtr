@@ -192,7 +192,9 @@ recv_buffer::insert_result recv_buffer::insert(std::uint64_t off,
     skip = static_cast<std::size_t>(read - off);
     off = read;
   }
-  if (!have.add(off, end))
+  // The last range is for bytes in order: refused, they would be so each time they came again.
+  const bool keeps_one = off > read && contiguous() == 0;
+  if (!have.add(off, end, keeps_one ? buffer_ranges - 1 : buffer_ranges))
     return insert_result::no_room;
   copy_to_ring(mem, cap, off, d.subspan(skip));
   return insert_result::ok;

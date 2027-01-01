@@ -681,6 +681,21 @@ void basic_udp_socket<E>::set_ttl(std::uint8_t ttl) {
   raise_unless(set_option(socket_.socket(), level, multicast, ttl == 0 ? DWORD{1} : hops));
 }
 
+template <io::endpoint E>
+bool basic_udp_socket<E>::never_fragment() noexcept {
+  constexpr DWORD probe = IP_PMTUDISC_PROBE;
+  // Windows refuses the option of a family that the bound address rules out.
+  bool v4 = true, v6 = false;
+  if constexpr (is_v6<E>) {
+    const io::ipv6_address at = local_endpoint().address();
+    v4 = at.is_any() || at.is_v4_mapped();
+    v6 = !at.is_v4_mapped();
+  }
+  if (v4 && !set_option(socket_.socket(), IPPROTO_IP, IP_MTU_DISCOVER, probe))
+    return false;
+  return !v6 || set_option(socket_.socket(), IPPROTO_IPV6, IPV6_MTU_DISCOVER, probe);
+}
+
 template class basic_tcp_stream<io::ipv4_endpoint>;
 template class basic_tcp_stream<io::ipv6_endpoint>;
 template class basic_tcp_listener<io::ipv4_endpoint>;

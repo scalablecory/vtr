@@ -829,6 +829,27 @@ TEST_CASE("iocp: set_ttl sets the hops of unicast and multicast datagrams; 0 res
   CHECK(caught_from([&] { s.set_ttl(7); }) == (caught{thrown::state_conflict, vtr::errc::closed}));
 }
 
+// The options alone: Windows cuts nothing on its way to itself, and a test goes no further. Nor
+// does one bind to every address, where both options are asked for.
+TEST_CASE(
+    "iocp: never_fragment sets the option of the bound family, and is false without a socket") {
+  port p;
+  auto s = iocp::udp_socket::bind(p, loopback<ipv4_endpoint>());
+  CHECK(option_of(s.socket(), IPPROTO_IP, IP_MTU_DISCOVER) != IP_PMTUDISC_PROBE);
+  CHECK(s.never_fragment());
+  CHECK_EQ(option_of(s.socket(), IPPROTO_IP, IP_MTU_DISCOVER), int{IP_PMTUDISC_PROBE});
+  auto six = iocp::udp6_socket::bind(p, loopback<ipv6_endpoint>());
+  CHECK(six.never_fragment());
+  CHECK_EQ(option_of(six.socket(), IPPROTO_IPV6, IPV6_MTU_DISCOVER), int{IP_PMTUDISC_PROBE});
+  auto mapped = iocp::udp6_socket::bind(p, ipv6_endpoint{loopback<ipv4_endpoint>()});
+  CHECK(mapped.never_fragment());
+  CHECK_EQ(option_of(mapped.socket(), IPPROTO_IP, IP_MTU_DISCOVER), int{IP_PMTUDISC_PROBE});
+  s.close();
+  CHECK(!s.never_fragment());
+  six.close();
+  CHECK(!six.never_fragment());
+}
+
 namespace {
 // A packet source that asks to be served again in every pass while `again`, and says it
 // delivered something.
