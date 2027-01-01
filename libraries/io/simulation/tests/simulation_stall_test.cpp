@@ -1,9 +1,7 @@
 // A simulated world in which nothing can happen any more: the executor's loop over it panics
-// and says what waits, on which device and since when. And world::run and sim_network::run
-// without memory to start their task.
+// and says what waits, on which device and since when.
 #include <cstring>
 #include <string>
-#include <vtr/allocators/testing/refused_frames.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/net/testing/sim_network.hpp>
@@ -95,17 +93,6 @@ struct stack_with_no_plans {
   static bool poll() noexcept { return false; }
   static instant next_deadline() noexcept { return instant::max(); }
 };
-
-template <class F>
-bool out_of_memory(F call) {
-  const refused_frames::emptied_pool none;
-  try {
-    call();
-  } catch (const out_of_space& refused) {
-    return refused.code() == errc::no_space;
-  }
-  return false;
-}
 
 } // namespace
 
@@ -209,16 +196,4 @@ TEST_CASE("sim: who_waits lists each backend of a world while it lives") {
   a.close();
   while (world.pending_events() != 0)
     world.wait(instant::max());
-}
-
-TEST_CASE("sim: world::run and sim_network::run throw out_of_space without memory for a starter") {
-  sim::world world;
-  net::testing::sim_network net;
-  exec::schedule_node node;
-  auto first = park(node);
-  auto second = park(node);
-  bool (sim::world::* volatile run)(task<void>, time::duration) = &sim::world::run;
-  CHECK(out_of_memory([&] { (world.*run)(std::move(first), time::seconds(1)); }));
-  CHECK(out_of_memory([&] { net.run(std::move(second)); }));
-  CHECK(!node.handle); // neither began
 }

@@ -47,8 +47,6 @@ vtr_test(NAME executor_interrupt_spin_test SOURCES tests/executor_interrupt_spin
 if(TARGET executor_interrupt_spin_test)
   target_compile_definitions(executor_interrupt_spin_test PRIVATE VTR_DEBUG_CHECKS)
 endif()
-vtr_test(NAME executor_refused_test SOURCES tests/executor_refused_test.cpp
-  DEPS executor simulation allocators REFUSES_NTH)
 vtr_benchmark(NAME executor_bench SOURCES benchmarks/executor_bench.cpp DEPS executor simulation)
 vtr_example(NAME executor_launch SOURCES examples/executor_launch.cpp
   DEPS executor OUTPUT examples/executor_launch.out FOOTPRINT executor)

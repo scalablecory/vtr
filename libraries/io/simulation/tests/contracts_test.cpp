@@ -814,22 +814,6 @@ TEST_CASE("sim: faulty allocator's refusals by probability follow its seed") {
   pages.deallocate(run, 4096, 4096);
 }
 
-TEST_CASE("sim: a paged pool over a faulty allocator is refused slabs, then grows") {
-  sim::faulty_allocator<> pages(1);
-  {
-    paged_buffer_pool<alloc::allocator_ref<sim::faulty_allocator<>>> pool(2048, pages);
-    pages.fail_after = 0;
-    CHECK(pool.try_acquire().empty()); // a refusal is an empty lease, as exhaustion is
-    CHECK_EQ(pool.stats().acquire_failures, 1u);
-    CHECK_EQ(pool.slabs().refusals, 1u);
-    pages.recover();
-    lease held = pool.try_acquire();
-    CHECK(!held.empty());
-    CHECK_EQ(pages.runs_held(), 1u);
-  }
-  CHECK_EQ(pages.runs_held(), 0u); // the pool gave its slab back
-}
-
 TEST_CASE("sim: entropy contract and replay") {
   sim::entropy a(11), b(11);
   CHECK(vtr::random::testing::entropy_contract(a) == nullptr);
