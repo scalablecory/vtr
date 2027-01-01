@@ -218,7 +218,7 @@ no room, or is refused all the same, says `no_buffer_space` and no longer "sent"
 
 | While there is no room | What happens |
 |---|---|
-| QUIC has datagrams to make | none is made, nothing is noted as sent, its connection keeps its turn. The driver looks again after 1 ms, doubling to 16, as it does today for a missing buffer |
+| QUIC has datagrams to make | none is made, nothing is noted as sent, its connection keeps its turn. The driver looks again after 1 ms, doubling to 16, as it does today for a missing buffer. Datagrams of its own that are on their way change nothing: their ends bring a buffer back, and say nothing of the card |
 | places come back | neither virtio nor the Intel cards interrupt for a sent frame, so nobody is woken: a received frame or that timer brings the next look. NetVSC wakes the core |
 | a program's own UDP socket sends | `no_buffer_space` at once, never a wait (0124) |
 | another protocol took the last place between the question and the send | the frame is refused, and now the sender hears it. For QUIC the datagram is then lost, as today |
