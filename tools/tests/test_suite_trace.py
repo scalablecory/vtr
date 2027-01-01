@@ -61,7 +61,7 @@ class Page(unittest.TestCase):
             ('f%d()' % i, 0.02, 'shop') for i in range(50)]
         load = {'report': 'THE REPORT'}
         counted = {'runs': [{'right': 77}], 'asked': {'seconds': 28}}
-        return suite_trace.page(about, {'lost': 4}, functions, load,
+        return suite_trace.page(about, {'lost': 4}, functions, ['OF THE KERNEL'], load,
                                 [('core', {'AMD_INSTRUCTIONS': 1000, 'AMD_CYCLES': 2000}, counted)])
 
     def test_the_functions_and_the_load_stand_side_by_side(self):
@@ -72,6 +72,7 @@ class Page(unittest.TestCase):
         self.assertIn('   8.8 %    0.440  22 more, in functions.csv', lines)
         self.assertIn('4 samples were lost', lines)
         self.assertIn('THE REPORT', lines)
+        self.assertEqual(lines[lines.index("THE KERNEL'S PART") + 1], 'OF THE KERNEL')
         self.assertTrue(any('77 right answers in 28 s' in line for line in lines))
         self.assertTrue(any(line.split()[-1] == '0.50' for line in lines if line))
 
@@ -170,21 +171,33 @@ class Runs(Fake):
     def run_trace(self, *words, profile=None, rate=900, load_seconds=0.3):
         """The options of each load, and the folder."""
         trace, loads = self.trace('--with', 'samples', *words), []
-        shop = types.SimpleNamespace(server=types.SimpleNamespace(pid=0))
+        shop = types.SimpleNamespace(server=types.SimpleNamespace(pid=os.getpid()))
 
         def load(_, name, seconds, *options):
             loads.append((name, options))
-            time.sleep(load_seconds if name == 'load' else 0)
+            self.lasted[name] = seconds
+            time.sleep(load_seconds if name in ('load', 'calls') else 0)
             if name == 'load' and self.fails:
                 raise suite.Cannot('the load is not what was asked for')
-            return {'asked': {'rate': rate}, 'report': 'measured',
+            return {'asked': {'rate': rate, 'seconds': 20}, 'report': 'measured',
                     'runs': [{'done_in_time': 60000}],
                     'missing': self.hidden if name == 'search' else ''}
 
         def watch(pid, seconds, over):
+            end = time.process_time() + 0.05  # of which the kernel keeps hundredths
+            while time.process_time() < end:
+                pass
             over()
             return {'seconds': 2.0}, [('ask()', 2.0, 'shop')]
+
+        def watch_calls(pid, seconds, known, over):
+            over()
+            return {'of': pid, 'for': seconds, 'known': known}
         with mock.patch.object(trace, 'running', lambda: contextlib.nullcontext(shop)), \
+                mock.patch.object(suite_trace.calls, 'numbers', side_effect=self.numbers), \
+                mock.patch.object(suite_trace.calls, 'watch', watch_calls), \
+                mock.patch.object(suite_trace.calls, 'lines', lambda *given: [
+                    'CALLS %s at %d, held: %s' % given]), \
                 mock.patch.object(trace, 'load', load), \
                 mock.patch.object(trace, 'about', lambda: {
                     'server': 'vtr', 'scenario': 'browse', 'way': 'http1', 'system': 'Linux',
@@ -194,7 +207,32 @@ class Runs(Fake):
             trace.run()
         return loads, Path(trace.folder)
 
-    fails, hidden = False, ''
+    fails, hidden, lasted = False, '', {}
+    numbers = suite_trace.calls.CannotName('no numbers here'),
+
+    def test_without_the_events_numbers_the_page_has_what_the_system_counts(self):
+        loads, folder = self.run_trace('--rate', '70')
+        page = (folder / 'page.txt').read_text()
+        self.assertEqual(loads[-1][0], 'load')
+        self.assertIn('for a request: a thread slept', page)
+        self.assertIn('not divided by system call: no numbers here', page)
+        told = json.loads((folder / 'trace.json').read_text())
+        self.assertGreater(told['the system counted']['own code'], 0)
+        self.assertIsNone(told['system calls'])
+
+    def test_with_them_the_calls_are_watched_under_a_load_of_their_own(self):
+        for rate, options, held in (('70', ('--rate', '70'), True), ('full', (), False)):
+            self.numbers = [{'a': 1}]
+            loads, folder = self.run_trace('--rate', rate, '--seconds', '7')
+            self.assertEqual(loads[-1], ('calls', options))
+            self.assertGreaterEqual(self.lasted['calls'], suite_trace.calls.seconds_for(7)
+                                    + suite_trace.SLACK)
+            found = {'of': os.getpid(), 'for': 7, 'known': {'a': 1}}
+            page = (folder / 'page.txt').read_text()
+            self.assertIn('CALLS %s at 3000, held: %s' % (found, held), page)
+            self.assertNotIn('not divided', page)
+            self.assertEqual(json.loads((folder / 'trace.json').read_text())['system calls'], found)
+            self.setUp()
 
     def test_on_a_busy_computer_the_warm_up_tells_about_the_rate_and_the_page_says_so(self):
         self.hidden = 'the server stood in line'
@@ -284,8 +322,9 @@ class Start(Fake):
         self.assertEqual((more, settings, cold), (database.TECHEMPOWER, [], database.COLD))
         more, settings, _, cold = self.started('tokio', '--seconds', '60', '--warm-up', '10')
         self.assertEqual((more, settings), ({}, ['--connections', '20']))
-        # 60,000 a second for 10 + 30 + 75 s, and each twentieth takes a session of its own.
-        self.assertEqual(cold, 345_000)
+        # 60,000 a second for 10 + 30 + 75 s and 104 s for the system calls, and each twentieth
+        # takes a session of its own.
+        self.assertEqual(cold, 657_000)
 
     def test_net_writes_the_names_of_what_it_compiles(self):
         self.assertEqual(self.started('aspnet')[2].get('DOTNET_PerfMapEnabled'), '1')

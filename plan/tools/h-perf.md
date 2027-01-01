@@ -7,6 +7,28 @@
 - [ ] **H66.** `suite_trace.py` divides the kernel's line (by system call, or by what the
   kernel names without rights): it was 60 to 86 % of the time in the first traces. Before
   the first optimization that rests on a trace. (12r TechEmpower self-review, 2026-12-29.)
+  - [x] What the system counts by itself, for a request (`tools/perf/kernel_side.py`,
+    `test_perf_calls.py`): the processor time in the kernel, sleeps, forced switches, page
+    faults and io_uring's operations on Linux; reads, writes, other calls for a device and
+    page faults on Windows.
+  - [x] On Linux, by system call: how often for a request, how long each computes and
+    waits, what is in no call, and what the watching cost (`tools/perf/calls.py`). At most
+    64 events are open at once. The kernel keeps the events' numbers for who may read
+    `/sys/kernel/tracing`; nobody guesses them, and without them the page says how to get
+    them (`plan/briefs/linux-baseline.md` has the command).
+  - [ ] No real system call was watched by it yet: the numbers are not here, so the tests
+    use page faults in their place. The first trace with them says whether the parts add
+    up to the kernel's line, what the watching costs at a server's rate, and how many
+    threads .NET shows. The lead asks the owner whether they may be read once in WSL.
+  - [ ] vtr's ring is not divided by operation: io_uring tells how many there were, and
+    only a counter in the server could say which.
+  - [ ] On Windows the kernel's line is not divided. What would do it is Windows' own
+    kernel tracing with samples, which names the functions of `tcpip.sys`, `afd.sys` and
+    the kernel inside a call. It needs a runner that the owner installs once, as
+    `tools/perf/counters/runner.ps1`: it would record samples of the whole computer for
+    some seconds and give out the lines of the one program asked for. And it needs
+    Microsoft's symbols of these files, downloaded from its symbol server. The lead asks
+    the owner when the analysis is there.
 - [ ] **H67.** `conformance.py --cores 1,4` asks one server after another, and the race
   finder of `/cached-queries` (`race.py`, a scratch script) stands in the suite. (12r shop
   everywhere self-review, 2026-12-29.)

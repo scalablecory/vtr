@@ -486,6 +486,14 @@ and with the kernel's samples, all that the kernel does for the server is one li
 ASP.NET Core is traced on Linux alone: uProf has no names for what .NET compiles while it
 runs.
 
+Below the functions, "THE KERNEL'S PART" says for a request what the system counted:
+sleeps, page faults and io_uring's operations on Linux, reads, writes and other calls on
+Windows. On Linux it then divides that part by system call, in a minute more: how often
+each was made, how long it computed and waited, and what this watching cost the server.
+For that it needs the numbers of the kernel's events, which only an administrator may
+read. Without them the page says by which command they are written down, once for each
+kernel.
+
 ### How is the page kept fair?
 
 **Who says that it is fair.** The page names each server's versions and settings, and who
