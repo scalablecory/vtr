@@ -872,9 +872,8 @@ list and the wait there is no suspension, so no wake is lost.
   empty". For a HEAD, a 204 or a 304 a slice is passed over and leaves no piece, but it
   was written, so the head goes at the next suspension as a GET's does. Without this an
   events page never answers HEAD.
-- **The stop** has HTTP/2's rule, with the same time: "The stop, one rule" below. A
-  text send that is under way at the stop is cut by it, as today; one that begins after it
-  isn't (the repairs below).
+- **The stop** has HTTP/2's rule, with the same time: "The stop, one rule" below. Text has
+  it too: the stop cuts no send (the repairs below, `send_limit`).
 - **A send whose frame is destroyed** must not free the slices that the system still
   reads. A gather's lease holds only its table, so here that lease has a release function
   that lets go of the slices in it, as `phase-16-copies.md` has it for HTTP/2. The front's
@@ -957,26 +956,25 @@ waits while four buffers are on their way, so a last word that needs a room has 
 empty only when the list has ended: after the time above, or when the client has gone.
 
 **Repairs to what the server does at a stop, before build 3,** for every kind of handler,
-in a change of their own. HTTP/2 is the measure.
+in a change of their own. HTTP/2 is the measure. They are built (`http_stop_test`).
 
-| Today, by reading | After |
+| Before | Now |
 |---|---|
 | A stop that ends `body.read()` is `connection_reset`, and `fail()` gives the response up. What the handler writes then is dropped | The read is `canceled`; what the handler says goes, with `Connection: close` |
 | A stop that ends the drain behind a finished answer drops that answer, for a streaming and for a pulling handler | It goes, with `Connection: close` |
-| Each text send hears the stop's token, also one that begins after the stop. The stream of io_uring's exchange form refuses a write whose token was requested before it (`exchange.cpp`), so there a last word of text is always lost; the simulated stream takes it when it has room, so no test shows it | A send that begins after the stop hears only a time: one `write_timeout` for all of them together, from the first. One that is under way at the stop is still cut by it, so a client that reads nothing doesn't hold the server's end |
-| A close after the stop doesn't linger, so with unread input the stack sends a reset, which can drop the last answer | It lingers, `linger` at most, when the connection holds input of a request. An idle connection closes at once, as today: it has nothing to lose, and a server with a thousand of them would end a second later for it |
+| Each text send heard the stop's token, also one that began after the stop. io_uring, IOCP and the simulated byte stream refuse a write whose token was requested before it, so a last word of text was lost there; native TCP and TLS sent it | No send hears the stop. One that is under way keeps its `write_timeout`; the later ones have one together, from the stop, or from the first of them when none was under way. Every stream refuses a write whose token was requested before it, by the contract |
+| A close after the stop didn't linger, so with unread input the stack sent a reset, which can drop the last answer | It lingers, `linger` at most, when the connection holds input of a request. An idle connection closes at once: it has nothing to lose, and a server with a thousand of them would end a second later for it |
 
 A handler that got `canceled` and then wrote nothing is answered with nothing, as today:
 an empty 200 would say that an upload arrived. HTTP/2 sends that 200 now (by reading),
 which is a finding for it.
 
 **The price:** a server on `http` itself can take a `write_timeout` (30 s by default) to
-end, when a client reads slowly and the handler has rooms. Text was changed once to end at
-the stop for just that reason. Who wants a shorter end has two ways: a shorter
-`write_timeout`, or a stream whose writes end at a second token. `web-server` has such a
-stream for HTTP/2 (`cut_stream`: `last_answers` after its end began). HTTP/1.1 gets it
-there with step 3, when `web-server` offers rooms; it has to end `write_owned` and
-`write_gather` too, which HTTP/2 doesn't use.
+end, when a client reads slowly or nothing. Who wants a shorter end gives
+`server_config::cut` a token and requests it some time after the stop: each send listens
+to it in the place of the stop, so it costs a connection nothing. `web-server` gives it
+its own (`last_answers` after its end began); the Linux hosts of the web applications
+request it after 5 s. HTTP/2 there still has the whole `write_timeout`.
 
 **A waiting stream holds no buffer.** While a handler waits for an event and all that it
 wrote has gone, the response holds none of the pool's buffers:

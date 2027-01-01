@@ -145,8 +145,10 @@ public:
   }
   template <class Router>
   vtr::task<void> serve(uring::ring& ring, exec::executor& ex, served_listener_type<V6>& listener,
-                        Router& router, alloc::arena_memory& memory, io::cancel_source& stop) {
-    const http::server_config cfg = web_host::server_config();
+                        Router& router, alloc::arena_memory& memory, io::cancel_source& stop,
+                        io::cancel_token cut) {
+    http::server_config cfg = web_host::server_config();
+    cfg.cut = cut;
     ex.spawn(watch_signals(ring, stop));
     if constexpr (H3)
       co_await h3_.side().serve(*server_, listener, *listener_, ex, ex, conn_pool, resp_pool,

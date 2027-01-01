@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Changed behaviour: over HTTP/1.1 what an event stream or another handler still writes at
+  the server's end goes out, for `times::last_answers` at most. The end cut it, so a last
+  event could be lost.
+Usage guide unchanged: "The end" there says that open requests have up to five seconds.
 - Changed behaviour: over HTTP/2 an event stream whose handler returns at the server's end
   ends as a whole response. Its client saw a reset.
 - Changed behaviour: over HTTP/1.1 the server closed each connection after 1,000 requests,

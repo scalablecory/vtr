@@ -104,6 +104,13 @@ What each test covers, the evidence behind the README's Verification.
   and a server that stops at any time. A held answer's send beside the watch's read over
   TLS has no case here: it is one write beside one read, `full_duplex` of the stream
   contract, which `tls-stream` and the TCP streams run.
+- `tests/http_stop_test.cpp` (`http_stop_test`, 21 cases): what a stopped server still
+  sends, by every kind of handler: a last word with each level, a send that the stop finds
+  under way, a body that is not all there (answered, left without a word, thrown over, not
+  begun, partly there), an answer whose body is being discarded; for how long, with a
+  client that reads slowly or nothing, a writer without an end and one that is late; how
+  long the connection stays; and `server_config::cut` during a send, before one, while the
+  connection lingers and while it waits for a request.
 - `tests/http_expect_test.cpp` (`http_expect_test`, 2 cases): `100 Continue` goes ahead of
   an answer that is written and not sent, and never behind the answer's head.
 - `tests/http_levels_test.cpp` (`http_levels_test`, 3 cases): which writes of a streamed

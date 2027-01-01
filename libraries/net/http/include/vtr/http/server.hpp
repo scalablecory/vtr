@@ -119,7 +119,7 @@ namespace vtr::http {
 // memory is answered 503 (server_stats::arena_refusals); a head over limits.max_head, 431.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler,
           class Frames = vtr::alloc::default_pool>
-class connection {
+class connection : io::cancel_registration { // on the stop, while run() runs (send_limit)
   static_assert(vtr::frame_allocator_source<Frames>);
   // How a response body is delimited.
   enum class body_kind : std::uint8_t { length, chunked, until_close };
@@ -148,6 +148,7 @@ public:
       s_->close();
       co_return;
     }
+    stop.register_callback(*this, &send_limit::stopped);
     vtr::lease in = conn_pool_->try_acquire();
     if (in.empty()) {
       // No connection buffer: say so (503, from a response buffer) and close gracefully,
@@ -175,6 +176,7 @@ public:
       }
     }
     co_await finish(in, stop); // one call site (see `failure`)
+    this->unregister();
   }
 
   // --- streaming (detail/server_body.hpp, detail/server_response.hpp) -----------------
@@ -184,6 +186,7 @@ public:
   class response_stream; // the response a streaming handler writes
 
 private:
+  class send_limit; // how long one send may take (detail/server_response.hpp)
   enum class read_result : std::uint8_t { data, eof, timeout, failed };
 
   static constexpr bool has_stream =
@@ -534,14 +537,16 @@ private:
   // effect): the head's bytes went with it. Cleared when the request ends.
   bool arena_taken_ = false;
   bool last_ = false;    // the request being served is the connection's last
+  bool sending_ = false; // a send is under way (send_limit)
   bool abort_ = false;   // a streaming handler threw after its head: finish() resets
   bool to_head_ = false; // the request being served is a HEAD, whose answer has no content
   // That request's head for a refusing_handler; null while there is none that could be read.
   struct no_head {};
   [[no_unique_address]]
   std::conditional_t<refusing_handler<Handler>, const request_head*, no_head> refused_{};
-  io::cancel_token stop_{}; // run()'s, for the sends
-  vtr::lease held_;         // responses waiting to leave with the next one
+  io::cancel_token stop_{};     // run()'s, for the sends
+  time::instant sends_until_{}; // when all sends after the stop end; unset until it is known
+  vtr::lease held_;             // responses waiting to leave with the next one
   // A mixed handler's streamed request's stop and peer watch (only a mixed handler's).
   [[no_unique_address]] std::conditional_t<mixed, streamed_watch, not_pulled> watch_{};
 };

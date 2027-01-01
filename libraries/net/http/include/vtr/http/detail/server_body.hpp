@@ -49,8 +49,10 @@ private:
 // timed_out (408 is answered if the response has not started), invalid_argument
 // (malformed framing, 400/413/431), no_buffer_space (the arena's memory refused the
 // trailers: 503), connection_reset (the client closed its side before the body's end:
-// 400; or the peer went away: no answer). After an error a streaming handler's response is
-// given up: what it writes is not sent.
+// 400; or the peer went away: no answer). After such an error a streaming handler's response is
+// given up: what it writes is not sent. The server's stop is none: what was there is read as
+// before, then each read is `canceled`, and the handler may still answer. One that writes nothing
+// is not answered for: an empty 200 would say that the body was taken.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 class connection<Stream, Timers, Handler, Frames>::body_reader {
 public:
@@ -73,7 +75,7 @@ public:
       // still waiting for it (nothing beyond the head has arrived). Never behind the final
       // head, where its line would be a part of the answer's body: the body is waited for.
       const bool answered = out_ != nullptr && out_->head_sent_;
-      if (head_->expect_continue && in_->size() == h_ && !answered) {
+      if (head_->expect_continue && in_->size() == h_ && !answered && !stop_.requested()) {
         if (!co_await c_->send_raw("HTTP/1.1 100 Continue\r\n\r\n")) {
           note_peer_loss(peer_loss::failed);
           co_return fail(io::error::connection_reset, 0, "");
@@ -152,14 +154,18 @@ public:
       }
       // The client closed its side before the body's end (RFC 9112 section 8: an
       // incomplete message): answered 400 if no response has started. A read that failed
-      // (a reset, the server's stop) has no one to answer.
+      // (a reset) has no one to answer.
       if (r == read_result::eof) {
         note_peer_loss(peer_loss::eof);
         co_return fail(io::error::connection_reset, 400, "request body incomplete");
       }
       if (r != read_result::data) {
-        if (!stop_.requested())
-          note_peer_loss(peer_loss::failed);
+        if (stop_.requested()) {
+          stopped_ = true;
+          resume_watch_after_read();
+          co_return std::unexpected(io::error::canceled);
+        }
+        note_peer_loss(peer_loss::failed);
         co_return fail(io::error::connection_reset, 0, "");
       }
     }
@@ -319,6 +325,7 @@ private:
   std::uint16_t status_ = 0;
   const char* why_ = "";
   bool finished_, ended_ = false, continued_ = false;
+  bool stopped_ = false; // a read was canceled by the server's stop
 };
 
 } // namespace vtr::http

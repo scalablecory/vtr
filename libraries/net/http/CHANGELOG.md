@@ -4,6 +4,22 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed behaviour: the server's stop cuts no answer. What a handler writes after its
+  stop reaches the client, as over HTTP/2; over io_uring and on Windows it was lost
+  before. A send that is under way at the stop goes on for its own `write_timeout`, and
+  all that is sent after the stop has one `write_timeout` together.
+  New hazard: "The server's end waits for a client that doesn't take its answer", for one
+  `write_timeout` (30 s unless set) and `linger`; the stop ended such a send at once.
+- Added: `server_config::cut`, a token that ends what a stopped server still sends and
+  drains: for a program whose end doesn't wait for that.
+- Fixed: the stop in the middle of a request's body gave the handler `connection_reset`
+  and threw its answer away, and a finished answer whose request was still being discarded
+  was dropped. `body.read()` is `canceled` now, the handler may answer, and the finished
+  answer goes, with `Connection: close`. A handler that hears `canceled` and writes
+  nothing is not answered for.
+- Fixed: a connection that ended with its request at the stop didn't linger, so bytes that
+  the client still sent could turn the close into a reset and lose the answer.
+- No `100 Continue` is sent once the server stops: the body is not read any more.
 - Added: `vtr/http/testing/room_ends.hpp`, how a response with rooms gets its last bytes
   out, as a suite that each version of HTTP with rooms runs; `http2` is the first.
   Usage guide unchanged: it is for tests of a server.

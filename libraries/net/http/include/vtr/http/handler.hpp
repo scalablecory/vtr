@@ -111,7 +111,9 @@ public:
   // The next piece, borrowed until the next read(); an empty piece when the body has ended.
   // An error ends the body for good, and the server answers it, whatever the handler wrote
   // (408 for a body that stopped arriving, 413 for one over limits.max_body, 400 for bad
-  // framing; nothing when the peer went away): the reader's comment says which.
+  // framing; nothing when the peer went away): the reader's comment says which. `canceled` is
+  // the server's stop and no such error: the handler may still answer, and one that writes
+  // nothing then is not answered for.
   vtr::task<piece> read() { return read_(reader_); }
 
 private:
@@ -328,6 +330,10 @@ public:
     if (extra_count_ <= inline_fields) [[likely]]
       return {extra_, extra_count_};
     return more_.fields(response_more::list::fields);
+  }
+  // Whether the head is still what it was before the handler: 200 and no field of its own.
+  [[nodiscard]] bool untouched() const noexcept {
+    return status == 200 && extra_count_ == 0 && prepared_.empty();
   }
   // What the response holds past its buffer and inline fields. For the servers, which
   // send it.
