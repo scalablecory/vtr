@@ -344,14 +344,14 @@ TEST_CASE("sdhci: ADMA2 with an SDIO card: blocks of 4n bytes by DMA, others by 
       static task<void> go(decltype(op) work) { (void)co_await std::move(work); }
     };
     start_detached(body::go(std::move(op)), &hook);
+    struct controller {
+      decltype(dev)& model;
+      bool poll() noexcept { return model.step(); }
+    } controller{dev};
     for (int spins = 0; !hook.done; ++spins) {
       REQUIRE(spins < 1'000'000);
-      bool progress = ex.fire_timers() > 0;
-      progress |= ex.run_ready(64) > 0;
-      progress |= dev.step();
-      progress |= drv.poll();
-      if (!progress)
-        world.wait(ex.next_timer());
+      if (!exec::turn(ex, controller, drv) && !hook.done)
+        world.wait(std::min(ex.next_timer(), drv.next_deadline()));
     }
   };
   run(bus.start());

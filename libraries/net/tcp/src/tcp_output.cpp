@@ -113,7 +113,7 @@ std::optional<outgoing> connection::next_output(time::instant now, std::uint32_t
 #endif
   if (rst_now_) {
     rst_now_ = false;
-    return make(flag::rst | flag::ack, snd_max_); // SND.NXT: see the pure ACK below
+    return make(flag::rst | flag::ack, bare_sequence());
   }
   if (rst_bare_) {
     rst_bare_ = false;
@@ -178,14 +178,33 @@ std::optional<outgoing> connection::next_output(time::instant now, std::uint32_t
     if (auto o = output_fin(end, now))
       return o;
   }
-  // A pure ACK carries the highest sequence number sent (RFC 9293's SND.NXT, which never
-  // moves back), not snd_nxt_: after a timeout snd_nxt_ is rewound to resend from
-  // SND.UNA, and an ACK numbered below the peer's RCV.NXT is unacceptable to it, so its
-  // acknowledgment would be discarded. With both sides retransmitting, each dropped the
-  // other's ACKs until both timed out.
   if (ack_now_)
-    return make(flag::ack, snd_max_);
+    return make(flag::ack, bare_sequence());
   return std::nullopt;
+}
+
+// The number of a segment without data (an ACK, a reset): one that the peer accepts, or it
+// discards what the segment says. As a rule the highest sequence number sent (RFC 9293's
+// SND.NXT, which never moves back), not snd_nxt_: after a timeout snd_nxt_ is rewound to
+// resend from SND.UNA, and a number below the peer's RCV.NXT is unacceptable. With both sides
+// retransmitting, each would drop the other's ACKs until both timed out.
+//
+// But never past the right edge of the peer's window, which is where SND.NXT stands after a
+// probe of a shut one, or after the peer took a part of its window back: until the next probe
+// the peer would hear of nothing that we received. Linux stays at the edge too
+// (tcp_acceptable_seq). A peer that took the probe's byte answers it at once, and until then
+// may find one ACK too old. An edge that lies less than a step of the peer's window scale
+// before SND.NXT is rounding, and no window taken back (RFC 7323 2.4).
+//
+// This rests on receive_window(), whose right edge never moves left. If ours did too, while the
+// peer's has, each side could find the other's ACKs too old and answer them for ever.
+seq connection::bare_sequence() const noexcept {
+  const seq edge = snd_una_ + snd_wnd_;
+  if (snd_max_ <= edge || snd_una_ < data_seq_) [[likely]] // our SYN is no probe
+    return snd_max_;
+  const auto past = static_cast<std::uint32_t>(snd_max_ - edge);
+  const bool probe = snd_wnd_ == 0 && past == 1;
+  return !probe && past < (1u << snd_shift_) ? snd_max_ : edge;
 }
 
 // SYN-SENT and SYN-RECEIVED (next_output): our SYN or SYN-ACK, first or again, else the

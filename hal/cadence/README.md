@@ -22,7 +22,9 @@ Header-only templates over a `regs::block` bus (and, for the GEM, a DMA domain).
 
 API: `vtr/cadence/uart.hpp` (`uart`, `uart_baud`) and `vtr/cadence/gem.hpp`
 (`gem_device`, `gem_mdio`, `gem_config`, `gem_mdc_divider`); the contracts are in the
-headers' comments.
+headers' comments. A start that the transmitter lost interrupts nobody, so the GEM's
+`next_deadline()` has `exec::event_loop`, `exec::run` and `exec::on_line` look each
+`tx_look` (250 µs) while frames are queued; a loop of your own must do the same.
 
 Examples: the guide's, `cadence_first`, `cadence_faults` and `cadence_serial` on the register
 models, and `cadence_board`, booted on QEMU's ZCU102.
@@ -153,9 +155,10 @@ An MDIO frame waits at most `gem_mdio_polls` reads for the port to go idle (then
   resets (also one that never ends), the bounded transmit wait, receive and its interrupt,
   and the contracts of `serial-port`'s receivers and senders.
 - `cadence_gem_test` against the register model: init and its every failure, the packet
-  contract, the rings, forged write-backs, each transmit error (the program woken, the next
-  frame sent), DMA refusals, shutdown, the interrupt, `set_link`, the MDIO port and the PHY
-  drivers; every test checks that the model saw no refused access and every mapping returned.
+  contract, the rings, forged write-backs, each transmit error (the program woken, the
+  next frame sent), a lost start that nothing tells of, DMA refusals, shutdown, the
+  interrupt, `set_link`, the MDIO port and the PHY drivers; every test checks that the
+  model saw no refused access and every mapping returned.
 - `cadence_gem_fuzz`: concurrent write-backs, lost starts and failing frames, with a
   liveness check after each program.
 - QEMU: `kernel_validate_zcu102_qemu`, `kernel_uart_input_zcu102_qemu` (the UART),

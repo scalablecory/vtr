@@ -8,7 +8,9 @@ runs a QEMU test through `qemu-aarch64-kernel`).
 
 `tests/sdhci_test.cpp` (linux-gcc, linux-clang, linux-asan): every case runs over the
 register model (`vtr/sdhci/testing/sim_sdhci.hpp`) and fails on any register access the
-core would refuse or any controller or card rule broken.
+core would refuse or any controller or card rule broken. The fixture runs the loop of the
+programs, `exec::event_loop`, with the model as one more source: a wait that nothing ends
+lasts here as long as it does there.
 
 - Initialization and its failures; both clock dividers.
 - The time between two writes to Host Control or Clock Control: the model counts register
@@ -18,7 +20,9 @@ core would refuse or any controller or card rule broken.
 - High speed: raised and taken back with the SD clock stopped, by the capabilities or a
   given clock, the block contract at 50 MHz; refused before init and after shutdown.
 - Every error mapping (command and data timeouts, CRC errors, removal); cancellation.
-- A stuck inhibit failed at `inhibit_limit` (not before); the interrupt line.
+- A stuck inhibit failed at `inhibit_limit` (not before); a card that lets go after 300
+  µs, which nothing tells, seen within a `busy_period`, and reads of a free card that wait
+  for no timer; the interrupt line.
 - Shutdown and the requests after it (closed at once, also through `sd::card`); a program
   that starts the host again, or submits, when the shutdown tells it.
 - Stale status before a command; an early Transfer Complete (the model's

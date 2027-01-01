@@ -57,7 +57,9 @@ struct app_host {
   // frames the model sent onto the segment, and the PHY poll when it is due.
   bool device_step() { return false; } // the model works inside the driver's accesses
   bool step();
-  instant next_deadline() { return std::min(st->next_deadline(), watch->next_deadline()); }
+  instant next_deadline() {
+    return std::min({st->next_deadline(), nic.next_deadline(), watch->next_deadline()});
+  }
   buffer_pool* pool(resource r) noexcept;
   // Whether `p` (one of pool()'s) may take slabs: a starved pool may not, so it stays
   // empty once the twin holds its buffers.

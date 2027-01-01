@@ -63,9 +63,12 @@ struct netvsc_fixture : bus_fixture<> {
   // The core's sleep, which asks its channels first. Without netvsc_options::asks it always may.
   struct sleep_type {
     netvsc_fixture* of;
-    bool poll() { return of->loop.poll(); }
+    bool poll() {
+      of->hyper.looks();
+      return of->loop.poll();
+    }
     void wait(vtr::time::instant deadline) {
-      if (of->interrupts.before_sleep())
+      if (of->interrupts.before_sleep() && !of->hyper.woken())
         of->loop.wait(deadline);
     }
   };

@@ -178,7 +178,8 @@ private:
       auto& network = of->office_->network;
       if (network.w.now() > of->give_up_)
         vtr::panic("hv::testing::board: the program has not ended after a day");
-      if (!of->vm_.interrupts().before_sleep()) // as guest::wait
+      // As guest::wait.
+      if (!of->vm_.interrupts().before_sleep() || of->hypervisor_.woken())
         return;
       network.w.wait(std::min(
           {deadline, of->vm_.bus().next_deadline(), of->clock_.next_event(), network.deadline()}));

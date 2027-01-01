@@ -326,6 +326,37 @@ TEST_CASE("sim pipe: a promise that was kept, or that nobody can keep, is no fau
   CHECK(caught);
 }
 
+// Closes `to` as soon as a write that redeems the promise before it has ended.
+task<void> put_and_close(sim::stream& to, lease data, outcome& out) {
+  co_await put(to, std::move(data), out);
+  to.close();
+}
+
+TEST_CASE("sim pipe: a write refused since the peer has gone ends the promise before its end "
+          "arrives") {
+  for (const bool waits : {false, true}) { // is the write under way when the peer goes?
+    const auto [died, text] = testing::panics_with([waits] {
+      lab all({.latency = milliseconds(6), .capacity = 8});
+      outcome sent, later;
+      auto [a, b] = sim::make_stream_pair(all.devices, all.config);
+      start_detached(put(a, all.holding(waits ? "all full" : "head"), sent, {}, io::more));
+      if (waits) {
+        start_detached(put_and_close(a, all.holding("body"), later));
+        all.world.wait(all.world.now() + milliseconds(3));
+      }
+      b.close(); // heard of in 6 ms, and the bytes come to a closed end before that
+      if (!waits)
+        start_detached(put_and_close(a, all.holding("body"), later));
+      all.pass();
+      if (later.text != "connection reset")
+        std::_Exit(3);
+    });
+    CHECK(!died);
+    if (died)
+      std::fprintf(stderr, "  waits %d: %s\n", waits, text.c_str());
+  }
+}
+
 TEST_CASE("sim pipe: a write that was stopped does not excuse a promise made after it") {
   const auto [died, text] = testing::panics_with([] {
     lab all;

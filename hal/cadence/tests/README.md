@@ -31,10 +31,11 @@ event, a character arriving just after the drain left pending, not stranded.
   PHY drivers on the MDIO port (clause 22 and 45, frames out of range, a port that never
   goes idle), and PHY loopback;
 - a frame completed while refill posts (the device run from the DMA domain's `map`: the
-  receiver restarted), a lost transmit start written again, a transmit error resetting the
-  ring, each cause of one (underrun, retry limit, bus error, refused access) waking a
-  program that sleeps with the next frame sent, whether or not the failed one came back, a
-  clear-on-write interrupt status, the MDC divider, the transmit interrupts,
+  receiver restarted), a lost transmit start written again, also in a program that sleeps
+  while the transmitter takes its time to stop (over `exec::event_loop`), a transmit error
+  resetting the ring, each cause of one (underrun, retry limit, bus error, refused access)
+  waking a program that sleeps with the next frame sent, whether or not the failed one
+  came back, a clear-on-write interrupt status, the MDC divider, the transmit interrupts,
   overruns and bus errors counted, a caller's lease with headroom posted from its start,
   MDIO data read only after the frame ends.
 

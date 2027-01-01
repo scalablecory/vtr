@@ -29,5 +29,5 @@
  {"file": "tools/perf/ring_counts.py", "from": "b - a for a, b", "to": "b for a, b", "why": "what the warm-up asked for is counted too", "cmd": "python3 -m unittest -q -f tools/tests/test_ring_counts.py"},
  {"file": "tools/perf/ring_counts.py", "from": "came[reasons:]))", "to": "came))", "why": "a reason's operations are its calls", "cmd": "python3 -m unittest -q -f tools/tests/test_ring_counts.py"},
  {"file": "tools/perf/ring_counts.py", "from": "if len(told) != THREADS * PLACE:", "to": "if len(told) % PLACE:", "why": "a file of another size is read", "cmd": "python3 -m unittest -q -f tools/tests/test_ring_counts.py"},
- {"file": "tools/perf/ring_counts.py", "from": "'before': 'the last before a sleep',\n           'sleep': 'a sleep',", "to": "'sleep': 'a sleep',\n           'before': 'the last before a sleep',", "why": "two reasons have changed places", "cmd": "python3 -m unittest -q -f tools/tests/test_ring_counts.py"}
+ {"file": "tools/perf/ring_counts.py", "from": "'sleep': 'a sleep', 'full': 'a full queue',", "to": "'full': 'a full queue', 'sleep': 'a sleep',", "why": "two reasons have changed places", "cmd": "python3 -m unittest -q -f tools/tests/test_ring_counts.py"}
 ]

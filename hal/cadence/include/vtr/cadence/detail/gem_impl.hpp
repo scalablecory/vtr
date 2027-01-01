@@ -74,9 +74,10 @@ std::expected<std::uint16_t, phy::mdio_error> gem_mdio<B>::frame(std::uint32_t v
 template <regs::bus B, machine::dma_domain Dma>
 std::expected<void, gem_init_error>
 gem_device<B, Dma>::init(B bus, Dma& dma, std::span<std::byte> mem, buffer_pool& rx_pool,
-                         const gem_config& cfg) noexcept {
+                         time::clock_ref clock, const gem_config& cfg) noexcept {
   shutdown();
   failed_ = false;
+  clock_ = clock;
   if (!cfg.valid())
     return std::unexpected(gem_init_error::bad_config);
   if (mem.size() < memory_needed(cfg.rx_ring, cfg.tx_ring) ||

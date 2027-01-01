@@ -1,6 +1,7 @@
 """benchmarks/suite/suite_trace.py, over stand-ins for the server, the load tool and the profilers.
 Mutations: tools/tests/suite_trace_mutations.json."""
 import argparse
+import concurrent.futures
 import contextlib
 import io
 import json
@@ -8,6 +9,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import threading
 import time
 import types
 import unittest
@@ -181,15 +183,18 @@ class Refusals(Fake):
 
 
 class Runs(Fake):
-    def run_trace(self, *words, profile=None, rate=900, load_seconds=0.3):
-        """The options of each load, and the folder."""
+    def run_trace(self, *words, profile=None, rate=900):
+        """The options of each load, and the folder. A load ends when its profile has; with
+        `profile`, without waiting for that."""
         trace, loads = self.trace('--with', 'samples', *words), []
         shop = types.SimpleNamespace(server=types.SimpleNamespace(pid=os.getpid()))
+        watched = {'load': threading.Event(), 'calls': threading.Event()}
 
         def load(_, name, seconds, *options):
             loads.append((name, options))
             self.lasted[name] = seconds
-            time.sleep(load_seconds if name in ('load', 'calls') else 0)
+            if name in watched and profile is None and not watched[name].wait(60):
+                raise AssertionError('nobody watched this load')
             if name == 'load' and self.fails:
                 raise suite.Cannot('the load is not what was asked for')
             return {'asked': {'rate': rate, 'seconds': 20}, 'report': 'measured',
@@ -201,10 +206,12 @@ class Runs(Fake):
             while time.process_time() < end:
                 pass
             over()
+            watched['load'].set()
             return {'seconds': 2.0}, [('ask()', 2.0, 'shop')]
 
         def watch_calls(pid, seconds, known, over):
             over()
+            watched['calls'].set()
             return {'of': pid, 'for': seconds, 'known': known}
         with mock.patch.object(trace, 'running', lambda: contextlib.nullcontext(shop)), \
                 mock.patch.object(suite_trace.calls, 'numbers', side_effect=self.numbers), \
@@ -283,12 +290,19 @@ class Runs(Fake):
         self.assertEqual(self.run_trace('--rate', 'full')[0][1:], [('load', ())])
 
     def test_a_load_that_ended_first_is_no_load_of_the_profile(self):
+        begun, submit = [], concurrent.futures.ThreadPoolExecutor.submit
+
+        def kept(*given):
+            begun.append(submit(*given))
+            return begun[-1]
+
         def slow(pid, seconds, over):
-            time.sleep(0.3)
+            begun[-1].result(60)
             over()
             return {}, []
-        with self.assertRaisesRegex(suite.Cannot, 'ended before the profiler'):
-            self.run_trace(profile=slow, load_seconds=0)
+        with mock.patch.object(concurrent.futures.ThreadPoolExecutor, 'submit', kept), \
+                self.assertRaisesRegex(suite.Cannot, 'ended before the profiler'):
+            self.run_trace(profile=slow)
 
     def test_a_load_that_failed_leaves_no_page(self):
         self.fails = True

@@ -63,6 +63,8 @@ other side is a stranger to a client too.
   whether the program's user would forgive it too. Each clause that excuses a run cites the
   row of the ends table that allows it: "a refusal excuses the run" hid a close without an
   answer where the table said 503.
+- Before a repair in a protocol's core, its rows of the matrix are held against the RFC's
+  text, sentence by sentence: two rows said less than it asks, and nobody looked there.
 
 Where a system or another program already decides the same question (which certificates to
 trust, which cards to take), its verdict is the measure. Settle each rule by an experiment

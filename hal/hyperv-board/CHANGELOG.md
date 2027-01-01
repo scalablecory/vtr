@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- The simulated boards' sleep ends at once when an interrupt has come since the last poll,
+  as the real ones' does.
+Usage guide unchanged: a program sees no difference.
 - The host interrupts each processor for the network's frames only while it sleeps, on
   both boards and on the simulated ones.
 Usage guide unchanged: a program sees no difference.

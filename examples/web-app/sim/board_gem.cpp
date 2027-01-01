@@ -29,7 +29,7 @@ app_host::app_host(network& n, std::uint64_t seed)
   nc.rx_ring = ring;
   nc.tx_ring = ring;
   nc.pclk_hz = 100'000'000; // the zcu102 tree's pclk (dts/zcu102.dts)
-  VTR_ASSERT(nic.init(dev.bus(), dma, mem, rx_pool, nc).has_value());
+  VTR_ASSERT(nic.init(dev.bus(), dma, mem, rx_pool, n.clock, nc).has_value());
   VTR_ASSERT(nic.mac() == mac); // from specific address 1, as on QEMU
   mdio.emplace(nic.mdio());
   const auto phy_addr = phy::find_c22(*mdio);

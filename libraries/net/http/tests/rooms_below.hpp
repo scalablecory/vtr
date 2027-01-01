@@ -36,9 +36,8 @@ struct native_below {
   using server = client;
   // An acknowledgment may come this much later.
   static constexpr duration settles = milliseconds(200);
-  // Of a request, so that it never shuts the server's window: behind a shut one the stack is slow
-  // to hear what the client has acknowledged, and an answer waits for that.
-  static constexpr std::size_t most_body = 2000;
+  // Of a request: several times the server's window, which an upload that waits shuts.
+  static constexpr std::size_t most_body = 40'000;
   std::uint16_t port = 7000;
 
   static task<void> accept(net::tcp_listener& at, net::tcp_stream* out) {

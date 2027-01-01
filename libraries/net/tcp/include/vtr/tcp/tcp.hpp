@@ -584,6 +584,12 @@ private:
   void on_data_received(bool full_sized, bool immediate, time::instant now) noexcept;
   void note_activity(time::instant now) noexcept;
   bool acceptable(const segment& s) const noexcept;
+  // Segments that come while our window is shut: what stands at its edge (a probe), and a bare
+  // ACK one past it.
+  bool at_shut_window(const segment& s) const noexcept {
+    return receive_window() == 0 && s.sequence == rcv_nxt_;
+  }
+  bool behind_probe(const segment& s) const noexcept;
   void after_handshake_timeout() noexcept;
   void note_urgent(const segment& s) noexcept;
   bool process_ack(const segment& s, time::instant now) noexcept; // false: drop the segment
@@ -613,6 +619,7 @@ private:
   void note_write(std::size_t taken, bool more) noexcept;
   seq data_end() const noexcept { return data_seq_ + static_cast<std::uint32_t>(tx_.size()); }
   outgoing make(std::uint8_t flags, seq s) noexcept;
+  seq bare_sequence() const noexcept; // of an ACK or a reset: one that the peer accepts
   // next_output's steps, in its order; each returns the segment to send, or nothing to
   // go on to the next (`end`: data_end()). nagle_holds: whether Nagle or sender SWS
   // avoidance holds `n` new bytes back.

@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- `card_slot::busy_period` is `sdhci::host`'s, 1 ms as before.
+Usage guide unchanged: a program sees no difference.
 - `board`, `card_slot` and `usb_port`: a Raspberry Pi 3's card slot and USB port, each
   started by one call (decision 0246), with a simulated Pi for a program's own tests.
 - `network_socket` (`vtr/raspberry_pi/network_socket.hpp`): a 3B's network chip, or a USB

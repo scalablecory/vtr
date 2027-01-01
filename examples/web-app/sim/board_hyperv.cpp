@@ -61,6 +61,7 @@ void app_host::build_stack(network& n) {
 
 bool app_host::step() {
   loop.follow(own_ex.now());
+  hyper.looks();
   bool progress = loop.poll();
   progress |= bus.poll();
   progress |= interrupts.poll();
@@ -70,8 +71,9 @@ bool app_host::step() {
   progress |= st && net_adapter.poll(); // the image's loop at boot has the device alone
   progress |= watch.poll();
   progress |= pump_frames(port_model.sent, bridge_pool, port, port_failed);
-  // The world may sleep after a pass that did nothing: asked here, as the image asks (hyperv.cpp).
-  return progress || !interrupts.before_sleep();
+  // The world may sleep after a pass whose polls did nothing: asked here, as the image asks
+  // (hyperv.cpp).
+  return progress || !interrupts.before_sleep() || hyper.woken();
 }
 
 buffer_pool* app_host::pool(resource r) noexcept {

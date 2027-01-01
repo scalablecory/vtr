@@ -16,6 +16,7 @@
 #include <vtr/allocators/pool.hpp>
 #include <vtr/arena/testing/memory.hpp>
 #include <vtr/coro/detached.hpp>
+#include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/http/client.hpp>
 #include <vtr/sim/devices.hpp>
@@ -225,10 +226,7 @@ struct fixture {
   bool run_until(Done&& done, duration limit) {
     const instant end = world.now() + limit;
     while (!done()) {
-      bool progress = ex.fire_timers() > 0;
-      progress |= ex.run_ready(64) > 0;
-      progress |= world.poll();
-      if (progress)
+      if (vtr::exec::turn(ex, world) || done())
         continue;
       const instant d = std::min(ex.next_timer(), world.next_event());
       if (d == instant::max() || d > end)

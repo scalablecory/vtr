@@ -4,6 +4,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME executor KIND portable HEADER_ONLY DEPS core coro time async-io)
 vtr_test(NAME executor_test SOURCES tests/executor_test.cpp DEPS executor simulation)
+vtr_test(NAME executor_idle_test SOURCES tests/executor_idle_test.cpp DEPS executor)
 vtr_test(NAME executor_exception_test SOURCES tests/executor_exception_test.cpp
   DEPS executor simulation)
 vtr_test(NAME executor_run_test SOURCES tests/executor_run_test.cpp DEPS executor simulation)

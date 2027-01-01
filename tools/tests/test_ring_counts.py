@@ -27,9 +27,9 @@ class Counts(unittest.TestCase):
 
     def test_all_threads_count_and_only_what_came_in_between(self):
         # poll's calls, sleep's calls, poll's operations, 27 receives, 26 sends, one unknown
-        then = self.told((0, {1: 5, 4: 1, 8: 9, 14 + 27: 9}))
-        later = self.told((0, {1: 105, 4: 51, 8: 209, 14 + 27: 159}),
-                          (255, {1: 100, 4: 50, 8: 200, 14 + 26: 249, 14 + 127: 1}))
+        then = self.told((0, {1: 5, 3: 1, 7: 9, 12 + 27: 9}))
+        later = self.told((0, {1: 105, 3: 51, 7: 209, 12 + 27: 159}),
+                          (255, {1: 100, 3: 50, 7: 200, 12 + 26: 249, 12 + 127: 1}))
         took = ring_counts.between(then, later)
         self.assertEqual({why: n for why, n in took['enters'].items() if n},
                          {'poll': 200, 'sleep': 100})

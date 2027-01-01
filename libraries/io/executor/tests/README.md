@@ -17,6 +17,12 @@ binary, whose debug climb catches the root too, and `time_test` kills that one.
   - "a task that yields has the loop look at timers and sources before its next turn" and
     "tasks that yield share a pass, up to its budget", on a clock that only computing
     moves.
+- `executor_idle_test.cpp` (9 cases), over played sources that keep what they are given
+  until their `poll()`: no sleep with work left that a task, a timer, or a task woken by
+  an earlier or later source gave; none when the last poll made the loop done; an
+  interrupt after the last poll; a timer armed after the timers were looked at; one pass
+  for each of a hundred sleeps. Random tasks from 300 seeds do the same at the same times
+  as with a loop that looks twice.
 - `executor_run_test.cpp`: `run.hpp`'s `run`, with a device that answers after a time,
   once simulated and once real. Results of each form, one that can only be moved included;
   the time of simulated sources with an executor and without; the three ways in which

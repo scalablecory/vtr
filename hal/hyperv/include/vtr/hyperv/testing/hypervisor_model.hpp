@@ -59,6 +59,11 @@ struct hypervisor {
     return registers[static_cast<std::uint32_t>(reg::interrupt_source0) + number];
   }
 
+  // A loop says looks() where its pass begins to look at what interrupts bring, and asks woken()
+  // before it sleeps: an interrupt that came since then ends the sleep at once.
+  void looks() noexcept { seen_ = interrupts.size(); }
+  [[nodiscard]] bool woken() const noexcept { return seen_ != interrupts.size(); }
+
   std::uint64_t read(reg which) { return which == reg::reference_count ? now : at(which); }
 
   void write(reg which, std::uint64_t value) {
@@ -143,6 +148,8 @@ struct hypervisor {
   }
 
 private:
+  std::size_t seen_ = 0; // how many of `interrupts` there were at looks()
+
   void reserved(reg r, std::uint64_t v, std::uint64_t bits) {
     if ((v ^ at(r)) & bits)
       ++faults;

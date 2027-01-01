@@ -464,8 +464,19 @@ private:
   friend class detail::raising_op<stream_state, io::outcome<void>>;
   enum class next : std::uint8_t { progressed, data, need_input, need_room, closed, failed };
 
-  struct cancel_link : io::cancel_registration {
-    stream_state* state = nullptr;
+  // The awaiter of wait_for_pump(), registered with the token while it waits.
+  struct pump_wait : io::cancel_registration {
+    pump_wait(stream_state& of, io::cancel_token by, std::coroutine_handle<>& slot) noexcept
+        : state(of), token(by), place{&slot} {}
+    bool await_ready() const noexcept { return false; }
+    void await_suspend(std::coroutine_handle<> waiter) noexcept;
+    void await_resume() noexcept {
+      this->unregister();
+      place.await_resume();
+    }
+    stream_state& state;
+    io::cancel_token token;
+    detail::slot_wait place;
   };
 
   // Throws the failure `code` stands for: the alert's kind when the connection failed with
@@ -492,7 +503,12 @@ private:
   // stream is then closed or failed, which the next operation finds).
   void transport_shutdown() noexcept;
 
-  vtr::task<void> wait_for_pump(io::cancel_token token, std::coroutine_handle<>& slot);
+  // Waits in `slot` for the pump to make progress; a cancellation of `token` meanwhile cancels
+  // the pump's transport write, and the pump then wakes us. No coroutine: a write has taken
+  // bytes when it waits, and could not say how many if a frame were refused it here.
+  pump_wait wait_for_pump(io::cancel_token token, std::coroutine_handle<>& slot) noexcept {
+    return {*this, token, slot};
+  }
   next advance() noexcept;
   vtr::task<io::outcome<void>> fill_input(io::cancel_token token);
   void drop_input(std::size_t count) noexcept;

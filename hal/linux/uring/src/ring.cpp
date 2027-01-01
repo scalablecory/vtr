@@ -272,36 +272,37 @@ bool ring::reserve_sqes(unsigned n) noexcept {
   return e;
 }
 
+bool ring::taken(int r) noexcept {
+  if (r > 0) {
+    if constexpr (counted) // they stay readable until their places are taken again
+      for (unsigned i = 0; i < std::min(unsubmitted_, static_cast<unsigned>(r)); ++i)
+        count_submitted(sqes_[(local_tail_ - unsubmitted_ + i) & *sq_mask_].opcode);
+    unsubmitted_ -= std::min(unsubmitted_, static_cast<unsigned>(r));
+    return true;
+  }
+  if (r == -EINTR)
+    return true;
+  if (r == 0 || r == -EAGAIN || r == -EBUSY) {
+    // Out of kernel resources, or the CQ overflowed (it drains when completions are
+    // reaped): the SQEs stay published and go with the next poll() or wait().
+    ++stats_.submits_deferred;
+    return false;
+  }
+  // EBADF, EFAULT, EINVAL...: the ring itself is unusable, and operations already in the
+  // kernel may still write into their buffers, so they cannot be failed and reused.
+  static char message[64];
+  std::snprintf(message, sizeof message, "io_uring_enter failed: errno %d", -r);
+  panic(message);
+}
+
 void ring::flush() noexcept {
   if (!unsubmitted_)
     return;
   store_release(sq_tail_, local_tail_);
-  while (unsubmitted_) {
-    // GETEVENTS with no minimum also runs deferred task work: completions are posted (not
-    // reaped: flush() resumes nothing) by the call that submits anyway.
-    const int r = enter(unsubmitted_, 0,
-                        (setup_flags_ & IORING_SETUP_DEFER_TASKRUN) ? IORING_ENTER_GETEVENTS : 0u,
-                        nullptr, 0);
-    if (r > 0) {
-      if constexpr (counted) // they stay readable until their places are taken again
-        for (unsigned i = 0; i < std::min(unsubmitted_, static_cast<unsigned>(r)); ++i)
-          count_submitted(sqes_[(local_tail_ - unsubmitted_ + i) & *sq_mask_].opcode);
-      unsubmitted_ -= std::min(unsubmitted_, static_cast<unsigned>(r));
-      continue;
-    }
-    if (r == -EINTR)
-      continue;
-    if (r == 0 || r == -EAGAIN || r == -EBUSY) {
-      // Out of kernel resources, or the CQ overflowed (it drains when completions are
-      // reaped): the SQEs stay published and go with the next poll() or wait().
-      ++stats_.submits_deferred;
-      return;
-    }
-    // EBADF, EFAULT, EINVAL...: the ring itself is unusable, and operations already in the
-    // kernel may still write into their buffers, so they cannot be failed and reused.
-    static char message[64];
-    std::snprintf(message, sizeof message, "io_uring_enter failed: errno %d", -r);
-    panic(message);
+  // GETEVENTS with no minimum also runs deferred task work: completions are posted (not
+  // reaped: flush() resumes nothing) by the call that submits anyway.
+  const unsigned flags = (setup_flags_ & IORING_SETUP_DEFER_TASKRUN) ? IORING_ENTER_GETEVENTS : 0u;
+  while (unsubmitted_ && taken(enter(unsubmitted_, 0, flags, nullptr, 0))) {
   }
 }
 
@@ -406,11 +407,12 @@ void ring::close_fd(int fd) noexcept {
   if (fd < 0)
     return;
   table_type::slot* s = static_cast<std::uint32_t>(fd) < fds_size_ ? fds_[fd].head : nullptr;
+  [[maybe_unused]] const because closing(enter_reason::close);
   if (s == nullptr) {
+    flush(); // an operation that is not tracked (a TAP's transmit) can be on the ring
     close_now(fd);
     return;
   }
-  [[maybe_unused]] const because closing(enter_reason::close);
   fds_[fd].close_pending = true;
   for (; s != nullptr; s = s->payload.fd_next) {
     s->payload.fd_closed = true;
@@ -492,20 +494,27 @@ bool ring::reap() noexcept {
   return any;
 }
 
+// Deferred task work (completions not yet posted) or an overflowed CQ: entering posts
+// them. DEFER_TASKRUN is only set with TASKRUN_FLAG (init), so the kernel says when; the
+// flag test is a guard. On the COOP_TASKRUN fallback (no DEFER_TASKRUN) poll never enters
+// for them: completions are posted by the kernel's task work when the thread next enters
+// or returns to user space (wait() does), which can add latency to a busy loop.
+bool ring::completions_wait() const noexcept {
+  return (setup_flags_ & IORING_SETUP_DEFER_TASKRUN) && (table_.in_use() || pending_internal_) &&
+         (!(setup_flags_ & IORING_SETUP_TASKRUN_FLAG) ||
+          (load_acquire(sq_flags_) & (IORING_SQ_TASKRUN | IORING_SQ_CQ_OVERFLOW)));
+}
+
 bool ring::poll() noexcept {
-  {
+  retry_cancels();
+  if (may_leave_ && !completions_wait()) {
+    // The sleep that probably follows takes them along, and if none does, the next poll.
+    may_leave_ = unsubmitted_ == 0;
+  } else {
     [[maybe_unused]] const because pass(enter_reason::poll);
-    retry_cancels();
     flush();
   }
-  // Deferred task work (completions not yet posted) or an overflowed CQ: entering posts
-  // them. DEFER_TASKRUN is only set with TASKRUN_FLAG (init), so the kernel says when;
-  // the flag test is a guard. On the COOP_TASKRUN fallback (no DEFER_TASKRUN) poll never
-  // enters: completions are posted by the kernel's task work when the thread next enters
-  // or returns to user space (wait() does), which can add latency to a busy loop.
-  if ((setup_flags_ & IORING_SETUP_DEFER_TASKRUN) && (table_.in_use() || pending_internal_) &&
-      (!(setup_flags_ & IORING_SETUP_TASKRUN_FLAG) ||
-       (load_acquire(sq_flags_) & (IORING_SQ_TASKRUN | IORING_SQ_CQ_OVERFLOW)))) {
+  if (completions_wait()) {
     [[maybe_unused]] const because completions(enter_reason::completed);
     enter(0, 0, IORING_ENTER_GETEVENTS, nullptr, 0);
   }
@@ -513,38 +522,48 @@ bool ring::poll() noexcept {
 }
 
 void ring::wait(time::instant deadline) noexcept {
-  {
-    [[maybe_unused]] const because sleeping(enter_reason::before);
-    retry_cancels();
-    flush();
-  }
+  retry_cancels();
+  may_leave_ = unsubmitted_ == 0; // what waits since before this call goes now, or in the next poll
   if (reap())
     return;
-  // Deferred submissions or cancels are retried at a bounded rate, not in a spin.
-  if (unsubmitted_ || cancels_deferred_) {
-    const time::instant soon = monotonic_clock{}.now() + time::milliseconds(1);
-    if (soon < deadline)
-      deadline = soon;
-  }
-  ::__kernel_timespec ts{};
-  ::io_uring_getevents_arg arg{};
-  arg.sigmask = 0;
-  arg.sigmask_sz = _NSIG / 8;
-  if (deadline != time::instant::max()) {
-    time::duration d = deadline - monotonic_clock{}.now();
-    if (d.ns <= 0) {
-      poll();
-      return;
-    }
-    ts.tv_sec = d.ns / 1'000'000'000;
-    ts.tv_nsec = d.ns % 1'000'000'000;
-    arg.ts = reinterpret_cast<std::uint64_t>(&ts);
-  }
-  {
-    [[maybe_unused]] const because asleep(enter_reason::sleep);
-    enter(0, 1, IORING_ENTER_GETEVENTS | IORING_ENTER_EXT_ARG, &arg, sizeof arg);
-  }
+  sleep(deadline);
+  may_leave_ = unsubmitted_ == 0; // not what the kernel had no room for
   reap();
+}
+
+void ring::sleep(time::instant deadline) noexcept {
+  [[maybe_unused]] const because asleep(enter_reason::sleep);
+  bool room = true;
+  for (;;) {
+    // Submissions or cancels that the kernel has no room for are retried at a bounded rate,
+    // not in a spin.
+    if (!room || cancels_deferred_)
+      deadline = std::min(deadline, monotonic_clock{}.now() + time::milliseconds(1));
+    ::__kernel_timespec ts{};
+    ::io_uring_getevents_arg arg{};
+    arg.sigmask = 0;
+    arg.sigmask_sz = _NSIG / 8;
+    if (deadline != time::instant::max()) {
+      const time::duration d = deadline - monotonic_clock{}.now();
+      if (d.ns <= 0) {
+        poll(); // submits: may_leave_ is false when there is anything
+        return;
+      }
+      ts.tv_sec = d.ns / 1'000'000'000;
+      ts.tv_nsec = d.ns % 1'000'000'000;
+      arg.ts = reinterpret_cast<std::uint64_t>(&ts);
+    }
+    // One call submits and sleeps. It returns how many operations it took, whatever ended the
+    // sleep; one that took fewer than it was given did not sleep (uring_kernel_test).
+    const unsigned with = room ? unsubmitted_ : 0;
+    store_release(sq_tail_, local_tail_);
+    const int r = enter(with, 1, IORING_ENTER_GETEVENTS | IORING_ENTER_EXT_ARG, &arg, sizeof arg);
+    if (with == 0)
+      return;
+    room = taken(r);
+    if (unsubmitted_ == 0)
+      return;
+  }
 }
 
 // --- transfer operations -------------------------------------------------------------

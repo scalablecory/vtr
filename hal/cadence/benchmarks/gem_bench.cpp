@@ -21,9 +21,12 @@ struct fixture {
                                   return o;
                                 }()};
   fixed_buffer_pool<2048, 512> pool;
+  struct standing_clock {
+    time::instant now() const noexcept { return {}; }
+  } clock;
   driver drv;
   fixture() {
-    if (!drv.init(dev.bus(), dma, rings, pool, cadence::gem_config{}))
+    if (!drv.init(dev.bus(), dma, rings, pool, clock, {}))
       __builtin_trap();
   }
 };

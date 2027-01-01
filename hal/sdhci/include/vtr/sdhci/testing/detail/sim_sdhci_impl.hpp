@@ -256,7 +256,7 @@ std::uint64_t sim_sdhci<Card>::on_present(void* ctx, space::slot&) noexcept {
   std::uint32_t v = 0;
   if (m.pending_cmd_ || m.o_.inhibit_sticks)
     v |= bits::ps_cmd_inhibit;
-  if (m.dat_active_ || m.busy_end_)
+  if (m.dat_busy())
     v |= bits::ps_dat_inhibit;
   if (m.dat_active_ && m.buf_ready_)
     v |= m.reading_ ? bits::ps_buffer_read : bits::ps_buffer_write;
@@ -337,7 +337,7 @@ void sim_sdhci<Card>::on_command(void* ctx, space::slot& sl, std::uint64_t w) no
   const auto rt = c & (3u << 16);
   if (m.pending_cmd_ || m.o_.inhibit_sticks)
     m.violations.push_back("a command written while Command Inhibit (CMD) is set");
-  if ((data || rt == bits::cmd_resp_48_busy) && (m.dat_active_ || m.busy_end_))
+  if ((data || rt == bits::cmd_resp_48_busy) && m.dat_busy())
     m.violations.push_back("a data or busy command while Command Inhibit (DAT) is set");
   const auto hc = static_cast<std::uint32_t>(m.s.peek(reg::host_control::offset));
   const auto cc = static_cast<std::uint32_t>(m.s.peek(reg::clock_control::offset));

@@ -99,7 +99,8 @@ struct stream_end final : endpoint {
   std::size_t in_pipe = 0;
   std::deque<waiting_write> writers;
   // What io::more promised: the bytes written with it since the last write without it, the
-  // time of the first, and whether a write was asked to stop since, which ends the debt.
+  // time of the first, and whether a write since was asked to stop, or told that the peer has
+  // gone: either ends the debt.
   std::size_t promised = 0;
   instant promised_since{};
   bool stopped = false;
@@ -273,6 +274,8 @@ void serve_writers(stream_end& e) {
 
 // Ends every write that waits, with `why`.
 void end_writers(stream_end& e, io::error why) {
+  if (why == io::error::connection_reset)
+    e.stopped = true;
   for (const waiting_write& w : e.writers)
     e.b->complete_later(w.id, encode(why));
   e.writers.clear();
@@ -380,6 +383,7 @@ io::result<bool> stream_write_ops::send(io_backend& b, table_type::slot& s, cons
   // Without the cable nobody has heard that the peer is gone.
   const cable* const link = self->cfg.through;
   if (self->peer->closed && (link == nullptr || link->plugged_in())) {
+    self->stopped = true;
     s.result = encode(io::error::connection_reset);
     return true;
   }

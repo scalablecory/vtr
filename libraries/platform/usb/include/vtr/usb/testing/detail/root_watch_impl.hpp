@@ -94,12 +94,12 @@ void watch_case<Bed>::go(time::duration span, Each each) {
   const time::instant until = bed->ex.now() + span;
   for (int spins = 0; bed->ex.now() < until && spins < 100'000;) {
     each();
-    bool progress = bed->ex.fire_timers() > 0;
-    progress |= bed->ex.run_ready(64) > 0;
-    progress |= bed->poll();
+    bed->ex.fire_timers(); // as exec::turn, without which this library can be used
+    bed->ex.run_ready(64);
+    const bool progress = bed->poll() || bed->ex.has_ready();
     if constexpr (requires { Bed::turn; }) {
-      while (bed->ex.run_ready(64) > 0)
-        progress = true;
+      while (bed->ex.has_ready())
+        bed->ex.run_ready(64);
       const time::instant now = bed->ex.now(), next = now + Bed::turn;
       bed->world.wait(progress ? next
                                : std::clamp(bed->ex.next_timer(), next, now + milliseconds(1)));
