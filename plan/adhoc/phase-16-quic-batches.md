@@ -204,22 +204,86 @@ the pairs show it.
 
 ### 5. Larger datagrams: an item of its own
 
-It needs RFC 8899's search: one probe of 1,452 bytes (1,472 over IPv4) after the
-handshake, and 1,200 until it is acknowledged. A larger default without that search would
-leave clients behind a tunnel or a smaller link without an answer.
+A probe of the path, as RFC 9000 14 and RFC 8899 describe it: 1,200 until a larger
+datagram was acknowledged. A larger default without that would leave clients behind a
+tunnel or a smaller link without an answer. What follows is a design, not built
+(2027-01-01), and Claude's where no RFC is named.
 
-| Event | What happens |
-|---|---|
-| the probe is lost | no sign of congestion; twice more, then 1,200 stays |
-| it is acknowledged | packets made from then on are larger; those on the way stay as they are |
-| later the path takes less | several large ones in a row lost and small ones not: back to 1,200, and what was lost goes again in small ones |
-| the client comes from another address | 1,200, and a new probe |
-| the client's `max_udp_payload_size` is less | that is the top, and no probe past it |
-| a message from the network says "too big" | not believed: anybody can write one |
-| the connection ends, or a flush waits | a probe carries no stream bytes, so neither waits for it |
+**What it saves**, counted on Linux at the code of b90071a61, with `max_datagram_size` set
+from the start and so without the first round trip at 1,200; the server's datagrams:
 
-It is the only step that also makes the client's work less, and the largest gain for a
-file. For small answers it changes nothing.
+| What is sent | 1,200 | 1,444 | 1,452 | 1,472 |
+|---|---|---|---|---|
+| 1 MiB in pieces of 16 KiB, `more` | 903 | 747 | 743 | 732 |
+| the same, `write` | 919 | 762 | 761 | 735 |
+| the same, `flush` | 1,006 | 794 | 770 | 829 |
+| 1 MB in pieces of 1,000, `more` | 862 | 713 | 709 | 699 |
+| the same, `write` | 882 | 730 | 728 | 702 |
+| ten busy streams, 20 pieces of 50, `more` | 10 | 9 | 8 | 8 |
+| the same, `write` | 21 | 20 | 20 | 20 |
+| one answer of 200; 8 or 10 streams of 50 in a turn | 1 | not counted | 1 | 1 |
+| the client's, for the first row | 453 | 375 | 373 | 367 |
+
+So 17 to 19 % fewer for a file, both ways, and nothing for small answers.
+
+**One size, 1,444.** It is what an IPv6 datagram has on a link of 1,492 (PPPoE), and fits
+IPv4 there too. 1,452 saves 4 datagrams of 747 more and fails for everybody behind such a
+link; 1,472 would need the address family. A path that takes less than 1,444 (a VPN of
+1,420) stays at 1,200: RFC 8899 5.3.2 allows few sizes, and a second one costs such a
+client three more lost probes before it gains. To be added when somebody counts such
+clients.
+
+**What the systems do** with a datagram larger than the path, counted in a network
+namespace (links of 1,400, and a route that says 1,400), and asked of Windows:
+
+| System | Today | With the option |
+|---|---|---|
+| Linux, IPv4, IPv6 and mapped | 1,444 over a link of 1,400 goes in two fragments and arrives: a probe would be acknowledged falsely | `IP_MTU_DISCOVER` and `IPV6_MTU_DISCOVER` at `PROBE`: the link refuses it (`EMSGSIZE`); past the link it goes whole with DF, whatever the route says |
+| Windows | `IP_DONTFRAGMENT` and `IPV6_DONTFRAG` are 0 | the same two options are taken at `PROBE`, and both then read 1. What goes on the wire was not looked at |
+| our stack | whole with DF up to the path MTU that it knows, else fragments; `set_dont_fragment` refuses instead, also by what an ICMP message said, down to 576 | missing: refused by the link's size alone. RFC 8899 4.5 asks for that; `set_dont_fragment` would let a forged message stop datagrams of 1,200 |
+
+So a socket gets one optional member, `never_fragment()`: every datagram goes whole or is
+refused, by the size of the link alone. False, or no such member: no probe at all.
+
+**Each event.** "Large" is over 1,200; the clause is RFC 9000's where none is named.
+
+| Event | What happens | Clause | Its test |
+|---|---|---|---|
+| the handshake, Initials, Retry, CONNECTION_CLOSE before the end of it | 1,200; no probe before the handshake is confirmed. There is no 0-RTT here | 14.1, 14.3.1 | sizes of all datagrams of a handshake |
+| a connection with small answers only | no probe: the first is due after 16 full datagrams, and goes only when stream bytes wait and the window has room. So no timer, and never alone | 8899 5.1.1 (MAY) | one answer, and a hundred small ones: the same datagrams as today |
+| the probe | PING and PADDING, 1,444 bytes; counts in the window; one at a time | 14.4; 8899 3 (4) | its frames and size |
+| it is acknowledged | datagrams made from then on are 1,444. The window in bytes stays; only its step and its minimum follow | 8899 3 (7) | the window before and after; the next datagram |
+| it is lost | no congestion event, no part of a run of persistent congestion, nothing to send again; the next one with the next bytes, a round trip later at least. After three: 1,200, and again after 600 s, when there is something to send | 14.4; 8899 3 (7), 5.1.1, 5.1.2 | the window unchanged; three, then none for 600 s |
+| it is lost with all behind it (PTO) | the PTO as today, but the oldest bytes go again and not the PING | 9002 6.2.4 | the PTO's packet has bytes |
+| an acknowledgment comes after it was given up, twice, or out of order | nothing: its record is gone. The next one tells | 8899 3 | late and doubled |
+| its record is pushed out (ring full) | counts as lost | 0063 | a ring of a few records |
+| the path takes less later (a black hole) | three large ones lost, all sent after the last large one that was acknowledged, and a smaller one behind them was: 1,200, what was lost goes in small ones, and the search begins again. At the third such fall the next probe waits 600 s | 8899 4.3 | a line that begins to drop over 1,300: the file arrives; how long it stood |
+| all on their way are large and lost | nothing is acknowledged, so no loss is seen: a PTO's packet is at most 1,200, and its acknowledgment shows the others | 8899 4.3 | the same, in the middle of a file |
+| ordinary loss takes large ones | no fall while a later large one is acknowledged. When only a small last one is: a false fall, mended by the next probe | | 1,000 seeds over a lossy line, old and new |
+| the peer moves to another host | 1,200 and a new search; also on the way back to the proven one, whose window and RTT are kept | 14.2, 9.4 | both ways |
+| only its port changes | the size stays: it is the two addresses' | 14.3 | |
+| a path not yet proven (the 3x limit), or a challenge is owed on it | no probe; the datagram with the challenge is at most 1,200, so that only the address is judged | 8.1, 8.2.1 | |
+| the client moves itself (`migrate`) | 1,200 from the switch on, and a new search | 14.2 | |
+| the peer's `max_udp_payload_size` is less | it is the probe's size when over 1,200, else no probe | 18.2 | 1,300 and 1,200 |
+| the pool's buffers are smaller | the probe is as large as the buffer, or there is none | | a pool of 1,300 |
+| a larger link (jumbo) | not sought: the pool's buffers are 2,048 | | none |
+| a message says "too big" | not read, neither by us nor by the socket's system | 14.2.1 (MAY) | |
+| the system refuses a datagram (the link's own size fell) | as one that was lost: the probe, or three large ones | | a socket that answers `message_too_long` |
+| the connection ends, or a flush waits | neither waits for the probe: it has no stream bytes | | a flush with the probe on its way |
+| bytes held by `more` when the size rises | fewer than now fill a packet stay held until the flush, as promised | | |
+| a peer acknowledges a probe that never came | it harms its own connection, and gets a fall | | none |
+| somebody on the way drops only large ones | 1,200 after three falls: slower, never stopped | | the black hole's |
+
+**What a program pays that does not want it:** one pointer in `connection_memory` (8 bytes
+for each connection) and the tests of it. The state, some 56 bytes, lies in the memory of
+who asks, and with it the table of the functions, as `connection_pools` does it: who never
+names it links none of them. Images, estimated and not measured: 100 to 200 bytes without
+it, 800 to 1,100 with it (`due`, `probe`, `acked`, `lost`, `gone`, `new_path`, the
+window's `set_datagram`). Its counters are in the same state.
+
+**What needs others' files:** netstack's `never_fragment` (an image gains nothing before
+it), and passing it on in net-config. `next_datagram` needs no change: the buffer that it
+lends already bounds the datagram.
 
 ## Not worth building
 
