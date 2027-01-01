@@ -978,12 +978,17 @@ TEST_CASE("a start lost while the transmitter stops is made up for, though nothi
     bool poll() noexcept { return false; }
     [[nodiscard]] time::instant next_deadline() const noexcept { return end; }
   } patience{f.world.now() + time::seconds(1)};
+  f.world.wait(f.world.now() + time::milliseconds(5)); // not at 0, which a dead clock says too
   const time::instant start = f.world.now();
   f.dev.stop_late(time::clock_ref(f.clock), time::microseconds(20));
   REQUIRE(f.send(64, 1));
   REQUIRE(f.send(64, 2)); // while the transmitter stops behind the first
   CHECK_EQ(f.dev.tx_starts_lost, 1u);
-  const auto over = [&] { return f.dev.sent.size() == 2 || f.world.now() >= patience.end; };
+  CHECK(f.drv.next_deadline() == start + time::microseconds(250));
+  int asked = 0; // a deadline that is always past would spin
+  const auto over = [&] {
+    return f.dev.sent.size() == 2 || f.world.now() >= patience.end || ++asked == 1000;
+  };
   exec::event_loop(ex, over, f.world, f.drv, patience);
   CHECK_EQ(f.dev.sent.size(), 2u);
   CHECK_EQ(f.drv.stats().tx_restarts, 1u);

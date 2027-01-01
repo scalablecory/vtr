@@ -171,7 +171,7 @@ TEST_CASE(
     start_detached(hear(other.ours, pool, &ended));
     CHECK(!ring.poll());
     CHECK_EQ(one.came(), 0);
-    ring.wait(time::instant::max()); // ends by the write's completion
+    ring.wait(uring::monotonic_clock{}.now() + time::seconds(2)); // ends by the write's completion
     CHECK_EQ(one.came(), 1);
     CHECK_EQ(ended, 1);
     CHECK(now.only(enter_reason::sleep, 1, 2));
