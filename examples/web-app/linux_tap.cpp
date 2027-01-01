@@ -18,6 +18,7 @@
 namespace tls_files = vtr::web::linux_host;
 #endif
 
+#include <vtr/allocators/new_or_crash.hpp>
 #include <vtr/dhcp/dhcp.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/net/device.hpp>

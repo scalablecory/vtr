@@ -11,7 +11,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   allocator of your own that returned `nullptr` calls `vtr::out_of_memory`, or says
   `can_refuse`. An alignment that is no power of two panics.
 - New: `vtr/allocators/new_or_crash.hpp`, `new` for a hosted program that ends when memory
-  is out. Usage guide: not yet in it.
+  is out.
 - New: `try_allocate` of `free_list_heap` and `first_of`, for who has another heap to ask.
 - Removed: `pool_stats::failures`, `chunk_heap_stats::refusals`, and `allow()` and
   `refused()` of `testing::counting`. `default_pool::prepare_cpu` returns nothing.

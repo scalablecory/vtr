@@ -321,7 +321,7 @@ What each test covers is in `tests/README.md`; mutations are in `tests/mutations
   the same on the in-tree runtime on all five no-OS presets, with the pool's slot counts.
 - `coro_frames` and `coro_inline_awaits` (linux-gcc and linux-clang): what a program
   without throw-trace's capture pays for the async frame header.
-- `coro_off_test` (29 cases), `coro_off_frames` and `coro_off_none`: coro's suites and
+- `coro_off_test` (30 cases), `coro_off_frames` and `coro_off_none`: coro's suites and
   frames built without `VTR_ASYNC_FRAMES` where the build has it.
 - The guide's examples, each compared with what it prints.
 - The executor, sync and every coroutine API's tests run on it; asan and tsan presets.

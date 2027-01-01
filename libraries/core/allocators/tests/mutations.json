@@ -1,4 +1,6 @@
 [
+ {"file": "libraries/core/allocators/include/vtr/allocators/new_or_crash.hpp", "from": "  if (void* const made = std::malloc(bytes != 0 ? bytes : 1)) [[likely]]", "to": "  if (void* const made = std::malloc(bytes != 0 ? bytes : 1); bytes != 1)", "test": "allocators_new_or_crash_test", "filter": "a program that gets no memory ends", "why": "new answers null, and the program writes there"},
+ {"file": "libraries/core/allocators/include/vtr/allocators/new_or_crash.hpp", "from": "      rounded < bytes ? nullptr : std::aligned_alloc", "to": "      std::aligned_alloc", "test": "allocators_new_or_crash_test", "filter": "with an alignment of its own", "why": "a size that wraps when it is rounded up gets a small block"},
  {
   "file": "libraries/core/allocators/include/vtr/allocators/provider.hpp",
   "from": "{ p.deallocate(s, a) } noexcept -> std::same_as<void>;",

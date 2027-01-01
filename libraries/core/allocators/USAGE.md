@@ -321,6 +321,10 @@ has. Of 100,000 blocks of 64 bytes, 25 that stayed, one in each, kept all 6 MiB.
   its resource throws, with and without an operating system. Linux usually promises more
   memory than it has, and then ends the program itself, without this line. What a stranger
   can make large gets a limit.
+- **There is no memory for `new`,** or for a container of the standard library on its own
+  allocator. C++ throws `std::bad_alloc`, which some `catch` may hide. Include
+  `vtr/allocators/new_or_crash.hpp` in the one file that has your `main`, and the program
+  ends there too, with `out of memory: operator new` and the bytes.
 - **A type is refused with "constraints not satisfied".** Your two functions are not
   `noexcept`, or cannot be called with a size and an alignment. The concept is
   `vtr::alloc::allocator`, and `static_assert(vtr::alloc::allocator<my_memory>);` checks it
