@@ -1,5 +1,6 @@
 // A lookup that finds no buffer or no socket: it ends at once with no_resources, whichever of
-// its steps met it, and asks no further server (decision 0124 item 3). On the native stack over
+// its steps met it, and asks no further server (decision 0124 item 3). Only a question for which
+// the stack or its network card has no room is sent again. On the native stack over
 // a simulated segment, through a socket source that runs short when the case says so. And the
 // ways to make a resolver without naming its types.
 #include <array>
@@ -15,6 +16,7 @@
 #include <vtr/io/testing/failing.hpp>
 #include <vtr/net/host_adapters.hpp>
 #include <vtr/net/legacy.hpp>
+#include <vtr/net/testing/full_card.hpp>
 #include <vtr/net/testing/sim_network.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -28,7 +30,7 @@ namespace {
 // What runs short, and on which query (1 is the first); 0 is never.
 struct shortage {
   unsigned no_socket = 0;        // open() finds no socket
-  unsigned send_refused = 0;     // the send finds no buffer in the stack
+  instant sends_refused_until{}; // on every query: a send before it finds no room in the stack
   unsigned receive_refused = 0;  // the receive does
   unsigned pool_empty_after = 0; // somebody takes every buffer once the query has left
   // The answer comes in the socket's own buffer, as concepts.hpp allows, and somebody takes
@@ -56,7 +58,7 @@ struct short_sockets {
       return io::make_legacy_op([&] { return receive(std::move(buffer), stop); });
     }
     task<sent_type> send(vtr::lease buffer, endpoint_type to, io::cancel_token stop) {
-      if (query == owner->when.send_refused)
+      if (owner->clock->now() < owner->when.sends_refused_until)
         co_return sent_type{std::unexpected(io::error::no_buffer_space), std::move(buffer)};
       auto done = co_await inner.send_to(std::move(buffer), to, stop);
       ++owner->sent;
@@ -100,6 +102,7 @@ struct short_sockets {
 
   native from;
   buffer_pool* pool;
+  const exec::executor* clock;
   shortage when{};
   unsigned opened = 0, sent = 0;
   std::vector<lease> taken{};
@@ -160,14 +163,14 @@ struct lab {
     auto socket = host.udp_bind(dns::server_port);
     co_await dns::testing::serve(socket, buffers, script, stop);
   }
-  static task<void> look(auto& asked, dns::result* out) {
-    *out = co_await asked.resolve("www.test", dns::type_a);
+  static task<void> look(auto& asked, dns::result* out, io::cancel_token give_up) {
+    *out = co_await asked.resolve("www.test", dns::type_a, give_up);
   }
   // Looks www.test up; `took` is how long that was.
-  dns::result resolve(auto& asked) {
+  dns::result resolve(auto& asked, io::cancel_token give_up = {}) {
     dns::result out;
     const instant start = sim.ex.now();
-    REQUIRE(sim.run(look(asked, &out), seconds(120)));
+    REQUIRE(sim.run(look(asked, &out, give_up), seconds(120)));
     took = sim.ex.now() - start;
     return out;
   }
@@ -180,7 +183,7 @@ struct lab {
   io::cancel_source stop;
   fixed_buffer_pool<2048, 4> pool;
   net::legacy::udp_socket_source native{net::udp_socket_source{&client}};
-  short_sockets sockets{native, &pool};
+  short_sockets sockets{native, &pool, &sim.ex};
   dns::config cfg{.seed = random::key{7, 7}};
   resolver_type resolver{sockets, sim.ex, pool, cfg};
   duration took{};
@@ -241,13 +244,58 @@ TEST_CASE("dns exhaustion: a lone server is asked again from another socket when
   CHECK_EQ(t.sockets.opened, 2u);
 }
 
-TEST_CASE("dns exhaustion: a stack with no buffer for the query ends the lookup at once") {
+TEST_CASE("dns exhaustion: a query that the stack has no room for leaves when it has some, to the "
+          "same server and within its time") {
   lab t;
-  t.sockets.when.send_refused = 1;
-  CHECK(t.resolve().code == dns::status::no_resources);
-  CHECK_EQ(t.took.ns, 0);
-  CHECK_EQ(t.resolver.stats().no_buffer, 1u);
+  t.sockets.when.sends_refused_until = t.sim.ex.now() + milliseconds(5);
+  CHECK(t.resolve().code == dns::status::ok);
+  CHECK(t.took >= milliseconds(5));
+  CHECK(t.took < milliseconds(10));
+  CHECK_EQ(t.resolver.stats().no_buffer, 3u); // at 0, 1 and 3 ms
+  CHECK_EQ(t.sockets.sent, 1u);
   CHECK_EQ(t.sockets.opened, 1u);
+  CHECK_EQ(t.scripts[1].queries, 0u);
+}
+
+TEST_CASE("dns exhaustion: a stack that never has room for a query is as a silent server, and the "
+          "next lookup works") {
+  lab t;
+  t.scripts[0].mode = t.scripts[1].mode = server_script::reply::silent;
+  CHECK(t.resolve().code == dns::status::timed_out);
+  const duration silent = t.took;
+  t.resolver.flush();
+  t.scripts[0].mode = t.scripts[1].mode = server_script::reply::answer;
+  const auto sent = t.sockets.sent;
+  t.sockets.when.sends_refused_until = instant::max();
+  CHECK(t.resolve().code == dns::status::timed_out);
+  CHECK(t.took >= silent - milliseconds(6 * 64)); // each question's last try may come a pause early
+  CHECK(t.took <= silent);
+  CHECK_EQ(t.sockets.sent, sent);
+  CHECK(t.resolver.stats().no_buffer > 100u);
+  CHECK(t.resolver.stats().no_buffer < 1000u); // it waits between two tries
+  t.sockets.when.sends_refused_until = {};
+  CHECK(t.resolve().code == dns::status::ok); // no server failed: nothing is remembered
+  CHECK(t.took < milliseconds(10));
+}
+
+TEST_CASE("dns exhaustion: a lookup that waits for room ends when it is canceled") {
+  lab t;
+  t.sockets.when.sends_refused_until = instant::max();
+  io::cancel_source give_up;
+  t.sim.w.at(t.sim.ex.now() + milliseconds(40), [&] { give_up.request_cancel(); });
+  CHECK(t.resolve(t.resolver, give_up.token()).code == dns::status::canceled);
+  CHECK_EQ(t.took.ns, milliseconds(40).ns);
+}
+
+TEST_CASE("dns exhaustion: on a network card that is full for a moment a lookup gets its address") {
+  lab t;
+  CHECK(t.resolve().code == dns::status::ok); // it knows where the server is
+  t.resolver.flush();
+  net::testing::full_card card(t.client);
+  t.sim.w.at(t.sim.ex.now() + milliseconds(5), [&] { card.places = 100; });
+  CHECK(t.resolve().code == dns::status::ok);
+  CHECK(card.refused > 0u);
+  CHECK(t.took < milliseconds(10));
 }
 
 TEST_CASE("dns exhaustion: a stack with no buffer for the answer ends the lookup at once") {

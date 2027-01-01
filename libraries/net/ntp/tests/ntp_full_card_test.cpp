@@ -4,8 +4,11 @@
 #include <vtr/net/testing/full_card.hpp>
 #include <vtr/net/testing/sim_network.hpp>
 
+#include <cstddef>
+#include <cstring>
 #include <expected>
 #include <optional>
+#include <utility>
 #include <vtr/ntp/full_client.hpp>
 #include <vtr/ntp/ntp.hpp>
 #include <vtr/testing/testing.hpp>
@@ -123,6 +126,35 @@ TEST_CASE("ntp full card: the full client counts no request that the card refuse
   on.pass(time::seconds(100));
   CHECK(on.full_stats.sent > 0);
   CHECK_EQ(on.full_stats.socket_errors, refused);
+}
+
+TEST_CASE("ntp full card: a server whose answers the card refused tells the next one the time at "
+          "which its request came") {
+  two_machines on;
+  on.pass(time::seconds(60)); // its limit on one address is far away
+  const auto errors = on.server_stats.socket_errors;
+  {
+    full_card card(on.server.net);
+    auto raw = on.client.net.udp_bind(0);
+    for (unsigned i = 1; i <= 5; ++i) {
+      lease request = on.pool.try_acquire();
+      const auto bytes = request.append(ntp::packet_size);
+      std::memset(bytes.data(), 0, bytes.size());
+      bytes[0] = std::byte{0x23}; // version 4, from a client
+      bytes[40] = static_cast<std::byte>(i);
+      REQUIRE(raw.send_to(std::move(request), on.at).await_resume().status.has_value());
+    }
+    on.pass(time::microseconds(500));
+    CHECK(card.refused >= 5u);
+    CHECK_EQ(on.server_stats.socket_errors, errors + 5); // at once: no pause after the first
+  }
+  std::optional<answer> got;
+  on.sim.ex.spawn(on.ask(got));
+  REQUIRE(on.sim.run_until([&] { return got.has_value(); }, time::seconds(30)));
+  REQUIRE(got->has_value());
+  const auto wrong = (*got)->offset - ntp::duration::seconds(1);
+  CHECK(wrong < ntp::duration::nanoseconds(100'000));
+  CHECK(ntp::duration::nanoseconds(-100'000) < wrong);
 }
 
 TEST_CASE("ntp full card: a server whose answer the card refused answers the next request") {

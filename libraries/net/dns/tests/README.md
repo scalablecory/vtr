@@ -30,9 +30,11 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
 
 `tests/dns_exhaustion_test.cpp`: the buffers or the sockets are gone at each step of a
 lookup (from the start, once the query has left, at the second server, at the TCP retry's
-connect, write and read), or the stack itself ends a send or a receive with
-`no_buffer_space`. Each ends with `no_resources` at the simulated time it began, asks no
-further server and is counted. One free buffer is enough for a lookup. A last case makes
+connect, write and read), or the stack itself ends a receive with `no_buffer_space`. Each
+ends with `no_resources` at the simulated time it began, asks no further server and is
+counted. A question that the stack refuses for want of room leaves when there is some,
+also on `netstack` with a full card; it can be canceled meanwhile, and a card that stays
+full is as a silent server. One free buffer is enough for a lookup. A last case makes
 resolvers without naming their types, which is what GCC 14 refused.
 
 ## dns_sweep_test

@@ -175,6 +175,35 @@ vtr::task<void> resolver<Sockets, Timers, Slots, Frames, Streams, Order>::listen
 
 template <question_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
           class Streams, class Order>
+bool resolver<Sockets, Timers, Slots, Frames, Streams, Order>::open_for(question& last,
+                                                                        endpoint server,
+                                                                        const name& q,
+                                                                        std::uint16_t type) {
+  auto opened = [&] {
+    if constexpr (shares_ports)
+      return sockets_->open(server);
+    else
+      return sockets_->open();
+  }();
+  if (!opened) {
+    ++stats_.no_socket;
+    return false;
+  }
+  last.socket.emplace(std::move(*opened));
+  last.to = server;
+  last.first_sent = timers_->now();
+  last.flushes = flushes_;
+  if constexpr (shares_ports)
+    last.id = last.socket->ask_as(rng_, server, q, type);
+  else
+    last.id = static_cast<std::uint16_t>(rng_.next32());
+  if constexpr (has_edns)
+    last.opt.in_first = last.opt.is_new = last.opt.wanted;
+  return true;
+}
+
+template <question_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
+          class Streams, class Order>
 template <class W>
 auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(question& last, endpoint server,
                                                                    const name& q,
@@ -206,27 +235,10 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(question& las
   }
   if (!last.socket || !(last.to == server)) {
     last.socket.reset(); // before the next is taken: a lookup needs one at a time
-    auto opened = [&] {
-      if constexpr (shares_ports)
-        return sockets_->open(server);
-      else
-        return sockets_->open();
-    }();
-    if (!opened) {
-      ++stats_.no_socket;
+    if (!open_for(last, server, q, type)) {
       a.kind = outcome::no_resources;
       co_return a;
     }
-    last.socket.emplace(std::move(*opened));
-    last.to = server;
-    last.first_sent = timers_->now();
-    last.flushes = flushes_;
-    if constexpr (shares_ports)
-      last.id = last.socket->ask_as(rng_, server, q, type);
-    else
-      last.id = static_cast<std::uint16_t>(rng_.next32());
-    if constexpr (has_edns)
-      last.opt.in_first = last.opt.is_new = last.opt.wanted;
   }
   // With its answer here no packet leaves, and no buffer is needed for one.
   vtr::lease l = answer_is_here(last) ? vtr::lease() : pool_->try_acquire();
@@ -242,16 +254,23 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(question& las
   }
   if (!answer_is_here(last))
     l.commit(static_cast<std::uint32_t>(n));
-  const time::instant sent = timers_->now();
+  time::instant sent = timers_->now();
   const time::instant until = sent + wait;
-  auto asked = co_await last.socket->send_to(std::move(l), server, stop);
-  asked.buffer.reset(); // before the answer's is taken: a lookup needs one buffer at a time
-  // Any other failure to send is a query lost on its way: a wait bounds it.
-  if (!asked.status && ran_short(asked.status.error())) {
-    a.kind = outcome::no_resources;
-    co_return a;
+  // A failure to send is a query lost on its way: the wait bounds it. A network card that is full
+  // has room again in a moment, so that query is sent again within the wait.
+  for (time::duration pause = time::milliseconds(1);;) {
+    auto asked = co_await last.socket->send_to(std::move(l), server, stop);
+    a.asked = asked.status.has_value();
+    const bool full = !a.asked && ran_short(asked.status.error());
+    if (!full || asked.buffer.empty() || timers_->now() + pause >= until)
+      break; // and the buffer goes back: a lookup needs one at a time, and the answer's is next
+    l = std::move(asked.buffer);
+    co_await io::pause_until(*timers_, timers_->now() + pause, stop);
+    if (stop.requested())
+      break;
+    pause = std::min(pause * 2, time::milliseconds(64));
+    sent = timers_->now(); // the server is not to blame for the time before
   }
-  a.asked = asked.status.has_value();
   if (!a.asked) // the lookup has another server to ask meanwhile, or waits
     co_return a;
   if constexpr (watches<W>) // a lookup that follows its waits (decision 0244 amendment A4)

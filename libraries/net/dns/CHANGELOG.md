@@ -4,10 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
-- Over `netstack`'s sockets a lookup whose question the network card refuses ends at once
-  with `no_resources`. Until now the socket called it sent, and the lookup asked again
-  after its first wait.
-  Usage guide unchanged: it says what `no_resources` is.
+- Changed: a lookup whose question finds no room on the network card (`no_buffer_space`
+  from the socket's send) sends it again within the server's time, after 1 ms and then
+  twice as long each time, up to 64 ms. It ended at once with `no_resources`. A card that
+  stays full is as a silent server: the lookup ends with `timed_out`, and nothing is
+  remembered. A lookup holds 48 bytes more with Clang, 144 with GCC.
+- Over `netstack`'s sockets such a question is refused; until now the socket called it
+  sent, and the lookup asked again after its first wait.
 - Changed: the streams of `either_family` take an `io::write_mode`.
   Usage guide unchanged: no program of it names one.
 - Added: `question_stream`, many questions over one stream that the caller reads and

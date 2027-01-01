@@ -90,10 +90,11 @@ sync` that had ended 2.6 and 3.2 ppm off, replayed, within 0.5 ppm.
 
 ## ntp_full_card_test: a card that refuses
 
-`tests/ntp_full_card_test.cpp` (`ntp_full_card_test`, 3 cases), over the native stack: a
+`tests/ntp_full_card_test.cpp` (`ntp_full_card_test`, 4 cases), over the native stack: a
 query waits out each of its three attempts and ends as `io`, and succeeds when the card
 takes its third request; the full client counts no refused request as sent and goes on; a
-server whose answer was refused answers the next request.
+server whose answer was refused answers the next request, and after five in a row the next
+client's clock is right within 0.1 ms.
 
 ## ntp_burst_test: lost requests
 

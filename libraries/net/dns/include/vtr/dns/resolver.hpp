@@ -533,6 +533,9 @@ private:
   // upper bound).
   [[nodiscard]] time::duration later_wait() const noexcept { return cfg_.timeout * 2; } // saturates
 
+  // A socket and an ID for a new question to `server`, in `last`; false without a socket, counted.
+  bool open_for(question& last, endpoint server, const name& q, std::uint16_t type);
+
   // One query to one server, answered or not within `wait`. `last` is the lookup's own; `watch`
   // is told of the wait for its answer once the query has left, and its caller of the wait's
   // end.

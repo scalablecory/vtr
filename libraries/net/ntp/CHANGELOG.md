@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: a `server` no longer pauses after an answer for which the network card had no
+  room. A request that came in the pause, 1 ms to 1 s, was answered with the time of its
+  end.
+  Usage guide unchanged: a program runs the server as before.
 - `full_client`, `pool` and `server` have the member type `lives_on_network`, by which
   `net::run` refuses a program that returns one (decision 0261).
   Usage guide unchanged: nobody returns one in it.
