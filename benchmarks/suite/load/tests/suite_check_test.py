@@ -893,8 +893,10 @@ class Test(unittest.TestCase):
             loads = [right()['loads'][0] for _ in range(3)]
             for load, share in zip(loads, (25, 50, 75), strict=True):
                 load['asked']['server_cpu'] = share
-            loads[2].update(missing=share_cell.TOOL_BUSY, runs=[])
-            suite.keep_json(file, {**right(), 'loads': loads})
+            loads[2].update(missing=share_cell.TOOL_BUSY, runs=[], tool_was_busy={
+                'threads': 0.91, 'busiest_thread': 0.97, 'rate': 812_345, 'server_share': 0.668})
+            suite.keep_json(file, {**right(), 'loads': loads,
+                                   'server': {**right()['server'], 'processors': 8}})
         part = MadeUp(self.folder, 'hyperv', does=does or busy)
         part.own, part.threads, part.made.strayed = own, threads, lambda shop: False
         call, part.given = part.call_load, []
@@ -903,10 +905,6 @@ class Test(unittest.TestCase):
             part.given.append((part.made.division.server, part.made.division.tool,
                                options[options.index('--threads') + 1]))
             call(shop, way, said, options, patience)
-            said.write('  as many requests as are answered, 812,345 a second: 66 % of 8 '
-                       'processors\nload: the server does not stay at 75 %. The most was 66.8 % '
-                       "of 8 processors. The tool's own threads were busy for 91 % of the time: "
-                       'give it more --threads\n')
         part.made.call_load = noted
         return part
 
@@ -924,6 +922,7 @@ class Test(unittest.TestCase):
             if right_way:
                 self.assertIn('2 of 3: not reached: 75 %, the load tool was the limit with 6 '
                               'threads', page)
+                self.assertIn('at 66.8 % of 8 processors at most', part.cells['shares-eight h2'])
                 self.assertIn('The load tool was the limit: its threads were busy', page)
                 self.assertEqual(len(part.calls), 1)  # it is not looked for again
             else:
@@ -1362,17 +1361,58 @@ class Test(unittest.TestCase):
         with open(page, encoding='utf-8') as f:
             self.assertEqual(f.read(), database.WAITS + ': it\na b\n')
 
-    def test_a_part_gives_the_tool_the_processors_of_databases_that_are_elsewhere(self):
-        self.addCleanup(suite.SERVERS.pop, suite.take_machine())
+    def test_the_list_says_how_many_cells_a_run_asks_and_needs_no_folder(self):
+        def last(*words):
+            self.addCleanup(suite.SERVERS.pop, 'machine', None)
+            with mock.patch.dict(suite_check.ON_A_MACHINE), \
+                    mock.patch.object(suite_check, 'take_windows'), \
+                    mock.patch.object(suite, 'one_of_each_core', lambda _: list(range(8))), \
+                    mock.patch.object(sys, 'argv', ['suite_check.py', '--list', *words]), \
+                    contextlib.redirect_stdout(io.StringIO()) as page:
+                self.assertEqual(suite_check.main(), 0)
+            rows, _, sentence = page.getvalue().strip().rpartition('\n\n')
+            self.assertEqual(len(rows.splitlines()), len(suite_check.ROWS))
+            return sentence
         self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM))
-        for its, processors in ((None, 6), (types.SimpleNamespace(), 8)):
+        every = len(suite_check.ROWS)
+        self.assertEqual(
+            last('--servers', 'tokio,aspnet', '--rows', 'me,buy,shares-four', '--ways', 'h2,http1'),
+            'Cells that these options ask: 8; that cannot be asked: 0 (tokio, aspnet; 3 of %d '
+            'rows; h2, http1).' % every)
+        # Four processors can be had by a machine, and eight can't.
+        self.assertEqual(
+            last('--machine', 'a command', '--rows', 'shares-four,shares-eight', '--ways', 'h2'),
+            'Cells that these options ask: 1; that cannot be asked: 1 (machine; 2 of %d rows; h2).'
+            % every)
+        # As many as a run tries then.
+        part = MadeUp(self.folder, 'vtr')
+        part.run(suite_check.USUAL, ['h3'])
+        tried = [why for cell, why in part.cells.items() if cell.endswith(' h3') and
+                 cell.split()[0] in suite_check.ROWS]
+        cannot = sum(why.startswith(suite_check.YET) for why in tried)
+        self.assertIn('ask: %d; that cannot be asked: %d ' % (len(tried) - cannot, cannot),
+                      last('--servers', 'vtr', '--ways', 'h3'))
+
+    def test_without_a_folder_nothing_is_tried(self):
+        with mock.patch.object(sys, 'argv', ['suite_check.py', '--rows', 'me']), \
+                contextlib.redirect_stderr(io.StringIO()) as said, \
+                self.assertRaises(SystemExit):
+            suite_check.main()
+        self.assertIn('required: FOLDER', said.getvalue())
+
+    def test_a_part_gives_the_tool_the_processors_of_databases_that_are_elsewhere(self):
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM))
+        for its, processors, words, name in (
+                (None, 6, ['--machine', 'a command'], 'machine'),
+                (types.SimpleNamespace(), 8, ['--hyperv'], 'hyperv')):
+            self.addCleanup(suite.SERVERS.pop, name, None)
             with mock.patch.object(suite_check, 'take_windows'), \
                     mock.patch.object(suite_check, 'Part') as part, \
                     mock.patch.object(suite_check.place, 'of', lambda its=its: its), \
                     mock.patch.object(suite, 'one_of_each_core', lambda _: list(range(8))), \
                     mock.patch.object(sys, 'argv', [
-                        'suite_check.py', self.folder, '--hyperv', '--part', 'hyperv', '--lane',
-                        '0', '--rows', 'shares-four', '--ways', 'h3']):
+                        'suite_check.py', self.folder, *words, '--part', name, '--lane', '0',
+                        '--rows', 'shares-four', '--ways', 'h3']):
                 self.assertEqual(suite_check.main(), 0)
             self.assertEqual(part.call_args.args[3], list(range(processors)))
 

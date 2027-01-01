@@ -137,6 +137,16 @@ struct run {
   static constexpr auto json = vtr::json::members();
 };
 
+// How busy this program was when it kept a share from being reached. The parts of the time are from
+// 0 to 1.
+struct busy_tool {
+  double threads = 0;        // all its threads that make the load, together
+  double busiest_thread = 0; // the one that computed most
+  double rate = 0;           // the most right answers a second, in the looks without a set rate
+  double server_share = 0;   // the largest that the server had
+  static constexpr auto json = vtr::json::members();
+};
+
 // All runs of one load, or why there are none.
 struct load_runs {
   settings asked;
@@ -155,6 +165,8 @@ struct load_runs {
   // At a share, with --seconds-at-most: how far it moves by itself from one second to the next, as
   // steady_rate::spread. ../share_cell.py judges by it.
   std::optional<double> share_moves;
+  // At a share that was not reached since this program was busy; ../share_cell.py judges by it.
+  std::optional<busy_tool> tool_was_busy;
   static constexpr auto json = vtr::json::members();
 };
 

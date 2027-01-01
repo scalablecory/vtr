@@ -17,6 +17,10 @@ qemu-user).
   along; one that the kernel has no room for goes with the next poll; the same on an
   exchange stream, whose flush of no bytes lets the write before it go; one of no bytes on
   a plain stream ends in the call, without a system call.
+- `uring_counts_test` (4 cases), with a `ring.cpp` of its own that counts: a flush, the
+  loop's pass, the submission before a sleep, the sleep, a full queue, a close and a pass
+  for completions alone are told apart, each with the operations it gave the kernel, also
+  where they wrap round the queue's end; the sums are `ring::stats()`'s.
 - `uring_descriptor_test` (8 cases): a stream closed with operations in flight keeps its
   descriptor until their terminal completions, the next socket never shut down by a stale
   linked shutdown; several receives on one socket each ended by close; at once with none;

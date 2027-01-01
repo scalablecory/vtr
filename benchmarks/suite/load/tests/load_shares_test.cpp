@@ -7,6 +7,7 @@
 #include "../shares.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -30,6 +31,7 @@ struct shown {
   std::string no_share = {};
   std::uint64_t silent = 0;
   std::uint64_t wrong = 0; // in a hundred
+  double tool = 0.1;       // the part of the time for which the load tool's one thread is busy
 };
 
 // One that was asked for.
@@ -123,7 +125,7 @@ outcome one_look(const options& look, const bench&, std::uint64_t, std::uint32_t
   seen.wrong_status = done * its.wrong / 100;
   seen.silent = its.silent;
   seen.latency.add(1_ms);
-  seen.used.computed = time::milliseconds(100 * look.seconds);
+  seen.used.computed = time::milliseconds(std::lround(1000 * its.tool) * look.seconds);
   seen.busiest_thread = seen.used.computed;
   out.seconds = look.seconds;
   if (!its.share) {
@@ -298,6 +300,32 @@ TEST_CASE("load: a program with a full thread is not looked at for longer") {
   CHECK(!has(its.said, longer));
   CHECK_EQ(its.looks.size(), 2u);
   CHECK(has(its.kept.at(0).missing, "one of its threads full, 1,200 requests a second"));
+}
+
+TEST_CASE("load: when the tool was busy the file says how busy, and what it got to") {
+  for (const bool machine : {false, true}) {
+    // The second look at all that it can do has a larger share and a lower rate.
+    const world its = search(machine, {75}, 16, [first = true](const asked&) mutable -> shown {
+      const bool less = !std::exchange(first, false);
+      return {.a_second = less ? 900.0 : 1200.0,
+              .share = less ? 0.41 : 0.4,
+              .busiest = 0.41,
+              .tool = 0.95};
+    });
+    CHECK_EQ(its.status, 1);
+    REQUIRE(its.kept.size() == 1);
+    CHECK_EQ(its.kept[0].missing, "the tool was busy"); // as ../../share_cell.py has it
+    REQUIRE(its.kept[0].tool_was_busy);
+    const load::kept::busy_tool tool = *its.kept[0].tool_was_busy;
+    CHECK_EQ(tool.threads, 0.95);
+    CHECK_EQ(tool.busiest_thread, 0.95);
+    CHECK_EQ(tool.rate, 1200);
+    CHECK_EQ(tool.server_share, 0.41);
+    CHECK(has(vtr::json::to_text(its.kept[0]),
+              R"("tool_was_busy":{"threads":0.95,"busiest_thread":0.95,"rate":1200)"));
+  }
+  const world full = search(true, {75}, 16, core_full);
+  CHECK(!full.kept.at(0).tool_was_busy);
 }
 
 TEST_CASE("load: how long a run takes is chosen by how much the share moves, and is told") {
