@@ -152,10 +152,12 @@
 - [ ] **B90.** `commit_checks.py` runs the release step of each component whose public headers
   the commit changes, 3 to 4 s for each: a sentence in the worker's file did not bring it
   forward twice. (The same.)
-- [ ] **B91.** The command that `check.py done` leaves to its reader (`conformance.py`) comes
-  with the build that it needs, and `conformance.py` refuses a program older than its
-  sources: it said "passed" of an old `shop`. (Rooms step 1 and write levels 4
-  self-reviews, 2026-12-31.)
+- [x] **B91.** The command that `check.py done` leaves to its reader (`conformance.py`) comes
+  with the build that it needs, and `conformance.py` refuses a program of this checkout's
+  `build/PRESET` that ninja would build anew: it said "passed" of an old `shop`. With
+  `--built-elsewhere`, which that command had, it still asks it, and its last line says
+  that the program is old: a long run of the suite passes that flag and has looked at its
+  programs at its start. (Rooms step 1 and write levels 4 self-reviews, 2026-12-31.)
 - [ ] **B92.** `sim::search` says when few of its runs differ from each other (below one in
   ten, say), and what to put into a run's note. (The same.)
 - [ ] **B93.** `mutate.py` prints, beside a survivor, the callers of the function that it

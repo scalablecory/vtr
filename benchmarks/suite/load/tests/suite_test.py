@@ -1162,9 +1162,9 @@ class RowsTest(InAFolder):
             def run(words, asked=asked, **_):
                 asked.append(words)
                 return types.SimpleNamespace(stdout='ninja: no work to do.')
-            self.addCleanup(setattr, suite, 'subprocess', suite.subprocess)
+            self.addCleanup(setattr, suite.built, 'subprocess', suite.built.subprocess)
             self.addCleanup(setattr, suite, 'ROOT', suite.ROOT)
-            suite.subprocess, suite.ROOT = types.SimpleNamespace(run=run), self.folder
+            suite.built.subprocess, suite.ROOT = types.SimpleNamespace(run=run), self.folder
             why = suite.stale('vtr', its)
             self.assertEqual(why, '%s is not there: %s' % (its.program, its.target))
             os.makedirs(os.path.join(self.folder, its.program))

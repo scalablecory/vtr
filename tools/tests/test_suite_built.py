@@ -471,5 +471,85 @@ class Built(unittest.TestCase):
         self.assertFalse(ran.exists())
 
 
+class OfVtrsOwnBuild(unittest.TestCase):
+    """Programs that ninja makes in build/PRESET of a checkout."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        tree = self.root / 'build/some-preset'
+        tree.mkdir(parents=True)
+        self.ninja = tree / 'build.ninja'
+        self.ninja.write_text('rule copy\n command = cp $in $out\n generator = 1\n'
+                              'build build.ninja: copy its-source\nbuild shop: copy source\n')
+        shutil.copy(self.ninja, tree / 'its-source')
+        self.source, self.shop = tree / 'source', tree / 'shop'
+        self.source.write_text('it')
+        subprocess.run(['ninja', '-C', tree, 'build.ninja', 'shop'], check=True,
+                       capture_output=True)
+        self.old = ('build/some-preset/shop is not of the sources that are there now: '
+                    'tools/check.py build -p some-preset shop')
+
+    def change(self, file):
+        later = file.stat().st_mtime + 60
+        os.utime(file, (later, later))
+
+    def conformance(self, *words, status=0):
+        """What it ends with and says, where the cases end with `status`; None for their part when
+        they did not run."""
+        import conformance  # noqa: PLC0415
+        ran = mock.Mock(return_value=status)
+        its = conformance.built
+        with mock.patch.multiple(
+                its, in_tree=lambda program, real=its.in_tree: real(program, self.root),
+                not_built=lambda program, real=its.not_built: real(program, self.root)), \
+                mock.patch.object(conformance, 'run', ran), \
+                mock.patch.object(conformance.signal, 'signal', lambda *_: None), \
+                mock.patch.object(conformance.kept_output, 'Output', mock.MagicMock()), \
+                mock.patch.object(sys, 'argv', ['conformance.py', *map(str, words)]), \
+                contextlib.redirect_stdout(io.StringIO()) as said, \
+                contextlib.redirect_stderr(io.StringIO()) as why:
+            return conformance.main(), ran.called, said.getvalue(), why.getvalue()
+
+    def test_only_what_a_tree_of_this_checkout_makes_is_of_it(self):
+        self.assertEqual(built.in_tree(str(self.shop), self.root), 'build/some-preset/shop')
+        self.assertEqual(built.in_tree(os.path.relpath(self.shop), self.root),
+                         'build/some-preset/shop')
+        (self.root / 'build/suite/shop').mkdir(parents=True)  # servers/build.py's, without ninja
+        for other in (self.root / 'build/suite/shop/shop', self.ninja.parent, self.root / 'shop',
+                      self.root.parent / 'build/some-preset/shop', 'shop'):
+            self.assertIsNone(built.in_tree(str(other), self.root), other)
+
+    def test_conformance_takes_it_when_it_is_of_the_sources_that_are_there(self):
+        self.assertEqual(self.conformance(self.shop), (0, True, '', ''))
+
+    def test_conformance_refuses_it_when_a_source_changed(self):
+        self.change(self.source)
+        self.assertEqual(self.conformance(self.shop),
+                         (1, False, '', 'conformance: %s\n' % self.old))
+
+    def test_conformance_refuses_it_when_the_build_itself_changed(self):  # as by a CMake file
+        self.change(self.ninja.parent / 'its-source')
+        self.assertEqual(self.conformance(self.shop),
+                         (1, False, '', 'conformance: %s\n' % self.old))
+
+    def test_conformance_refuses_one_that_is_not_there(self):
+        self.shop.unlink()
+        self.assertEqual(self.conformance(self.shop), (1, False, '', 'conformance: build/some-'
+                         'preset/shop is not there: tools/check.py build -p some-preset shop\n'))
+
+    def test_an_old_one_that_is_asked_all_the_same_is_called_old_beside_its_result(self):
+        self.assertEqual(self.conformance('--built-elsewhere', self.shop), (0, True, '', ''))
+        self.change(self.source)
+        for status in (0, 3):
+            self.assertEqual(
+                self.conformance('--built-elsewhere', self.shop, status=status),
+                (status, True, 'This says nothing of the sources: %s\n' % self.old, ''))
+        # What failed has its reason as the last line, which suite.py shows.
+        self.assertEqual(self.conformance('--built-elsewhere', self.shop, status=1),
+                         (1, True, '', ''))
+
+
 if __name__ == '__main__':
     unittest.main()
