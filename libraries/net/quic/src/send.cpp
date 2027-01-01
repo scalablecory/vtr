@@ -136,7 +136,7 @@ bool connection::has_eliciting(level l) const noexcept {
   for (const auto& st : mem_.streams)
     if (st.used && stream_sendable(st))
       return true;
-  return false;
+  return shares_ && held_fills_packet();
 }
 
 // Every sent-packet record of the space is live: new ack-eliciting data waits for ACKs as
@@ -450,7 +450,7 @@ void connection::add_stream_frames(builder& b) noexcept {
     }
     if (s.tx_state != send_state::send && s.tx_state != send_state::data_sent)
       continue;
-    const bool ready = s.flush || s.fin || s.tx.end - s.tx.next >= threshold;
+    const bool ready = shares_ || s.flush || s.fin || s.tx.end - s.tx.next >= threshold;
     while (!b.full()) {
       const std::uint64_t credit = tx_max_data_ > tx_data_ ? tx_max_data_ - tx_data_ : 0;
       std::uint64_t limit = std::min(s.tx_limit, s.tx.next + credit);

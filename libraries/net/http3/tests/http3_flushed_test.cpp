@@ -165,7 +165,7 @@ struct teller {
       else
         co_await io::pause_until(*all.ex, all.ex->now() + time::seconds(60), all.go.token());
       for (; all.busy && mine == 1 && !all.answers[0].said; ++all.chatted) {
-        CHECK(co_await out.write(std::string_view("x")));
+        CHECK(co_await out.write(std::string_view("x"), io::write));
         co_await all.ex->yield();
       }
       told& mine_told = all.answers[mine];
@@ -228,7 +228,8 @@ struct teller {
   std::size_t together = 1;
   time::duration stays{}; // after the flush
   io::cancel_source go{}; // lets them write
-  // The second one writes a byte whenever it runs, until the first has its answer.
+  // The second one writes a byte whenever it runs, which waits for no other (io::write), until the
+  // first has its answer.
   bool busy = false;
   std::size_t chatted = 0;
   std::size_t field = 0; // the length of a field of its own in each head

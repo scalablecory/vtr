@@ -42,6 +42,8 @@ vtr_test(NAME http3_flush_lost_test SOURCES tests/http3_flush_lost_test.cpp
   DEPS http3 executor simulation random)
 vtr_test(NAME http3_flushed_test SOURCES tests/http3_flushed_test.cpp
   DEPS http3 executor simulation random REFUSES_NTH)
+vtr_test(NAME http3_rounds_test SOURCES tests/http3_rounds_test.cpp
+  DEPS http3 executor simulation random)
 vtr_test(NAME http3_server_alone_test SOURCES tests/http3_server_alone_test.cpp
   DEPS http3 executor simulation random)
 vtr_test(NAME http3_for_one_test SOURCES tests/http3_for_one_test.cpp
@@ -49,7 +51,7 @@ vtr_test(NAME http3_for_one_test SOURCES tests/http3_for_one_test.cpp
 # What depends on when a datagram was sent, again over a socket whose sends cost less together:
 # quic's driver has several on their way there (http3_server_scenario.hpp).
 foreach(test http3_server http3_server_many http3_server_stop http3_cut http3_flush_lost
-    http3_flushed http3_refused_frame)
+    http3_flushed http3_refused_frame http3_rounds)
   set(refuses "")
   if(test STREQUAL "http3_flushed" OR test STREQUAL "http3_refused_frame")
     set(refuses REFUSES_NTH)

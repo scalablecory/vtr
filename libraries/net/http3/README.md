@@ -118,7 +118,19 @@ went; when the socket refused a packet of the connection, until the client has
 acknowledged it all. All is the head with what QPACK's encoder stream says for it, the
 pieces, and behind `finish()` the response's end. Both are false when the stream was reset
 meanwhile, whoever did it, and its octets with it. One task at a time writes or flushes a
-response. With `stall_timeout`
+response.
+
+What handlers write with `io::more`, or without a level, shares datagrams. Full ones go at
+once. Less than one waits while the tasks that are ready run once, and goes with what they
+bring; that repeats while each round brings more, 16 times at most. An `io::write`, a
+flush, a response's end or an acknowledgment takes it along at once. So on a server with
+nothing else to do it goes at once, and behind a handler that computes for long it waits
+for that, unless it was flushed. The last octets of a full stream buffer, less than a
+datagram, wait for the client's next acknowledgment, when more of that response is to
+come. Timers that can't run the ready tasks (`io::gives_rounds`) send everything at each
+turn.
+
+With `stall_timeout`
 set, a response whose octets, queued here or held by QUIC and not acknowledged, make no
 progress for that long is reset (H3_REQUEST_CANCELLED, `stall_timeouts`), each octet taken
 or acknowledged restarting it; an answered request's record then stays until the client
@@ -322,7 +334,9 @@ What each test checks is in `tests/README.md`.
 - `http3_cut_test` (9 cases, the same bench): `server_config::cut` before, at and after
   the stop, and that nobody holds the server's end: a client that comes, one that answers
   late, a socket that takes nothing or never ends a send.
-- Seven of these suites run again over a socket whose sends cost less together, where
+- `http3_rounds_test` (11 cases, the same bench): how many datagrams the small writes of
+  several streams take, and that what waits goes.
+- Eight of these suites run again over a socket whose sends cost less together, where
   QUIC's driver has several on their way (`http3_cut_together_test` and the like).
 - `http3_late_status_test` (3 cases, the same bench): a status that changes after the
   first write, a write of nothing that sends the head, and each piece of memory that a
@@ -332,7 +346,8 @@ What each test checks is in `tests/README.md`.
 - The usage guide's examples (`http3_first_runs` asked by curl over HTTP/3,
   `http3_test_runs`, `http3_connection_runs`); `vtr_freestanding_probe` on every
   freestanding preset.
-- Mutations: `tests/mutations.json`, two entries surviving by design (`tests/README.md`).
+- Mutations: `tests/mutations.json`, eleven entries surviving by design
+  (`tests/README.md`).
 
 ## Benchmarks
 

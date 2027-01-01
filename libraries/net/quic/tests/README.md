@@ -133,6 +133,15 @@ them: every byte arrives, and each turn is told of once.
 What a destroyed server rests on, that the socket keeps the buffer of a send that is
 abandoned, is `uring_test`'s ("UDP sends that are destroyed before the kernel saw them").
 
+## quic_shared_packets_test
+
+9 cases of two connections in memory, the client's with `share_packets()`, whose packets
+are opened on the way: three streams that fill a packet together; what goes along with
+another's flush; `release_held()`, and what comes after it; eleven streams where a packet
+has ten frames; a shut window of the connection, of a stream and of the congestion
+control, behind which nothing counts as waiting; and the tail of a full buffer, which
+stays only while acknowledgments are due that give its writer room.
+
 ## quic_backlog_test
 
 8 cases over a socket and a page source of the test's own: random datagrams of 0 to 2048

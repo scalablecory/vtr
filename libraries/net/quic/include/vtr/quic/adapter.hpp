@@ -48,6 +48,7 @@
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/concepts.hpp>
+#include <vtr/io/rounds.hpp>
 #include <vtr/io/sends_together.hpp>
 #include <vtr/io/timer.hpp>
 #include <vtr/pools/buffer_pool.hpp>
@@ -152,8 +153,11 @@ public:
   // connection::send_ended and unsent then say of a stream was sent). One with
   // `missed(connection&) noexcept` is told just before when the socket did not take one of these
   // datagrams: what was in it counts as lost, and goes again. In both, endpoint::any_ready says
-  // whether any connection, this one too, has more to send now. A handler without them pays
-  // nothing.
+  // whether any connection, this one too, has more to send now. With Timers that run the tasks too
+  // (io::gives_rounds), one with `gathers(connection&) noexcept` is asked after the turn's
+  // datagrams whether the connection waits for a round: then it has its next turn when all tasks
+  // that are ready now have had one, behind the other connections' turns. It is asked each time,
+  // and bounds their number. A handler without them pays nothing.
   template <class Handler>
   vtr::task<void> serve(endpoint& ep, Handler& handler, io::cancel_token stop);
 
@@ -180,6 +184,11 @@ private:
       waiting_->request_cancel();
   }
 
+  // A server connection's handler and its due timers. False: the idle timeout closed it.
+  template <class Handler>
+  bool take_turn(Handler& handler, connection& c, time::instant now);
+  // `buffer` with these octets instead of its own, or an empty lease when they do not fit.
+  static vtr::lease refilled(vtr::lease buffer, std::span<const std::byte> with) noexcept;
   // The connection's next datagram, in a buffer of its own, and where it goes. An empty lease:
   // there is none, and `ended` says why; what found no buffer stays with the connection.
   vtr::lease next_datagram(connection& c, endpoint_type& to, send_end& ended) noexcept;

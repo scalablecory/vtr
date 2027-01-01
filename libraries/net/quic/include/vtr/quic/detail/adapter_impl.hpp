@@ -92,6 +92,9 @@ vtr::task<void> driver<Socket, Timers, Frames>::serve(endpoint& ep, Handler& han
     else
       return one_by_one{};
   }();
+  constexpr bool rounds =
+      io::gives_rounds<Timers> && requires(connection& c) { handler.gathers(c); };
+  [[maybe_unused]] std::uint8_t round = 1; // of the ready tasks: 1 to 255, and again
   while (!stop.requested()) {
     if constexpr (sends_together) {
       sends.rethrow();
@@ -117,17 +120,19 @@ vtr::task<void> driver<Socket, Timers, Frames>::serve(endpoint& ep, Handler& han
           continue;
         }
       }
-      ++turns;
-      ++stats_->turns;
-      handler(*conn);
-      if (conn->next_timeout() <= now) {
-        conn->on_timeout(now);
-        if (conn->state() == conn_state::closed) { // the idle timeout: its closed event
-          ++stats_->turns;
-          handler(*conn);
+      if constexpr (rounds) {
+        std::uint8_t& waits = endpoint::seat_of(*conn).waits_round;
+        if (waits == round) { // the others' turns, one round, and then its own
+          ep.ready(*conn);
+          co_await timers_->yield();
+          round = round == 255 ? std::uint8_t{1} : static_cast<std::uint8_t>(round + 1);
           continue;
         }
+        waits = 0;
       }
+      ++turns;
+      if (!take_turn(handler, *conn, now))
+        continue;
       send_end sent = send_end::more;
       constexpr bool hears_missed = requires { handler.missed(*conn); };
       [[maybe_unused]] bool missed = false;
@@ -163,6 +168,11 @@ vtr::task<void> driver<Socket, Timers, Frames>::serve(endpoint& ep, Handler& han
       }
       if (sent != send_end::all)
         ep.ready(*conn); // before `sent`, which may ask whether anybody has more to send
+      if constexpr (rounds)
+        if (handler.gathers(*conn)) {
+          endpoint::seat_of(*conn).waits_round = round;
+          ep.ready(*conn);
+        }
       if constexpr (sends_together) {
         if (sent == send_end::held)
           held = true;
@@ -203,17 +213,10 @@ vtr::task<void> driver<Socket, Timers, Frames>::serve(endpoint& ep, Handler& han
     if (o.conn != nullptr)
       ep.ready_first(*o.conn);
     if (o.reply) {
-      vtr::lease out = std::move(in);
-      out.clear(out.headroom());
-      const auto spare = out.spare();
-      if (spare.size() >= o.reply) {
-        for (std::size_t i = 0; i < o.reply; ++i)
-          spare[i] = reply_buf[i];
-        out.commit(static_cast<std::uint32_t>(o.reply));
-        const endpoint_type to =
-            o.evicted.host_len == 0 ? from : from_path<endpoint_type>(o.evicted);
+      vtr::lease out = refilled(std::move(in), std::span(reply_buf).first(o.reply));
+      const endpoint_type to = o.evicted.host_len == 0 ? from : from_path<endpoint_type>(o.evicted);
+      if (!out.empty())
         (void)co_await sending(*this, std::move(out), to, stop);
-      }
     }
   }
   if constexpr (sends_together) {
@@ -221,6 +224,34 @@ vtr::task<void> driver<Socket, Timers, Frames>::serve(endpoint& ep, Handler& han
       co_await typename sends_type::one_ended{sends};
     sends.rethrow();
   }
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Frames>
+template <class Handler>
+bool driver<Socket, Timers, Frames>::take_turn(Handler& handler, connection& c, time::instant now) {
+  ++stats_->turns;
+  handler(c);
+  if (c.next_timeout() > now)
+    return true;
+  c.on_timeout(now);
+  if (c.state() != conn_state::closed)
+    return true;
+  ++stats_->turns; // the idle timeout: its closed event
+  handler(c);
+  return false;
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Frames>
+vtr::lease driver<Socket, Timers, Frames>::refilled(vtr::lease buffer,
+                                                    std::span<const std::byte> with) noexcept {
+  buffer.clear(buffer.headroom());
+  const auto spare = buffer.spare();
+  if (spare.size() < with.size())
+    return {};
+  for (std::size_t i = 0; i < with.size(); ++i)
+    spare[i] = with[i];
+  buffer.commit(static_cast<std::uint32_t>(with.size()));
+  return buffer;
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Frames>

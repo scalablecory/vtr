@@ -538,13 +538,17 @@ delays a lone answer isn't one.
           handler may compute for long behind them (`http3_flushed_test`, and over a
           `net::machine` `web_server_units_test`): step 8 of 0293, first part, by
           [these rows](phase-16-http2-levels.md#step-8-first-part-http3s-awaited-flush).
-    - [ ] The rest of step 8: each datagram of HTTP/3 is a send of its own, and the driver
-          waits for it before it makes the next (32 answers of one moment: 67 to 77
-          `io_uring_enter`; 1 MiB: 1,026 to 1,042). `more` and `write` change nothing.
-          What was counted, and a proposal in five steps: [QUIC's batches and
+    - [ ] The rest of step 8: each datagram of HTTP/3 is a send of its own. What was
+          counted, and five steps, of which two are built: [QUIC's batches and
           levels](phase-16-quic-batches.md).
-      - [ ] Its step 1: several sends on the way at once, for io_uring.
-      - [ ] Its step 2: rounds for HTTP/3, as HTTP/2 has them.
+      - [x] Its step 1: several sends on the way at once, for io_uring: 32 answers of one
+            moment take 38 `io_uring_enter` and not 68, 1 MiB 463 to 498 and not 1,026 to
+            1,042 (`quic_together_test`).
+      - [x] Its step 2: rounds for HTTP/3, as HTTP/2 has them: ten busy streams' small
+            pieces take 10 datagrams and not 20 or 21, 1 MiB 903 and not up to 989
+            (`http3_rounds_test`, `quic_shared_packets_test`).
+      - [ ] The client's side, `driver::run`, still awaits each send before it makes the
+            next datagram: an upload has an `io_uring_enter` for each.
       - [ ] Its step 3: the card told once a turn, with step 6 of 0293, for TCP and UDP
             together.
       - [ ] Its step 4: equal datagrams in one send (`UDP_SEGMENT` on Linux,

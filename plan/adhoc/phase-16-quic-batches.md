@@ -1,7 +1,9 @@
 # QUIC's batches and levels: what is left of 0293's step 8
 
 A proposal, with the counts it rests on (2027-01-01). Accepted by the lead the same day:
-steps 1 and 2 now, 3 with 0293's step 6, 4 after a measurement, 5 afterwards. The decision
+steps 1 and 2 now, 3 with 0293's step 6, 4 after a measurement, 5 afterwards. Steps 1 and
+2 are built, and what they changed is at [the end](#steps-1-and-2-built): the sections
+before it describe the time before them. The decision
 is [0293](../../design/decisions/0293-more-write-and-flush.md), items 10, 12 and 14; the
 part of step 8 that is built is HTTP/3's awaited flush ([its
 table](phase-16-http2-levels.md#step-8-first-part-http3s-awaited-flush)).
@@ -14,7 +16,7 @@ card told once a turn (it belongs to step 6). Datagrams cut by the system or the
 after a measurement. Larger datagrams save the most for a download and are an item of
 their own.
 
-## What is there today
+## What was there before steps 1 and 2
 
 **How it was counted.** A scratch program, not kept: `http3::server` with the pools of
 `web::serve` (datagrams of 2,048 bytes, rings of 8,192 and 32,768), 100 requests at once
@@ -235,11 +237,47 @@ file. For small answers it changes nothing.
   handler whose last write is a flush pays one small datagram; a plain last write and the
   return cost none. That is a sentence in the guide.
 
+## Steps 1 and 2, built
+
+The same program and the same counts, for datagrams of 1,200 bytes, server's side.
+
+| Written | Level | Before | After |
+|---|---|---|---|
+| 32 connections, one answer each, one moment: enters | `write` | 68 | 38 |
+| 1 MiB in writes of 16 KiB: enters | `write` | 1,026 to 1,042 | 463 and 498 in two runs |
+| 10 streams, 20 pieces of 50, no pause: datagrams | `more` | 20 or 21 | 10, 9 of them full |
+| 1 MiB in writes of 16 KiB: datagrams | `more` | 928 to 989 | 903, 900 full |
+| | `write` | the same | 922 to 930 |
+| 1 MB in writes of 1,000: datagrams | `more` | 946, 857 full | 862, 860 full |
+| | `write` | 946 | 946 |
+
+The datagrams are the same on Linux and in the image. One small answer is one datagram, as
+before. With `flush` nothing changed. Our own instructions for 20 rounds of 32 answers
+went from 1,783 million to 1,745, 2 % fewer (callgrind, which doesn't count the kernel's).
+
+Three things differ from the tables above:
+
+- **The places.** `serve`'s frame has 1,344 bytes more on io_uring (1,472 over IPv6), and
+  each place makes a frame of up to 296 bytes at its first use and keeps it. No datagram
+  buffer is held while nothing is on its way. A driver that is destroyed with sends on
+  their way is allowed after all: the socket keeps the buffer of an abandoned send until
+  the system has done with it (`uring_test`).
+- **The end of QUIC's buffer.** A stream's buffer of 8,192 is 7 full datagrams and a tail.
+  The writer waits for room, so no task is ready and no round would come: the tail stayed
+  behind alone. It waits now for the acknowledgments that give the writer room, when at
+  least two packets are on their way, so that the client acknowledges at once (RFC 9000
+  13.2.2), and only where the client's own window doesn't end in it.
+- **16 rounds** are counted from the last time that all went, as HTTP/2 counts them. So
+  streams that always have more have one datagram in 16 rounds that isn't full.
+
+Left as it is: a client whose window is smaller than the answer (8 KiB) gets one small
+datagram at the end of each window; no credit would be there for more.
+
 ## What is not known
 
 | Question | What would show it |
 |---|---|
-| Whether fewer enters make an answer over HTTP/3 cheaper, and by how much | instructions of 32 answers at once, before and after step 1 |
+| Whether fewer enters make the kernel's part of an answer cheaper, and by how much | a measurement in a quiet window |
 | How acknowledgments bunch over a real path, and so how large a batch gets | the same counts between two computers |
 | Whether RIO or IOCP with `UDP_SEND_MSG_SIZE` cuts sends below the card | a counter of the card's packets |
 | What a browser does: it acknowledges less often than each second packet | a trace of one |

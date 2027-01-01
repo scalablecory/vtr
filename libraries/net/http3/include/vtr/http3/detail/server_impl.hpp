@@ -62,6 +62,14 @@ struct server<Socket, Timers, Handler, Frames>::session final : quic::connection
   };
   struct not_asked {};
   [[no_unique_address]] std::conditional_t<timed, asked_part, not_asked> asked{};
+  // Of end_or_round: octets written with io::more may wait in QUIC (`holds`), for a round if
+  // `waits`; and how many rounds there were since none did.
+  struct round_part {
+    bool holds = false, waits = false;
+    std::uint8_t rounds = 0;
+  };
+  struct no_rounds {};
+  [[no_unique_address]] std::conditional_t<takes_rounds, round_part, no_rounds> round{};
 };
 
 // One request served by a task: what the task and the turns share.
@@ -108,6 +116,11 @@ struct server<Socket, Timers, Handler, Frames>::turn {
   {
     self->packets_missed(c);
   }
+  bool gathers(quic::connection& c) noexcept
+    requires takes_rounds
+  {
+    return waits_for_round(c);
+  }
   void sent(quic::connection& c) noexcept {
     if constexpr (streamed)
       self->packets_sent(c);
@@ -141,6 +154,11 @@ struct server<Socket, Timers, Handler, Frames>::watched_turn {
     requires streamed
   {
     self->packets_missed(c);
+  }
+  bool gathers(quic::connection& c) noexcept
+    requires takes_rounds
+  {
+    return waits_for_round(c);
   }
   void sent(quic::connection& c) noexcept {
     if constexpr (hears)
@@ -291,6 +309,8 @@ void server<Socket, Timers, Handler, Frames>::on_turn(quic::connection& c) noexc
       else if (cfg_->idle_timeout != time::duration{}) [[unlikely]]
         next = std::min(next, watch_idle(*state));
       set_alarm(*state, next);
+      if constexpr (takes_rounds)
+        end_or_round(*state);
     } else if (state->running == 0) {
       free_session(*state);
     }
@@ -298,6 +318,39 @@ void server<Socket, Timers, Handler, Frames>::on_turn(quic::connection& c) noexc
   if (draining_) [[unlikely]]
     end_drained(c);
   arm_timer();
+}
+
+// What handlers write with io::more goes together for as long as each round of the ready tasks
+// brings more of it. The wait ends with the first round that brings nothing, with most_rounds, and
+// at the server's stop. When no task is ready it does not begin: nobody is there to bring more
+// before the core sleeps. What fills datagrams goes before the round.
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
+void server<Socket, Timers, Handler, Frames>::end_or_round(session& s) noexcept {
+  auto& r = s.round;
+  const bool brought = s.h3.took_more();
+  r.holds |= brought;
+  if (!r.holds)
+    return;
+  r.waits = brought && !draining_ && r.rounds != most_rounds && timers_->has_ready();
+  if (r.waits)
+    return;
+  r = {.holds = s.quic->release_held(draining_)};
+}
+
+// What io::more held back may have gone along in the turn's datagrams, or a window holds it, for
+// which no round helps.
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
+bool server<Socket, Timers, Handler, Frames>::waits_for_round(quic::connection& c) noexcept {
+  auto* const s = static_cast<session*>(c.user());
+  if (s == nullptr || !s->round.waits)
+    return false;
+  if (!c.holds()) {
+    s->round.waits = false;
+    s->round.rounds = 0;
+    return false;
+  }
+  ++s->round.rounds;
+  return true;
 }
 
 // --- The stop's drain --------------------------------------------------------------------
@@ -453,6 +506,8 @@ auto server<Socket, Timers, Handler, Frames>::open_session(quic::connection& c) 
   if constexpr (pulled)
     protocol.offer_heads = true;
   auto* const s = new (at) session(*this, c, protocol, peer, share);
+  if constexpr (takes_rounds)
+    c.share_packets();
   sessions_.push_back(*s);
   ++session_count_;
   ++stats_->connections;

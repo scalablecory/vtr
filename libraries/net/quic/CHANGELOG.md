@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `connection::share_packets()`, `holds()` and `release_held()`, for a server that
+  writes for all streams of a connection: what they wrote with `io::more` goes in packets
+  that they fill together. A server handler's `gathers(connection&)` lets the tasks that
+  are ready run once before the connection's next turn. Without the call a stream's
+  `io::more` is what it was, its writer's promise.
+  Usage guide unchanged: its programs write each stream alone.
 - Changed: over a socket whose sends cost less together (`io::together_datagram_socket`)
   a server has up to 16 datagrams on their way instead of one: 32 clients answered in one
   moment take about half as many system calls. Nothing changes for a handler, but for one

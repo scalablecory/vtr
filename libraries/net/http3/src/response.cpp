@@ -16,12 +16,20 @@ constexpr bool final_status(std::uint16_t status) noexcept {
 }
 } // namespace
 
+std::expected<std::size_t, quic::stream_error>
+server_connection::to_quic(quic::stream_id id, std::span<const std::byte> bytes,
+                           io::write_mode mode) noexcept {
+  const auto taken = quic_->write(id, bytes, mode);
+  took_more_ |= mode == io::more && taken.value_or(0) != 0;
+  return taken;
+}
+
 bool server_connection::queue(quic::stream_id id, detail::byte_queue& q,
-                              std::span<const std::byte> bytes, bool fin) noexcept {
+                              std::span<const std::byte> bytes, io::write_level level) noexcept {
   if (&q == &encoder_out_)
     encoder_written_ += bytes.size();
   if (q.empty()) {
-    const auto w = quic_->write(id, bytes, fin ? io::flush | io::end : io::flush);
+    const auto w = to_quic(id, bytes, level);
     if (!w) {
       if (w.error() == quic::stream_error::no_memory)
         fail(error_code::internal_error); // these streams are the connection's own
@@ -37,11 +45,11 @@ bool server_connection::queue(quic::stream_id id, detail::byte_queue& q,
   return false;
 }
 
-bool server_connection::flush(quic::stream_id id, detail::byte_queue& q, bool fin,
+bool server_connection::flush(quic::stream_id id, detail::byte_queue& q, io::write_mode mode,
                               std::uint64_t& out_taken) noexcept {
   if (q.empty())
     return true;
-  const auto w = quic_->write(id, q.bytes(), fin ? io::flush | io::end : io::flush);
+  const auto w = to_quic(id, q.bytes(), mode);
   if (!w)
     return w.error() != quic::stream_error::no_memory;
   q.consume(*w);
@@ -50,7 +58,15 @@ bool server_connection::flush(quic::stream_id id, detail::byte_queue& q, bool fi
 }
 
 bool server_connection::flush_out(stream_record& s) noexcept {
-  return flush(s.id, s.out, s.out_fin, s.out_taken);
+  const io::write_level level = s.more ? io::more : io::flush;
+  return flush(s.id, s.out, s.out_fin ? io::flush | io::end : level, s.out_taken);
+}
+
+void server_connection::send_now(quic::stream_id stream) noexcept {
+  if (stream_record* const s = find(stream); s != nullptr)
+    s->more = false;
+  if (!closed_)
+    quic_->release_held();
 }
 
 void server_connection::flush_all() noexcept {
@@ -58,9 +74,9 @@ void server_connection::flush_all() noexcept {
   // ring to a writer that waits until poll_event() tells it, after which this comes at once.
   std::uint64_t taken = 0;
   if (started_) {
-    (void)flush(control_, control_out_, false, taken);
-    (void)flush(encoder_stream_, encoder_out_, false, taken);
-    (void)flush(decoder_stream_, decoder_out_, false, taken);
+    (void)flush(control_, control_out_, io::flush, taken);
+    (void)flush(encoder_stream_, encoder_out_, io::flush, taken);
+    (void)flush(decoder_stream_, decoder_out_, io::flush, taken);
   }
   for (stream_record* s = streams_; s != nullptr;) {
     stream_record* next = s->next;
@@ -86,7 +102,7 @@ void server_connection::maybe_retire(stream_record& s) noexcept {
 }
 
 void server_connection::write_decoder_stream(std::span<const std::byte> bytes) noexcept {
-  if (!started_ || !queue(decoder_stream_, decoder_out_, bytes, false))
+  if (!started_ || !queue(decoder_stream_, decoder_out_, bytes))
     fail(error_code::internal_error);
   else if (decoder_out_.size() > cfg_.decoder_backlog)
     fail(error_code::excessive_load); // config::decoder_backlog
@@ -211,7 +227,8 @@ bool server_connection::encode_head(stream_record& s, std::uint16_t status,
   // 9204 2.1.2 bounds how many streams do).
   // Neither queue allocates: both hold the room reserved above. QUIC refuses the write
   // only once the peer stopped our encoder stream, whose event already closed this.
-  if (!instructions.empty() && !queue(encoder_stream_, encoder_out_, instructions.bytes(), false)) {
+  if (!instructions.empty() &&
+      !queue(encoder_stream_, encoder_out_, instructions.bytes(), s.more ? io::more : io::flush)) {
     fail(error_code::closed_critical_stream);
     return false;
   }
@@ -262,11 +279,13 @@ bool server_connection::respond(quic::stream_id stream, std::uint16_t status,
 
 bool server_connection::respond_head(quic::stream_id stream, std::uint16_t status,
                                      std::span<const http::field> fields,
-                                     std::uint64_t content_length, bool end) noexcept {
+                                     std::uint64_t content_length, bool end,
+                                     io::write_level level) noexcept {
   VTR_ASSERT(final_status(status)); // a contract: a 1xx would end the stream unanswered
   stream_record* s = find(stream);
   if (s == nullptr || !s->unanswered() || s->gone || closed_)
     return false;
+  s->more = level == io::more;
   if (!encode_head(*s, status, fields, content_length, 0))
     return false;
   ++stats_.responses;
@@ -292,10 +311,11 @@ bool server_connection::send_out(stream_record& s) noexcept {
 }
 
 bool server_connection::respond_data(quic::stream_id stream, std::span<const std::byte> body,
-                                     bool end) noexcept {
+                                     bool end, io::write_level level) noexcept {
   stream_record* s = find(stream);
   if (s == nullptr || s->at != stream_record::phase::responding || s->gone || closed_)
     return false;
+  s->more = level == io::more;
   if (s->no_content || body.empty()) {
     // Nothing to frame: at most the stream's end.
   } else {
@@ -326,6 +346,7 @@ bool server_connection::respond_trailers(quic::stream_id stream,
     return false;
   if (trailers.empty()) // (a response without content ended with its head: not responding)
     return respond_data(stream, {}, true);
+  s->more = false;
   if (!encode_head(*s, 0, trailers, unknown_length, 0))
     return false;
   s->out_fin = true;

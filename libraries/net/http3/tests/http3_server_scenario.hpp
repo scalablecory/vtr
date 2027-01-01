@@ -192,9 +192,10 @@ inline task<void> fetch(fixture& f, socket_t& sock, quic::connection& c,
 }
 
 // One server with `Handler` (its tasks' frames from `Frames`, `Slots` QUIC slots, its socket a
-// `Socket` made from the network's) and one client, run until the client's requests are done.
+// `Socket` made from the network's) and one client, whose windows are those of `Client`, run until
+// the client's requests are done.
 template <class Handler, class Frames = alloc::default_pool, std::size_t Slots = 1,
-          class Socket = socket_t>
+          class Socket = socket_t, class Client = storage>
 struct scenario {
   explicit scenario(Handler& handler, sim::datagram_config dc = {.latency = time::milliseconds(5)},
                     std::uint64_t seed = 1, h3::server_config cfg = {}, turn_log* watch = nullptr,
@@ -206,7 +207,7 @@ struct scenario {
         ss(*socket_t::bind(fx.net, fx.server_ep)), cs(*socket_t::bind(fx.net, fx.client_ep)),
         server(ss, fx.ex, fx.datagrams, fx.responses, handler, fx.memory, config, stats, dstats,
                frames),
-        cmem(std::make_unique<storage>()), client(cmem->memory()) {
+        cmem(std::make_unique<Client>()), client(cmem->memory()) {
     if constexpr (h3::handler_for_each<Handler>)
       fx.ex.spawn(serve_to_cut(server, ep, halt.token(), cut.token(), served, watch));
     else if (watch != nullptr)
@@ -236,7 +237,7 @@ struct scenario {
   quic::driver_stats dstats{};
   Frames frames{};
   h3::server<Socket, exec::executor, Handler, Frames> server;
-  std::unique_ptr<storage> cmem;
+  std::unique_ptr<Client> cmem;
   quic::connection client;
   quic::testing::fake_tls ctls{{.seed = 3}};
   h3::testing::client app;

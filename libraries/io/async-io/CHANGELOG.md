@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `io::gives_rounds` (`rounds.hpp`), timers that let the tasks that are ready run
+  once: http2's concept, which http3 and quic ask for now too.
+  Usage guide unchanged: a server asks for it, no handler does.
 - Added: `io::together_datagram_socket` (`sends_together.hpp`), a datagram socket that
   gains when several sends are begun before the first has ended, and says so. The datagram
   suite has the case `sends_together` for those that do.
