@@ -31,7 +31,6 @@ enum class redirect_refusal : std::uint8_t {
   malformed,    // `location` is no address, has no host, or a port that is none
   other_scheme, // it leads to something that is neither http nor https
   insecure,     // it leads from https to http
-  no_room,      // the arena is full
 };
 
 // The address that `location`, the Location field of an answer, means behind `from`, the

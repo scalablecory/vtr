@@ -17,7 +17,7 @@
 // `Content-Type: application/json`, written by `json::write` straight into the response's
 // buffer with no copy of the document, and on into further buffers past it
 // (http::response::write); inside `web::result` and `web::created` as any result is. A body
-// for which no further buffer is left (out of memory), or that holds a NaN, an infinity or
+// for which the response's pool has no further buffer, or that holds a NaN, an infinity or
 // a string that is not UTF-8, is a 500 with no body (the last the application's to fix).
 //
 // Parameters: a described `T` (by value or `const T&`; at most one, on POST, PUT or PATCH:
@@ -29,9 +29,8 @@
 //     has a `charset` other than `utf-8`; and when Content-Encoding names a coding other
 //     than `identity` (RFC 9110 8.4, 15.5.16: no coding is decoded here), answered with
 //     `Accept-Encoding: identity`;
-//   - 413 when the arena cannot hold the decoded strings or a span's elements (a body over the
-//     server's `max_body` is the server's own 413; one over the route's `web::json_limit<N>`, or
-//     one the arena cannot hold, the router's);
+//   - 413 for a body over the server's `max_body` (the server's own answer) or over the route's
+//     `web::json_limit<N>` (the router's);
 //   - 400 for anything else `json::read` refuses, answered as an RFC 9457 problem
 //     (`application/problem+json`: `title`, `status`, `detail` from `json::describe`, and
 //     the extension member `pointer`, the RFC 6901 JSON Pointer of the first bad member). A text
@@ -39,12 +38,12 @@
 //   - 422 when the type has a `std::optional<web::problem> check() const` and it finds one: a
 //     problem as for the 400, with the check's `detail` and `pointer`. So no handler sees a
 //     value that its type does not allow. A member's check() is asked by the body's own, and
-//     a body that has none beside it, or one of another form, does not compile;
-//   - 503 when a container of the type (`std::vector`, `std::string`, ...) got no memory from
-//     the heap. A body can make a container take more bytes than it has itself:
-//     `json::most_memory<T>(limit)` says how many, and `json::at_most` limits a member.
+//     a body that has none beside it, or one of another form, does not compile.
+// A body can make a container of the type (`std::vector`, `std::string`, ...) or a span take
+// more bytes than it has itself, and a program that has no more memory ends (decision 0295):
+// `json::most_memory<T>(limit)` says how many, and `json::at_most` limits a member.
 // The router rewinds the arena to before the binding after a refusal. What the type's own
-// functions throw, and `check()`, goes where a handler's exception goes.
+// functions and its containers throw, and `check()`, goes where a handler's exception goes.
 //
 // For a list that is only looked at, `std::span<const T>` has its elements in the request's
 // arena, as `std::string_view` has its text there; both go with the request. `std::vector` and
@@ -53,7 +52,6 @@
 
 #include <concepts>
 #include <cstdint>
-#include <new>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -106,9 +104,6 @@ void write_problem(http::response& rs, const vtr::json::named_read_failure& fail
 
 // Answers a body that its type's check() refused as the 422 problem, in the same form.
 void write_unprocessable(http::response& rs, const problem& wrong) noexcept;
-
-// Answers 503 with its reason phrase: the heap had no room for a container of the body.
-void write_no_memory(http::response& rs) noexcept;
 
 // A check() that can be asked.
 template <class T>
@@ -171,10 +166,6 @@ concept owning_list =
       list.size();
     };
 
-// Answers 413 with its reason phrase (written here so the adapter does not depend on the
-// router's response writing for it).
-void write_too_large(http::response& rs) noexcept;
-
 // Answers 500 with no body: no buffer was left for the JSON result, or it held a NaN, an
 // infinity or a string that is not UTF-8 (the writer's refusals).
 void write_failed(http::response& rs) noexcept;
@@ -222,24 +213,8 @@ struct body_parameter<T> {
       json_detail::write_coded(rs);
       return 415 | body_answered;
     }
-    if constexpr (vtr::json::reads_without_throw<T>) {
-      return bind(rq, rs, out);
-    } else {
-      try {
-        return bind(rq, rs, out);
-      } catch (const std::bad_alloc&) { // exhaustion is answered, not waited out (0124)
-        json_detail::write_no_memory(rs);
-        return 503 | body_answered;
-      }
-    }
-  }
-
-private:
-  static std::uint16_t bind(const http::request& rq, http::response& rs,
-                            T& out) noexcept(json_detail::binds_without_throw<T>()) {
-    alloc::arena& strings = rq.arena();
     const std::string_view text(reinterpret_cast<const char*>(rq.body.data()), rq.body.size());
-    auto got = vtr::json::read<T>(text, strings);
+    auto got = vtr::json::read<T>(text, rq.arena());
     if (got.has_value()) {
       if constexpr (json_detail::checked<T>) {
         const T& value = *got;
@@ -250,10 +225,6 @@ private:
       }
       out = static_cast<T&&>(*got);
       return 0;
-    }
-    if (got.error().code == vtr::json::error::overflow) { // the arena is full
-      json_detail::write_too_large(rs);
-      return 413 | body_answered;
     }
     json_detail::write_problem(rs, got.error());
     return 400 | body_answered;

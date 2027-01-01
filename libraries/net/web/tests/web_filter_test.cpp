@@ -833,7 +833,7 @@ struct large_api : web::routes<web::group<"", web::filter<at_once>, web::filter<
 
 } // namespace
 
-TEST_CASE("web filter: without memory for its frame the answer is 500, and no handler runs") {
+TEST_CASE("web filter: a filter's frame may be larger than the first bytes of its arena") {
   shop s;
   web::router<large_api, shop> app(s);
   client c;
@@ -841,13 +841,6 @@ TEST_CASE("web filter: without memory for its frame the answer is 500, and no ha
   s.wait.open();
   CHECK_EQ(a.status, 200);
   CHECK_EQ(s.log, "k ok ~b~a");
-  s.log.clear();
-  c.source->none = true;
-  c.ask(app, "GET", "/");
-  REQUIRE(c.done);
-  CHECK_EQ(a.status, 500);
-  CHECK_EQ(s.log, "~a");
-  CHECK_EQ(app.stats().no_room, 1u);
 }
 
 // --- what a host has to give ------------------------------------------------------------------

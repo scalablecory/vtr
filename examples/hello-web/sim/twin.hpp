@@ -155,7 +155,6 @@ struct twin {
     std::string fields = accept.empty() ? std::string{} : "Accept: " + accept + "\r\n";
     REQUIRE(sim.run(get(sim.hosts[2]->net, client_pool, std::move(path), &out, std::move(fields)),
                     seconds(120)));
-    CHECK_EQ(env.router->no_room, 0u); // every handler's frame fit its arena
     return out;
   }
   // The servers' time now, in Unix milliseconds.

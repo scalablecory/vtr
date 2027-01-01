@@ -38,8 +38,7 @@ std::size_t encode_into(std::string_view text, std::span<char> out, plus mode) n
   return n;
 }
 
-std::expected<std::string_view, outcome> encode(std::string_view text, alloc::arena& arena,
-                                                plus mode) noexcept {
+std::string_view encode(std::string_view text, alloc::arena& arena, plus mode) noexcept {
   bool as_it_is = true;
   for (const char c : text)
     as_it_is = as_it_is && stays(c, mode);
@@ -47,10 +46,8 @@ std::expected<std::string_view, outcome> encode(std::string_view text, alloc::ar
     return text;
   const std::size_t size = encoded_size(text, mode);
   auto* const out = static_cast<char*>(arena.allocate(size, 1));
-  if (out == nullptr)
-    return std::unexpected(outcome::no_room);
   (void)encode_into(text, {out, size}, mode);
-  return std::string_view(out, size);
+  return {out, size};
 }
 
 } // namespace vtr::uri

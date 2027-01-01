@@ -207,8 +207,6 @@ std::expected<std::string_view, outcome> resolve(std::string_view base, std::str
     return std::unexpected(outcome::malformed);
   // Every byte comes from `base` or `ref` but the merge's '/' and finish_path's "/.".
   auto* out = static_cast<char*>(arena.allocate(base.size() + ref.size() + 3, 1));
-  if (out == nullptr)
-    return std::unexpected(outcome::no_room);
   return std::string_view(out, write_resolved(*base_parts, *ref_parts, out));
 }
 
@@ -229,8 +227,6 @@ std::expected<std::string_view, outcome> normalize(std::string_view text,
   // Normalizing never lengthens a component; an http path may gain "/", and finish_path
   // "/." (never both: the first is under an authority, the second without one).
   auto* out = static_cast<char*>(arena.allocate(text.size() + 3, 1));
-  if (out == nullptr)
-    return std::unexpected(outcome::no_room);
   return std::string_view(out, write_normalized(*parts, out));
 }
 

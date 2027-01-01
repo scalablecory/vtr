@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Changed (decision 0295): memory that is not there has no answer. The 503 for a full heap
+  and the 413 for a request's arena that could not hold a body's texts are gone, and a
+  400's problem always has its `pointer`. Bound each route's body with `web::json_limit`.
+  The usage guide says so.
 - The 400 and 422 of a body are written by an object with `answer_refusal`
   (`web/refusals.hpp`) when the program has one. The usage guide says so.
 - Fixed: `web::testing::ask` of a table with a `web::filter` answered an empty 200 for each

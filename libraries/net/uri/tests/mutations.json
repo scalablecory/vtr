@@ -104,14 +104,6 @@
   "why": "a raw text that decodes to a prefix matches"
  },
  {
-  "file": "libraries/net/uri/src/percent.cpp",
-  "from": "  auto* out = static_cast<char*>(arena.allocate(*size, 1));\n  if (out == nullptr)\n    return std::unexpected(outcome::no_room);",
-  "to": "  auto* out = static_cast<char*>(arena.allocate(*size, 1));",
-  "test": "uri_test",
-  "filter": "decoding into a full arena is no_room",
-  "why": "a full arena's nullptr written through"
- },
- {
   "file": "libraries/net/uri/include/vtr/uri/percent.hpp",
   "from": "    const char* from = path_.data() + (path_.front() == '/' ? 1 : 0);",
   "to": "    const char* from = path_.data();",
@@ -359,7 +351,6 @@
  {"file": "libraries/net/uri/src/redirect.cpp", "from": "  next->authority.remove_prefix(next->authority.find('@') + 1);", "to": "  (void)0;", "test": "uri_redirect_test", "filter": "a name and password are dropped", "why": "a server puts a name and password into the next address"},
  {"file": "libraries/net/uri/src/redirect.cpp", "from": "  if (!next->has_fragment && old->has_fragment) {", "to": "  if (old->has_fragment) {", "test": "uri_redirect_test", "filter": "the fragment is the new one", "why": "the old fragment replaces the new one"},
  {"file": "libraries/net/uri/src/redirect.cpp", "from": ".same_origin = same_origin(from, address)};", "to": ".same_origin = same_origin(address, address)};", "test": "uri_redirect_test", "filter": "is another origin", "why": "a password follows to another host"},
- {"file": "libraries/net/uri/src/redirect.cpp", "from": "whole.error() == outcome::no_room ? redirect_refusal::no_room", "to": "whole.error() == outcome::no_room ? redirect_refusal::malformed", "test": "uri_redirect_test", "filter": "a full arena", "why": "a full arena reads as a bad address"},
  {"file": "libraries/net/uri/examples/uri_first.cpp", "from": "  return vtr::end_of_output(good ? 0 : 1);", "to": "  return good ? 0 : 1;", "test": "uri_first_runs", "why": "one answer is lost on a full disk without a word"},
  {"file": "libraries/net/uri/examples/uri_first.cpp", "from": "link.size() >= 4095", "to": "link.size() >= 4096", "test": "uri_first_runs", "why": "a link that a terminal has cut names the wrong server"},
  {"file": "libraries/net/uri/include/vtr/uri/detail/text_impl.hpp", "from": "  if (!usual_port(parts->scheme))\n    return site_error::no_scheme;", "to": "  if (parts->scheme.empty())\n    return site_error::no_scheme;", "test": "uri_text_test", "filter": "a site is refused at once", "why": "htps://shop.example/ is taken for a site, and every link is refused later"},

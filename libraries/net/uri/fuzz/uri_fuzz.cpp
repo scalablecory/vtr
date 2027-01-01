@@ -285,8 +285,7 @@ void fuzz_encode(std::string_view s) {
     check(out.size() == uri::encoded_size(s, p));
     check(uri::decode(out, p) == s);
     arena.reset();
-    const auto in_arena = uri::encode(s, arena, p);
-    check(in_arena && *in_arena == out);
+    check(uri::encode(s, arena, p) == out);
   }
   check(uri::decode(uri::encode(s), uri::plus::space) == s);
 }
@@ -386,10 +385,8 @@ void fuzz_redirect(std::string_view s) {
     alloc::arena arena(memory);
     const auto next = uri::follow_redirect(from, location, arena);
     check(arena.used() <= 2 * (from.size() + location.size()) + 6);
-    if (!next) {
-      check(next.error() != uri::redirect_refusal::no_room);
+    if (!next)
       continue;
-    }
     const auto old = uri::parse(from), parts = uri::parse(next->address);
     check(old && parts && is_http(parts->scheme) && parts->userinfo().empty());
     check(parts->authority.find('@') == std::string_view::npos && !parts->host().empty());

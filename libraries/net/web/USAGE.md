@@ -231,10 +231,10 @@ one that is sent twice),
 into its arena lives until the answer has gone; a view into its own stack does not.
 
 What it costs: no route allocates but `list`, which takes its text from the request's
-arena (`web::arena&`), given back when the answer has gone, and answers 503 at once when
-the arena refuses; the router itself holds no memory of its own. The table is matched by
-code made when it compiles. The router is `http`'s handler, so the server's buffers and
-frames are `http`'s ([its guide](../http/USAGE.md#a-first-program)).
+arena (`web::arena&`), given back when the answer has gone; the router itself holds no
+memory of its own. The table is matched by code made when it compiles. The router is
+`http`'s handler, so the server's buffers and frames are `http`'s ([its
+guide](../http/USAGE.md#a-first-program)).
 
 Link `vtr::web`, and for the program as it stands `vtr::uring`, `vtr::executor` and
 `vtr::pools`.
@@ -526,8 +526,8 @@ GET /?from=%26&today=true: 200
 - Prices and other fractions: choose the places, `vtr::charconv::fixed(price, 2)`, and
   give the text.
 
-The page is written straight into the answer. When there is no memory for all of it, the
-answer is a 500, never a page that stops in the middle.
+The page is written straight into the answer, which is in memory as a whole until it has
+gone.
 
 A text on a page can still do harm when a script of yours treats it as more than text:
 `element.innerHTML = element.dataset.value` undoes all of this.
@@ -545,21 +545,21 @@ of your handler, and counts it in `router_stats`:
 | a capture that does not fit its type or holds a bad escape; a required query missing or not converting | 400 |
 | a route's `accepts<...>` that the `Accept` field refuses | 406, with `Vary: Accept` |
 | a route's `content_type<...>` that the request's does not match | 415 |
-| a body (with `web-json`) over its limit, or one the arena cannot hold | 413 |
-| a handler that throws before its head went out; memory the arena refuses for a decoded value or a frame; a body with no buffer left | 500 (after the head: the stream is cut) |
+| a body (with `web-json`) over its limit | 413 |
+| a handler that throws before its head went out | 500 (after the head: the stream is cut) |
 
 An optional query that does not convert is not refused: it takes its default, as
 `/lamps?lit=yes` does in the test below. The server answers before the router sees the
-request: a head too large (431), the server's memory gone (503), and its timeouts
+request: a head too large (431), all connections taken (503), and its timeouts
 ([`http`'s table](../http/USAGE.md#when-it-goes-wrong)).
 
 A handler answers its own outcomes with `web::result<T, Errors...>`, whose errors are the
 status tags `bad_request_t`, `forbidden_t`, `not_found_t`, `conflict_t`,
 `unprocessable_t`, `unavailable_t` and `insufficient_storage_t`, a 401 that names its
 challenge (`web::unauthorized_t<"Bearer">`, returned as `web::unauthorized<"Bearer">()`),
-one or several (`web::result<T, web::not_found_t, web::conflict_t>`): `list` above can
-say 503 (`web::unavailable(1)`, with `Retry-After: 1`) and nothing else, because its type
-names only that one. A 401 carries the challenge as `WWW-Authenticate` (RFC 9110
+one or several (`web::result<T, web::not_found_t, web::conflict_t>`): `one` above can say
+404 and nothing else, because its type names only that one. A 503 (`web::unavailable(1)`)
+carries `Retry-After: 1`. A 401 carries the challenge as `WWW-Authenticate` (RFC 9110
 15.5.2), and a runtime 401 with no declared challenge is answered 500 Internal Server
 Error; every standard status the framework answers has its standard reason phrase.
 
@@ -676,8 +676,7 @@ changes: 1
 ```
 
 What `ask` leaves out is the server: its body limit, its timeouts, its refusal of target
-bytes outside visible ASCII, and the heads as they are sent (a HEAD's body is kept). Its
-arena is the heap, which never refuses, so the 503 of `list` is not reached here, and each
+bytes outside visible ASCII, and the heads as they are sent (a HEAD's body is kept). Each
 request carries `Content-Type: application/json` unless told otherwise. `ask` compiles for
 a table with an events route but answers that route's path 404: a table with an events
 route or a coroutine handler is tested through a server over simulated streams, as

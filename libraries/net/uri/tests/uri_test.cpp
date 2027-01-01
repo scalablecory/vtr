@@ -249,22 +249,6 @@ TEST_CASE("uri: an invalid escape is refused, never passed through, and allocate
   CHECK(!uri::decodes_to("%zz", "\xff"));
 }
 
-TEST_CASE("uri: decoding into a full arena is no_room, not truncated") {
-  // A room of 16 bytes (an arena's rooms come in steps of alloc::arena::fast_align) and no
-  // memory after it.
-  room_for<16> room;
-  alloc::arena arena(room.bytes);
-  const auto r = uri::decode("%41%42%43%44%45%46%47%48%49%4A%4B%4C%4D%4E%4F%50%51", arena);
-  REQUIRE(!r.has_value());
-  CHECK(r.error() == uri::outcome::no_room);
-  CHECK_EQ(arena.used(), 0u);
-  const auto fits = uri::decode("%41%42%43%44%45%46%47%48%49%4A%4B%4C%4D%4E%4F%50", arena);
-  CHECK_EQ(fits.value_or(""), "ABCDEFGHIJKLMNOP"sv); // exactly fits
-  alloc::arena no_memory(std::span<std::byte>{});
-  const auto none = uri::decode("%41", no_memory);
-  CHECK(!none.has_value());
-}
-
 TEST_CASE("uri: decoded_size and decode_into agree, in place too") {
   CHECK_EQ(uri::decoded_size("a%20b%2f").value_or(0), 4u);
   CHECK_EQ(uri::decoded_size("").value_or(1), 0u);

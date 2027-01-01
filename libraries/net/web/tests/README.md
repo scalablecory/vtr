@@ -5,13 +5,13 @@ What each test covers, the evidence behind the README's Verification.
 ## Unit tests
 
 - `web_test`: matching, precedence and fall-through, capture syntax and conversion,
-  escapes (borrowed, decoded, invalid, no room, reserved ones against a literal), the
+  escapes (borrowed, decoded, invalid, reserved ones against a literal), the
   catch-all, dot segments, empty segments, '/', '\' and control bytes refused, 404, 405
-  and `Allow` (a leaf's constant with a full arena, a union of leaves, which tables build
+  and `Allow` (a leaf's constant without the arena, a union of leaves, which tables build
   one), HEAD, method case, 501 (before a malformed target's 400) and a routed custom
   method, `OPTIONS *` and "*" otherwise, target forms and the empty path, the Date source
   (an optional one too), `unavailable`'s 503 and Retry-After rounded up to a power of two
-  (40 cases).
+  (38 cases).
 - `web_match_test`: the matcher without a router (`vtr/web/testing/match_cases.hpp`): each
   path's route and captures, escaped and not, each path an allocation of its own size and
   again inside a longer text that would complete it; texts below a catch-all; refusals'
@@ -83,16 +83,16 @@ What each test covers, the evidence behind the README's Verification.
   `web_server_units_test`.
 - `web_events_linux_test`: one event to a hundred HTTP/1.1 listeners over io_uring leaves
   in fewer than 10 system calls, and each listener hears it (1 case).
-- `web_bind_test`: each binding, query defaults and refusals (control bytes and a parameter
-  sent twice included), `takes_any_bytes`, the arena's rewind (a rejected route's run
-  given back before the request ends, a handler's own mark and rewind), results, response
-  overflow, lambdas, controllers, nested groups, derived tables, a handler's throw and
-  `on_failure`, integer conversion, `binds_state`, `binds_cause` and a `web::cause` from
-  the router's `cause_source` or none; a 401's `WWW-Authenticate` challenge named at
-  compile time, including a result's alternative and one with no room for the field turned
-  into a 500, and a runtime 401 without a declared challenge turned into a 500; a 507's
-  reason on the status line and as the body, and every standard status's reason body (33
-  cases).
+- `web_bind_test`: each binding, query defaults and refusals (control bytes and a
+  parameter sent twice included), `takes_any_bytes`, the arena's rewind (a rejected
+  route's run given back before the request ends, a handler's own mark and rewind),
+  results, response overflow, lambdas, controllers, nested groups, derived tables, a
+  handler's throw and `on_failure`, integer conversion, `binds_state`, `binds_cause` and a
+  `web::cause` from the router's `cause_source` or none; a 401's `WWW-Authenticate`
+  challenge named at compile time, including a result's alternative and one with no room
+  for the field turned into a 500, and a runtime 401 without a declared challenge turned
+  into a 500; a 507's reason on the status line and as the body, and every standard
+  status's reason body (32 cases).
 - `web_refusals_test`: an outcome's word as its text, two outcomes of one status, a 401
   with one; which outcomes a result takes; a state object with `answer_refusal` at the
   router, asked once for each refusal (4 cases). With a server around it:
@@ -102,11 +102,11 @@ What each test covers, the evidence behind the README's Verification.
   for a handler that does not ask for what it passes; routes outside of the group, unknown
   paths and other methods run none; two filters, in two groups or one, and three, of which
   each refuses in its turn; a status of 0 that a filter hands on; a filter that gives its
-  arena back; copies of what was passed; filters and handlers that wait, throw, find no
-  memory or lose their connection, and when each passed value goes; the body limit, the
-  cause and `Vary` behind a filter; `web::field` in any letter case, absent, and sent
-  twice; a handler that drops the request's memory, a status that refuses nobody, and
-  state objects that are const (26 cases).
+  arena back; copies of what was passed; filters and handlers that wait, throw or lose
+  their connection, and when each passed value goes; a filter with a large frame; the body
+  limit, the cause and `Vary` behind a filter; `web::field` in any letter case, absent,
+  and sent twice; a handler that drops the request's memory, a status that refuses nobody,
+  and state objects that are const (26 cases).
 - `web_filter_served_test`: filters behind each version's server, 16 to 24 requests in
   them at once, each answer with the finding of its own request (a finding shared between
   requests fails all three); over HTTP/1.1, 18 forms of a target, OPTIONS, a predicate, a
@@ -114,35 +114,35 @@ What each test covers, the evidence behind the README's Verification.
   version, one that takes another's place too (9 cases).
 - `web_pull_test`: a body route makes the router a pulling handler; a body in pieces read
   whole into the arena (one block for a declared length, grown in place or copied when
-  chunked; copied at every growth, under four times its size), 413 when the arena's memory
-  refuses it, a failed body left to the server, a route without a body answered unread, a
-  body route chosen by Accept saying Vary once though matched twice, a `json_limit`: a
-  declared length over it refused before a byte is read, a chunked body as soon as it
-  passes it, a body given whole, exactly the limit taken, and the cause a host's source
-  held at the router's call bound by a body route's handler after its body is read and by
-  a bodyless route of the table, the source holding none after; a `web::body_bytes` route
-  beside a described-body route gets its whole body, and a route binding the request sees
-  no raw body in a table with a body route or without one; a `web::body_reader&` route
-  reads a body larger than the arena as pieces arrive, reads an empty piece when the
-  request has no body, and a bodyless route beside it reads no body (19 cases).
+  chunked; copied at every growth, under four times its size), a failed body left to the
+  server, a route without a body answered unread, a body route chosen by Accept saying
+  Vary once though matched twice, a `json_limit`: a declared length over it refused before
+  a byte is read, a chunked body as soon as it passes it, a body given whole, exactly the
+  limit taken, and the cause a host's source held at the router's call bound by a body
+  route's handler after its body is read and by a bodyless route of the table, the source
+  holding none after; a `web::body_bytes` route beside a described-body route gets its
+  whole body, and a route binding the request sees no raw body in a table with a body
+  route or without one; a `web::body_reader&` route reads a body larger than the arena as
+  pieces arrive, reads an empty piece when the request has no body, and a bodyless route
+  beside it reads no body (18 cases).
 - `web_fetch_test`: a fetch by name on the simulator: the answer in the arena, the Host
   field, each connector outcome, not HTTP, a hang-up, too large, a silent upstream and its
-  timeout decided per get, a stop, no arena room, a refused target, an empty pool, a
+  timeout decided per get, a stop, a refused target, an empty pool, a
   `fetch_hook` hearing a get's start with its cause, its connection and its end once (and
   no step for one that never connects), a reported get's connect given the get's own
   operation and an unreported one's none, and a reported get's connect watched: the hook
   hears the SYN-ACK's wait until the initial RTO, and none through a connector without
-  `connect_watched` (18 cases).
+  `connect_watched` (17 cases).
 - `web_predicates_test`: each predicate and its refusal, priority over 405,
   negotiation, `Vary: Accept` on its answers and its 406 and on no other route, split
   Accept, a quoted-pair, a token's every tchar and no other byte, the word-at-a-time
   case-blind compare against every one-byte change of constants across word boundaries, an
   IP-literal host, no field loop without field predicates (20 cases).
 - `web_coro_test`: coroutine handlers at the router: lazy start, the frame in the arena,
-  plain routes and refusals ready at once, a memory refusing the frame or its arena apart
-  (500) with the decoded values given back and what the arena held before the route kept,
-  a frame larger than a page in a run of its own, bindings by value, a throw naming its
-  route, a destroyed answer, the stop, a taken arena kept past the frame (13 cases).
+  plain routes and refusals ready at once, a request that is bound over an arena without a
+  memory (a panic), a frame larger than a page in a run of its own, bindings by value, a
+  throw naming its route, a destroyed answer, the stop, a taken arena kept past the frame
+  (11 cases).
 - `web_arena_test`: a taken arena over heap blocks, given back at once, dropped or kept:
   the frame's arena is given back only after the frame, and a `web::arena&` bound beside
   the request stays usable after the take (5 cases; freed blocks are overwritten, and ASan
@@ -188,8 +188,8 @@ What each test covers, the evidence behind the README's Verification.
   - Places and source lines: with an application's call alone, escaped; the switches off
     and on again between two requests, by a handler while another request waits, and a
     page compiled without source.
-  - Memory: a page past the response buffer arrives whole; with no buffer left it says
-    that it was left out.
+  - Memory: a page past the response buffer arrives whole; past the pool's limit it
+    says that it was left out.
 
 ## Compile-time refusals
 

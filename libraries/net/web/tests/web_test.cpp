@@ -132,16 +132,6 @@ TEST_CASE("web: an invalid escape in a capture is 400") {
   CHECK_EQ(f.used, 0u);
 }
 
-TEST_CASE("web: a decoded capture the arena cannot hold is 500, and nothing stays allocated") {
-  fixture f;
-  web::router<api> r;
-  f.source->none = true;
-  const auto a = f.send(r, "GET", "/users/caf%C3%A9");
-  CHECK_EQ(a.status, 500);
-  CHECK_EQ(a.body, "Internal Server Error\n"sv);
-  CHECK_EQ(r.stats().no_room, 1u);
-}
-
 TEST_CASE("web: a literal matches its percent-encoded form") {
   fixture f;
   web::router<api> r;
@@ -200,14 +190,13 @@ TEST_CASE("web: Allow lists the methods of every route the path matched") {
 TEST_CASE("web: a 405 whose path reached one leaf takes no arena for its Allow") {
   fixture f;
   web::router<api> r;
-  f.source->none = true; // every allocation from the request's arena fails
+  f.source->none = true; // an allocation from the request's arena ends the program
   const auto a = f.send(r, "POST", "/");
   CHECK_EQ(a.status, 405);
   CHECK_EQ(a.allow, "GET, HEAD"sv);
   const auto b = f.send(r, "DELETE", "/users/ada"); // GET and PUT end at the capture
   CHECK_EQ(b.status, 405);
   CHECK_EQ(b.allow, "GET, PUT, HEAD"sv);
-  CHECK_EQ(r.stats().no_room, 0u);
   CHECK_EQ(r.stats().method_not_allowed, 2u);
 }
 
@@ -252,16 +241,6 @@ TEST_CASE("web: only a table whose paths may reach two leaves builds an Allow at
   CHECK_EQ(f.send(r, "OPTIONS", "*").allow, "GET, POST, HEAD"sv);
   web::router<root_rest_api> b;
   CHECK_EQ(f.send(b, "POST", "/").allow, "GET, PUT, HEAD"sv);
-}
-
-TEST_CASE("web: a union of leaves' Allow sets the arena cannot hold is 500") {
-  fixture f;
-  web::router<union_api> r;
-  f.source->none = true;
-  const auto a = f.send(r, "DELETE", "/jobs/run");
-  CHECK_EQ(a.status, 500);
-  CHECK(!a.has_allow);
-  CHECK_EQ(r.stats().no_room, 1u);
 }
 
 TEST_CASE("web: HEAD runs the GET route unless a HEAD route is beside it") {
@@ -350,11 +329,10 @@ TEST_CASE("web: * with a method other than OPTIONS is 400") {
 TEST_CASE("web: OPTIONS * takes no arena for its Allow") {
   fixture f;
   web::router<api> r;
-  f.source->none = true; // every allocation from the request's arena fails
+  f.source->none = true; // an allocation from the request's arena ends the program
   const auto a = f.send(r, "OPTIONS", "*");
   CHECK_EQ(a.status, 200);
   CHECK_EQ(a.allow, "GET, PUT, HEAD"sv);
-  CHECK_EQ(r.stats().no_room, 0u);
   CHECK_EQ(r.stats().server_options, 1u);
 }
 

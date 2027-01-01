@@ -36,7 +36,7 @@ compositions in `platforms/web-host/`, not here. [USAGE.md](USAGE.md) shows it i
   nobody (a `std::optional`, a pointer), or a type that a request's body, path, query or
   field could give as well.
 - Coroutine handlers: a handler returning `web::handler_task<T>` awaits I/O before it
-  answers; its frame lives in the request's arena (500 when it does not fit), and the
+  answers; its frame lives in the request's arena, and the
   response is buffered until it finishes. The router is then `http`'s awaited handler
   kind.
 - Results: text, `web::status`, the named statuses, `web::unauthorized<"Bearer">()` (401
@@ -49,7 +49,7 @@ compositions in `platforms/web-host/`, not here. [USAGE.md](USAGE.md) shows it i
   answered 500 Internal Server Error (RFC 9110 15.5.2).
 - Body parameters (`bind.hpp`, `request_body.hpp`): a handler gets the request body only
   through a parameter that asks for one: a described type (`body_parameter`, below),
-  `web::body_bytes` (the whole body in the request's arena; 413 when it does not fit), or
+  `web::body_bytes` (the whole body in the request's arena), or
   `web::body_reader&` (a coroutine handler reads pieces as they arrive with
   `co_await body.read()`; a body larger than memory stays streamed). The request a handler
   binds has an empty body whichever routes stand beside it. A table with a body route
@@ -238,7 +238,7 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
   of every refusal), `refused`, `with_status`.
 - `include/vtr/web/detail/refuse.hpp`: how its answer is written.
 - `include/vtr/web/html.hpp`: `html`, static HTML text as a handler result (text/html; a
-  page with no buffer left for it is a 500; decision 0116 item 2).
+  page past its pool's limit is a 500; decision 0116 item 2).
 - `include/vtr/web/page.hpp`: `page`, HTML made from pieces as a handler result, with what
   is put in escaped by its place (decision 0290); `src/page.cpp`: what it writes.
 - `include/vtr/web/detail/page_piece.hpp`: reads a piece while compiling: the place of
@@ -369,10 +369,10 @@ request), and counted in `router_stats`. What a handler throws passes through un
 the response as the handler left it; `http`'s handler boundary catches it and calls
 `router::on_failure(head, thrown)`, which counts it and records the route that was running
 (`last_failure`). A binding that fails (400 for a bad escape, an overflow, a required
-query, or decoded text "Known hazards" lists as refused; 500 when the arena cannot hold a
-decoded value) rewinds the arena to its mark before the route's bindings, giving back the
-pages and runs the decoding took. A coroutine handler whose frame (or arena apart) the
-arena's memory refuses is not run: 500, a value, the arena rewound likewise. What a
+query, or decoded text "Known hazards" lists as refused) rewinds the arena to its mark
+before the route's bindings, giving back the pages and runs the decoding took. The
+request's arena has to grow, or hold the largest body that the server lets in with all
+that the routes take: when it has no more, the program ends (decision 0295). What a
 coroutine handler lets escape is kept in its promise until the server's await rethrows it
 (with no suspension between), after the router records its route, so `on_failure` names it
 though other requests ran meanwhile; the server answers 500 before the head. A router
@@ -381,14 +381,14 @@ which `http` calls after `on_failure` with the response emptied: the handler wri
 500 (`web::error_page`, the default, shows the exception and the trace of its throw; an
 application's own may log or answer JSON). It is opt-in: without one the 500 is bare and
 nothing of the exception reaches the client. A body goes on past the response buffer into
-further buffers (`http::response::write`); one with no buffer left for it (out of memory)
-is 500, and the default error page then says it was left out. A router whose state holds a
-refusal handler (`refusals.hpp`) writes no body for a refusal until the request's way out,
-where it asks that object once; a body for which there is no buffer gives way to the
-reason phrase, with the refusal's status. `basic_fetcher::get` throws nothing of its own:
-every failure of the lookup, connection or response is a `fetch_status` (item 4.1, an
-outcome the handler branches on); it passes through what its connector throws. There is no
-conversion boundary in this component.
+further buffers (`http::response::write`); one past a limit that the response's pool has
+(`alloc::limited`) is 500, and the default error page then says it was left out. A router
+whose state holds a refusal handler (`refusals.hpp`) writes no body for a refusal until
+the request's way out, where it asks that object once; a body for which there is no buffer
+gives way to the reason phrase, with the refusal's status. `basic_fetcher::get` throws
+nothing of its own: every failure of the lookup, connection or response is a
+`fetch_status` (item 4.1, an outcome the handler branches on); it passes through what its
+connector throws. There is no conversion boundary in this component.
 
 ## Limits and frames
 
@@ -504,15 +504,15 @@ conversion boundary in this component.
 ## Verification
 
 Each test and what it covers is in [`tests/README.md`](tests/README.md).
-- Matching, captures, escapes, refusals and `Allow` (40 cases of `web_test`); the matcher
+- Matching, captures, escapes, refusals and `Allow` (38 cases of `web_test`); the matcher
   by itself, its reads within the path, a table's overlaps against all pairs of random
   ones (16 cases of `web_match_test`), 40 tables drawn at random against a reference (1
   case of `web_match_tables_test`), its paths in an image, 32-bit ones too
   (`web_match_qemu`), 200 routes at Clang's default limit (`web_large_table_test`), and
-  the steps read from a table's tree (4 cases of `web_table_steps_test`); bindings (33
+  the steps read from a table's tree (4 cases of `web_table_steps_test`); bindings (32
   cases of `web_bind_test`); predicates and negotiation (20 cases of
   `web_predicates_test`); prepared heads, `created`, the wall clock and its page.
-- Coroutine handlers at the router (13 cases of `web_coro_test`) and through `http`'s
+- Coroutine handlers at the router (11 cases of `web_coro_test`) and through `http`'s
   connection (23 cases of `web_serve_test`); events routes (13 cases of
   `web_events_test`), and one event to 100 listeners in a few system calls (1 case of
   `web_events_linux_test`); bodies pulled into the arena; one table over HTTP/2 (7 cases

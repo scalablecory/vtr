@@ -113,10 +113,10 @@ none, which is the program's own, not the stranger's; and `invalid_argument` fro
 function is `noexcept`, and what a stranger wrote is always answered with a value. A text
 that does not match the grammar is `std::nullopt` (the parsers) or `outcome::malformed`;
 an invalid escape is `outcome::invalid_escape`: both are input a peer sends as often as it
-likes (decision 0096 item 4.3). An arena whose memory refuses the result is
-`outcome::no_room`, with nothing written, but that `resolve_same_origin` may have taken
-the first of its two pieces: rewind. The arena is the caller's, over the caller's memory,
-so the caller decides what it means (a server's 500). There is no conversion boundary.
+likes (decision 0096 item 4.3). An arena that cannot hold the result ends the program
+(decision 0295), and the texts are a stranger's: give these calls an arena that grows, or
+one with the room said above for the longest text that you let in. There is no conversion
+boundary.
 
 ## Limits and frames
 

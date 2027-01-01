@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Changed (decision 0295): an arena that cannot hold a result ends the program.
+  `outcome::no_room` and `redirect_refusal::no_room` are gone, and `encode` into an arena
+  returns a `std::string_view`. The guide's `uri_files` has an arena that grows.
 - `site` checks a program's own address once and throws for a misspelled one, saying what is
   wrong; `site::within` keeps a link on it. `with_host` exchanges an address's server, and
   leaves the old port, name and password behind. `without_fragment` leaves out the

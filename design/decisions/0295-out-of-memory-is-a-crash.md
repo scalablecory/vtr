@@ -8,8 +8,8 @@
   `libraries/io/executor/`, `libraries/net/http/`, `libraries/net/http2/`,
   `libraries/net/http3/`, `libraries/net/quic/`, `libraries/net/web-server/`,
   `libraries/net/postgres/`, `libraries/net/uri/`, `libraries/net/web/`,
-  `hal/linux/uring/`, `hal/windows/iocp/`, `hal/windows/rio/`, `platforms/web-host/`,
-  `plan/rules-memory.md`
+  `libraries/net/web-json/`, `hal/linux/uring/`, `hal/windows/iocp/`, `hal/windows/rio/`,
+  `platforms/web-host/`, `examples/web-app/`, `plan/rules-memory.md`
 
 ## Context
 

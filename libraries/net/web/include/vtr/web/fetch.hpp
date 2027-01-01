@@ -47,8 +47,8 @@ enum class fetch_status : std::uint8_t {
   resolver_timeout, // no DNS server answered in time
   resolver_failure, // the DNS servers failed, or none is known yet
   connect_failed,   // every address refused or did not answer in time
-  bad_response,     // not HTTP, closed or reset early, or a head the arena cannot hold
-  too_large,        // a body over fetch_config::max_body, or no arena room for it
+  bad_response,     // not HTTP, closed or reset early, or a head over the client's limits
+  too_large,        // a body over fetch_config::max_body
   timed_out,        // the request or response took longer than the client's timeouts
   no_resources,     // no buffer in the pool for the request or the response
   canceled,         // the caller's stop
@@ -159,7 +159,7 @@ public:
   // are copied into `into` (the request's arena), which must outlive their use. `stop`
   // ends the get at any point: the connection is closed and the get ends canceled.
   // `parent`: the operation the get is done for (a handler's web::cause), for the report.
-  // Throws: what the connector throws (none of this tree's; `std::bad_alloc` for a frame).
+  // Throws: what the connector throws (none of this tree's).
   vtr::task<fetched> get(const char* host, std::uint16_t port, std::string_view target,
                          alloc::arena& into, io::cancel_token stop, cause parent = {}) {
     ++stats_.gets;
@@ -244,7 +244,7 @@ private:
     return fetch_status::ok;
   }
 
-  // The Host field: `host`, or `host:port`, in `into`. Empty when it does not fit.
+  // The Host field: `host`, or `host:port`, in `into`.
   static std::string_view host_field(const char* host, std::uint16_t port,
                                      alloc::arena& into) noexcept {
     const std::string_view name(host);
@@ -253,8 +253,6 @@ private:
     char digits[charconv::max_integer_chars<std::uint16_t>];
     const std::size_t n = charconv::format_integer(port, digits);
     char* text = static_cast<char*>(into.allocate(name.size() + 1 + n, 1));
-    if (text == nullptr)
-      return {};
     std::memcpy(text, name.data(), name.size());
     text[name.size()] = ':';
     std::memcpy(text + name.size() + 1, digits, n);
@@ -338,9 +336,8 @@ private:
     get_stats counted(stats_.client);
     const std::string_view host_name = host_field(host, port, into);
     http::client<stream_type, Timers> c(stream, *timers_, *pool_, cfg_.client, counted.mine);
-    if (host_name.empty() || !c.begin("GET", target, host_name)) {
-      // No arena room for the Host field, or a target or name the client refuses.
-      out.status = host_name.empty() ? fetch_status::too_large : fetch_status::invalid_request;
+    if (!c.begin("GET", target, host_name)) { // a target or name the client refuses
+      out.status = fetch_status::invalid_request;
       co_return out;
     }
     // finish() takes the request's buffer before it first suspends, so a pool empty now
@@ -361,10 +358,6 @@ private:
       co_return out;
     }
     char* body = static_cast<char*>(into.allocate(cfg_.max_body, 1));
-    if (body == nullptr) {
-      out.status = fetch_status::too_large;
-      co_return out;
-    }
     std::size_t size = 0;
     for (;;) {
       const auto piece = co_await c.read();

@@ -409,7 +409,7 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   `status_kiss_shown`, and a server or kiss its columns cannot hold left out; an RTC two
   seconds slow (its time on `/now` and the status line, no Date, then NTP's and the move
   from it), one right (a slew, no step), one failing and one implausible (no time until
-  NTP's), and past the holdover (40 cases, `router_stats::no_room == 0` in each).
+  NTP's), and past the holdover (40 cases).
   `sim/twin_ipv6.cpp` (12 cases): a dual-stack and an IPv6-only segment, a router
   advertising the prefix and a DHCPv6 server (`sim/ipv6_link.hpp`): the SLAAC address and
   DHCPv6's DNS server, GET over IPv6 and over IPv4 to the one listener, the pool's AAAA

@@ -56,7 +56,7 @@ std::size_t link_header(std::string_view link, vtr::alloc::arena& memory, std::s
   if (const auto wrong = uri::find_mistake(link))
     return wrong->offset + *uri::describe(wrong->what);
   const auto kept = uri::resolve_same_origin(home, link, memory);
-  const auto name = uri::encode(link, memory);
+  const std::string_view name = uri::encode(link, memory);
   fc::writer header(std::as_writable_bytes(out));
   header.integer(0, 4);
   header.string("location", {.lowercase = true});
@@ -65,7 +65,7 @@ std::size_t link_header(std::string_view link, vtr::alloc::arena& memory, std::s
   char room[16];
   const auto number = fc::read_integer<std::uint64_t>(header.written(), at, 4);
   const auto back = fc::read_text(header.written(), at, room);
-  return header.needed() + (number ? 1 : 0) + (name ? name->size() : 0) + (back ? back->size() : 0);
+  return header.needed() + (number ? 1 : 0) + name.size() + (back ? back->size() : 0);
 }
 
 // A QR code of a link known at run time, beside one built while compiling.
