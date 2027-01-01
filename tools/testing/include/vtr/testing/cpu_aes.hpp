@@ -1,17 +1,18 @@
-// The accelerated AES-GCM instructions of the machine that runs a test or a fuzz target.
-// These may ask the CPU; the library may not, and takes cpu_features from its caller.
+// The accelerated AES-GCM instructions of the machine that runs a test, a benchmark or a fuzz
+// target. These may ask the CPU; crypto may not, and takes crypto::cpu_features from its caller.
 #pragma once
 
-#include <vtr/crypto/aes_gcm.hpp>
 #if defined(__aarch64__) && defined(__linux__)
 #include <sys/auxv.h>
 #elif defined(__x86_64__)
 #include <cpuid.h>
 #endif
 
-namespace vtr::crypto::testing {
+namespace vtr::testing {
 
-inline cpu_features host_features() {
+// `Features` is crypto::cpu_features, a template parameter so that this library needs no crypto.
+template <class Features>
+Features cpu_aes() noexcept {
 #if defined(__x86_64__)
   // CPUID itself: __builtin_cpu_supports needs the compiler's runtime library, which a
   // Windows program does not link.
@@ -28,4 +29,4 @@ inline cpu_features host_features() {
 #endif
 }
 
-} // namespace vtr::crypto::testing
+} // namespace vtr::testing

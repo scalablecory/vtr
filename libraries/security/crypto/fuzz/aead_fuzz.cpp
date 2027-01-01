@@ -5,7 +5,6 @@
 // or on the CPU's instructions where the machine has them. What one AES path sealed the
 // other opens: the tag and every octet agree. With ChaCha20-Poly1305 the input is also a
 // `box` and the digits of `from_hex`.
-#include "host_features.hpp"
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
@@ -14,6 +13,7 @@
 #include <vtr/crypto/box.hpp>
 #include <vtr/crypto/chacha20_poly1305.hpp>
 #include <vtr/crypto/hex.hpp>
+#include <vtr/testing/cpu_aes.hpp>
 
 namespace {
 
@@ -55,7 +55,7 @@ template <class A>
 void check_aes(bool accelerated, std::span<const std::byte> aad,
                std::span<const std::byte> record) {
   const std::span<const std::byte, A::key_size> k(key, A::key_size);
-  const A portable{k}, host{k, testing::host_features()};
+  const A portable{k}, host{k, vtr::testing::cpu_aes<cpu_features>()};
   check(accelerated ? host : portable, accelerated ? portable : host, aad, record);
 }
 

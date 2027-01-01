@@ -470,6 +470,7 @@ struct random_run {
         limit);
   }
   void disturb();
+  void note_what_came();
   void judge(std::size_t nth, bool& open);
   void go();
 };
@@ -583,6 +584,24 @@ void random_run<Rooms, Mixed, Size, Below>::disturb() {
     site->ex.spawn(after(*this, within(50'000), &random_run::stall));
 }
 
+// For the story of a seed that breaks a rule: each answer that the client has, and the end of its
+// bytes as they came, a line's end as '|'.
+template <bool Rooms, bool Mixed, std::size_t Size, class Below>
+void random_run<Rooms, Mixed, Size, Below>::note_what_came() {
+  std::string last =
+      client->raw.substr(client->raw.size() - std::min<std::size_t>(client->raw.size(), 160));
+  std::ranges::replace(last, '\n', '|');
+  std::erase_if(last, [](char c) { return c < ' ' || c > '~'; });
+  bench.note("the client has {} bytes, closed {}, reset {}, and they end: {}", client->raw.size(),
+             client->closed, client->broken, last);
+  for (std::size_t nth = 0; nth < common.pages.size(); ++nth) {
+    const answer_bytes got = answer(nth);
+    bench.note("answer {}: status {}, {} of {} bytes, ended {}, cut {}, {} times 100 Continue", nth,
+               got.status, got.got.size(), common.pages[nth].planned(), got.ended, got.reset,
+               got.continues);
+  }
+}
+
 // The n-th answer. `open`: the connection had no reason to end before it.
 template <bool Rooms, bool Mixed, std::size_t Size, class Below>
 void random_run<Rooms, Mixed, Size, Below>::judge(std::size_t nth, bool& open) {
@@ -691,7 +710,9 @@ void random_run<Rooms, Mixed, Size, Below>::go() {
   site->ex.spawn(asks());
   disturb();
   // (Sooner than the hour after which a lost wake is made good.)
-  bench.must(ends_in(seconds(3000)), "the answers and their handlers end");
+  const bool ended = ends_in(seconds(3000));
+  note_what_came();
+  bench.must(ended, "the answers and their handlers end");
   const bool refused = refusal && refusal->refused() != 0;
   seen.refused += refused;
   seen.refused_outside += refused && site->stats.frame_refusals != 0;

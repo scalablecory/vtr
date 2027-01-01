@@ -218,10 +218,10 @@
   refuses the built `load` as out of date). First a look at what ninja then believes of the
   mutant's own objects: a stale one is worse than a build. (12r the kernel's part
   self-review, 2026-12-31.)
-- [ ] **B99.** `tools/more_seeds.py TEST --seed N --at REV` says whether another commit breaks
-  at the same seed: three times in two batches it was done by hand, to know whether a fault
-  is new. And a random test's notes hold what the client got when a rule breaks. (The shut
-  window self-review, 2027-01-01.)
+- [x] **B99.** `tools/more_seeds.py TEST --seed N --at REV` says whether another commit
+  breaks at the same seed (2027-01-01). And the stories of the random tests of rooms over
+  HTTP/1.1 and HTTP/2 hold what the client got, when a rule about the whole answer breaks.
+  A rule that breaks while a handler still writes has no such line.
 
 Done:
 

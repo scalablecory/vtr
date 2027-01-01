@@ -21,8 +21,8 @@ namespace load {
 
 // How many connections to try next, for a server that did not get to a share and only waited: when
 // each connection waits for its answer most of the time, too few of them cannot fill a processor.
-// None after enough_connections, so the reason is another one. suite_check.py (steps_from) reckons
-// with the same steps.
+// None after enough_connections, so the reason is another one. ../check_rows.py (steps_from)
+// reckons with the same steps.
 inline constexpr std::size_t enough_connections = 512;
 [[nodiscard]] constexpr std::optional<std::size_t> more_connections(std::size_t tried) noexcept {
   if (tried >= enough_connections)

@@ -477,6 +477,16 @@ void judge_all(sim::trial& bench, random_twin<Rooms>& f, bool refused, cells& co
   }
 }
 
+// For the story of a seed that breaks a rule.
+template <bool Rooms>
+void note_what_came(sim::trial& bench, const random_writers<Rooms>& page) {
+  const peer_stream& client = *page.client;
+  bench.note("the client has {} of {} bytes in {} frames, status {}, heads {}, ended {}, reset {} "
+             "(code {}), trailers {}",
+             client.got.size(), page.total(), client.frames, client.status, client.heads,
+             client.ended, client.reset, static_cast<std::uint32_t>(client.code), client.trailers);
+}
+
 template <bool Rooms>
 void a_connection(sim::trial& bench, std::reference_wrapper<cells> seen) {
   random_twin<Rooms> f;
@@ -495,7 +505,10 @@ void a_connection(sim::trial& bench, std::reference_wrapper<cells> seen) {
       return page.client->ended && (page.returned || page.left || unseen(page));
     });
   };
-  bench.must(f.until(over, seconds(5000)), "the streams end, and their handlers");
+  const bool ended = f.until(over, seconds(5000));
+  for (const auto& page : f.h.pages)
+    note_what_came(bench, page);
+  bench.must(ended, "the streams end, and their handlers");
   const auto gone = [&] {
     return std::ranges::all_of(
         f.h.pages, [](const auto& page) { return !page.left || page.returned || !page.began; });

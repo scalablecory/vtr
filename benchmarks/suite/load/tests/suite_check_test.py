@@ -19,6 +19,7 @@ from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, '../..')]
+import check_rows  # noqa: E402
 import compare_test  # noqa: E402
 import database  # noqa: E402
 import on_hyperv  # noqa: E402
@@ -40,7 +41,7 @@ def right():
         each.update(server_share=0.5, databases_share=0.1, server_memory=1000)
     for load in out['loads']:  # the load tool leaves out what was not asked for (result.cpp)
         load['asked'] = {name: its for name, its in load['asked'].items() if its is not None}
-        load['asked']['connections'] = suite_check.CONNECTIONS
+        load['asked']['connections'] = check_rows.CONNECTIONS
     return out
 
 
@@ -105,7 +106,7 @@ class Test(unittest.TestCase):
         self.assertEqual(run(went_wrong=3, not_open=0), '3 requests went wrong')
         self.assertEqual(run(went_wrong=3, not_open=1),
                          'before the load it took %d of %d connections by HTTP/1.1'
-                         % (suite_check.CONNECTIONS - 1, suite_check.CONNECTIONS))
+                         % (check_rows.CONNECTIONS - 1, check_rows.CONNECTIONS))
         self.assertRegex(run(right=0, done_in_time=0),
                          r'^it answered nothing by HTTP/1\.1 in \d+ s$')
         self.assertRegex(run(done_in_time=0, rest_seconds=0.96),
@@ -675,7 +676,7 @@ class Test(unittest.TestCase):
 
     def test_each_row_of_the_suite_is_tried(self):
         asked = {**suite_rows.ROWS, 'more': suite_rows.Row('more', 'buy', connections=30_000)}
-        rows = suite_check.rows_of(asked)
+        rows = check_rows.rows_of(asked)
         self.assertLessEqual(set(asked), set(rows))
         for name, its in asked.items():
             self.assertEqual((rows[name].options, rows[name].ways), (its.options(32), its.ways))
@@ -1117,7 +1118,7 @@ class Test(unittest.TestCase):
         # With 128 and with 512 connections, for a server that waits, the search can begin anew,
         # and the first look with them is measured after a second.
         looks, seconds = looks + 2 * (2 + 14 + 2), seconds + 2 * (1 + 2 + 14 + 2 * 4)
-        self.assertEqual([suite_check.steps_from(each) for each in (1, 32, 128, 511, 512, 20_000)],
+        self.assertEqual([check_rows.steps_from(each) for each in (1, 32, 128, 511, 512, 20_000)],
                          [5, 2, 1, 1, 0, 0])  # as load_share_test.cpp has them
         shares = suite_check.ROWS['shares']
         self.assertEqual(shares.patience('http1'), seconds + looks * 2)
