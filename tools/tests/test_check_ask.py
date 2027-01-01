@@ -154,17 +154,36 @@ class Presets(Fixture):
         self.assertNotIn('[ok] test p app', lines)
 
     def test_a_test_no_preset_registers_fails(self):
-        status, lines, _ = self.lines(['-p', 'p,q', 'app,gone'])
-        self.assertEqual((status, lines[-1]), (1, '[FAIL] on none of p, q: gone'))
-        status, lines, _ = self.lines(['-p', 'p,q', 'app,fail'])
-        self.assertEqual(status, 1)
-        self.assertIn("[FAIL] no ctest test named 'fail' in p, q; similar: fails", lines)
-        # It is said beside the failure of another one too.
-        status, lines, _ = self.lines(['-p', 'p,q', 'fails,gone'])
-        self.assertEqual((status, lines[-1]), (
-            1, 'test: FAILED: q: test q fails; on none of p, q: gone'))
+        # Before anything is built or run, also where no preset is configured yet.
+        for configured in (True, False):
+            status, out, builds, runs = self.check(['test', '-p', 'p,q', 'app,fail'],
+                                                   configured=configured)
+            self.assertEqual((status, builds, runs, self.refreshed.called), (2, [], [], False))
+            self.assertEqual(out.splitlines(), [
+                "[FAIL] no ctest test named 'fail' in p, q; similar: fails",
+                '[FAIL] nothing was run, as no preset runs such a test: fail'])
         status, lines, _ = self.lines(['-p', 'p,q', '--like', 'gone'])
         self.assertEqual((status, lines[-1]), (1, '[FAIL] on none of p, q: any test asked for'))
+
+    def test_a_list_that_was_read_finds_what_ctest_does_not_know_yet(self):
+        # The CMake files name a divided test that was added since the presets were configured.
+        listed = {**self.TESTS, 'q': {**self.TESTS['q'], 'new_1': LABELLED, 'new_2': LABELLED}}
+        with patch.object(check, 'every_listed_test', return_value=listed), \
+                patch.object(check, 'test_names', side_effect=lambda p: list(self.TESTS[p])):
+            self.assertEqual(check.unknown_before(['p', 'q'], 'app,new,new_1,gone,gone'), ['gone'])
+            self.assertEqual(check.unknown_before(['p', 'q'], None), [])
+
+    def test_a_name_is_refused_only_when_each_presets_cmake_files_were_read(self):
+        listed = {**self.TESTS, 'q': {}}
+        with patch.object(self, 'TESTS', listed):  # a run finds what its preset registers
+            status, lines, runs = self.lines(['-p', 'p,q', 'app,gone'])
+        self.assertEqual((status, runs), (1, [('p', 'app')]))
+        self.assertEqual(lines[-1], '[FAIL] on none of p, q: gone')
+        # It is said beside the failure of another one too.
+        with patch.object(self, 'TESTS', {'p': {'fails': FAILS}, 'q': {}}):
+            status, lines, _ = self.lines(['-p', 'p,q', 'fails,gone'])
+        self.assertEqual((status, lines[-1]), (
+            1, 'test: FAILED: p: test p fails; on none of p, q: gone'))
 
     def test_a_test_that_only_a_preset_not_asked_for_has_is_named(self):
         status, lines, runs = self.lines(['-p', 'p,q', 'app,r_only'])
