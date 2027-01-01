@@ -182,8 +182,12 @@
   programs at its start. (Rooms step 1 and write levels 4 self-reviews, 2026-12-31.)
 - [ ] **B92.** `sim::search` says when few of its runs differ from each other (below one in
   ten, say), and what to put into a run's note. (The same.)
-- [ ] **B93.** `mutate.py` prints, beside a survivor, the callers of the function that it
-  changed: the question is which of them no test came through. (The same.)
+- [x] **B93.** `mutate.py` prints, below a survivor, the callers of the function that it
+  changed, and asks through which of them no test came (`tools/mutate/callers.py`): twelve
+  at most, those of its own component when there are more. By the name alone, so a call
+  through a pointer is missed, and another function of the same name adds its own. Of 120
+  entries drawn at random 94 had such a list, 8 had no caller, 9 a name like `value` with
+  too many calls, and 9 changed no function. (The same.)
 - [x] **B94.** `readme_image.py measure` takes a page with conflict markers in the lines that
   it writes itself, and writes them anew. It did so before: a merge of two changed copies
   of the showcase, with and without the base's lines, came out as the page. Nobody knew,

@@ -213,7 +213,9 @@ the other's `.pyc` (a same-size mutant written in the same second matches it).
 
 One line per mutation:
   [killed]   the test failed against the broken code: it tests the behaviour
-  [SURVIVED] the test passed against the broken code: it does not (fix the test)
+  [SURVIVED] the test passed against the broken code: it does not (fix the test). Below it
+             stand the callers of the changed function, by its name: through which of them
+             did no test come? (tools/mutate/callers.py)
   [INVALID]  OLD was not found once, or the mutant did not build (choose another mutation)
 The exit status is 0 only if every mutation was killed (or, marked "expect": "survives",
 survived): 1 for any other verdict or a problem, 2 for a usage error or a refusal, 3 out of
