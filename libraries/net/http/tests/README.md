@@ -114,7 +114,8 @@ What each test covers, the evidence behind the README's Verification.
   only): a room, its slices and the list of what was written, without a server: the order,
   what stops the program, who holds a buffer and until when, refused memory, who waits in
   line, and random writers beside a plain string. Served, rooms are `http2`'s
-  (`http2_rooms_test`), by the suite in `vtr/http/testing/rooms.hpp`.
+  (`http2_rooms_test`, `http2_rooms_ends_test`), by the suites in
+  `vtr/http/testing/rooms.hpp` and `vtr/http/testing/room_ends.hpp`.
 - `tests/http_bodies_test.cpp` (`http_bodies_test`, 9 cases): bodies and responses past
   one buffer: a 60 KiB Content-Length body (and a request pipelined after it) and a 60 KiB
   chunked one with its trailer to a buffered handler, a 100 KiB buffered response, its

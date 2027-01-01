@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `vtr/http/testing/room_ends.hpp`, how a response with rooms gets its last bytes
+  out, as a suite that each version of HTTP with rooms runs; `http2` is the first.
+  Usage guide unchanged: it is for tests of a server.
 - Fixed: a finished answer waited for the handler of a pipelined request behind it, for
   good when that handler waited for the client's reaction to the answer. It is sent as
   soon as that handler suspends, and before a streamed request's handler begins (decision

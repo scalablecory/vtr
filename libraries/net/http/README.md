@@ -266,6 +266,9 @@ Footprint gate: `http_footprint`, `m1_footprint_linux`, `m1_footprint_tap`, `m1_
 - `include/vtr/http/testing/rooms.hpp`: the contract of rooms as pages and what a client
   must see of each (`run_rooms_suite`), for each version and stream that gives them; its
   bodies are in `include/vtr/http/testing/detail/rooms_impl.hpp`.
+- `include/vtr/http/testing/room_ends.hpp`: how a response with rooms gets its last bytes
+  out, as pages and a function for each case, for each version that gives rooms; its
+  bodies are in `include/vtr/http/testing/detail/room_ends_impl.hpp`.
 - `src/response.cpp`: the response's out-of-line paths: a field past `inline_fields`, a
   write past the response buffer.
 - `src/response_more.cpp`: `response_more`'s bodies, every one cold.
