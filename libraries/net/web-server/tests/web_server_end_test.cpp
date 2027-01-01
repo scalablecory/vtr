@@ -76,10 +76,12 @@ TEST_CASE("web server end: a connection whose last request waited is closed at o
   play(at, [](scene& on) -> task<void> {
     caller one(on.net);
     (void)co_await one.connect();
-    (void)co_await one.say(get("/think"));
-    const std::string answer = co_await one.hear(3_s);
-    CHECK(answer.ends_with("\r\n\r\nthought"));
-    CHECK(!one.closed);
+    for (int n = 0; n < 2; ++n) { // the first answer ends nothing
+      (void)co_await one.say(get("/think"));
+      const std::string answer = co_await one.hear(3_s);
+      CHECK(answer.ends_with("\r\n\r\nthought"));
+      CHECK(!one.closed);
+    }
     on.stop();
     (void)co_await one.hear();
     CHECK(one.closed);

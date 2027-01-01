@@ -12,9 +12,13 @@ then chose the small version that is described here.
       stops"), in `tls-stream`.
   - [ ] Not when the peer has also ended its side, or sent more than `in` holds, behind
         that KeyUpdate: there is no transport read for the cancellation to end, so it ends
-        the output as before. `http`'s own stop flushes the answer before it cancels, so
-        an answer that is on its way is whole there (`http_kept_read_streams_test`); a
-        handler that still writes, and the idle limit, have the fault. Why it isn't
+        the output as before. **The server's stop cuts such an answer** when `http` has
+        handed all of it to TLS and waits for the next request; the idle limit does the
+        same. Seen in the simulator, a client with 12 KB read of 48,000 or 50,000 bytes:
+        the rest never came, with the kept read and at c04e42431 before it. While `http`
+        still writes the answer, it arrives whole (52,000 to 62,000 bytes,
+        `http_kept_read_streams_test`): the stop then flushes before it cancels. Only a
+        client that does all of this to itself is hit. Why it isn't
         repaired in `tls-stream`: a cancellation may not resume the reader itself, only a
         completion of the transport can, and the one operation under way is the pump's
         write. A read would return at once where the input has ended, and where `in` is

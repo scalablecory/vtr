@@ -37,17 +37,21 @@ struct server_twin : simulated_world {
 
 task<void> keeps_sum(task<std::size_t> of, std::size_t* out) { *out = co_await std::move(of); }
 
-// Reads to the end.
+// Counts the body's bytes of one read. `more` is false at the end.
+template <class S>
+task<void> reads_one(S& way, buffer_pool& buffers, std::size_t* body, bool* broken,
+                     bool* more = nullptr) {
+  auto got = co_await way.read(buffers.try_acquire());
+  *broken = !got.status;
+  if (more != nullptr)
+    *more = got.status && *got.status != 0;
+  if (got.status)
+    *body += static_cast<std::size_t>(std::ranges::count(got.buffer.bytes(), std::byte{'#'}));
+}
 template <class S>
 task<void> reads_all(S& way, buffer_pool& buffers, std::size_t* body, bool* broken) {
-  for (;;) {
-    auto got = co_await way.read(buffers.try_acquire());
-    *broken = !got.status;
-    if (!got.status || *got.status == 0)
-      co_return;
-    for (const std::byte b : got.buffer.bytes())
-      *body += b == std::byte{'#'} ? 1 : 0;
-  }
+  for (bool more = true; more;)
+    co_await reads_one(way, buffers, body, broken, &more);
 }
 
 } // namespace
@@ -102,10 +106,10 @@ TEST_CASE("http kept read: over TLS each request is one read, and none is cancel
 
 TEST_CASE("http kept read: over TLS the server's stop leaves an answer whole beside a read that "
           "waits for room behind it") {
-  // The client asks for a new key and ends its side, and reads nothing yet. So the read has an
-  // answer to send, finds no room for it, and has no more to read while it waits: if it is
-  // canceled, TLS ends the output. At some sizes `out` is full and the handler's send over.
-  for (std::size_t size = 31'000; size <= 38'000; size += 500) {
+  // The client reads a part, asks for a new key many times and ends its side. So the read has
+  // answers to send, finds no room for them, and has nothing to read while it waits: if it is
+  // canceled, TLS ends the output. The stop comes while the handler's answer is being written.
+  for (std::size_t size = 52'000; size <= 62'000; size += 1000) {
     server_twin at;
     at.handler.size = size;
     secure_below tls;
@@ -114,15 +118,21 @@ TEST_CASE("http kept read: over TLS the server's stop leaves an answer whole bes
     serving.handle().resume();
     lease ask = at.client_pool.try_acquire();
     REQUIRE(at.run(send_text(client, std::move(ask), "GET / HTTP/1.1\r\nHost: a\r\n\r\n")));
-    (void)at.run_until([] { return false; }, milliseconds(20));
-    REQUIRE(tls.clients.front().state.update_key(true));
+    std::size_t body = 0;
+    bool broken = false;
+    for (int records = 0; records < 3; ++records) // small writes below fill TLS's `out`
+      REQUIRE(at.run(reads_one(client, at.client_pool, &body, &broken)));
+    for (int n = 0; n < 400; ++n) {
+      REQUIRE(tls.clients.front().state.update_key(true));
+      if (n % 30 == 0)
+        (void)at.run_until([] { return false; }, milliseconds(1));
+    }
     (void)client.shutdown_write();
     (void)at.run_until([] { return false; }, milliseconds(20));
     CHECK_EQ(at.handler.calls, 1u);
+    CHECK(!serving.handle().done());
     at.stop.request_cancel();
     (void)at.run_until([] { return false; }, milliseconds(20));
-    std::size_t body = 0;
-    bool broken = false;
     REQUIRE(at.run(reads_all(client, at.client_pool, &body, &broken)));
     CHECK_EQ(body, size);
     CHECK(!broken);

@@ -16,7 +16,7 @@ using io::testing::keeping_stream;
 using io::testing::keeping_wire;
 
 // Begun by begin(), with `request` there already. A handler with a member `ex` gets the executor.
-template <class Handler, std::size_t Buffers = 1>
+template <class Handler, std::size_t Buffers = 1, class Frames = frame_set>
 struct one_connection {
   simulated_world world;
   fixed_buffer_pool<16384, Buffers> conn_pool;
@@ -25,7 +25,7 @@ struct one_connection {
   http::server_stats stats;
   alloc::arena_memory memory;
   Handler handler;
-  frame_set frames;
+  Frames frames;
   io::cancel_source stop;
   keeping_wire on;
   std::optional<task<void>> serving;

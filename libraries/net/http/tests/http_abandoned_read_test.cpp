@@ -4,7 +4,10 @@
 // in each of the ways in which a connection reads. Over a stream that keeps an abandoned read's
 // lease until the test gives it back.
 #include "one_connection.hpp"
+#include <algorithm>
+#include <cstring>
 #include <optional>
+#include <string>
 #include <string_view>
 
 namespace {
@@ -235,6 +238,28 @@ TEST_CASE("http abandoned read: a body's read that is given up while the watch s
   one.run_for(milliseconds(5));
   REQUIRE(one.on.reading); // the next read, for the rest
   CHECK(!one.handler.got.has_value());
+  one.serving.reset();
+  one.check_kept();
+}
+TEST_CASE("http abandoned read: the linger behind a body's read that was given up reads into "
+          "another buffer") {
+  one_connection<abandoning_h<false>> one(half);
+  one.cfg.linger = seconds(1);
+  one.begin();
+  one.run_for(milliseconds(5));
+  REQUIRE(!one.ended());
+  REQUIRE(one.on.reading); // the linger
+  REQUIRE(!one.on.kept.empty());
+  const auto room = one.on.kept.spare();
+  std::memset(room.data(), 0xee, room.size());
+  const std::string rest(1000, 'x'); // longer than what lies in front of that room
+  REQUIRE(rest.size() > half.size());
+  one.on.comes = rest;
+  one.run_for(milliseconds(5));
+  CHECK(one.on.comes.empty());
+  CHECK(std::ranges::all_of(room, [](std::byte b) { return b == std::byte{0xee}; }));
+  one.run_for(seconds(2));
+  CHECK(one.ended());
   one.serving.reset();
   one.check_kept();
 }

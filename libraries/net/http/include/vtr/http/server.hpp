@@ -554,9 +554,9 @@ private:
         ended.handle().promise().rethrow_failure();
     }
   };
-  // The result of a kept read that has ended: what came is at the front of `in` then. Bytes
-  // count before whatever ended the read. `stopped`: a canceled one was so by the stop.
-  read_result take_read(vtr::lease& in, bool stopped) noexcept
+  // The result of a kept read that has ended: what came is at the front of `in` then. Without a
+  // byte it is `failed`, whatever ended it: who waits for a request then closes, in silence.
+  read_result take_read(vtr::lease& in) noexcept
     requires(watches_peer);
   // After the handler (either kind): the 500 that replaces what a handler that threw left,
   // the head, and what goes out (respond's second half). `is_head` and `keep_alive` are

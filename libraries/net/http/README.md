@@ -579,8 +579,8 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   (16 cases of `http_rooms_short_test`, some over native TCP or TLS) and over real streams
   (2 cases of `http_rooms_streams_test`, 1 of `http_rooms_linux_test`), a cut answer
   behind a whole one (7 cases of `http_late_reset_test`, over TLS and native TCP), a
-  connection destroyed while it reads (8 cases of `http_abandoned_read_test`), the read
-  that outlives its request (22 cases of `http_kept_read_test`, one random; 3 of
+  connection destroyed while it reads (9 cases of `http_abandoned_read_test`), the read
+  that outlives its request (24 cases of `http_kept_read_test`, one random; 3 of
   `http_kept_read_streams_test`, over TLS and an exchange stream, and 2 of
   `http_kept_read_linux_test`), arenas and budgets, handler failures and refused frames.
 - The client and `pipelined_client` over scripted streams and the simulator.

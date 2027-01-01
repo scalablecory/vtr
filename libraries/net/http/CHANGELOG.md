@@ -14,9 +14,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   exchange stream panics), a refused frame ended a connection whose handler waited, and
   the program with it. The connection's read ends first now, and then the failure goes on.
   Usage guide unchanged: a program sees none of it.
-- Fixed: the server's stop flushes the last answer before it cancels the connection's
-  read. Over TLS, a read that waits for room behind that answer took its end along when it
-  was canceled.
+- Changed: a server's stop that comes while the last answer is being written flushes it
+  before the connection's read is canceled. Over TLS, canceling a read that waits for room
+  behind an answer can end the output; an answer that is in TLS whole when the stop comes
+  can still be cut so, by a client that asks for a new key and ends its side.
   Usage guide unchanged: a program sees none of it.
 - Fixed: a connection whose task was destroyed while a read filled its buffer (the watch
   beside a waiting handler, a body's reader, the drain behind a last answer) gave that

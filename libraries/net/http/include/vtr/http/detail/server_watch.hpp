@@ -57,23 +57,17 @@ vtr::task<void> connection<Stream, Timers, Handler, Frames>::watch_peer(peer_wat
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
-auto connection<Stream, Timers, Handler, Frames>::take_read(vtr::lease& in, bool stopped) noexcept
-    -> read_result
+auto connection<Stream, Timers, Handler, Frames>::take_read(vtr::lease& in) noexcept -> read_result
   requires(watches_peer)
 {
   peer_watch& w = watch_.peer;
   VTR_ASSERT(w.in == &in && w.task.done() && in.size() >= w.consumed);
   w.task = {};
-  w.quit.reset();
   const std::size_t came = in.size() - w.consumed;
   if (came != 0)
     std::memmove(in.bytes().data(), in.bytes().data() + w.consumed, came);
   in.trim_back(static_cast<std::uint32_t>(w.consumed));
-  if (came != 0)
-    return read_result::data;
-  if (w.lost == peer_loss::none)
-    return stopped ? read_result::failed : read_result::timeout;
-  return w.lost == peer_loss::eof ? read_result::eof : read_result::failed;
+  return came != 0 ? read_result::data : read_result::failed;
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>

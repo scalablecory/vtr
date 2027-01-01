@@ -75,15 +75,43 @@ std::string post(std::string_view body) {
          "\r\n\r\n" + std::string(body);
 }
 
-template <class Handler, std::size_t Buffers = 1>
-struct kept_twin : one_connection<Handler, Buffers> {
-  using one_connection<Handler, Buffers>::cfg;
-  using one_connection<Handler, Buffers>::on;
-  using one_connection<Handler, Buffers>::world;
+// Leaves what is pulled of a body to http, which reads it away behind the handler.
+struct ignores_h : waits_h {
+  static constexpr bool pulls_body = true;
+};
+
+// Keeps each frame that has ended, so that a later write into it shows.
+struct ended_frames : frame_set {
+  static constexpr std::byte ended{0};                            // (a flag that is set shows)
+  std::vector<std::pair<std::span<std::byte>, std::size_t>> gone; // each with its alignment
+  ended_frames() { gone.reserve(1000); }
+  ended_frames(const ended_frames&) = delete;
+  ended_frames& operator=(const ended_frames&) = delete;
+  ~ended_frames() {
+    for (const auto& [frame, align] : gone)
+      alloc::default_pool::deallocate(frame.data(), frame.size(), align);
+  }
+  void deallocate(void* frame, std::size_t size, std::size_t align = alloc::natural) noexcept {
+    ++frees;
+    gone.emplace_back(std::span(static_cast<std::byte*>(frame), size), align);
+    std::ranges::fill(gone.back().first, ended);
+  }
+  [[nodiscard]] bool untouched() const {
+    return std::ranges::all_of(gone, [](const auto& one) {
+      return std::ranges::all_of(one.first, [](std::byte b) { return b == ended; });
+    });
+  }
+};
+
+template <class Handler, std::size_t Buffers = 1, class Frames = frame_set>
+struct kept_twin : one_connection<Handler, Buffers, Frames> {
+  using base = one_connection<Handler, Buffers, Frames>;
+  using base::cfg;
+  using base::on;
+  using base::world;
   std::string first; // what `on` has of it is a view
 
-  explicit kept_twin(std::string request = get())
-      : one_connection<Handler, Buffers>({}), first(std::move(request)) {
+  explicit kept_twin(std::string request = get()) : base({}), first(std::move(request)) {
     on.comes = first;
     cfg.linger = {};
   }
@@ -338,6 +366,24 @@ TEST_CASE("http kept read: a body that is a request itself is served as a body")
   check_body_is_no_request<waits_h>();
   check_body_is_no_request<pulls_h>();
   check_body_is_no_request<mixes_h>();
+}
+TEST_CASE("http kept read: a body that comes after its handler has ended is read away, and is no "
+          "request") {
+  const std::string body = get();
+  kept_twin<ignores_h> one(post(body).substr(0, post(body).size() - body.size()));
+  one.begin();
+  one.run_for(milliseconds(5));
+  REQUIRE(one.on.reading); // for the body
+  CHECK_EQ(one.answers(), 0u);
+  one.on.comes = body;
+  one.run_for(milliseconds(5));
+  CHECK_EQ(one.handler.calls, 1u);
+  CHECK_EQ(one.answers(), 1u);
+  const std::string next = get();
+  one.on.comes = next;
+  one.run_for(milliseconds(5));
+  CHECK_EQ(one.handler.calls, 2u);
+  CHECK_EQ(one.answers(), 2u);
 }
 TEST_CASE("http kept read: a handler that took the buffer before it waited is followed by the next "
           "request") {
@@ -647,6 +693,40 @@ TEST_CASE("http kept read: a refused block ends the read, and then run(), and le
     CHECK_EQ(one.on.kept.empty(), refused);
     one.on.kept.reset();
     one.check_all_back();
+  }
+  if (!vtr::testing::elides_awaited_frames) // (Clang has no frame there to refuse)
+    CHECK(under_way > 0);
+}
+TEST_CASE("http kept read: a client that goes behind a handler touches nothing that the handler's "
+          "frames had") {
+  { // while the answer goes out
+    kept_twin<waits_h, 1, ended_frames> one;
+    one.answer_on_its_way();
+    one.on.reset = true;
+    REQUIRE(one.on.poll()); // the read
+    CHECK(one.frames.untouched());
+    one.answer_goes();
+    CHECK(one.ended());
+  }
+  // While a refused block ends the connection, and its read before it.
+  unsigned under_way = 0;
+  for (std::size_t nth = 0; nth < 30; ++nth) {
+    kept_twin<waits_h, 1, ended_frames> one;
+    one.frames.refuse_after = nth;
+    one.frames.refusals = 1;
+    try {
+      one.begin();
+    } catch (const vtr::out_of_space&) { // the connection's own frame
+      continue;
+    }
+    (void)one.world.run_until([&] { return one.ended(); }, milliseconds(5));
+    if (one.frames.refused != 0 && one.on.reading) {
+      ++under_way;
+      one.on.reset = true;
+      REQUIRE(one.on.poll());
+      CHECK(one.ended());
+    }
+    CHECK(one.frames.untouched());
   }
   if (!vtr::testing::elides_awaited_frames) // (Clang has no frame there to refuse)
     CHECK(under_way > 0);

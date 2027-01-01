@@ -59,7 +59,7 @@ auto connection<Stream, Timers, Handler, Frames>::read_in(vtr::lease& in, read_p
           kept.quit.request_cancel();
       }
       co_await finished{kept.task};
-      co_return take_read(in, stop.requested());
+      co_return take_read(in);
     }
   }
   if (in.tailroom() == 0)
@@ -563,10 +563,11 @@ auto connection<Stream, Timers, Handler, Frames>::respond_awaited(vtr::lease& in
   watch.dropped = nullptr; // both lie in frames that end before a kept read does
   watch.reader = nullptr;
   // The one place that decides whether the watch's read stays under way, for the next request:
-  // nothing of this one is left to read, `in` is the buffer that it reads into, and the connection
-  // goes on. (An answer that can't be made after all is send_error's, which ends the read.)
-  if (watch.reading && !threw && held == earlier::gone && !ds.detached && !unread(b) &&
-      keep_alive && !last_ && !rs.close && !stop.requested())
+  // `in` is the buffer that it reads into and has nothing of this one left to read (`detached` says
+  // both), and the connection goes on. (An answer that can't be made after all is send_error's,
+  // which ends the read.)
+  if (watch.reading && !threw && held == earlier::gone && !ds.detached && keep_alive && !last_ &&
+      !rs.close && !stop.requested())
     co_return finish_reply(in, out, rs, ds, threw, is_head, keep_alive, b, stop);
   if (watch.task.valid())
     co_await pause_watch(watch);

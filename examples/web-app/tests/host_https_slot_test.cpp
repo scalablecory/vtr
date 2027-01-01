@@ -70,14 +70,16 @@ struct in_2026 {
   std::uint64_t unix_ms() const noexcept { return 1780272000000ull; }
 };
 
-// Reads the part of a body that has come, and with `gives_up` begins a read of the rest and
-// gives it up; else it waits for the rest.
+// Reads the part of a body that has come and answers it, and with `gives_up` begins a read of the
+// rest and gives it up; else it waits for the rest.
 struct reads_a_part {
   bool gives_up;
   bool returned = false;
   template <class Body, class Out>
-  task<void> stream(const http::request_head&, Body& body, Out&) {
+  task<void> stream(const http::request_head&, Body& body, Out& out) {
     (void)co_await body.read();
+    (void)co_await out.write(std::string_view("a part of an answer"));
+    (void)co_await out.flush();
     if (gives_up) {
       auto rest = body.read();
       rest.handle().resume();
