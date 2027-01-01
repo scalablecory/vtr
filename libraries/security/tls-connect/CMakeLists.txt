@@ -18,9 +18,9 @@ vtr_example(NAME mail_hello SOURCES examples/mail_hello.cpp DEPS tls-connect net
   ${mail_hello_output} FOOTPRINT tls-connect)
 vtr_example(NAME lamp_app_test SOURCES examples/lamp_app_test.cpp
   DEPS tls-connect net-system OUTPUT examples/lamp_app_test.out)
-# It looks at pages that were given back, so they are the page heap's under a sanitizer too.
-vtr_test(NAME tls_connect_memory_test SOURCES tests/tls_connect_memory_test.cpp
-  DEPS tls-connect net-system)
-if(TARGET tls_connect_memory_test)
-  target_compile_definitions(tls_connect_memory_test PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
+# It looks at pages that were given back to the page heap. Under a sanitizer the libraries that it
+# links take theirs from operator new.
+if(NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize")
+  vtr_test(NAME tls_connect_memory_test SOURCES tests/tls_connect_memory_test.cpp
+    DEPS tls-connect net-system)
 endif()

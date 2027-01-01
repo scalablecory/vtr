@@ -53,6 +53,13 @@ each with its reason in a list here.
         cache alone in `exfat`'s `second_set` and `fat`'s rename: without a refused frame
         only a device that throws gets there, and no test does; `no_buffer_space` for an
         empty pool in `spi-nor`, and in `chip.hpp` of `i2c` and `spi`, with their guides;
+  - [ ] `neighbors`: a stranger can announce services without end, and its list keeps them
+        "while memory lasts", so it needs a limit by default, answered as `most` is; then
+        `refused()` in `service_group_impl.hpp` goes, with the tests and the fuzz target
+        whose own memory refuses (`neighbors_book.cpp`, `neighbors_model.hpp`);
+  - [ ] `postgres` (`detail/pool.hpp`, `detail/calls.hpp`, `batch.hpp`, `src/batch.cpp`),
+        `memcached` and `passwords`' `keeper.hpp`: what follows a refused frame or block,
+        without a test now;
   - [ ] formats, media and the rest: `bad_alloc` in a `Throws:` line, and a `catch` for
     it.
 - [ ] 4. **Texts:** the contracts in `async-io`'s concepts, `### Errors` in each README,
@@ -79,7 +86,8 @@ come before an answer, in both clients and in `web-client`. Of the six servers' 
 `spi`, `executor`, `async-io`, `simulation`, `uring`,
 `netstack` (whose UDP queue no longer looks for room for others), `dns`, `dns-linux`,
 `dhcp`, `dhcp6`, `ntp`, `mdns` and their three guide programs, `net-config`,
-`tls-connect`, `dns-over-tls`, `web-client`.
+`tls-connect`, `dns-over-tls`, `web-client`, `memcached`, `postgres`, `neighbors`,
+`passwords`.
 
 Left (the numbers are those of the brief's list, not an order):
 
@@ -87,9 +95,8 @@ Left (the numbers are those of the brief's list, not an order):
    `platforms/uefi-common/demo/` built once for each (as `guides_panic_demo.cpp` is), on
    kvm-x86_64 and aarch64. Boot `gheap_qemu` too, whose demo has changed.
 3. Delete the tests that assert survival, with their helpers and mutation entries, in all
-   components but those above: `postgres`, `memcached`, `passwords`, `neighbors`, the
-   other drivers, the twins; then `simulation`'s `faulty_allocator` and `faulty_provider`.
-   Found with
+   components but those above: the other drivers, the twins; then `simulation`'s
+   `faulty_allocator` and `faulty_provider`. Found with
    `git grep -lE 'faulty_allocator|refusing_pages|refuse_nth|refused_frames|faulty_provider|refuse_after|\.refusals'`.
    They are red until then. For step 3: the branches for an empty pool in `dns`, `dhcp`,
    `dhcp6`, `ntp`, `mdns` and `net-config` (its frames that wait for a buffer between

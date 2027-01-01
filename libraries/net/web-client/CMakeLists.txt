@@ -24,9 +24,11 @@ endforeach()
 # These two also take the network's own resolver, for addresses that it answers by itself.
 vtr_test(NAME web_client_https_test SOURCES tests/web_client_https_test.cpp
   DEPS web-client net-system ASKS_NAMES)
-vtr_test(NAME web_client_no_socket_test
-  SOURCES tests/web_client_no_socket_test.cpp ${plain_sockets}
-  DEPS web-client net-system ASKS_NAMES)
+if(NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize") # a sanitizer's own checks open a pipe
+  vtr_test(NAME web_client_no_socket_test
+    SOURCES tests/web_client_no_socket_test.cpp ${plain_sockets}
+    DEPS web-client net-system ASKS_NAMES)
+endif()
 vtr_benchmark(NAME web_client_bench SOURCES benchmarks/web_client_bench.cpp
   DEPS web-client net-system)
 vtr_example(NAME report SOURCES examples/report.cpp DEPS web-client net-linux uring x509

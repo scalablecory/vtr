@@ -184,8 +184,8 @@ the values found; so a small value that is kept keeps 16 KiB.
   again or no memcached; late answers, and callers that leave.
 - `memcached_line_test` (8 cases): when a connection is given up, also by a program that
   computed for seconds.
-- `memcached_cores_test` (2 cases), `memcached_memory_test` (2 cases): a cache for each
-  core; each allocation refused in turn.
+- `memcached_cores_test` (2 cases), `memcached_memory_test` (1 case): a cache for each
+  core; how many blocks a large value takes.
 - `memcached_random_test` (1 case): many callers on two caches under faults by chance.
 - `memcached_peer_test`, `primes_runs`, `sessions_runs`: a real memcached 1.6 of their
   own, stopped with a fill on its way, killed, started again and filled up.

@@ -122,8 +122,8 @@ refused, not checked.
   a stop and a destruction at each turn, with the memory looked at; the frame of an ended
   task searched for the password's 64 bytes; a time limit; what an older line costs; the
   refusals.
-- `passwords_memory_test` (3 cases): a page heap that refuses, at the start and at a login
-  whose line needs more, and that is not asked when the keeper was given enough.
+- `passwords_memory_test` (1 case): the page heap is not asked at a login when the keeper
+  was given enough.
 - `passwords_club_test` (4 cases): the guide's `opens_for`, with a member who takes
   another password, leaves, or whose name somebody else takes, at each turn of a login.
 - `passwords_refused_*`: a check in a race, `has_value()`, and an answer that becomes a

@@ -218,7 +218,6 @@ at rest has its frames, 3 to 4 KiB, and a block of 16 KiB; while it opens, a fra
   what each answer says when one or all of them fail.
 - `postgres_random_test` (1 case): many callers under faults by chance; each caller's
   words against what the server kept.
-- `postgres_memory_test` (3 cases): each allocation refused in turn.
 - `postgres_peer_test`: every type and error with a real PostgreSQL 16, and a request to
   give up that comes late. `postgres_outage_test`: that server killed, stopped and started
   under 60 callers, each of whom is served again after every one of these.
