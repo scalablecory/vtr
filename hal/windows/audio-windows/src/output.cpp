@@ -186,6 +186,7 @@ struct output::impl {
     client.clear();
     device.clear();
     capacity = 0;
+    lost.store(false, std::memory_order_release);
     state_value.store(state::closed, std::memory_order_release);
   }
   void work() {
@@ -248,48 +249,57 @@ struct output::impl {
   }
   void open_device() {
     clear();
-    check(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
-                           __uuidof(IMMDeviceEnumerator), enumerator.any()),
-          audio_output::error::device_open_failed);
-    const HRESULT got = enumerator->GetDefaultAudioEndpoint(eRender, eConsole, device.out());
-    if (got == E_NOTFOUND || got == HRESULT_FROM_WIN32(ERROR_NOT_FOUND)) {
-      opened = std::unexpected(open_outcome::no_device);
-      return;
+    try {
+      check(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+                             __uuidof(IMMDeviceEnumerator), enumerator.any()),
+            audio_output::error::device_open_failed);
+      const HRESULT got = enumerator->GetDefaultAudioEndpoint(eRender, eConsole, device.out());
+      if (got == E_NOTFOUND || got == HRESULT_FROM_WIN32(ERROR_NOT_FOUND)) {
+        opened = std::unexpected(open_outcome::no_device);
+        clear();
+        return;
+      }
+      check(got, audio_output::error::device_open_failed);
+      wave_format mix;
+      check(device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, client.any()),
+            audio_output::error::device_open_failed);
+      check(client->GetMixFormat(&mix.value), audio_output::error::device_open_failed);
+      if (!detail::exact_mix_format(*mix.value, requested)) {
+        opened = std::unexpected(open_outcome::unsupported_format);
+        clear();
+        return;
+      }
+      check(client->Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_EVENTCALLBACK, 0, 0,
+                               mix.value, nullptr),
+            audio_output::error::device_open_failed);
+      check(client->SetEventHandle(audio), audio_output::error::device_open_failed);
+      check(client->GetBufferSize(&capacity), audio_output::error::device_open_failed);
+      check(client->GetService(__uuidof(IAudioRenderClient), renderer.any()),
+            audio_output::error::device_open_failed);
+      LPWSTR id = nullptr;
+      check(device->GetId(&id), audio_output::error::device_open_failed);
+      auto* listener = new endpoint_notifications(audio, id);
+      CoTaskMemFree(id);
+      *notifications.out() = listener;
+      check(enumerator->RegisterEndpointNotificationCallback(listener),
+            audio_output::error::device_open_failed);
+      opened = format{requested.sample_rate, requested.channels, capacity};
+      lost.store(false, std::memory_order_release);
+      {
+        std::lock_guard lock(stats_mutex);
+        last_error.reset();
+      }
+      state_value.store(state::open, std::memory_order_release);
+    } catch (...) {
+      clear();
+      throw;
     }
-    check(got, audio_output::error::device_open_failed);
-    wave_format mix;
-    check(device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, client.any()),
-          audio_output::error::device_open_failed);
-    check(client->GetMixFormat(&mix.value), audio_output::error::device_open_failed);
-    if (!detail::exact_mix_format(*mix.value, requested)) {
-      opened = std::unexpected(open_outcome::unsupported_format);
-      return;
-    }
-    check(client->Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_EVENTCALLBACK, 0, 0,
-                             mix.value, nullptr),
-          audio_output::error::device_open_failed);
-    check(client->SetEventHandle(audio), audio_output::error::device_open_failed);
-    check(client->GetBufferSize(&capacity), audio_output::error::device_open_failed);
-    check(client->GetService(__uuidof(IAudioRenderClient), renderer.any()),
-          audio_output::error::device_open_failed);
-    LPWSTR id = nullptr;
-    check(device->GetId(&id), audio_output::error::device_open_failed);
-    auto* listener = new endpoint_notifications(audio, id);
-    CoTaskMemFree(id);
-    *notifications.out() = listener;
-    check(enumerator->RegisterEndpointNotificationCallback(listener),
-          audio_output::error::device_open_failed);
-    opened = format{requested.sample_rate, requested.channels, capacity};
-    lost.store(false, std::memory_order_release);
-    {
-      std::lock_guard lock(stats_mutex);
-      last_error.reset();
-    }
-    state_value.store(state::open, std::memory_order_release);
   }
   void start_device() {
-    if (lost.load(std::memory_order_acquire))
+    if (lost.load(std::memory_order_acquire)) {
+      clear();
       vtr::raise<vtr::io_failure>(audio_output::error::device_lost);
+    }
     const HRESULT result = client->Start();
     if (FAILED(result)) {
       clear();
@@ -364,8 +374,19 @@ struct output::impl {
           (static_cast<std::uint64_t>(count) * 1'000'000'000ULL) / requested.sample_rate);
       if (callback_elapsed > block_budget)
         deadline_misses.fetch_add(1, std::memory_order_relaxed);
-      if (FAILED(renderer->ReleaseBuffer(count, 0)))
+      if (FAILED(renderer->ReleaseBuffer(count, 0))) {
         note_lost();
+        bool stopping_now = false;
+        {
+          std::lock_guard lock(mutex);
+          stopping_now = pending == command::stop || pending == command::shutdown;
+          if (stopping_now)
+            SetEvent(control);
+        }
+        if (!stopping_now)
+          running = false;
+        return;
+      }
       calls.fetch_add(1, std::memory_order_relaxed);
       frames.fetch_add(count, std::memory_order_relaxed);
     }

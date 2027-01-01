@@ -16,6 +16,8 @@ is false. `stop(drain, timeout)` waits for queued frames up to the timeout; when
 expires the queued output is reset and the result is `timed_out`. `stop(discard, ...)`
 resets queued output immediately.
 
-The format helper test is deterministic and needs no audio device. The live backend
-requires Windows and a default render endpoint; this component's tests do not claim
-physical-device coverage when run elsewhere.
+The format helper and endpoint lifecycle model tests are deterministic and need no
+audio device. The lifecycle model is an independent contract model; it does not inject
+faults into the production backend and cannot catch regressions in its internal paths.
+The live backend requires Windows and a default render endpoint; this component's tests
+do not claim physical-device coverage when run elsewhere.

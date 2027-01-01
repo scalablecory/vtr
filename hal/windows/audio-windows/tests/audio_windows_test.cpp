@@ -22,7 +22,7 @@ struct endpoint_model {
     status = state::open;
   }
   bool start() {
-    if (fail_start) {
+    if (fail_start || removed) {
       resources_held = false;
       status = state::closed;
       return false;
@@ -94,6 +94,12 @@ TEST_CASE("audio-windows: endpoint model covers start failure, removal and callb
   CHECK(!device.resources_held);
 
   device.fail_start = false;
+  device.removed = true;
+  CHECK(!device.start());
+  CHECK(device.status == state::closed);
+  CHECK(!device.resources_held);
+
+  device.removed = false;
   device.opened();
   CHECK(device.start());
   CHECK(device.callback_in_flight);
