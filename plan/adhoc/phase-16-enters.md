@@ -8,9 +8,10 @@ count, no clock.
 What is left to do, of the item "Coalesced, batched writes" in
 [phase 16](../phase-16-performance-loop.md):
 
-- [ ] `http`'s watch for a client that leaves becomes the next request's read, in HTTP/1.1
-      and HTTP/2: no cancel, and one receive for each request (row 3). Its design is
-      [a page of its own](phase-16-kept-read.md), for a reader before it is built.
+- [ ] `http`'s watch for a client that leaves becomes the next request's read, in
+      HTTP/1.1: no cancel, and one receive for each request (row 3). Its design, the
+      faults that it found and what HTTP/2 would need first are
+      [a page of its own](phase-16-kept-read.md).
 - [ ] Later: RIO's receives wait for the sends of the same stream (`RIO_MSG_DEFER`;
       "Windows").
 
