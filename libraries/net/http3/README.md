@@ -68,7 +68,9 @@ Compliance matrices (`research/protocols/compliance/`): `rfc9114.md`, `rfc9204.m
   packets went when it has `sent`; a handler with
   `stream_started(connection, stream)` is told each call's connection).
 - `include/vtr/http3/detail/server_impl.hpp`: the server's sessions, request runs, the
-  awaited and pulling kinds, and the response head.
+  awaited and pulling kinds, and the drain.
+- `include/vtr/http3/detail/server_answer.hpp`: the refusals, a buffered response, the
+  response head, and a failed handler's answer.
 - `include/vtr/http3/detail/server_one.hpp`: the objects for each request, `serve` with a
   time for the last answers, and the refusals in the handler's words.
 - `include/vtr/http3/detail/address_shares.hpp`: how many live connections each address

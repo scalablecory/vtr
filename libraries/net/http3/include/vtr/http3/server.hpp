@@ -448,7 +448,7 @@ private:
   void packets_missed(quic::connection& c) noexcept;
   [[nodiscard]] static std::uint64_t owed(run& r) noexcept;
   void wake_reader(session& s, quic::stream_id id) noexcept;
-  // Requests: started, answered (detail/server_impl.hpp).
+  // Requests: started (detail/server_impl.hpp), answered (detail/server_answer.hpp).
   void start(session& s, quic::stream_id id) noexcept;
   void refuse(session& s, quic::stream_id id, std::uint16_t status) noexcept;
   void refuse_unserved(session& s, quic::stream_id id, std::uint16_t status) noexcept;
@@ -530,6 +530,7 @@ private:
 
 } // namespace vtr::http3
 
+#include <vtr/http3/detail/server_answer.hpp> // IWYU pragma: export
 #include <vtr/http3/detail/server_impl.hpp>   // IWYU pragma: export
 #include <vtr/http3/detail/server_one.hpp>    // IWYU pragma: export
 #include <vtr/http3/detail/server_stream.hpp> // IWYU pragma: export

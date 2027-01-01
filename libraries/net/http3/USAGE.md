@@ -498,9 +498,9 @@ or in each connection's `stats` (`connection.hpp`), which `protocol_answers` add
 | was answered by a streaming write the heap refused to queue | the stream is reset (H3_REQUEST_CANCELLED) | the connection's `memory_refusals` | `src/response.cpp:294` |
 | asked when no frame was left for the handler's task | 503 | `no_frame` | `detail/server_impl.hpp:643` |
 | connected when the heap refused the connection's state | the connection closes (H3_INTERNAL_ERROR) | `refused_connections` | `detail/server_impl.hpp:386` |
-| met a buffered or awaited handler that set a status outside 200 to 599, or any handler that set more fields than a head holds | 500 | `invalid_status`, `oversized_heads` | `detail/server_impl.hpp:775`, `:844` |
+| met a buffered or awaited handler that set a status outside 200 to 599, or any handler that set more fields than a head holds | 500 | `invalid_status`, `oversized_heads` | `detail/server_answer.hpp:58`, `:128` |
 | met a streaming handler that set a status outside 200 to 599 | 500, the handler's writes refused | `invalid_status` | `detail/server_stream.hpp:266`, `:284` |
-| met a handler that threw | 500 (or its `failure_response`) before the head, the stream reset if `answers` was empty; after the head, the stream is reset | `handler_failures`, `no_response_buffer` | `detail/server_impl.hpp:863`, `detail/server_stream.hpp:337` |
+| met a handler that threw | 500 (or its `failure_response`) before the head, the stream reset if `answers` was empty; after the head, the stream is reset | `handler_failures`, `no_response_buffer` | `detail/server_answer.hpp:157`, `detail/server_stream.hpp:519` |
 | reset its stream | the handler's stop is requested, its answer dropped | `peer_resets` (also for a request already answered) | `detail/server_impl.hpp:449` |
 | ended the connection | every handler's stop is requested | | `detail/server_impl.hpp:414` |
 
