@@ -36,25 +36,25 @@ and other shared waiters retain their original initialization.
 
 ## netstack_levels_test
 
-`tests/netstack_levels_test.cpp` (21 cases): the short writes of one turn leave in one
+`tests/netstack_levels_test.cpp` (20 cases): the short writes of one turn leave in one
 segment as it ends; a flush leaves before it returns, with what the turn held; a lone
 write outside a poll makes the next poll due and leaves in it, the clock unmoved, and
 before that poll's timers; 150 answers of one batch of wakeups leave 64 at a time; bytes
 given with `io::more` wait without a timer until a write, a flush, an end, a shutdown or a
 close; an abort drops them; a promised tail doesn't keep out the owned write after it; a
 flush taken in part leaves with its turn. A card that refuses in the middle of a turn gets
-all of it later, and a connection aborted then leaves both lists. A write that sends
-nothing yet needs no frame. What waits goes before the reset of a close with input unread,
-in order or behind a gap, also what Nagle's algorithm kept back, and so does
-`io::accept_loop`'s refusal; an abort sends the reset alone. At a card that refuses, such
-a close sends nothing and the connection is gone, and what waits there isn't said to wait
-for the turn (`marks::held`). The part that an ending write with `io::more` took doesn't
-wait. Streams of short writes, with send buffers of 2 to 16 KiB, are as fast as with
-`io::flush` where nothing is held, and take at most half as long again elsewhere.
+all of it later, and a connection aborted then leaves both lists. What waits goes before
+the reset of a close with input unread, in order or behind a gap, also what Nagle's
+algorithm kept back, and so does `io::accept_loop`'s refusal; an abort sends the reset
+alone. At a card that refuses, such a close sends nothing and the connection is gone, and
+what waits there isn't said to wait for the turn (`marks::held`). The part that an ending
+write with `io::more` took doesn't wait. Streams of short writes, with send buffers of 2
+to 16 KiB, are as fast as with `io::flush` where nothing is held, and take at most half as
+long again elsewhere.
 
 ## netstack_full_card_test
 
-`tests/netstack_full_card_test.cpp` (13 cases): with a card that refuses, a datagram over
+`tests/netstack_full_card_test.cpp` (14 cases): with a card that refuses, a datagram over
 IPv4 and IPv6, to one, to all and to a group, is `no_buffer_space` with its buffer given
 back, and arrives once the card has a place; a ping ends at once. A datagram in fragments
 goes whole or none of it does, also to an IPv4 neighbor whose address isn't known yet, and
@@ -113,11 +113,7 @@ ageing back up), IGMP timers, suppression and Leave, address defense, and two pr
 on one stack (`probe_series`: neither reads nor ends the other's), and what a UDP socket
 holds (as many as asked for, in order, over several blocks and with reads between; one
 that is larger than a block; two blocks and no more while the reader is just
-behind; eight with little memory or none, and then memory asked for once for each read and
-not for each datagram; all given back when they are read or the socket is closed).
-`tests/netstack_udp_memory_test.cpp` gives the program 4 MiB more than it has in use and
-floods one socket, and eight, that nobody reads: a TCP connection still opens and carries
-bytes while the flood goes on, and each further datagram gets a frame.
+behind; all given back when they are read or the socket is closed).
 `tests/netstack_tables_test.cpp` covers the tables (decision 0113 item 15): one run from
 the page source, given back at destruction; a refused run thrown as `out_of_space`; each
 limit refused past its bound with `invalid_argument` before a run is taken, and taken at
@@ -149,20 +145,14 @@ closing one of two listeners resetting its own interleaved half-open connections
 the other's, a SYN to its port then reset; a connected UDP socket taking its peer's
 datagrams whichever of it and the port's unconnected socket was bound first.
 `tests/netstack_buffers_test.cpp` covers the connections' buffers (decision 0113 item 8)
-over paged pools whose source refuses on demand: a receive and a send buffer leased per
-connection and both returned when its slot is freed, an idle stack holding none; a refused
-receive buffer dropping the SYN (counted, no SYN-ACK, its slot free, nothing asked of the
-send pool) and the retransmission served once the pool gives; a refused send buffer
-returning the receive buffer; with SYN cookies a cookie sent, its ACK dropped (counted in
-`tcp_syn_dropped`) while refused and accepted once not, over IPv6 too; an open's
-`no_buffer_space` for either refusal; and a stack whose pools are missing or too small
-refused at construction.
+over paged pools: a receive and a send buffer leased per connection and both returned when
+its slot is freed, an idle stack holding none; and a stack whose pools are missing or too
+small refused at construction.
 
 `tests/netstack_room_test.cpp` and `tests/netstack_ipv6_room_test.cpp` cover who gives way
-when the table or the buffers are full (decision 0064): a port whose program does not
+when the table is full (decision 0064): a port whose program does not
 accept fills the table, and another port still serves its clients, the longest waiting one
-reset for each; the same where the buffers end first, for a SYN and for an ACK that
-returns a cookie; a port takes a place only where more clients wait than at itself; and an
+reset for each; a port takes a place only where more clients wait than at itself; and an
 open takes one from the port with the most.
 
 `tests/netstack_readdress_test.cpp` gives the host another hardware address. With its IPv4

@@ -704,30 +704,6 @@ TEST_CASE("netstack levels: a long batch of wakeups sends its first answers befo
 }
 
 namespace {
-task<void> promises_without_frames(level_network& on, both_ends& at, std::uint64_t& blocked) {
-  paged_buffer_pool<> buffers(2048);
-  co_await on.connect(at);
-  auto& host = *on.hosts[0];
-  host.pages.fail_after = 0;
-  std::vector<lease> held;
-  for (lease frame = host.tx.try_acquire(); frame; frame = host.tx.try_acquire())
-    held.push_back(std::move(frame));
-  co_await says(at.ours, buffers, 100, io::more);
-  co_await says(at.ours, buffers, 100, io::write);
-  blocked = on.ours().stats().tcp_output_blocked;
-  host.pages.recover();
-}
-} // namespace
-
-TEST_CASE("netstack levels: a write that sends nothing yet needs no frame") {
-  level_network on;
-  both_ends at;
-  std::uint64_t blocked = 1;
-  REQUIRE(on.run(promises_without_frames(on, at, blocked)));
-  CHECK_EQ(blocked, 0u);
-}
-
-namespace {
 task<void> flushes_too_much(level_network& on, both_ends& at, std::size_t& taken,
                             std::size_t& heard) {
   paged_buffer_pool<> buffers(16384);

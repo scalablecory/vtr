@@ -1,5 +1,5 @@
-// netstack_ipv6_test: who gives way to a new connection over IPv6 when the table or the memory is
-// full, with SYN cookies (see ipv6_test.hpp; netstack_room_test.cpp: over IPv4).
+// netstack_ipv6_test: who gives way to a new connection over IPv6 when the table is full,
+// with SYN cookies (see ipv6_test.hpp; netstack_room_test.cpp: over IPv4).
 #include "ipv6_test.hpp"
 
 #include <vector>
@@ -51,8 +51,6 @@ struct two_ports {
         return true;
     return false;
   }
-  // No memory for more than a few connections from here on.
-  void shorten_memory() { on.h.pages.page_limit = on.h.pages.pages_held() + 64; }
   [[nodiscard]] const net::stack_stats& stats() { return on.h.net.stats(); }
 };
 } // namespace
@@ -71,34 +69,4 @@ TEST_CASE("netstack-ipv6: a table full of clients that nobody accepts at one por
   CHECK_EQ(t.stats().tcp_syn_dropped, 1u);
   CHECK_EQ(t.stats().tcp_syn_evicted, 32u);
   CHECK_EQ(t.on.h.net.connections_in_use(), 32u);
-}
-
-TEST_CASE("netstack-ipv6: memory full of clients that nobody accepts at one port serves the "
-          "clients of another") {
-  two_ports t;
-  t.shorten_memory();
-  for (std::uint16_t i = 0; i < 32 && t.stats().tcp_syn_dropped == 0; ++i)
-    REQUIRE(t.client(static_cast<std::uint16_t>(20000 + i), unserved));
-  REQUIRE(t.stats().tcp_syn_dropped == 1u);
-  const std::size_t full = t.on.h.net.connections_in_use();
-  REQUIRE(full >= 4u);
-  REQUIRE(full < 32u); // memory ended, not the table
-  for (std::uint16_t i = 0; i < 3; ++i) {
-    REQUIRE(t.serves(static_cast<std::uint16_t>(30000 + i)));
-    CHECK(t.was_reset(static_cast<std::uint16_t>(20000 + i)));
-  }
-  CHECK_EQ(t.on.h.net.connections_in_use(), full);
-}
-
-TEST_CASE("netstack-ipv6: memory full of half-open connections gives the oldest one's to a client "
-          "that answers its cookie") {
-  two_ports t;
-  t.shorten_memory();
-  for (std::uint16_t i = 0; i < 32 && t.stats().tcp_syn_cookies_sent == 0; ++i)
-    REQUIRE(t.client(static_cast<std::uint16_t>(20000 + i), served, false));
-  REQUIRE(t.stats().tcp_syn_cookies_sent == 1u);
-  REQUIRE(t.on.h.net.connections_in_use() < 32u);
-  CHECK(t.serves(30000));
-  CHECK_EQ(t.stats().tcp_syn_evicted, 1u);
-  CHECK_EQ(t.stats().tcp_syn_dropped, 0u);
 }

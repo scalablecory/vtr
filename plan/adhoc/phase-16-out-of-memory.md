@@ -36,8 +36,11 @@ each with its reason in a list here.
         place, retries after a refused buffer. `quic`'s driver asks a datagram pool
         `can_lend()` first, so that one which doesn't grow is waited for; its tests of
         that are still there and go with it. `tls-stream`'s `lose_output` has no test now;
-  - [ ] the network stack and its clients (`netstack`, `net-config`, `dns`, `mdns`, `dhcp`,
-        `ntp`), as far as memory is meant and not a full card;
+  - [ ] the network stack and its clients (`netstack`, `net-config`, `dns`, `mdns`,
+        `dhcp`, `ntp`), as far as memory is meant and not a full card. In `netstack`,
+        without a test now: what follows a refused chunk, connection buffer or frame (a
+        place taken back, a cookie's ACK dropped, output that waits for a frame), and the
+        guide's "out of memory" branches;
   - [ ] the systems below (`uring`, `iocp`, `rio`, `ioring`, the drivers), the executor
         and `coro`: `make_detached` and spawns return nothing that can say no; `uring`'s
         `buffer_ring` and its streams' `no_buffer_space`, whose tests are gone; the retry
@@ -73,7 +76,8 @@ come before an answer, in both clients and in `web-client`. Of the six servers' 
 `http`, `http2` and `http3`, with `end_on_bad_alloc(what)` in each `handler_failed`,
 `web-server`, `tls-stream` and `quic`. Of the other components' tests: `usb`, `xhci`,
 `dwc2`, `lan95xx`, `block`, `kept`, `sd`, `drive`, `fat`, `exfat`, `spi-nor`, `i2c`,
-`spi`, `executor`, `async-io`, `simulation`, `uring`.
+`spi`, `executor`, `async-io`, `simulation`, `uring`,
+`netstack` (whose UDP queue no longer looks for room for others).
 
 Left (the numbers are those of the brief's list, not an order):
 
@@ -81,7 +85,7 @@ Left (the numbers are those of the brief's list, not an order):
    `platforms/uefi-common/demo/` built once for each (as `guides_panic_demo.cpp` is), on
    kvm-x86_64 and aarch64. Boot `gheap_qemu` too, whose demo has changed.
 3. Delete the tests that assert survival, with their helpers and mutation entries, in all
-   components but those above: `netstack` (`room_for_others` goes too), `net-config`,
+   components but those above: `net-config`,
    `dns` (`race.hpp` uses `frame_try_allocate`), `mdns`, `dhcp`, `dhcp6`, `web-client`,
    `postgres`, `memcached`, `neighbors`, the other drivers; then `simulation`'s
    `faulty_allocator` and `faulty_provider`. Found with `git grep -lE
