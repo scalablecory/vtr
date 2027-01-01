@@ -149,6 +149,9 @@ for the length of a stop and for its cost at full load.
 
 ## A receive window that grows
 
+**Part of one concept for receiving in every layer, and that comes first:**
+[the owner's words and what is to be decided](phase-16-receiving.md).
+
 Each connection of a stack has a receive buffer of the same size, 16 KiB, from one pool
 (`stack_config::tcp_rx_buffer`). No connection and no listener can have another one, and
 `net-config` does not offer the setting. The shop's few connections to its databases carry

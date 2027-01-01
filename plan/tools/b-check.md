@@ -8,6 +8,10 @@
   - [ ] A C++ twin that counts them in one of several tests of one program is not found by
     this: only the test with the shortest name of that program is picked. (Tools batch 26,
     2026-12-28.)
+- [ ] **B102.** `done` says of a failed test whether main prints the same, by running that
+  program from main's build where there is one; and `gate --presets P --only tests` counts
+  the components that it skipped in its last line. (Quiet connection self-review,
+  2027-01-01.)
 - [ ] **B66.** `done` names its skipped tests with their reasons, and a skip for want of a
   curl with HTTP/3 names `VTR_CURL_H3`; `probe.py --like T --link L` has L's include
   folders too, or its help says that it has not. (12r every core HTTP/2 self-review,

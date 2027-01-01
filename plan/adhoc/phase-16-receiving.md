@@ -1,0 +1,68 @@
+# Phase 16: one concept for receiving
+
+From [the plan](../phase-16-performance-loop.md), "A receive window that grows". The
+counterpart of decision 0293 (writing) and 0294 (rooms). Nothing of it is designed in full
+or built; the decision record comes first (the next free number), with an
+`anti-monkeys-paw` reading.
+
+## The owner's words (2027-01-01)
+
+- "receiving is something that needs an equally clear concept that can be applied
+  everywhere."
+- "in TCP, the receive window will dictate how much piles up. QUIC and H2 too. i think we
+  rely on those backpressure protocols. i like the idea of a "tell me when new data is
+  available" awaitable and a "give me a reference to the data you have available" and a
+  "consume"."
+- On the window: "it should probably be optimized and adapt to a mix of RTT, transmit speed,
+  and consumption speed. it may also be reasonable for e.g. TLS to do its own buffering
+  outside of Registered I/O buffers, or to parse incrementally without needing a full frame
+  available."
+- On memory: buffers "can be returned to the pool when not in use. I wouldn't expect state
+  for an idle connection to be too high, then. TCP might keep some buffers around for a bit
+  longer for retransmit, but then would return it to the I/O buffer pool".
+
+## Claude's reading, told to the owner, not yet confirmed
+
+1. **Three operations in every layer**, from TCP to the program: wait for new data, look at
+   it where it lies, consume it. The layer below owns the buffer and takes one only when
+   data is there, so who waits holds none.
+2. **New means newer than what the reader has looked at.** Else a half message that stays
+   wakes its reader without end.
+3. **`consume` opens the window**, and nothing else does. No limit of ours beside the
+   protocols' windows.
+4. **The window follows what the program consumed in the last round trip**, about twice
+   that, from a small start. It is a promise: the buffers come from the pool when data
+   arrives.
+5. **No layer waits for a whole piece that is larger than the window below it**, or both
+   sides wait for ever. So TLS decrypts what has come into a pooled buffer of its own and
+   consumes it at once; it hands nothing up before the record's tag is checked.
+6. **HTTP/2 takes bytes from TCP for a stream that nobody reads**, and holds them under that
+   stream's window; else one stream stops all.
+7. **Nothing more to read is the moment to flush** (0293: a layer flushes "when it has no
+   more callers waiting with bytes").
+
+## What stands today
+
+- Two contracts for streams: `byte_stream::read(lease)`, where the reader brings a buffer
+  that lies there while it waits, and `io::stream::read()`, which hands over what came.
+- The native TCP holds two rings of 16 KiB for each connection, from its first moment to
+  its last. A TLS record may have 16,645 bytes.
+- RIO can't wait without a buffer, IOCP can with a receive of 0 bytes, io_uring with a poll
+  or with the ring's own buffers.
+
+## To decide in the design
+
+- [ ] The design and its decision record, held against every layer (card, TCP, TLS, HTTP/1.1,
+      HTTP/2, QUIC, HTTP/3, the program) and every backend (io_uring, IOCP, RIO, the native
+      stack, the simulator), with what each costs for a small request and a large upload.
+  - [ ] A message in several buffers: a list, or a copy where a layer needs it in one piece.
+  - [ ] How far windows may grow when strangers reach them: no limit that nobody configured
+        is the owner's rule, and a peer that delays its ACKs looks far away. Proposed: one
+        that a program may set for all connections together.
+  - [ ] The order of the build. First candidate: the native TCP gives back its receive ring
+        when all is read and its send ring when all is acknowledged (`phase-16-copies.md`,
+        step A, has the sending half).
+
+## A receive window that grows
+
+What was known before this page: [the detail](phase-16-details.md#a-receive-window-that-grows).
