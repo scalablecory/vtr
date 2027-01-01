@@ -547,8 +547,10 @@ TEST_CASE("lan95xx: a frame with no room for its command words throws invalid_ar
 TEST_CASE("lan95xx: every slot in flight refuses a send with no_buffer_space") {
   fixture f;
   REQUIRE(f.ok);
+  CHECK(f.nic.has_room(nic_t::tx_slots) && !f.nic.has_room(nic_t::tx_slots + 1));
   for (std::size_t i = 0; i < nic_t::tx_slots; ++i)
     REQUIRE(f.send(100, static_cast<std::uint8_t>(i)).has_value());
+  CHECK(!f.nic.has_room(1));
   auto r = f.send(100, 99);
   REQUIRE(!r.has_value());
   CHECK(r.error() == io::error::no_buffer_space);

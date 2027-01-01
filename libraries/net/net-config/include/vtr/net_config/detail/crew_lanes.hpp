@@ -39,8 +39,10 @@ concept card_lane = requires(L& lane, const L& seen, lease& buffer, lease frame)
   { seen.mac() } noexcept -> std::same_as<io::mac_address>;
   { lane.try_receive(buffer) } noexcept -> std::same_as<std::optional<io::completion<std::size_t>>>;
   { lane.try_transmit(std::move(frame)) } -> std::same_as<io::outcome<void>>;
-  // Frames that it has and that have not left yet.
+  // Frames that it has and that have not left yet, and whether so many more find a place, which is
+  // true while it does not run.
   { seen.sending() } noexcept -> std::convertible_to<std::size_t>;
+  { seen.has_room(std::size_t{1}) } noexcept -> std::same_as<bool>;
   // Whether it has nothing of the core's any more, after the card was taken back.
   { seen.idle() } noexcept -> std::same_as<bool>;
 };

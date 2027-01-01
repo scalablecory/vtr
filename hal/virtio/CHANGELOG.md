@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Added: `has_room(frames)` of `net_device`, its pairs and `card`
+  (`io::bounded_packet_device`): whether the next sends find a place in the ring, asked before
+  a packet is made. It looks at what was sent since.
+Usage guide unchanged: the network asks, and a program does not.
 - `disk.hpp` and `card.hpp` (decision 0265): `disk` and `card`, a machine's disk and
   network card that start with one call on a `pci::host`, have their rings from the page
   heap, and say in words why they do not start. `is_disk` and `is_card` find them. A disk

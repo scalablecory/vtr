@@ -25,6 +25,7 @@
 // guarded).
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <iterator>
@@ -228,6 +229,39 @@ vtr::task<void> tagged_frame(F& fixture, report& rep) {
   }
 }
 
+// A bounded_packet_device takes as many frames as it says it has room for, and once it has
+// none the next is refused. Nothing for another device. A device that empties its queue at
+// once never gets full here: its own tests stop it first.
+template <class F>
+vtr::task<void> room_is_kept(F& fixture, report& rep) {
+  if constexpr (bounded_packet_device<typename F::device_type>) {
+    auto& dev = fixture.device();
+    const auto send = [&](std::size_t seed) {
+      auto frame = fixture.buffer();
+      frame.commit(static_cast<std::uint32_t>(
+          make_frame(frame.spare(), dev.mac(), 46, static_cast<std::uint8_t>(seed))));
+      return dev.try_transmit(std::move(frame)).has_value();
+    };
+    const std::size_t most = std::min<std::size_t>(fixture.buffers_free() / 2, 32);
+    std::size_t room = most;
+    while (room != 0 && !dev.has_room(room))
+      --room;
+    VTR_CONTRACT(rep, room != 0);
+    std::size_t sent = 0;
+    for (; sent < room; ++sent)
+      VTR_CONTRACT(rep, send(sent));
+    for (bool is_room = true; is_room && sent < most; sent += is_room) {
+      is_room = dev.has_room(1);
+      VTR_CONTRACT(rep, send(sent) == is_room);
+    }
+    for (std::size_t i = 0; i < sent; ++i) {
+      std::array<std::byte, 2048> got{};
+      VTR_CONTRACT(rep, co_await fixture.capture(got) == 60);
+    }
+  }
+  co_return;
+}
+
 // A receive that must throw io_failure, whatever code the device gave it (io_failure, a
 // removed USB function's not_connected, ...).
 template <class F, class D>
@@ -260,6 +294,8 @@ vtr::task<void> failed_device_throws(F& fixture, report& rep) {
     co_await receive_expect_failure(fixture, dev, rep);
     if (!rep.ok())
       co_return;
+    if constexpr (bounded_packet_device<typename F::device_type>)
+      VTR_CONTRACT(rep, dev.has_room(1)); // the send says what is wrong
     auto frame = fixture.buffer();
     std::size_t n = make_frame(frame.spare(), dev.mac(), 46, 2);
     frame.commit(static_cast<std::uint32_t>(n));
@@ -281,8 +317,8 @@ vtr::task<void> failed_device_throws(F& fixture, report& rep) {
 // case (run_packet_case) or all in order (run_packet_contract). failed_device_throws is
 // last: the device stays failed.
 inline constexpr const char* packet_case_names[] = {
-    "identity",          "transmit",         "receive",      "cancel_receive",
-    "abandoned_receive", "transmit_refuses", "tagged_frame", "failed_device_throws"};
+    "identity",         "transmit",     "receive",      "cancel_receive",      "abandoned_receive",
+    "transmit_refuses", "tagged_frame", "room_is_kept", "failed_device_throws"};
 
 template <class F>
 report run_packet_case(F& f, std::string_view name) {
@@ -299,6 +335,7 @@ report run_packet_case(F& f, std::string_view name) {
       {"abandoned_receive", &abandoned_receive<F>},
       {"transmit_refuses", &transmit_refuses<F>},
       {"tagged_frame", &tagged_frame<F>},
+      {"room_is_kept", &room_is_kept<F>},
       {"failed_device_throws", &failed_device_throws<F>},
   };
   static_assert(std::size(cases) == std::size(packet_case_names));

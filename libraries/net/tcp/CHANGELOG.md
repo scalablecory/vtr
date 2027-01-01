@@ -31,6 +31,10 @@ Usage guide unchanged: no call changed, and none of its programs leaves a window
   window could be reset without having been asked. A probe counts once it goes, and one
   handed back with `not_sent` doesn't.
   Usage guide unchanged: no call is another.
+- Added: `not_sent(segment, true)`, for a device that is broken: a keep-alive or window
+  probe counts then as if it was lost, so that a connection on a device that never works
+  again ends.
+Usage guide unchanged: its programs have no device that breaks.
 - Added: `connection::retransmit_deadline()` and `persist_deadline()`, the armed timers'
   deadlines (`time::instant::max()` when not armed), for a driver that shows what an
   operation waits on (decision 0244 amendment A4).

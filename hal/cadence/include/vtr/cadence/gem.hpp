@@ -275,6 +275,13 @@ public:
   [[nodiscard]] std::uint16_t tx_in_flight() const noexcept {
     return ring_count(tx_clean_, tx_tail_, txn_);
   }
+  // io::bounded_packet_device. Its look may reset the transmitter, as a send's does.
+  [[nodiscard]] bool has_room(std::size_t frames) noexcept {
+    if (!ready_ || tx_in_flight() + frames < txn_)
+      return true;
+    settle_tx();
+    return failed_ || tx_in_flight() + frames < txn_;
+  }
   [[nodiscard]] bool memory_mapped() const noexcept { return !mem_.empty(); }
   // Priority queues the design has (bit q for queue q), as init read them.
   [[nodiscard]] std::uint32_t priority_queues() const noexcept { return queues_; }

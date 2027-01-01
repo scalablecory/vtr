@@ -28,6 +28,16 @@ io::result<void> transmit_to(void* ctx, vtr::lease f,
     return std::unexpected(failed.code());
   }
 }
+// What else a `D` can do (stack::attach).
+template <io::packet_device D>
+inline constexpr const card_calls* calls_of = nullptr;
+template <io::bounded_packet_device D>
+inline constexpr card_calls bounded_calls{
+    .has_room = [](void* ctx, std::size_t frames, const io::ipv6_address*) noexcept {
+      return static_cast<D*>(ctx)->has_room(frames);
+    }};
+template <io::bounded_packet_device D>
+inline constexpr const card_calls* calls_of<D> = &bounded_calls<D>;
 } // namespace detail
 
 // The stack's transmit hook is noexcept and takes a code (stack::transmit_fn): a device's
@@ -36,7 +46,7 @@ io::result<void> transmit_to(void* ctx, vtr::lease f,
 // for packet devices (README, Errors).
 template <io::packet_device D>
 void attach_device(stack& s, D& d) noexcept {
-  s.attach(&detail::transmit_to<D, nullptr>, &d, d.capabilities());
+  s.attach(&detail::transmit_to<D, nullptr>, &d, d.capabilities(), detail::calls_of<D>);
 }
 
 // As attach_device above, with `Edit` (a `void(std::span<std::byte>) noexcept` function)
@@ -47,7 +57,7 @@ void attach_device(stack& s, D& d) noexcept {
 template <auto Edit, io::packet_device D>
   requires std::is_nothrow_invocable_v<decltype(Edit), std::span<std::byte>>
 void attach_device(stack& net, D& device) noexcept {
-  net.attach(&detail::transmit_to<D, Edit>, &device, device.capabilities());
+  net.attach(&detail::transmit_to<D, Edit>, &device, device.capabilities(), detail::calls_of<D>);
 }
 
 // Receives frames until canceled or the device is closed (shut down by its owner: it gives

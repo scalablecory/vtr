@@ -334,12 +334,12 @@ build:
 <!-- output: examples/dns_cost.gcc.out -->
 ```text
 $ dns_cost
-the first one:  found, frames: 3 of 2672 bytes together, other allocations: 1
-asked again:    found, frames: 3 of 2672 bytes together, other allocations: 0
+the first one:  found, frames: 3 of 2816 bytes together, other allocations: 1
+asked again:    found, frames: 3 of 2816 bytes together, other allocations: 0
 from the cache: found, frames: 2 of 1376 bytes together, other allocations: 0
 buffers at once: 1 of 2048 bytes
 the resolver: 3120 bytes, without a cache 600
-a connect:      made, frames: 8, at most 6712 bytes at once, from elsewhere: 2
+a connect:      made, frames: 8, at most 7000 bytes at once, from elsewhere: 2
 buffers at once: 2 of 2048 bytes
 ```
 
@@ -348,12 +348,12 @@ Clang 20 in its optimized one:
 <!-- output: examples/dns_cost.clang.out -->
 ```text
 $ dns_cost
-the first one:  found, frames: 1 of 1576 bytes together, other allocations: 1
-asked again:    found, frames: 1 of 1576 bytes together, other allocations: 0
-from the cache: found, frames: 1 of 1576 bytes together, other allocations: 0
+the first one:  found, frames: 1 of 1624 bytes together, other allocations: 1
+asked again:    found, frames: 1 of 1624 bytes together, other allocations: 0
+from the cache: found, frames: 1 of 1624 bytes together, other allocations: 0
 buffers at once: 1 of 2048 bytes
 the resolver: 3120 bytes, without a cache 600
-a connect:      made, frames: 3, at most 5776 bytes at once, from elsewhere: 2
+a connect:      made, frames: 3, at most 5872 bytes at once, from elsewhere: 2
 buffers at once: 2 of 2048 bytes
 ```
 
@@ -423,7 +423,8 @@ you cancel after 1.5 s:            canceled       after 1.5 s
   nor a name server that lies. Treat the address as a hint, and let TLS tell you who is
   there.
 - **`no_resources` is on your side**: no socket or no buffer was free. It comes at once,
-  so pause before you try again.
+  so pause before you try again. (When only the network card is full for a moment, the
+  lookup waits for it by itself.)
 - **`server_failure`** means that a server answered with an error or with too much, and
   that no other did better. It comes at once when none was silent: a server that has just
   said that it cannot answer is not asked again.

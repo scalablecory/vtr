@@ -351,6 +351,10 @@ TEST_CASE("uring: TAP contract: a frame over the MTU is refused with invalid_arg
 TEST_CASE("uring: TAP contract: an 802.1Q-tagged frame of the MTU is sent") {
   CHECK(contract_case("tagged_frame"));
 }
+TEST_CASE("uring: TAP contract: as many frames are taken as it says it has room for") {
+  CHECK(contract_case("room_is_kept"));
+  CHECK(contract_case<segmenting_fixture>("room_is_kept"));
+}
 TEST_CASE("uring: TAP contract: a deleted interface fails receive and transmit") {
   CHECK(contract_case("failed_device_throws"));
   restore_tap();
@@ -494,8 +498,10 @@ TEST_CASE("uring: transmits beyond the queue bound are dropped and counted") {
   fixed_buffer_pool<2048, 64> pool;
   auto d = uring::tap_device::open(r, "vtrtap0", test_mac, 2);
   REQUIRE(d.has_value());
+  CHECK(d->has_room(2) && !d->has_room(3));
   CHECK(d->try_transmit(frame(pool, *d, 60)).has_value());
   CHECK(d->try_transmit(frame(pool, *d, 60)).has_value());
+  CHECK(!d->has_room(1));
   auto third = d->try_transmit(frame(pool, *d, 60)); // two in flight: the bound
   REQUIRE(!third.has_value());
   CHECK(third.error() == io::error::no_buffer_space);

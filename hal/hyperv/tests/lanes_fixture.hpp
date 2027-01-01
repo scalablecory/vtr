@@ -24,7 +24,7 @@ constexpr std::size_t pages_of(std::size_t bytes) { return (bytes + 4095) / 4096
 // `Further` cores beside the first.
 template <std::size_t Further = 3>
 struct lanes_fixture : bus_fixture<24, 40> {
-  static constexpr hv::netvsc_slots slots{8, 24, 25};
+  hv::netvsc_slots slots{8, 24, 25}; // of the next start
   static constexpr std::size_t ring_bytes = 8 * std::size_t{4096};
   static constexpr std::uint32_t first_vp = 3; // core k's is k more
 

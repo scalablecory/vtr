@@ -55,7 +55,13 @@ public:
     io::cancel_token t_;
     wait_node w_{};
   };
-  // Sending never waits: the datagram is built and queued (or dropped) immediately.
+  // Sending never waits. The datagram is with the card when this ends, or it is for a neighbor
+  // whose address is being asked for, and then it waits for that, unless newer ones take its place.
+  // `no_buffer_space`, with the buffer given back: no frame was free for it, the card had no place,
+  // or its fragments found too few places to wait in. None of it has left then, but for a datagram
+  // in fragments when the frames ran out between two, or the card refused one without having said
+  // before that it has no room. `host_unreachable`, with the buffer too: so many neighbors are
+  // being asked for that this one can't be (a datagram to another may go).
   struct send_awaiter {
     io::completion<std::size_t> result; // every code; await_resume raises the failures
     bool await_ready() const noexcept { return true; }
@@ -69,6 +75,10 @@ public:
     return {s_, id_, std::move(l), t};
   }
   send_awaiter send_to(vtr::lease l, io::ipv4_endpoint to, io::cancel_token t = {}) noexcept;
+  // Whether the card has a place for a datagram now, as far as it can tell, asked before one is
+  // made: for who notes it as sent when it is made (QUIC's driver). Nobody is told when a place is
+  // free again. True on a closed socket: the send says so.
+  [[nodiscard]] bool room_to_send() const noexcept;
   // send_to with the IP source `source` in place of the interface's address: the
   // interface's own, or the unspecified address (0.0.0.0) to the limited broadcast address,
   // as a host that has no address of its own sends while it starts (RFC 1122 3.2.1.3; a
@@ -156,6 +166,8 @@ public:
   }
   udp_socket::send_awaiter send_to(vtr::lease l, io::ipv6_endpoint to,
                                    io::cancel_token t = {}) noexcept;
+  // As udp_socket's.
+  [[nodiscard]] bool room_to_send() const noexcept { return v4_.room_to_send(); }
   // The unspecified address (the socket takes every address of the interface) and the port.
   [[nodiscard]] io::ipv6_endpoint local_endpoint() const noexcept;
   // Hop limit (IPv6) and TTL (IPv4) of what it sends; 0: the defaults (the router's hop

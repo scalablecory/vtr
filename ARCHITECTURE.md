@@ -87,7 +87,7 @@ built in every shape: its builds are the table in
   header or uses inline assembly.
 - No error mechanism of a library's own choosing. Exceptions and RTTI are on in every
   build (decision 0096): a failure throws one of `vtr/core/failure.hpp`'s kinds, while
-  outcomes, input a peer sends at line rate, exhaustion the caller can wait out and
+  outcomes, input a peer sends at line rate, a full queue or configured limit and
   cancellation stay values. A no-OS image links the in-tree runtime
   (`libraries/core/unwind`, `libraries/core/cxxabi`); a hosted program the toolchain's.
   A library written before the kinds landed returns its failures as `std::expected`

@@ -239,6 +239,11 @@ public:
   // always longer than any frame.
   [[nodiscard]] std::uint32_t receive_room() const noexcept;
   [[nodiscard]] std::size_t tx_in_flight() const noexcept { return busy_slots_; }
+  // io::bounded_packet_device, for frames of one transfer each. One whose length is a multiple of
+  // the endpoint's packets takes two, and can be refused.
+  [[nodiscard]] bool has_room(std::size_t frames) const noexcept {
+    return !ready_ || busy_slots_ + frames <= Slots;
+  }
 
   [[nodiscard]] bool link_up() const noexcept { return link_up_; }
   // The new state if it changed since the last call. An outage that went down and back up

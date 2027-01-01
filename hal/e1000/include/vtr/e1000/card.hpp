@@ -169,6 +169,8 @@ public:
     return dev_.ready() ? dev_.tx_ring_size() - 1u : 0;
   }
   [[nodiscard]] std::size_t tx_in_flight() noexcept { return dev_.look_in_flight(); }
+  // io::bounded_packet_device.
+  [[nodiscard]] bool has_room(std::size_t frames) noexcept { return dev_.has_room(frames); }
   [[nodiscard]] io::mac_address mac() const noexcept { return dev_.mac(); }
   [[nodiscard]] io::packet_capabilities capabilities() const noexcept {
     return dev_.capabilities();

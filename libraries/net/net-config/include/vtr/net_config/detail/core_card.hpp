@@ -110,7 +110,10 @@ public:
       // Before each frame of its own go as many of the others as there are other cores, if they
       // have any: a turn of this core can be long, and what is only sent between two turns would
       // be lost for want of room. While some of them wait, this core has no more than its places.
-      if (lets_out_)
+      // has_room() has done it for the frames that it was asked for.
+      if (promised_ != 0)
+        --promised_;
+      else if (lets_out_)
         (void)let_out(all_->cores() - 1);
       count_card();
       io::outcome<void> sent = std::unexpected(io::error::no_buffer_space);
@@ -130,6 +133,32 @@ public:
     if (!all_->send(core_, frame.bytes(), told_.network))
       return std::unexpected(io::error::no_buffer_space);
     return {};
+  }
+  // io::bounded_packet_device. On core 0 the others' frames that go before its own go now, and not
+  // between this answer and the send. Another core's room is its lane's or, without one, that of
+  // its way to core 0. What sends_on_lane() drops itself needs no place.
+  [[nodiscard]] bool has_room(std::size_t frames) noexcept {
+    if (first()) {
+      if (all_->cores() == 1) {
+        if constexpr (io::bounded_packet_device<Card>)
+          return card_->has_room(frames);
+        else
+          return true;
+      }
+      if (lets_out_)
+        (void)let_out(all_->cores() - 1);
+      count_card();
+      const std::size_t all = card_->tx_places(); // 0: it doesn't run, and the send says so
+      const bool room =
+          all == 0 || (card_->tx_in_flight() + frames <= all &&
+                       (!stands_ || shares_.own() + frames <= places_ - others_most_));
+      promised_ = room ? frames : 0;
+      return room;
+    }
+    if constexpr (spreading)
+      if (all_->sends_itself(core_))
+        return own_.lane->mac() != told_.mac || own_.lane->has_room(frames);
+    return all_->has_room(core_, frames);
   }
   // Right before `mine` connects to `to`: the answers will come on this core's queue.
   void brings_answers(stack& mine, io::ipv6_endpoint to) const noexcept
@@ -291,6 +320,7 @@ public:
       return false;
     lets_out_ = &frames;
     in_ = in;
+    promised_ = 0; // what was not sent by the end of its turn has no claim on the next
     if (refused_) {
       count_card();
       if (now >= try_again_ || shares_.own() < (had_ + 1) / 2) {
@@ -524,7 +554,8 @@ private:
   // Core 0's: some of the others' frames wait until look_again_, and (full_, only with stands_) the
   // card refused one; a frame of its own was refused since try_again().
   bool stands_ = false, full_ = false, refused_ = false;
-  std::size_t had_ = 0; // of its own frames, that were in the card at the refusal
+  std::size_t had_ = 0;      // of its own frames, that were in the card at the refusal
+  std::size_t promised_ = 0; // core 0's: so many of its next frames has_room() has said yes to
   time::instant look_again_{}, try_again_{};
   time::instant take_again_{}; // the inbox, which waits for a buffer until then; else the start
   datagram_ways ways_;         // of those from the cable on core 0, and of this core's own

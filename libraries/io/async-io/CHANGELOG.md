@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `io::bounded_packet_device`, a packet device that says with `has_room(frames)`
+  whether its queue takes so many frames more, for who notes a packet as sent when it is made.
+  The packet suite has the case `room_is_kept`, and asks a failed device too.
+Usage guide unchanged: a network stack asks, and its programs use streams.
 - Added: `io::gives_rounds` (`rounds.hpp`), timers that let the tasks that are ready run
   once: http2's concept, which http3 and quic ask for now too.
   Usage guide unchanged: a server asks for it, no handler does.

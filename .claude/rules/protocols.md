@@ -56,7 +56,7 @@ other side is a stranger to a client too.
   the real layer may hold (TCP keeps a `write`'s tail to its turn's end): "that can't
   happen" is said after one case over the native stack, not before. A table of how a read or
   a write ends says which streams permit it: an exchange stream panics when a pending one
-  is given up, so each sweep of refused memory runs over one of those too.
+  is given up.
 - What may a handler have said when its input fails (nothing, a part, a status, a trailer,
   an explicit end)? Each has its answer in a list, the same in every version.
 - How much of each pool is held while every stream or connection only waits? A count at the

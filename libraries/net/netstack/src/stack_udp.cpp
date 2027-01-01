@@ -51,6 +51,8 @@ io::ipv4_endpoint udp_socket::local_endpoint() const noexcept {
   return u ? io::ipv4_endpoint{s_->cfg_.ip.address, u->port} : io::ipv4_endpoint{};
 }
 
+bool udp_socket::room_to_send() const noexcept { return s_ == nullptr || s_->has_room(); }
+
 void udp_socket::set_dont_fragment(bool on) noexcept {
   if (auto* u = s_ ? s_->udp(id_) : nullptr)
     u->dont_fragment = on;
@@ -113,7 +115,8 @@ udp_socket::send_as(vtr::lease& buffer, io::ipv4_endpoint to, io::ipv4_address s
   std::memcpy(seg.data() + udp::header_size, buffer.bytes().data(), size);
   udp::finish(seg, slot->port, to.port(), source, to.address(), s_->caps_.tx_checksum_offload);
   s_->finish_ipv4(f, ip::proto::udp, source, to.address(), ttl);
-  s_->send_ipv4(std::move(f), to.address());
+  if (const handover went = s_->send_ipv4(std::move(f), to.address()); told_no(went))
+    return {{std::unexpected(why_not(went)), std::move(buffer)}};
   return {{size, std::move(buffer)}};
 }
 

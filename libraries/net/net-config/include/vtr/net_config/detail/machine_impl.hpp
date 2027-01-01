@@ -77,7 +77,18 @@ machine<Card>::machine(Board& on, const machine_config& config)
   config_.hostname = nullptr; // the caller's text; four_ has a copy
   cable_ = card_.link_up();
   cable_moved_ = loop_->now();
-  stack_.attach(&machine::send, this, card_.capabilities());
+  if constexpr (io::bounded_packet_device<Card>) {
+    // What send() drops itself needs no place.
+    static constexpr card_calls calls{
+        .has_room = [](void* self, std::size_t frames, const io::ipv6_address* to) noexcept {
+          machine& its = *static_cast<machine*>(self);
+          return !its.cable_ || its.has_new_mac() ||
+                 (to != nullptr && *to == its.self_.neighbor()) || its.card_.has_room(frames);
+        }};
+    stack_.attach(&machine::send, this, card_.capabilities(), &calls);
+  } else {
+    stack_.attach(&machine::send, this, card_.capabilities());
+  }
   if constexpr (sharing_card<Card>)
     if (has_card())
       tell_others();

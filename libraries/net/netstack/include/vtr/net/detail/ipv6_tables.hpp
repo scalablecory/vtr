@@ -65,7 +65,7 @@ struct prefix {
 struct pending_frame {
   vtr::lease frame; // a complete Ethernet frame missing only its destination MAC
   io::ipv6_address next_hop{};
-  std::uint32_t seq = 0; // queued order: the oldest goes first on overflow (7.2.2)
+  std::uint32_t seq = 0; // queued order: the oldest gives way (internal::wait_for)
 };
 // A group the interface listens to (MLDv2, RFC 3810): solicited-node groups of our
 // addresses and those the application joined, counted.

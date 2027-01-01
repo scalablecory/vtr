@@ -88,6 +88,7 @@ if(VTR_FREESTANDING)
   target_link_libraries(vtr_native_stream_layout PRIVATE vtr_netstack vtr_warnings vtr_profile)
 
   add_library(vtr_freestanding_probe OBJECT tests/freestanding/probe.cpp
+    tests/freestanding/audio_output_probe.cpp
     tests/freestanding/bus_probe.cpp tests/freestanding/http3_probe.cpp
     tests/freestanding/storage_probe.cpp tests/freestanding/x509_probe.cpp
     tests/freestanding/log_probe.cpp tests/freestanding/audio_probe.cpp
@@ -104,6 +105,7 @@ if(VTR_FREESTANDING)
     vtr_async_io vtr_adc vtr_gpio vtr_i2c vtr_pwm vtr_spi vtr_allocators vtr_http3 vtr_quic vtr_block vtr_fat
     vtr_exfat vtr_any_drive vtr_flash vtr_kept vtr_crypto vtr_passwords vtr_x509_crypto vtr_log vtr_audio vtr_gain_curve vtr_signal_envelope vtr_wav
     vtr_audio_effect vtr_audio_transition vtr_contour vtr_raster vtr_gpsdo vtr_hatproto vtr_nmea vtr_servo vtr_timebase
+    vtr_audio_output
     vtr_robust vtr_stability vtr_estimation vtr_oscillator vtr_wide_text
     vtr_json vtr_qr vtr_uri vtr_field_coding vtr_arena vtr_gheap vtr_random vtr_telemetry
     vtr_nvme vtr_pci vtr_e1000 vtr_xhci vtr_usb vtr_usb_device vtr_raspberry_pi vtr_virtio

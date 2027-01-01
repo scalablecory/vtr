@@ -646,14 +646,14 @@ TEST_CASE("virtio: MRG_RXBUF doubles the receive buffers, INDIRECT_DESC the fram
         lease l = f.buffer();
         const auto fr = frame(static_cast<std::uint8_t>(100 + i));
         std::memcpy(l.append(64).data(), fr.data(), 64);
-        if (!f.drv.try_transmit(std::move(l)))
+        CHECK_EQ(f.drv.has_room(1), accepted < tx_frames);
+        if (!f.drv.try_transmit(std::move(l)) || ++accepted > tx_frames)
           break;
-        ++accepted;
       }
       CHECK_EQ(accepted, tx_frames);
       CHECK_EQ(f.drv.stats().tx_full, 1u);
       f.dev.release_tx();
-      REQUIRE(f.dev.sent.size() == tx_frames);
+      REQUIRE(f.dev.sent.size() == tx_frames && f.drv.has_room(tx_frames));
       CHECK_EQ(std::size_t{f.dev.indirect_sent}, indirect ? tx_frames : 0);
       for (std::size_t i = 0; i < tx_frames; ++i) {
         CHECK_EQ(f.dev.sent[i].size(), 64u);

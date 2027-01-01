@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `has_room(frames)` of both TAP devices (`io::bounded_packet_device`): whether the next
+  sends find a place, asked before a packet is made.
+Usage guide unchanged: the network asks, and a program does not.
 - The UDP sockets say that several sends at once cost less (`io::together_datagram_socket`):
   the ring's next poll hands all of them to the kernel in one call.
   Usage guide unchanged: its programs send one datagram at a time.

@@ -328,9 +328,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   apart at once, in a changed copy of the headers when the cause is another lead's.
 - A program or library that asks another core, process or server has a table of its waits
   before its code: who waits, for whom, how long at most, the second in line, the program's
-  end while they wait, an answer that comes too late, and no memory for a frame on the way
-  out. So has a new call that waits for room, memory or an acknowledgment, also in a
-  proposal: which event wakes it, and can that event always still come? Where one of many
+  end while they wait, and an answer that comes too late. So has a new call that waits for
+  room or an acknowledgment, also in a proposal: which event wakes it, and can that event always still come? Where one of many
   waits in a shared loop, the table has a row for each state of the *others* (ready, with
   input at the socket, with output on its way), and the first test has one of each.
 - A proposal that is shortened keeps each open question, as a row under "What is not known".

@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Added: `has_room(frames)` of both drivers and of `card` (`io::bounded_packet_device`):
+  whether the next sends find a place in the ring, asked before a packet is made. It looks
+  at what was sent since.
+Usage guide unchanged: the network asks, and a program does not.
 - `card::tx_places()` and `tx_in_flight()`: how many frames it has places for, and how
   many are taken, for a machine whose cores share the card (`net::many_core_board`).
 Usage guide unchanged: the network asks, and a program does not.

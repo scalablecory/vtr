@@ -495,6 +495,23 @@ TEST_CASE("sync rings: owned values move through and are destroyed with the ring
   CHECK(mfull.try_push(1) && mfull.try_push(2) && !mfull.try_push(3));
 }
 
+TEST_CASE("sync rings: has_room says how many pushes find a place, at each fill and after a wrap") {
+  sync::mpsc_ring<int, 4> ring;
+  for (int round = 0; round < 7; ++round) { // each begins at another cell
+    for (std::size_t in = 0; in <= 4; ++in) {
+      for (std::size_t values = 1; values <= 9; ++values)
+        CHECK_EQ(ring.has_room(values), in + values <= 4);
+      CHECK_EQ(ring.try_push(1), in < 4);
+    }
+    (void)ring.drain([](int&&) noexcept {}, 3);
+    CHECK(ring.has_room(3));
+    CHECK(!ring.has_room(4));
+    (void)ring.drain([](int&&) noexcept {});
+    CHECK(ring.try_push(1));
+    (void)ring.drain([](int&&) noexcept {});
+  }
+}
+
 // Review P9D-13: a large value is written in its cell, only as much as the producer fills,
 // with no temporary moved in.
 TEST_CASE("sync rings: try_push_with fills a value in its cell; a full ring does not call it") {
@@ -524,4 +541,42 @@ TEST_CASE("sync rings: try_push_with fills a value in its cell; a full ring does
   CHECK_EQ(got[1], 1500u);
   CHECK(where[0] == filled[0]); // the consumer sees the cell the producer wrote
   CHECK(where[1] == filled[1]);
+}
+
+// `has_room` is a hint when others push too: only their pushes may make it wrong.
+TEST_CASE(
+    "sync rings (model): with two producers a push after has_room said yes fails only when the "
+    "other one pushed, and it says no only when the ring may be full") {
+  model::scheduler s;
+  bool violation = false;
+  const auto runs = s.explore(
+      [](model::scheduler& sch) {
+        struct state {
+          sync::mpsc_ring<int, 2, model::atomics> ring;
+          int begun[2] = {0, 0}, ended[2] = {0, 0}; // each one's pushes
+          bool right = true;
+        };
+        auto st = std::make_shared<state>();
+        for (int p = 0; p < 2; ++p)
+          sch.spawn([st, p] {
+            for (int i = 0; i < 2 - p; ++i) {
+              const int other = 1 - p, ended = st->ended[other];
+              const bool room = st->ring.has_room(1);
+              st->right &= room || st->begun[0] + st->begun[1] >= 2;
+              ++st->begun[p];
+              const bool pushed = st->ring.try_push(1);
+              st->right &= pushed || !room || st->begun[other] > ended;
+              ++st->ended[p];
+            }
+          });
+        sch.spawn([st] { st->ring.drain([](int&&) noexcept {}, 1); });
+        return [st] {
+          st->ring.drain([](int&&) noexcept {});
+          return st->right && st->ring.has_room(2) && !st->ring.has_room(3);
+        };
+      },
+      max_runs, &violation);
+  std::printf("has_room: %llu interleavings\n", static_cast<unsigned long long>(runs));
+  CHECK(!violation);
+  CHECK(runs < max_runs);
 }

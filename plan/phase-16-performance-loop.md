@@ -26,6 +26,8 @@ costs that no trace asks for stay in 12k, 12j and 17.
 
 - [ ] 1. Fair first. The repairs that change numbers are on main before a baseline counts:
       many connections, tables that grow, HTTP/3's rate, large answers. They are below.
+  - [ ] Out of memory is a crash, and what handles it today goes
+        ([to do](adhoc/phase-16-out-of-memory.md); decision 0295).
   - [x] A QUIC server's work for a datagram, a due timer, a wake and a new client does not
         grow with its connections (decision 0287; `quic_many_bench`), and an HTTP/3 answer
         gives a turn to its own connection alone (`http3_server_bounds_test`).

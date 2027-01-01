@@ -493,6 +493,7 @@ TEST_CASE(
     at.first.hold_sends = true;
     at.first.channel()->paused = true;
     const std::size_t places = at.card.tx_places();
+    CHECK(at.card.has_room(places) && !at.card.has_room(places + 1));
     std::size_t sent = 0;
     const auto send = [&] {
       vtr::lease frame = vtr::lease::borrow(std::span(pages).subspan(4096 - 700, 1400));
@@ -503,6 +504,7 @@ TEST_CASE(
       ++sent;
     CHECK_EQ(sent, places);
     CHECK_EQ(at.card.tx_in_flight(), places);
+    CHECK(!at.card.has_room(1));
     while (send())
       ++sent;
     CHECK(sent < places * 3 / 2); // it says no fewer than it has to
