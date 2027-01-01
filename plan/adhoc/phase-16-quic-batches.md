@@ -399,8 +399,8 @@ seeds, the mean: 146.2 and 146.2 ms with 2 % lost, 454.3 and 454.4 with 10 %, 3,
 
 ### What is left of step 5, in order
 
-Paused on 2027-01-01 on the worker's branch, which is not on main. A fresh reader read it
-before the last repairs. Its findings' state; each repair has a test that was red before:
+A fresh reader read it before the last repairs, and nobody after them. Its findings'
+state; each repair has a test that was red before:
 
 | Finding | State |
 |---|---|
@@ -415,14 +415,13 @@ before the last repairs. Its findings' state; each repair has a test that was re
 2. Done: the lead accepted the 199 bytes (2027-01-01).
 3. Done: `quic_on_demand_fuzz` has the search too (an input that begins with `L`). A
    minute of each was clean: 16,263 inputs, and 6,628 of `quic_connection_fuzz`.
-4. What has not run since the repairs: `web-server`'s tests, the kvm-x86_64 tests of
-   `hello_web`, the 32-bit probes, windows-clang, and on linux-clang and linux-asan all
-   but `quic_small_link_test`.
-5. `readme_image.py measure --build --check`, `insn.py`, the frames' outputs,
-   `check.py gate quic,http3,web-server --only release,lint`, `ci.sh deps`, and
-   `mutate.py --unproven` over the specs of quic, http3 and web-server.
-6. Ask about merges, merge `origin/main` with the out-of-memory batches in it, HTTP/3's
-   tests of web-server again, `check.py done`, the report.
+4. Done, on the merge of 7e4eb9db3: the whole sets of quic, http3, web-server and
+   network-testing on linux-gcc; 16 chosen tests on linux-clang, linux-asan and
+   windows-clang; the 32-bit probes; `hello_web`'s tests on kvm-x86_64.
+5. Done: release and lint; no mutation entry without a pass; the showcase's sizes. A GET
+   over HTTP/3, answered and read back, costs 1,110,942 instructions, 1,109,536 before.
+   `ci.sh deps` is the lead's, after the merge.
+6. Left: the merge to main, and the out-of-memory batch after it.
 
 ## Not worth building
 
