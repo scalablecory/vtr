@@ -117,8 +117,8 @@ connection::write(stream_id id, std::span<const std::byte> data, io::write_mode 
   if (s->tx.base == s->tx.end)
     ring_moved(s, instant::max()); // from here on it waits for the peer
   const std::size_t n = s->tx.write(data);
-  if (n < data.size())
-    s->was_blocked = true;
+  s->cut = n < data.size();
+  s->was_blocked |= s->cut;
   s->tx_state = detail::send_state::send;
   if (mode.level() != io::more || mode.ends())
     s->flush = true;

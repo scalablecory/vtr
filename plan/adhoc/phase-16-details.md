@@ -562,10 +562,10 @@ delays a lone answer isn't one.
         - [ ] An image sends none yet: netstack's UDP sockets need `never_fragment()`
               (DF, refused by the link's own size alone), and net-config passes it on.
         - [ ] web-host's own `web::h3`, which hello-web has, does not ask for them.
-        - [ ] A long answer that waits for room in its send ring goes in datagrams of
-              1,444 and 956 by turns where acknowledgments come one by one: 260 for
-              300,000 bytes and not some 215 ([the page](phase-16-quic-batches.md),
-              "Left").
+        - [x] A long answer that waits for room in its send ring goes in full datagrams
+              where acknowledgments come one by one, not in 1,444 and 956 by turns: 221
+              for 300,000 bytes and not 263 (`quic_shared_packets_test`; [the
+              page](phase-16-quic-batches.md), "Part-filled datagrams").
         - [ ] What Windows puts on the wire with the option was not looked at, nor a
               client behind a path of less than 1,444 counted (a second size).
       - [x] 45 datagrams of each MiB sent again in the image were the counting program's

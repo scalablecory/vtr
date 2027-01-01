@@ -1096,7 +1096,7 @@ bool connection::poll_event(event& e) noexcept {
     }
     if (s.ev_writable) {
       s.ev_writable = false;
-      s.was_blocked = false;
+      s.was_blocked = s.cut = false;
       give(s, detail::ring_end::acknowledged);
       e.kind = event_kind::writable;
       return true;

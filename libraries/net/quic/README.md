@@ -168,6 +168,13 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   ready tasks write; they run once (`io::gives_rounds`), and then it has its next turn.
   Nobody else waits for that: who is ready has its turn first, and what has come is read
   first.
+- When a write finds its send buffer full, the end of what the buffer took fills no
+  packet, and its writer has more. It waits for what is written next, also when it was
+  flushed, while acknowledgments are due that bring room. It goes at once when the writer
+  flushes again or ends the stream, when it heard of room and wrote nothing, and where the
+  peer's window leaves no room to fill the packet. It waits only where 16 full packets of
+  the stream stand before it, 2 after `share_packets()`: in a shorter buffer it goes at
+  once, since over a long path its bytes would be missed.
 - A driver whose socket hands out what waits keeps that in blocks of 32 KiB from the page
   heap: none until it first has worked for 0.1 ms without a look, then at most 257, and
   two when it is done with a crowd. What finds no memory there is dropped and counted in
@@ -377,8 +384,8 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
   loss means, and paths that take less than they did, one way only or some of the time.
   `quic_rounds_test` (4): connections that wait for a round of the ready tasks beside
   others, over each kind of socket. `quic_backlog_test` (8): what the driver keeps of a
-  burst. `quic_shared_packets_test` (9): small writes of several streams in packets that
-  they fill together.
+  burst. `quic_shared_packets_test` (15): small writes of several streams in packets that
+  they fill together, and the tail of a full send buffer.
 - `quic_on_demand_test` (25): what a connection with memory on demand holds and until
   when, and its pools without a buffer. `quic_short_of_rings_test` (7): what counts of a
   packet for whose bytes there is no ring, and that nothing of it counts twice.

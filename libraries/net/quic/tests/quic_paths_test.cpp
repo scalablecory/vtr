@@ -518,6 +518,7 @@ TEST_CASE("quic paths: a client that moved proves its address though copies from
     (void)net.server.read(0, in, fin);
     // As much as the 3x limit needs for a challenge each time.
     (void)net.client.write(0, pattern(420), io::flush);
+    (void)net.client.ping(); // a packet each time, also behind the stream's shut window
     pause(net, time::milliseconds(5));
   }
   std::size_t drawn = 0;

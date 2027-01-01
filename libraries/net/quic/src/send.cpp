@@ -80,7 +80,8 @@ bool connection::stream_sendable(const detail::stream_slot& s) const noexcept {
     return true;
   if (s.fin_pending && s.tx.next == s.fin_at)
     return true;
-  const bool ready = s.flush || s.fin || s.tx.end - s.tx.next >= cfg_.max_datagram_size - 64;
+  const bool ready =
+      s.fin || s.tx.end - s.tx.next >= cfg_.max_datagram_size - 64 || (s.flush && !tail_waits(s));
   const std::uint64_t credit = tx_max_data_ > tx_data_ ? tx_max_data_ - tx_data_ : 0;
   return ready && s.tx.end > s.tx.next && s.tx.next < s.tx_limit && credit > 0;
 }
@@ -449,11 +450,14 @@ void connection::add_stream_frames(builder& b) noexcept {
       b.note(detail::frame_kind::max_stream_data, s.id);
       s.max_data_pending = false;
     }
-    if (s.blocked_pending && !b.full() &&
-        b.put([&](writer& w) { write_stream_data_blocked(w, s.id, s.blocked_at); })) {
-      b.note(detail::frame_kind::stream_data_blocked, s.id, s.blocked_at);
-      s.blocked_pending = false;
-    }
+    const auto say_blocked = [&] {
+      if (s.blocked_pending && !b.full() &&
+          b.put([&](writer& w) { write_stream_data_blocked(w, s.id, s.blocked_at); })) {
+        b.note(detail::frame_kind::stream_data_blocked, s.id, s.blocked_at);
+        s.blocked_pending = false;
+      }
+    };
+    say_blocked();
     if (s.tx_state != send_state::send && s.tx_state != send_state::data_sent)
       continue;
     const bool ready = shares_ || s.flush || s.fin || s.tx.end - s.tx.next >= threshold;
@@ -499,6 +503,7 @@ void connection::add_stream_frames(builder& b) noexcept {
       if (s.tx.next >= s.tx_limit && s.blocked_at != s.tx_limit) {
         s.blocked_at = s.tx_limit;
         s.blocked_pending = true;
+        say_blocked(); // in this packet, behind the window's last bytes, when it has room
       }
       if (tx_data_ >= tx_max_data_ && data_blocked_at_ != tx_max_data_) {
         data_blocked_at_ = tx_max_data_;

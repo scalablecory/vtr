@@ -241,14 +241,13 @@ public:
   [[nodiscard]] bool poll_event(event& e) noexcept;
 
   [[nodiscard]] std::expected<stream_id, stream_error> open_stream(stream_kind k) noexcept;
-  // Takes what fits of `data` (the send ring and the peer's credit decide; the bytes
-  // stay ours until acknowledged). With io::end the FIN is set once all
-  // of `data` is taken; a partial write does not shut down.
+  // Takes what fits of `data` into the send ring (the bytes stay ours until acknowledged). The end
+  // of what a full ring cut short waits for a full packet while ACKs are due that bring room, until
+  // the writable event. With io::end the FIN is set once all of `data` is taken.
   [[nodiscard]] std::expected<std::size_t, stream_error>
   write(stream_id id, std::span<const std::byte> data, io::write_mode mode = io::write) noexcept;
-  // For who writes for all streams: what io::more holds back goes along in any packet, or in one
-  // that it fills. holds(): some waits for release_held(), no window; that is true, with `now`
-  // false, when a full ring's tail stays for what ACKs will give room.
+  // For who writes for all streams: io::more's bytes go along in any packet, or in one they fill.
+  // holds(): some wait for release_held(), no window; that is true if, `now` false, a tail stays.
   void share_packets() noexcept { shares_ = true; }
   [[nodiscard]] bool holds() const noexcept;
   bool release_held(bool now = true) noexcept;
@@ -769,6 +768,7 @@ private:
   // Whether stream `s` has data or control frames to send.
   bool stream_sendable(const detail::stream_slot& s) const noexcept;
   bool held_fills_packet() const noexcept; // what io::more holds (shared_packets.cpp)
+  bool tail_waits(const detail::stream_slot& s) const noexcept; // of a cut write (there too)
   // Writes one protected packet of level `l` into `out` (padded to min_size), records it,
   // and returns its size; 0 when nothing is sent.
   std::size_t build_packet(level l, std::span<std::byte> out, std::size_t path_index,

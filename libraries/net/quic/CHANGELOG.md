@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: the end of a long write that filled its send buffer waits for a full packet
+  while acknowledgments are due, also when it was flushed. It went in a small packet each
+  time before: 300,000 bytes from a buffer of 32 KiB take 258 datagrams instead of 272,
+  and 221 instead of 263 with larger ones. And STREAM_DATA_BLOCKED goes in the packet of
+  the window's last bytes where it fits, not in one of its own.
+  Usage guide unchanged: its programs write and flush as before.
 - Added: `larger_datagrams`, for a connection whose memory has one
   (`connection_memory::larger`): after 16 full datagrams it asks its path with one probe
   for datagrams of 1,444 bytes, and uses them where they arrive.

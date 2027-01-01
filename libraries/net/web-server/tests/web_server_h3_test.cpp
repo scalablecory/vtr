@@ -145,7 +145,7 @@ TEST_CASE("web server h3: a long page comes in larger datagrams, unless the prog
   std::printf("a page of 300,000: %llu datagrams, with small ones %llu\n",
               static_cast<unsigned long long>(usual), static_cast<unsigned long long>(small));
   CHECK(small >= story.size() / 1200);
-  CHECK(usual < small); // not by a sixth: the send ring's free bytes don't fill each one
+  CHECK(usual * 100 <= small * 87); // full ones, also where the answer waits for its send ring
   net::testing::made_up_socket::keeps_whole = false; // a probe could arrive in fragments
   const auto cut = datagrams_for_story(web::h3{});
   net::testing::made_up_socket::keeps_whole = true;

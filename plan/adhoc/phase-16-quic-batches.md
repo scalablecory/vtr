@@ -300,15 +300,62 @@ and Windows' sockets. All simulated, 2 MB or 200 KB from the server:
 
 On Windows the option was seen to be set; what goes on the wire was not looked at.
 
-**Left: part-filled datagrams of a long answer.** `web::serve` on the made-up network,
-which has no delay, sent a page of 300,000 bytes in 260 datagrams, and in 275 with small
-ones: 5 % fewer, where the table above has 17 to 19. Of the 260, 116 had 1,444 bytes and
-76 had 956. The send ring (32 KiB) is full, each acknowledgment frees the 2,400 bytes of
-two datagrams of 1,200, and these go at once as 1,444 and 956, whose acknowledgment frees
-2,400 again. At 1,200 they were two full ones, which hid it. A remedy, not built: the end
-of a piece that the ring cut short waits for the next acknowledgment while two full
-datagrams of its stream are on their way. How often a real path does this is not known:
-over Linux's loopback acknowledgments came for many at once.
+**Part-filled datagrams of a long answer.** `web::serve` on the made-up network sent a
+page of 300,000 bytes in 260 datagrams, and in 275 with small ones: 5 % fewer, where the
+table above has 17 to 19. Of the 260, 116 had 1,444 bytes and 76 had 956. The send ring
+(32 KiB) is full, each acknowledgment frees the 2,400 bytes of two datagrams of 1,200, and
+these go at once as 1,444 and 956, whose acknowledgment frees 2,400 again. At 1,200 they
+were two full ones, which hid it. A delay does not make it go away. Counted over a link of
+100 Mbit/s, a page of 300,000 in one piece; datagrams, and the milliseconds that it took:
+
+| Ring | Client's window | One way, ms | 1,200 before | 1,200 after | 1,444 before | 1,444 after |
+|---|---|---|---|---|---|---|
+| 32,768 | 131,072 | 0.1 | 272, 25.9 | 258, 25.8 | 263, 25.9 | 221, 25.7 |
+| | | 5 | 272, 107.1 | 258, 107.2 | 263, 107.2 | 221, 107.8 |
+| | | 50 | 275, 1,052.0 | 258, 1,052.1 | 254, 1,052.1 | 221, 1,052.7 |
+| 65,536 | 131,072 | 5 | 263, 68.0 | 260, 68.0 | 226, 68.1 | 223, 68.1 |
+| 32,768 | 32,768 | 5 | 275, 178.1 | 273, 178.1 | 230, 178.3 | 228, 178.3 |
+| 65,536 | 16,384 | 5 | 323, 339.2 | 290, 339.2 | 274, 330.1 | 242, 330.1 |
+| 16,384 | 131,072 | 5 | 288, 189.3 | 288, 189.3 | 269, 198.1 | 269, 198.1 |
+| 8,192 | 65,536 | 5 | 381, 380.4 | 381, 380.4 | 297, 372.6 | 297, 372.6 |
+
+So the end of a piece that the ring cut short waits for what its writer brings next
+(`connection::tail_waits`). Its table:
+
+| Event | The tail | Its test in `quic_shared_packets_test` |
+|---|---|---|
+| a flush, the end, or a write that fits, behind it | goes at once | "stays until its writer adds to it" |
+| the writer hears of room and writes nothing | goes at the next turn | "has heard of room and adds nothing" |
+| the writer neither asks nor writes | goes when fewer than 17 packets' bytes are left of the stream | "goes without its writer" |
+| all before it is lost | goes after the probe timeout and its acknowledgment | "though all before it is lost" |
+| the peer's window leaves less than a packet behind it | goes at once: an acknowledgment opens no window | "nor where the peer's window ends" |
+| another stream sends | doesn't hold that up; room in its packet takes the tail along | "stays until its writer adds to it" |
+| the server stops (`release_held()`) | goes at once | the same |
+| the ring holds less than 17 packets | goes at once | "does not stay in a short buffer" |
+
+**Why 17 packets.** With 3 as the limit, as for who writes for all streams, a ring of
+8,192 needed 258 datagrams and not 381, but the page took 420.2 ms and not 380.4 at 5 ms
+one way, and 521.7 and not 372.6 with large ones. The round trip empties such a ring, and
+the tail's part of it then carries nothing. Who shares packets (the HTTP/3 server) keeps
+its 3: it had them before, also in a ring of 8,192, and its rings for long answers are
+32,768.
+
+The gain in the row of 65,536 and 16,384 comes from another repair: a stream that reached
+its window sent STREAM_DATA_BLOCKED in a datagram of 32 bytes of its own. It goes in the
+packet of the window's last bytes now, where it fits.
+
+`web::serve` sends the page of 300,000 bytes in 224 datagrams with both repairs, and in
+265 with small ones: 15 % fewer (`web_server_h3_test`).
+
+With loss nothing is gained or lost in time. 200,000 bytes in one piece from a ring of
+32,768, 10 ms one way, 1,000 seeds, the mean in ms before and after (a ring of 8,192 gives
+the same to 0.1 %):
+
+| Lost | 1,200 before | 1,200 after | 1,444 before | 1,444 after |
+|---|---|---|---|---|
+| 2 % | 381.6 | 380.6 | 348.0 | 349.8 |
+| 10 % | 1,268.3 | 1,256.7 | 1,079.6 | 1,085.2 |
+| 25 % | 8,797.9 | 8,799.4 | 7,738.9 | 7,741.8 |
 
 **What it found.** A stream could stand still for good when lost packets came again in
 another size: the receiver remembers eight ranges, and a ninth gap threw away bytes in
@@ -366,8 +413,8 @@ Four things differ from the tables above:
 - **The end of QUIC's buffer.** A stream's buffer of 8,192 is 7 full datagrams and a tail.
   The writer waits for room, so no task is ready and no round would come: the tail stayed
   behind alone. It waits now for the acknowledgments that give the writer room, when at
-  least two packets are on their way, so that the client acknowledges at once (RFC 9000
-  13.2.2), and only where the client's own window doesn't end in it.
+  least two packets of its stream are before it, so that the client acknowledges at once
+  (RFC 9000 13.2.2), and only where the client's own window has room to fill its packet.
 - **16 rounds** are counted from the last time that all went, as HTTP/2 counts them. So
   streams that always have more have one datagram in 16 rounds that isn't full.
 

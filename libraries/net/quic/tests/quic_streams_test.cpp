@@ -649,11 +649,11 @@ std::size_t push(established<>& e, std::size_t size, duration period, bool read,
   return sent;
 }
 
-// The highest stream 0 offset the client sent before packet `pn`.
+// The highest stream 0 offset the client sent up to packet `pn`, which counts.
 std::uint64_t sent_before(const sniffer& s, std::uint64_t pn) {
   std::uint64_t highest = 0;
   for (const auto& [at, f] : s.of(frame_type::stream))
-    if (at < pn && f.stream == 0)
+    if (at <= pn && f.stream == 0)
       highest = std::max<std::uint64_t>(highest, f.offset + f.data.size());
   return highest;
 }
@@ -705,7 +705,8 @@ TEST_CASE("quic streams: STREAM_DATA_BLOCKED goes once per limit, at the limit, 
   CHECK_EQ(blocked[0].second.stream, 0u);
   CHECK_EQ(blocked[0].second.value, 8192u); // the server's stream window
   CHECK_EQ(sent_before(s, blocked[0].first), 8192u);
-  CHECK(s.of(frame_type::data_blocked).empty()); // the connection is not blocked
+  CHECK(sent_before(s, blocked[0].first - 1) < 8192u); // in the packet of the last of them
+  CHECK(s.of(frame_type::data_blocked).empty());       // the connection is not blocked
   // The server reads half: a new limit, and at it a second STREAM_DATA_BLOCKED.
   sent = push(e, 20000, time::seconds(3), true, sent);
   CHECK_EQ(sent, 20000u);
