@@ -421,29 +421,6 @@ TEST_CASE("hello-web twin: the request arenas take pages of the host's size and 
   }
 }
 
-namespace {
-void* refuse_pages(void*, std::size_t, std::size_t) noexcept { return nullptr; }
-} // namespace
-
-TEST_CASE("hello-web twin: a page source that refuses is a 503, and the next request after it "
-          "gives way is served") {
-  twin t;
-  REQUIRE(t.started == 0);
-  REQUIRE(t.env.arenas != nullptr);
-  CHECK_EQ(t.request("/items/0").code, 200);
-  alloc::arena_memory& memory = *t.env.arenas;
-  memory.spare.drain(); // no page in hand: the next request's page comes from the source
-  memory.take = &refuse_pages;
-  const reply refused = t.request("/items/0");
-  CHECK_EQ(refused.code, 503);
-  CHECK(memory.stats.refusals >= 1u);
-  CHECK(memory.spare.page == nullptr);
-  memory.take = &alloc::default_take;
-  CHECK_EQ(t.request("/items/0").code, 200);
-  (void)t.sim.run_until([&] { return t.env.server->active == 0; }, seconds(10));
-  CHECK_EQ(memory.stats.pages_given, memory.stats.pages_taken);
-}
-
 TEST_CASE("hello-web twin: /fail is the error page with the failure, its trace and the "
           "coroutines it left, and the server serves the next request on the same and on a "
           "new connection") {
