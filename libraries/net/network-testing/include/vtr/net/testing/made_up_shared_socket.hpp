@@ -128,6 +128,8 @@ public:
                                                        std::span<char> /*room*/) noexcept {
     return {};
   }
+  // As made_up_socket's.
+  [[nodiscard]] static bool never_fragment() noexcept { return made_up_socket::never_fragment(); }
   void close() noexcept;
 
 private:

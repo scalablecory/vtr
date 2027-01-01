@@ -2,6 +2,7 @@
 // TCP learns of it, the limits that all versions share, and the server's end.
 #include "http3_caller.hpp"
 #include <algorithm>
+#include <cstdio>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -108,6 +109,47 @@ TEST_CASE("web server h3: without web::h2 too, and in the other order") {
   scene other;
   play(other, client, web::h3{}, web::h2{}, kept);
   CHECK_EQ(with_status(first, 200), 3u);
+}
+
+namespace {
+const std::string story(300'000, 's');
+std::string_view tell_story(const house&) { return story; }
+struct story_api : web::routes<web::get<"/story", tell_story>> {};
+
+// How many datagrams bring the story to a client of a server with `option`.
+template <class Option>
+std::uint64_t datagrams_for_story(Option option) {
+  static std::uint64_t count;
+  count = 0;
+  scene at;
+  play<story_api>(
+      at,
+      [](scene& on) -> task<void> {
+        http3_caller one(on.net);
+        one.add({"/story"});
+        co_await one.run(8080);
+        const auto& got = one.app.requests.front();
+        CHECK(got.response_body == story);
+        count = one.stats.datagrams_in;
+        on.stop();
+      },
+      kept, option);
+  return count;
+}
+} // namespace
+
+TEST_CASE("web server h3: a long page comes in larger datagrams, unless the program or the system "
+          "says no") {
+  const auto usual = datagrams_for_story(web::h3{});
+  const auto small = datagrams_for_story(web::h3_in_small_datagrams{});
+  std::printf("a page of 300,000: %llu datagrams, with small ones %llu\n",
+              static_cast<unsigned long long>(usual), static_cast<unsigned long long>(small));
+  CHECK(small >= story.size() / 1200);
+  CHECK(usual < small); // not by a sixth: the send ring's free bytes don't fill each one
+  net::testing::made_up_socket::keeps_whole = false; // a probe could arrive in fragments
+  const auto cut = datagrams_for_story(web::h3{});
+  net::testing::made_up_socket::keeps_whole = true;
+  CHECK_EQ(cut, small);
 }
 
 TEST_CASE("web server h3: a refusal is in the program's words, and a password lets its own request "

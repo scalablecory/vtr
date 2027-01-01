@@ -300,6 +300,16 @@ and Windows' sockets. All simulated, 2 MB or 200 KB from the server:
 
 On Windows the option was seen to be set; what goes on the wire was not looked at.
 
+**Left: part-filled datagrams of a long answer.** `web::serve` on the made-up network,
+which has no delay, sent a page of 300,000 bytes in 260 datagrams, and in 275 with small
+ones: 5 % fewer, where the table above has 17 to 19. Of the 260, 116 had 1,444 bytes and
+76 had 956. The send ring (32 KiB) is full, each acknowledgment frees the 2,400 bytes of
+two datagrams of 1,200, and these go at once as 1,444 and 956, whose acknowledgment frees
+2,400 again. At 1,200 they were two full ones, which hid it. A remedy, not built: the end
+of a piece that the ring cut short waits for the next acknowledgment while two full
+datagrams of its stream are on their way. How often a real path does this is not known:
+over Linux's loopback acknowledgments came for many at once.
+
 **What it found.** A stream could stand still for good when lost packets came again in
 another size: the receiver remembers eight ranges, and a ninth gap threw away bytes in
 order too. It keeps the eighth for these now, and a sender's second PTO sends the first

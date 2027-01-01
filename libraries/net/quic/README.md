@@ -373,7 +373,7 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
   also without memory. `quic_turns_test` (25): who has a turn at a server of up to 400
   connections, also when sends or receives fail, and again over a socket whose sends cost
   less together (`quic_turns_together_test`). `quic_together_test` (19): how sends that
-  are on their way at once end. `quic_larger_datagrams_test` (14): the probe, what its
+  are on their way at once end. `quic_larger_datagrams_test` (19): the probe, what its
   loss means, and paths that take less than they did, one way only or some of the time.
   `quic_rounds_test` (4): connections that wait for a round of the ready tasks beside
   others, over each kind of socket. `quic_backlog_test` (8): what the driver keeps of a

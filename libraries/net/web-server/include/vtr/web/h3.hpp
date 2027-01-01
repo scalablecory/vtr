@@ -22,6 +22,11 @@
 //
 // web::limits and web::times are for all versions together; web::limits::requests_per_connection
 // is at most 100 here.
+//
+// The bytes go in datagrams of 1,200 at most. A client that is sent more than some 19 KB gets
+// larger ones, 1,444, and so fewer, when one of that size has reached it. Only where the network's
+// socket can be told never to cut a datagram into fragments (io::whole_datagram_socket).
+// web::h3_in_small_datagrams{}, in place of web::h3{}, does without, and its code is not there.
 #pragma once
 
 #include <vtr/web/detail/over_quic.hpp> // IWYU pragma: export
@@ -34,7 +39,13 @@ struct h3 {
   using serve_option = void;
   // The end of the option that secures the connections, with HTTP/3 beside it.
   template <class Secured>
-  using speaks_too = detail::speaks_quic<Secured>;
+  using speaks_too = detail::speaks_quic<Secured, true>;
+};
+// The same with datagrams of 1,200 bytes at most, always.
+struct h3_in_small_datagrams {
+  using serve_option = void;
+  template <class Secured>
+  using speaks_too = detail::speaks_quic<Secured, false>;
 };
 
 } // namespace vtr::web

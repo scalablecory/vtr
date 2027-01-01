@@ -556,9 +556,18 @@ delays a lone answer isn't one.
             of a program that sends pairs both ways. Expected (Claude's, not measured): a
             gain on Windows, where each `WSASendTo` is a call, 989 to 483 for 1 MiB; none
             to speak of on Linux behind step 1.
-      - [ ] Its step 5: datagrams of 1,452 bytes where the path takes them (RFC 8899's
-            probe): 797 or 798 for 1 MiB and not 988 or 989. The largest gain for a file;
-            to be built after steps 1 and 2.
+      - [x] Its step 5: datagrams of 1,444 bytes where the path takes them (RFC 8899's
+            probe), on Linux and Windows, and by default with web-server's `web::h3`
+            (`quic_larger_datagrams_test`, `web_server_h3_test`).
+        - [ ] An image sends none yet: netstack's UDP sockets need `never_fragment()`
+              (DF, refused by the link's own size alone), and net-config passes it on.
+        - [ ] web-host's own `web::h3`, which hello-web has, does not ask for them.
+        - [ ] A long answer that waits for room in its send ring goes in datagrams of
+              1,444 and 956 by turns where acknowledgments come one by one: 260 for
+              300,000 bytes and not some 215 ([the page](phase-16-quic-batches.md),
+              "Left").
+        - [ ] What Windows puts on the wire with the option was not looked at, nor a
+              client behind a path of less than 1,444 counted (a second size).
       - [x] 45 datagrams of each MiB sent again in the image were the counting program's
             fault: its client's socket held 8 waiting datagrams and dropped the others.
             With `hold_datagrams` at both ends nothing is lost.

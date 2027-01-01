@@ -226,12 +226,8 @@ connection::datagram connection::send(std::span<std::byte> out, instant now) noe
     pad = true;
   std::size_t target = pad ? std::min(limit, min_initial_datagram) : 0;
   if (mem_.larger != nullptr && !probe)
-    if (const std::size_t larger = mem_.larger->calls_.next(*this, out.size(), limit);
-        larger != 0) {
+    if (const std::size_t larger = mem_.larger->calls_.next(*this, out.size(), limit); larger != 0)
       limit = target = larger; // a probe of the path, in a packet of its own
-      ls[0] = level::application;
-      n = 1;
-    }
   std::size_t used = 0;
   for (std::size_t i = 0; i < n; ++i) {
     const std::size_t min_size = (i + 1 == n && target > used) ? target - used : 0;

@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `web::h3` sends long answers in datagrams of 1,444 bytes where the path to the client
+  takes them and the network's socket never cuts one into fragments
+  (`io::whole_datagram_socket`: Linux and Windows). `web::h3_in_small_datagrams`, in its
+  place, keeps all at 1,200 and links nothing of the search.
+Usage guide unchanged: nobody has to choose, and nothing else of `web::h3` changes.
 - Fixed: with `web::https` the pages of a connection went back at once, though the system
   might still write into them after a handler had given up a read of the body. They go back
   when that read has ended.

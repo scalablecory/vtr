@@ -125,6 +125,14 @@ duration standstill(const std::vector<sent>& all, std::size_t takes, instant fro
   return longest;
 }
 
+// How many full datagrams went to `host` before the first larger one.
+std::ptrdiff_t full_before_larger(const std::vector<sent>& all, const path_address& host) {
+  const auto first =
+      std::find_if(all.begin(), all.end(), [](const sent& d) { return d.size > small; });
+  return std::count_if(all.begin(), first,
+                       [&](const sent& d) { return d.to == host && d.size + 64 >= small; });
+}
+
 double ms(duration d) { return static_cast<double>(d.count_us()) / 1000; }
 
 } // namespace
@@ -298,13 +306,15 @@ TEST_CASE("quic larger datagrams: another host is searched anew, another port is
     const auto moved = new_host ? addr(9, 40000) : addr(1, 40000);
     w.pair.client_addr[0] = moved;
     w.takes = [&](dir, const sent& d) { return !(d.to == moved) || d.size <= 1300 || !new_host; };
+    w.down.clear();
     REQUIRE(w.pair.client.write(0, hex("05"), io::flush).has_value());
     REQUIRE(w.pair.run_until([&] { return w.pair.server.peer_address() == moved; }));
     CHECK_EQ(w.minimum_window(), 2 * (new_host ? small : large));
-    w.down.clear();
     (void)w.file(100'000);
     const auto lost = new_host ? 3u : 0u;
     CHECK_EQ(w.probes().size(), lost);
+    if (new_host) // not with the first packets there
+      CHECK_EQ(full_before_larger(w.down, moved), 16);
     for (const sent& d : w.down) {
       CHECK(!d.challenge || d.size <= small); // it asks for the address alone (8.2.1)
       CHECK(d.size <= small || !new_host || !d.others);
@@ -363,6 +373,121 @@ TEST_CASE("quic larger datagrams: a probe timeout's packet is small and has the 
   REQUIRE(next != w.down.end());
   CHECK(next->size <= small);
   CHECK(next->stream > 0u);
+}
+
+TEST_CASE(
+    "quic larger datagrams: a probe timeout sends small what was lost, also when that was all "
+    "there is (RFC 9002 6.2.4)") {
+  // The probe, and the end of an answer behind it.
+  world w;
+  for (int i = 0; i < 16; ++i)
+    (void)w.file(1'140);
+  bool dark = true;
+  w.takes = [&](dir way, const sent&) { return way == dir::to_server || !dark; };
+  w.down.clear();
+  transfer end{w.pair.server, w.pair.client, *w.pair.server.open_stream(stream_kind::uni),
+               pattern(100)};
+  REQUIRE(w.pair.run_until([&] { return end.pump() || w.down.size() == 2; }));
+  REQUIRE(w.search().probes() == 1u);
+  dark = false;
+  REQUIRE(w.pair.run_until([&] { return w.down.size() == 3; }));
+  CHECK(w.down[2].stream == 100u);
+  REQUIRE(w.pair.run_until([&] { return end.pump(); }));
+
+  // One large datagram on a path that takes them no more: no later one says that it is lost.
+  world late;
+  (void)late.file(100'000);
+  REQUIRE(late.minimum_window() == 2 * large);
+  late.takes = at_most(small);
+  CHECK(late.file(1'300) < time::milliseconds(500));
+}
+
+TEST_CASE("quic larger datagrams: a connection that only acknowledges sends no probe") {
+  world w;
+  for (int i = 0; i < 16; ++i)
+    (void)w.file(1'140);
+  transfer up{w.pair.client, w.pair.server, *w.pair.client.open_stream(stream_kind::uni),
+              pattern(20'000)}; // less than asks for more room in the stream's window
+  w.down.clear();
+  REQUIRE(w.pair.run_until([&] { return up.pump(); }));
+  REQUIRE(w.pair.settle(time::milliseconds(200)));
+  REQUIRE(w.down.size() >= 2u);
+  CHECK_EQ(w.search().probes(), 0u);
+  (void)w.file(5'000); // it has sent enough: with something to send there is one
+  CHECK_EQ(w.search().probes(), 1u);
+}
+
+TEST_CASE("quic larger datagrams: lost ones between others that arrive say nothing of the path") {
+  // A run of them in the middle of a file.
+  world w;
+  int lose = 0;
+  w.takes = [&](dir way, const sent& d) {
+    return way == dir::to_server || d.size <= small || d.stream == 0 || lose == 0 || lose-- == 0;
+  };
+  (void)w.file(100'000);
+  REQUIRE(w.minimum_window() == 2 * large);
+  transfer t{w.pair.server, w.pair.client, *w.pair.server.open_stream(stream_kind::uni),
+             pattern(300'000)};
+  w.down.clear();
+  REQUIRE(w.pair.run_until([&] {
+    (void)t.pump();
+    return w.down.size() >= 40;
+  }));
+  lose = 6;
+  REQUIRE(w.pair.run_until([&] { return t.pump(); }));
+  CHECK_EQ(lose, 0);
+  CHECK_EQ(w.search().falls(), 0u);
+  CHECK_EQ(w.minimum_window(), 2 * large);
+  // The only large one of an answer, again and again: only small ones follow it. Files between.
+  for (int i = 0; i < 5; ++i) {
+    lose = 1;
+    (void)w.file(1'300);
+    CHECK_EQ(lose, 0);
+    (void)w.file(10'000);
+    CHECK_EQ(w.search().falls(), 0u);
+  }
+}
+
+TEST_CASE("quic larger datagrams: a path that takes the probes and nothing else so large is asked "
+          "three times, then not for ten minutes") {
+  world w;
+  w.takes = [](dir, const sent& d) { return d.size <= small || !d.others; };
+  (void)w.file(1'000'000);
+  CHECK_EQ(w.search().falls(), 3u);
+  CHECK_EQ(w.search().probes_lost(), 0u);
+  CHECK_EQ(w.minimum_window(), 2 * small);
+  const auto asked = w.search().probes();
+  CHECK_EQ(asked, 3u);
+  const instant last = w.pair.now;
+  w.takes = at_most(large);
+  (void)w.file(100'000);
+  w.pair.now = last + time::seconds(590);
+  (void)w.file(100'000);
+  CHECK_EQ(w.search().probes(), asked);
+  w.pair.now = last + time::seconds(601);
+  (void)w.file(100'000);
+  CHECK_EQ(w.search().probes(), asked + 1);
+  CHECK_EQ(w.minimum_window(), 2 * large);
+}
+
+TEST_CASE("quic larger datagrams: back on the old host before the new one was proven") {
+  world w;
+  (void)w.file(100'000);
+  const auto old = w.pair.client_addr[0];
+  const auto moved = addr(9, 40000);
+  w.takes = [&](dir, const sent& d) { return !(d.to == moved); };
+  w.pair.client_addr[0] = moved;
+  REQUIRE(w.pair.client.write(0, hex("05"), io::flush).has_value());
+  REQUIRE(w.pair.run_until([&] { return w.pair.server.peer_address() == moved; }));
+  CHECK_EQ(w.minimum_window(), 2 * small);
+  w.pair.client_addr[0] = old;
+  REQUIRE(w.pair.client.write(0, hex("06"), io::flush).has_value());
+  REQUIRE(w.pair.run_until([&] { return w.pair.server.peer_address() == old; }));
+  CHECK_EQ(w.minimum_window(), 2 * small); // as its datagrams are, until a probe says more
+  const auto asked = w.search().probes();
+  (void)w.file(100'000);
+  CHECK_EQ(w.search().probes(), asked + 1);
+  CHECK_EQ(w.minimum_window(), 2 * large);
 }
 
 TEST_CASE("quic larger datagrams: a connection's last words are not a probe") {
