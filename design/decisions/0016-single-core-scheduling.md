@@ -91,10 +91,12 @@ would not be looked at before the sleep. Each source in the tree was read for th
 | `sim::world` | events that were due; `wait()` runs the next |
 
 None relied on the second pass. TLS, HTTP and the file systems are no sources: they run in
-tasks. As a trial, the loop and the tests' own loops polled once more before every sleep
-that followed a task and stopped the program if that found anything. What it found was in
-the simulated Hyper-V machines: an interrupt that came between the poll and the sleep did
-not end the sleep, as it does on the real one. They ask the model for it now.
+tasks. As a trial, the loops over `sim::world` and the tests' own polled once more before
+every sleep that followed a task and stopped the program if that found anything. What it
+found was in the simulated Hyper-V machines: an interrupt that came between the poll and
+the sleep did not end the sleep, as it does on the real one. They ask the model for it
+now. A second trial, over `uring`, IOCP and RIO, found no sleep that lasted although there
+was work (`plan/adhoc/phase-16-enters.md`, "Row 1, built").
 
 **Alternative.** `uring` could have asked to be polled last, or told the loop that it
 holds operations. Either would have been a second thing for a source to say, for one

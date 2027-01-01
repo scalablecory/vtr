@@ -113,6 +113,25 @@ before each sleep, and found nothing in that pass. The pass of the task leaves i
 operations, and the empty one submits them. So the loop changes too: it goes round again
 when a source had something or a task is ready.
 
+**Does a program sleep now although it has work?** Tried with code that is not in the
+tree: each sleep was cut to 20 ms, and one that lasted all of it, though the next pass
+found something, was counted. "Planted" is the fault itself: after a task, a wait that
+doesn't look.
+
+| Source | Sleeps after a task | Of them whole | Then something found | Planted: found, of whole ones |
+|---|---|---|---|---|
+| `uring`, 30 tests | 1,218 | 32 | 0 | 13 of 15 |
+| `uring`, `hello_web`, 216,000 requests | 562,398 | 0 | 0 | not run |
+| RIO, 20,000 datagrams to and fro | 19,976 | 0 | 0 | 63 of 63 |
+| IOCP, the same | 19,971 | 0 | 0 | 63 of 63 |
+
+On KVM 18 image tests passed with that code, which panics in an image when it finds five.
+How many sleeps they had was not read, and the fault was not planted there. A cut of 2 ms
+was of no use: on a busy computer a completion is noticed 2 to 12 ms late.
+
+Not counted yet on the loop as it is: the calls for `me` and plaintext, and the passes for
+each sleep of an image.
+
 ## Row 3: the watch that becomes the next read
 
 Decided by the lead (2026-12-31): yes in principle, in place of row 2 and on every system,
