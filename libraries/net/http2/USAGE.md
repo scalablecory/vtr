@@ -190,16 +190,22 @@ SETTINGS and a GOAWAY (`PROTOCOL_ERROR`) and closes, which curl reads as no HTTP
 there is no upgrade from HTTP/1.1 (RFC 9113 removed it), so a program that wants both
 versions on one port chooses by TLS's ALPN, as `platforms/web-host` does.
 
-A handler that has something to show before it is done calls `out.flush()`, or writes the
-last piece as `out.write(piece, io::flush)`. What it wrote goes at the connection's next
-turn, when this handler and those ready before it wait for something: a computation right
-after the flush comes first.
+What a handler writes goes to the client when the handler next waits for something, a
+timer or a database: it needs no flush. So an event stream is a loop that waits for an
+event and writes it. A long computation right after a write comes before the bytes; for
+that there is `out.write(piece, io::flush)`, which waits until the connection has them.
+
+With the first bytes the response has begun. From there on its status stands, a throw
+resets the stream instead of giving the client a 500, and the client was told no length
+unless the handler had set `out.content_length`. A handler that may still fail does that
+part before its first write. One that writes and returns without waiting is answered
+whole, with its length.
 
 What it costs: each connection holds a buffer of `connections` for its input for its life
 and one for its output while it has something to write, and each stream with a body up to
 five more while its handler runs, with no limit for a connection of streaming handlers. A
 streamed response holds two of `answers`: one being sent, one being filled. A connection's
-state (100 streams' slots, the decoded fields' room, the streams it reset) is 108,456
+state (100 streams' slots, the decoded fields' room, the streams it reset) is 109,168
 bytes with GCC 14 for this program, in the connection's coroutine frame, which comes from
 the heap; the HPACK table the client fills grows on the heap beside it, up to 4096 octets.
 A pool that is empty is answered at once: a streamed response whose write finds no buffer
@@ -232,10 +238,11 @@ vtr::task<void> sketch(http::room_stream auto& out) {
 }
 ```
 
-`io::flush` sends what is written now, `io::more` lets it wait for more. `consume` says
-that these bytes are done with, and the next slice begins behind them. Without it a second
-`buf.slice(0, 6)` ends the program at that line, the first time it runs: it would write
-over the page's own text.
+`io::more`, the default, says that more comes: the bytes may wait for it, at most until
+the handler next waits for something. `io::flush` sends what is written now. `consume`
+says that these bytes are done with, and the next slice begins behind them. Without it a
+second `buf.slice(0, 6)` ends the program at that line, the first time it runs: it would
+write over the page's own text.
 
 A client that shuts its window keeps what waits for it: up to four buffers for a response,
 and one more for each further task that writes, so 64 KiB or more with buffers of 16 KiB,

@@ -177,14 +177,24 @@ public:
   vtr::task<bool> write(std::span<const std::byte> data) {
     if (!admit(data.size()))
       co_return false;
-    while (!data.empty()) {
-      if (failed_)
-        co_return false;
-      if constexpr (roomy)
-        co_return co_await put_text(data);
+    if constexpr (roomy)
+      co_return co_await put_text(data);
+    bool full = false;
+    while (!data.empty() || full) {
+      if (full) { // also of another writer's bytes
+        full = !co_await post(false);
+        if (full || (finished_ && !data.empty()))
+          co_return false;
+        continue;
+      }
       if (dropped()) { // HEAD, or a status without content: counted, not sent
+        if (c_->body.head_sent)
+          co_return false; // the response has ended with it
         written_ += data.size();
-        co_return true;
+        data = {};
+        hold();
+        full = written_ >= s_->resp_pool_->buffer_size(); // waits where its GET would
+        continue;
       }
       if (pending_.empty() && (pending_ = s_->resp_pool_->try_acquire()).empty())
         co_return no_buffer();
@@ -192,8 +202,8 @@ public:
       std::memcpy(pending_.append(static_cast<std::uint32_t>(n)).data(), data.data(), n);
       data = data.subspan(n);
       written_ += n;
-      if (pending_.tailroom() == 0 && !co_await post(false))
-        co_return false;
+      hold();
+      full = pending_.tailroom() == 0;
     }
     co_return !failed_;
   }
@@ -260,7 +270,7 @@ public:
         co_return true;
       co_return co_await hand_over();
     } else {
-      if (c_->body.head_sent && (pending_.empty() || pending_.size() == 0))
+      if (c_->body.head_sent && pending_.size() == 0 && !c_->body.posting)
         co_return true;
       co_return co_await post(false);
     }
@@ -293,7 +303,7 @@ public:
     }
     for (;;) {
       const bool last = more_.size(http::response_more::part::body) == 0;
-      if (!co_await post(last))
+      if (!co_await post(last, true))
         co_return false;
       if (last)
         co_return true;
@@ -304,12 +314,9 @@ public:
   // (INTERNAL_ERROR), so the client never takes a cut body for a whole one.
   void abort() noexcept {
     finished_ = true;
-    failed_ = true;
-    pending_.reset();
-    if constexpr (roomy)
-      rooms().close();
     c_->body.reset = true;
-    s_->wake();
+    give_back();
+    s_->tell(*c_);
   }
   [[nodiscard]] bool started() const noexcept { return c_->body.head_sent; }
   [[nodiscard]] std::uint64_t written() const noexcept { return written_; }
@@ -345,10 +352,22 @@ private:
       c_->body.reset = true;
     else
       c_->body.answer = 503;
+    give_back();
+    s_->tell(*c_);
+    return false;
+  }
+  // The response has failed: what it holds goes back.
+  void give_back() noexcept {
+    failed_ = true;
+    pending_.reset();
+    c_->body.held = false;
     if constexpr (roomy)
       rooms().close();
-    s_->wake();
-    return fail();
+  }
+  // Something was written that nobody waits for: the loop takes it in its next turn.
+  void hold() noexcept {
+    if (!std::exchange(c_->body.held, true))
+      s_->tell(*c_);
   }
 
   // The rooms of a handler that takes them (detail/server_rooms.hpp).
@@ -382,7 +401,7 @@ private:
   // Bytes beyond a declared length are refused before any of them is sent, failing the
   // response.
   bool admit(std::size_t n) noexcept {
-    if (failed_)
+    if (failed_ || finished_)
       return false;
     if (content_length != unknown_length &&
         (accepted_ > content_length || n > content_length - accepted_)) {
@@ -392,44 +411,51 @@ private:
     accepted_ += n;
     return true;
   }
-  [[nodiscard]] io::cancel_token post_stop() const noexcept {
-    if constexpr (roomy)
-      return {};
-    else
-      return stop_;
-  }
   // Hands `pending_` (perhaps empty; `end`: the response's last) to the loop, and waits
-  // until it is taken, up to write_timeout. With rooms only finish() posts, and its wait does not
-  // hear the stop: the handler has returned, and its answer goes (detail/server_rooms.hpp).
-  vtr::task<bool> post(bool end) {
-    pulled_state& q = c_->body;
-    if constexpr (roomy)
-      if (q.rooms.abandoned()) // the connection has ended: no loop takes it
-        co_return fail();
-    q.posted = std::move(pending_);
-    q.end = end;
-    q.posting = true;
-    q.refused = false;
-    s_->wake();
+  // until it is taken, up to write_timeout. Who finds another writer's piece waiting stands in
+  // line behind it. finish()'s posts (`closing`) do not hear the stop: the handler has returned,
+  // and its answer goes; what else ends the stream or the connection refuses them (take_post,
+  // stop_handlers).
+  vtr::task<bool> post(bool end, bool closing = false) {
+    pulled_state& body = c_->body;
+    const io::cancel_token stop = closing ? io::cancel_token{} : stop_;
     const time::instant until = s_->t_->now() + s_->cfg_->write_timeout;
-    while (q.posting) {
-      {
-        io::linked_cancel_source woken(post_stop());
-        q.writer = &woken.source();
-        co_await io::pause_until(*s_->t_, until, woken.token());
-        q.writer = nullptr;
+    post_place place(body);
+    bool posted = false;
+    for (;;) {
+      if (posted && !body.posting) {
+        if (body.refused)
+          co_return fail();
+        co_return true;
       }
-      if (q.posting && (post_stop().requested() || s_->t_->now() >= until)) {
-        q.posting = false;
-        q.posted.reset();
-        q.reset = true; // a response that cannot go on is reset, not left cut short
-        s_->wake();
+      if (!posted && place.may_post()) {
+        if (failed_ || s_->wake_.over)
+          co_return fail();
+        if (!end && pending_.size() == 0 && (body.head_sent || finished_))
+          co_return true; // it went with another's, or the loop took it
+        body.posted = std::move(pending_);
+        body.held = false;
+        body.end = end;
+        body.posting = posted = true;
+        body.refused = false;
+        s_->tell(*c_);
+      }
+      {
+        io::linked_cancel_source woken(stop);
+        place.waits = &woken.source();
+        co_await io::pause_until(*s_->t_, until, woken.token());
+        place.waits = nullptr;
+      }
+      if ((!posted || body.posting) && (stop.requested() || s_->t_->now() >= until)) {
+        if (posted) {
+          body.posting = false;
+          body.posted.reset();
+        }
+        body.reset = true; // a response that cannot go on is reset, not left cut short
+        s_->tell(*c_);
         co_return fail();
       }
     }
-    if (q.refused)
-      co_return fail();
-    co_return true;
   }
 
   server_connection* s_;
@@ -573,6 +599,7 @@ void server_connection<Stream, Timers, Handler, Storage>::abandon(std::uint32_t 
   c->request_done = true;
   if (c->run.task) {
     c->run.orphaned = wake_.outlived = true; // released when its task ends (answer_ended)
+    mark(*c);
     if (!c->run.ended)
       c->run.stop->request_cancel();
     fail_body(*c, io::error::connection_reset, 0);
@@ -718,8 +745,9 @@ detail::stream_run server_connection<Stream, Timers, Handler, Storage>::run_stre
     }
   }
   q.out = nullptr;
+  out.pending_.reset(); // of a failed response: this frame may stay until the connection has closed
   if constexpr (roomy)
-    out.text_ = {}; // of a failed response: this frame may stay until the connection has closed
+    out.text_ = {};
   co_await end_of_run{&self, &c};
 }
 
@@ -734,11 +762,9 @@ bool server_connection<Stream, Timers, Handler, Storage>::stream_failed(
     return false; // reset: after the head, or abort()ed
   // What the handler wrote and did not hand on goes back first, so its buffer can take
   // the answer.
-  out.pending_.reset();
-  if constexpr (roomy) {
+  out.give_back();
+  if constexpr (roomy)
     out.text_ = {};
-    q.rooms.close();
-  }
   vtr::lease rb = resp_pool_->try_acquire();
   if (rb.empty()) {
     ++stats_->no_response_buffer;

@@ -130,14 +130,14 @@ vtr::task<bool> server_connection<Stream, Timers, Handler, Storage>::response_st
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 void server_connection<Stream, Timers, Handler, Storage>::response_stream::give_up() noexcept {
   c_->body.reset = true; // a response that cannot go on is reset, not left cut short
-  s_->wake();
+  s_->tell(*c_);
   (void)fail();
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 void server_connection<Stream, Timers, Handler, Storage>::response_stream::ask_to_send() noexcept {
   rooms().ask();
-  s_->wake();
+  s_->tell(*c_);
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
@@ -147,13 +147,11 @@ bool server_connection<Stream, Timers, Handler, Storage>::response_stream::put(
   if (!rooms().claim(piece))
     return false;
   written_ += size;
-  const bool asked = rooms().due();
   if (dropped())
     rooms().pass_over(std::move(piece), level, written_);
   else if (!rooms().add(std::move(piece), level))
     return no_buffer();
-  if (rooms().due() && !asked)
-    s_->wake();
+  hold();
   return true;
 }
 
@@ -193,16 +191,11 @@ vtr::task<bool> server_connection<Stream, Timers, Handler, Storage>::response_st
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 bool server_connection<Stream, Timers, Handler, Storage>::take_slices(stream_ctx& c) noexcept {
   pulled_state& q = c.body;
-  if (c.sent || c.answered || c.run.orphaned || q.out == nullptr) {
-    q.rooms.close();
-    if (c.sent || c.run.orphaned)
-      c.resp.reset(); // the rest of a piece that a reset cut
-    return !q.posting;
-  }
-  if (!q.posting && !q.rooms.due())
+  if (!q.posting && !q.held && !q.rooms.due())
     return true;
   if (!q.head_sent && !take_head(c))
-    return true;     // refused: the next turn closes the list, another answer goes in its place
+    return true;
+  q.held = false;
   q.out->text_ = {}; // its text goes too, and a quiet handler holds no buffer
   q.rooms.going();
   // Counted anew each time: a piece in the list may have grown since.

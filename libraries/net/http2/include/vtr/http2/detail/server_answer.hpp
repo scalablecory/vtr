@@ -189,6 +189,8 @@ void server_connection<Stream, Timers, Handler, Storage>::response_done(stream_c
     if (c.run.task) { // a streaming handler still running: released when it ends
       c.sent = wake_.outlived = true;
       c.request_done = true;
+      c.resp.reset(); // sent: the slot may be held until the connection has closed
+      mark(c);
       return;
     }
   }
@@ -202,40 +204,62 @@ void server_connection<Stream, Timers, Handler, Storage>::fill_output() noexcept
     const std::uint32_t id = c_->next_stream();
     if (id == 0)
       break;
-    data_written w;
-    stream_ctx* c = ctx(id);
-    if (!c) {
+    data_written data;
+    stream_ctx* at = ctx(id);
+    if (!at) {
       c_->set_pending(id, 0, false);
       continue;
     }
     if constexpr (roomy)
-      next_piece(*c);
-    if (c->more.holds()) [[unlikely]] { // more buffers, or trailers, past `resp`
-      w = write_more(*c);
+      next_piece(*at);
+    if (at->more.holds()) [[unlikely]] { // more buffers, or trailers, past `resp`
+      data = write_more(*at);
     } else {
-      const std::span<const std::byte> rest = c->fwd ? c->fwd.bytes().subspan(c->fwd_sent)
-                                                     : std::span<const std::byte>(c->resp.bytes());
-      w = c_->write_data(id, rest, ends_after(*c), out_.spare());
+      const std::span<const std::byte> rest = at->fwd
+                                                  ? at->fwd.bytes().subspan(at->fwd_sent)
+                                                  : std::span<const std::byte>(at->resp.bytes());
+      data = c_->write_data(id, rest, ends_after(*at), out_.spare());
     }
-    if (w.written == 0 && !w.ended) // no room until the flush
+    if (data.written == 0 && !data.ended) { // no room until the flush
+      left_ = true;
       break;
+    }
     if constexpr (tells_windows) {
       static_assert(noexcept(h_->window_waited(id)), "window_waited is noexcept");
-      if (c->window_until != time::instant{})
+      if (at->window_until != time::instant{})
         h_->window_waited(id); // its wait, told by arm_windows, ends
     }
-    c->window_until = {}; // it sent: a wait for window starts again (arm_windows)
-    out_.commit(static_cast<std::uint32_t>(w.written));
-    if (c->fwd)
-      c->fwd_sent += w.taken;
+    at->window_until = {}; // it sent: a wait for window starts again (arm_windows)
+    out_.commit(static_cast<std::uint32_t>(data.written));
+    if (at->fwd)
+      at->fwd_sent += data.taken;
     else
-      c->resp.trim_front(static_cast<std::uint32_t>(w.taken));
+      at->resp.trim_front(static_cast<std::uint32_t>(data.taken));
     if constexpr (roomy)
-      next_piece(*c); // the sent one's buffer goes back now
-    if (w.ended)
-      response_done(*c);
+      next_piece(*at); // the sent one's buffer goes back now
+    if (data.ended) {
+      response_done(*at);
+      continue;
+    }
+    look_behind(*at);
   }
   out_.commit(static_cast<std::uint32_t>(c_->write_control(out_.spare())));
+  if (out_.tailroom() < 64 && c_->wants_control()) [[unlikely]]
+    left_ = true;
+}
+
+// DATA of the stream went. When `resp` went whole and the writer has more behind it, the next turn
+// takes that, and what the windows let go then is on its way already for the write in between.
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+void server_connection<Stream, Timers, Handler, Storage>::look_behind(stream_ctx& c) noexcept {
+  if constexpr (streamed) {
+    if (c.resp.size() != 0 || !(c.body.held || c.body.posting))
+      return;
+    mark(c);
+    const stream_slot* s = c_->find(c.id);
+    if (s != nullptr && s->send_window > 0 && c_->connection_send_window() > 0)
+      left_ = true;
+  }
 }
 
 // A response that holds more than its buffer (fill_output writes the result as write_data's;

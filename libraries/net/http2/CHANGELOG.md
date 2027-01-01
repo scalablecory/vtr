@@ -4,6 +4,24 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: what a streaming handler writes with `io::more`, the default, goes when the
+  handler waits for something. Before, it stayed until a buffer was full, a flush or the
+  end, so an event stream without flushes stood still. Such a handler's head goes with the
+  first bytes: without `content-length` unless it declared one, and a throw after that
+  resets the stream instead of giving `failure_response`'s answer. A handler that returns
+  without a wait is answered as before. `window_timeout` counts for these bytes too.
+- Changed: a write returns false once the head of a response without a body (HEAD, 204,
+  304) has gone, and after `finish()`.
+- Fixed: a graceful stop cut an answer whose handler had returned while its last piece
+  waited behind another.
+- Changed: a streaming handler that returns at the server's stop has its response ended as
+  a whole one. Before, the client saw a reset, for an event stream too.
+- The connection tells its stream which writes more will follow (`io::more`), and that
+  nothing does (`io::write`), so TLS and TCP can fill their records and segments
+  (decision 0293, step 4). A streamed answer costs 74 to 206 instructions more, and eight
+  at once 1,224 to 2,292, at most 1.4 %. A connection has 24 bytes more.
+- The documented size of a connection's state is 109,168 bytes now. The 108,392 and
+  108,456 given before left out the 752 bytes of its `connection`.
 - `connection::next_stream()` looks at the first of the streams that can send, not at
   every stream each time, and names the same one as before. With 64 requests at once a
   small answer costs 940 instructions less. Alone it costs the connection 29 more, though

@@ -265,7 +265,7 @@ struct row {
 // segment has room for 1,448 bytes, a record for 16,384, a frame for 16,384.
 namespace table {
 constexpr row h2_small{.today = {2, 1, 1, 1}, .goal = {2, 1, 1, 1}};
-constexpr row h2_large{.today = {63, 51, 145, 145}, .goal = {14, 13, 142, each_batch}};
+constexpr row h2_large{.today = {63, 51, 144, 144}, .goal = {14, 13, 142, each_batch}};
 constexpr row h2_32_at_once{.today = {64, 3, 7, 7}, .goal = {64, 1, 7, 1}};
 constexpr row h1_small{.today = {0, 1, 1, 1}, .goal = {0, 1, 1, 1}};
 constexpr row h1_large{.today = {0, 51, 143, 143}, .goal = {0, 13, 142, each_batch}};
@@ -558,22 +558,27 @@ struct writers_counted {
 // The numbers of today: {frames, records, segments, told}, probes, cut, on_wire, handed, smallest,
 // largest.
 namespace streams_table {
-constexpr writers_counted tls_more{{16, 3, 6, 6}, 0, 5, 8878, 8, 1000, 1000};
+// With io::more and a pause, eight streams take a segment for each turn, as with io::write. The
+// owner's rules ask for that (decision 0293, item 12): a connection that has nothing else to send
+// sends what it has, so that a handler which writes an event and waits for the next, with the
+// default level, reaches its client. Bytes kept until each answer's end took 6 segments.
+constexpr writers_counted tls_more{{176, 21, 21, 23}, 2, 0, 11656, 168, 0, 50};
 constexpr writers_counted tls_write{{176, 21, 21, 23}, 2, 0, 11656, 168, 0, 50};
-constexpr writers_counted tls_one_flushes{{17, 3, 7, 7}, 0, 5, 8947, 9, 250, 1000};
-constexpr writers_counted tls_one_quiet{{16, 3, 7, 7}, 0, 5, 8944, 8, 1000, 1000};
-constexpr writers_counted tls_quiet_among_writes{{156, 22, 22, 24}, 2, 0, 11570, 148, 0, 1000};
+constexpr writers_counted tls_one_flushes{{176, 21, 21, 23}, 2, 0, 11656, 168, 0, 50};
+// The stream that paused writes its last fifteen pieces alone.
+constexpr writers_counted tls_one_quiet{{176, 37, 37, 39}, 2, 0, 13064, 168, 0, 50};
+constexpr writers_counted tls_quiet_among_writes{{176, 37, 37, 39}, 2, 0, 13064, 168, 0, 50};
 // Without a pause. A handler that is ready to run is no bytes (decision 0293, item 12), so a record
 // holds what one pass brought: 472 bytes of eight streams, 3,776 of 64.
-constexpr writers_counted busy_8_more{{16, 3, 6, 6}, 0, 5, 8878, 8, 1000, 1000};
+constexpr writers_counted busy_8_more{{176, 21, 21, 22}, 1, 0, 11656, 168, 0, 50};
 constexpr writers_counted busy_8_write{{176, 21, 21, 22}, 1, 0, 11656, 168, 0, 50};
-constexpr writers_counted busy_64_more{{132, 17, 49, 49}, 0, 47, 70972, 68, 32, 1000};
+constexpr writers_counted busy_64_more{{514, 18, 52, 52}, 0, 47, 74246, 450, 50, 700};
 constexpr writers_counted busy_64_write{{1408, 22, 60, 61}, 1, 47, 82908, 1344, 0, 50};
-constexpr writers_counted clear_more{{16, 0, 6, 6}, 0, 0, 8812, 8, 1000, 1000};
+constexpr writers_counted clear_more{{176, 0, 21, 23}, 2, 0, 11194, 168, 0, 50};
 constexpr writers_counted clear_write{{176, 0, 21, 23}, 2, 0, 11194, 168, 0, 50};
-constexpr writers_counted clear_one_flushes{{17, 0, 7, 7}, 0, 0, 8881, 9, 250, 1000};
-constexpr writers_counted clear_one_quiet{{16, 0, 7, 7}, 0, 0, 8878, 8, 1000, 1000};
-constexpr writers_counted clear_quiet_among_writes{{156, 0, 22, 24}, 2, 0, 11086, 148, 0, 1000};
+constexpr writers_counted clear_one_flushes{{176, 0, 21, 23}, 2, 0, 11194, 168, 0, 50};
+constexpr writers_counted clear_one_quiet{{176, 0, 37, 39}, 2, 0, 12250, 168, 0, 50};
+constexpr writers_counted clear_quiet_among_writes{{176, 0, 37, 39}, 2, 0, 12250, 168, 0, 50};
 } // namespace streams_table
 template <bool Tls>
 writers_counted count_of_writers(const world& here, std::size_t streams) {

@@ -143,7 +143,7 @@ TEST_CASE("h2 ending: a stream without an end of its own stops at `ending`, and 
   REQUIRE(f.until([&] { return events.ended; }));
   CHECK(f.w.now() - asked < milliseconds(100));
   CHECK_EQ(f.h.streams_stopped, 1);
-  CHECK(events.reset); // the client is told that the body was cut short
+  CHECK(!events.reset); // its handler returned, so the body is whole
   CHECK(!wait.ended);
   REQUIRE(f.until([&] { return wait.ended; }));
   CHECK_EQ(text(wait), "whole");

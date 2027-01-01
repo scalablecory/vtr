@@ -192,7 +192,7 @@ server_connection<Stream, Timers, Handler, Storage>::serve_until(io::cancel_toke
         }
         // A handler's response head is written as soon as it returns (its fields are
         // borrowed until then): make room first. DATA borrowed from in_ stays valid.
-        if (needs_room(r.ev) && out_.tailroom() < response_room + 64 && !co_await flush()) {
+        if (needs_room(r.ev) && out_.tailroom() < response_room + 64 && !co_await flush(io::more)) {
           broken = true;
           break;
         }
@@ -217,8 +217,8 @@ server_connection<Stream, Timers, Handler, Storage>::serve_until(io::cancel_toke
         answer_ended();
       }
       fill_output();
-      if (out_.size() > 0) {
-        if (!co_await flush())
+      if (out_.size() > 0 || owes_) { // before every other wait: what is owed can't be forgotten
+        if (!co_await flush(left_ ? io::more : io::write))
           break;
         continue; // windows or room may allow more now
       }
@@ -328,21 +328,34 @@ bool server_connection<Stream, Timers, Handler, Storage>::amid_head() const noex
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-vtr::task<bool> server_connection<Stream, Timers, Handler, Storage>::flush() {
-  if (out_.size() == 0)
+vtr::task<bool> server_connection<Stream, Timers, Handler, Storage>::flush(io::write_level level) {
+  std::uint32_t left = out_.size();
+  if (left == 0 && !owes_)
     co_return true;
+  left_ = false;
+  if (left == 0)
+    level = io::write; // no bytes of its own: it is for those that were promised more
   io::cancel_source src;
   typename Timers::deadline dl(*t_, src, t_->now() + cfg_->write_timeout);
-  auto c = co_await io::write_all(*s_, std::move(out_), src.token());
-  out_ = std::move(c.buffer);
+  bool sent = true;
+  do { // io::write_all writes nothing for no bytes
+    auto c = co_await s_->write(std::move(out_), src.token(), level);
+    out_ = std::move(c.buffer);
+    sent = c.status && (left == 0 || *c.status != 0);
+    if (!sent)
+      break;
+    left -= static_cast<std::uint32_t>(*c.status);
+    out_.trim_front(static_cast<std::uint32_t>(*c.status));
+  } while (left != 0);
   out_.clear();
+  owes_ = sent && level == io::more;
   if constexpr (tells_streams) {
-    if (c.status)
+    if (sent)
       told_written();
     else
       written_.count = 0; // the connection ends: nothing more is sent
   }
-  co_return c.status.has_value();
+  co_return sent;
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
@@ -426,7 +439,7 @@ vtr::task<void> server_connection<Stream, Timers, Handler, Storage>::finish(bool
     out_ = conn_pool_->try_acquire(); // given back while it read; without one, no GOAWAY
   if (!out_.empty()) {
     out_.commit(static_cast<std::uint32_t>(c_->write_control(out_.spare())));
-    (void)co_await flush();
+    (void)co_await flush(io::write);
   }
   if (s_->shutdown_write() && !in_.empty()) {
     io::cancel_source src;

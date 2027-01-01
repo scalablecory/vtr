@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Changed behaviour: over HTTP/2 an event stream whose handler returns at the server's end
+  ends as a whole response. Its client saw a reset.
 - Changed behaviour: over HTTP/1.1 the server closed each connection after 1,000 requests,
   which no option could change. Now it closes none for that, unless
   `web::limits::requests_until_close` says after how many.

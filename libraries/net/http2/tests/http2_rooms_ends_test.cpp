@@ -101,7 +101,7 @@ struct ends_site {
       co_await pause(milliseconds(5));
       co_await one(out, 6000, io::write);
       co_await pause(milliseconds(20));
-    } else if (path == "/text-waits") { // text that nobody asks for, for long
+    } else if (path == "/text-waits") { // text, and nothing after it for long
       (void)co_await out.write(std::string_view("text"));
       co_await pause(seconds(5));
     } else if (path == "/gone") { // finds out in a flush that nobody is there
@@ -249,26 +249,28 @@ struct ends_twin : stream_fixture<Site> {
 
 } // namespace
 
-TEST_CASE("rooms: a flush sends what was written with more behind a slice that the window cut") {
+TEST_CASE("rooms: what was written with more behind a slice that the window cut goes with it") {
   ends_twin f(1000, milliseconds(1));
   peer_stream& s = f.ask("/cut");
-  f.pass(milliseconds(90));
-  CHECK_EQ(s.got, std::string(3000, 'a')); // nobody has asked for the rest
+  f.pass(milliseconds(90)); // the flush comes later
+  CHECK_EQ(s.got, std::string(3000, 'a') + std::string(500, 'b'));
+  CHECK(!f.h.flushed);
   f.pass(milliseconds(100));
   CHECK(f.h.flushed);
   CHECK_EQ(s.got, std::string(3000, 'a') + std::string(500, 'b'));
   CHECK(!s.ended);
 }
 
-TEST_CASE("rooms: a slice written with a level goes at once, and text without one waits, whatever "
-          "else the server does") {
+TEST_CASE("rooms: text without a level goes when its handler waits, and its buffer comes back") {
   ends_twin f;
   peer_stream& text = f.ask("/text-waits");
   peer_stream& slice = f.ask("/quiet");
   f.pass(milliseconds(5));
   CHECK_EQ(slice.got, "xxx");
-  CHECK_EQ(text.heads, 0);
-  CHECK_EQ(text.got, "");
+  CHECK_EQ(text.heads, 1);
+  CHECK_EQ(text.got, "text");
+  f.pass(milliseconds(5));
+  CHECK_EQ(f.resp_pool.in_use(), 0u);
 }
 
 TEST_CASE("rooms: a flush says no when the client has gone, though nothing is left to send") {

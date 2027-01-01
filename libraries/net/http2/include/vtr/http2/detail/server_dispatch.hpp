@@ -57,6 +57,7 @@ bool server_connection<Stream, Timers, Handler, Storage>::on_event(const event& 
       // response's writer see the reset at once.
       if (stream_ctx* c = ctx(ev.stream); c != nullptr && c->run.task) {
         c->run.orphaned = wake_.outlived = true;
+        mark(*c);
         if (!c->run.ended)
           c->run.stop->request_cancel();
         if constexpr (pulled)

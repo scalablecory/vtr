@@ -133,9 +133,17 @@ What each test checks; the README's Verification is the summary.
   client, one that leaves or breaks off, all while the handler writes or after it has
   returned; HEAD and 204, a page without an end among them; a throw or a refusal with a
   read or a wait under way; a mixed handler, and one with an object for each request.
-- `http2_rooms_random_test` (1 case, 1,500 seeds): one to three writers with slices, text,
-  flushes and pauses, windows down to a byte, a stop at any time, a client that leaves,
-  a connection that breaks. Its first comment lists what it leaves out.
+- `http2_rooms_random_test` (2 cases, 1,500 seeds each: a response with rooms, and one of
+  text alone): one to three writers with slices, text, flushes and pauses, windows down to
+  a byte, a stop at any time, a client that leaves, a connection that breaks, over a layer
+  that holds what was written with `io::more` (`tests/holding_stream.hpp`). Its first
+  comment lists what it leaves out.
+- `http2_held_test` (15 cases): text written with `io::more` leaves when its handler
+  waits; one frame and a length for a handler that doesn't wait; a write with `io::write`
+  or `io::flush`; trailers; a graceful stop and a last word; HEAD, 204 and 304 of a page
+  without an end; a refused head; a write after `finish()`; a throw before and after the
+  head; two writers, and one that is destroyed in line; which level the connection's own
+  writes have, and that none is left owing.
 - `http2_rooms_refused_*` (compile only): the forms in which a handler takes rooms, or
   none, and the message for each that asks in a way the server can't see.
 - `http2_for_one_test` (8 cases): a handler with `for_one`: requests open at once

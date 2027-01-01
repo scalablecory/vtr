@@ -1,0 +1,367 @@
+// What a streaming handler writes as text with the default level, io::more, and who lets it go
+// (detail/server_posts.hpp): the loop's next turn takes it, whatever else the server does, and the
+// layer below is never left with the promise of an io::more. Over simulated streams with a virtual
+// clock, a raw client (pumped_peer.hpp) and a layer that holds what it may (holding_stream.hpp).
+// Random writers over random lines are in http2_rooms_random_test.cpp.
+#include "ending_fixture.hpp"
+#include <coroutine>
+#include <cstdint>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vtr/coro/when_all.hpp>
+#include <vtr/testing/testing.hpp>
+
+using namespace http2_twin;
+
+namespace {
+
+// The pages. What each does stands beside its path.
+struct held_site {
+  exec::executor* ex = nullptr;
+  int returned = 0;
+  int turns = 0;           // writes of the endless pages
+  bool said = true;        // what the last write or flush of a page answered
+  bool caught_up = false;  // a write that stood in line went on
+  std::size_t written = 0; // bytes that were taken
+
+  task<void> pause(duration time) { (void)co_await ex->sleep_for(time); }
+
+  task<void> lines(auto& out, char letter, int count, std::size_t size) {
+    for (int i = 0; i < count; ++i)
+      if (co_await out.write(std::string(size - 1, letter) + "\n"))
+        written += size;
+  }
+
+  task<void> stream(const http::request_head& head, auto&, auto& out) {
+    const std::string_view path = head.target;
+    if (path == "/slow") { // three letters, with a long wait after each
+      for (const char* const letter : {"a", "b", "c"}) {
+        (void)co_await out.write(std::string_view(letter));
+        co_await pause(milliseconds(50));
+      }
+    } else if (path == "/at-once") { // returns without having waited
+      (void)co_await out.write(std::string_view("at "));
+      (void)co_await out.write(std::string_view("once"), io::more);
+    } else if (path == "/written" || path == "/flushed") {
+      (void)co_await out.write(std::string_view("now"), path == "/written" ? io::write : io::flush);
+      said = out.started();
+    } else if (path == "/trailed") { // text, a trailer, and a long wait between them
+      (void)co_await out.write(std::string_view("text"));
+      co_await pause(milliseconds(50));
+      (void)out.add_trailer("x-sum", "4");
+    } else if (path == "/long") { // more than a buffer, and it returns
+      said = co_await out.write(std::string(80'000, 'x'));
+    } else if (path == "/last-word") { // says one when it is stopped
+      (void)co_await out.write(std::string(3000, 'x'));
+      (void)co_await ex->sleep_for(seconds(60), out.stop());
+      said = co_await out.write(std::string_view("bye"));
+    } else if (path.starts_with("/endless")) { // as long as somebody reads
+      if (path == "/endless-204")
+        out.status = 204;
+      if (path == "/endless-304")
+        out.status = 304;
+      for (; said && turns < 10'000; ++turns) {
+        said = co_await out.write(std::string(1000, 'e'));
+        if (path == "/endless-slow")
+          co_await pause(milliseconds(1));
+      }
+    } else if (path == "/refused") { // a status that HTTP hasn't, seen when the head goes
+      out.status = 600;
+      (void)co_await out.write(std::string_view("text"));
+      co_await pause(milliseconds(1));
+      said = co_await out.write(std::string_view("more"));
+    } else if (path == "/late") { // writes after its end, with the end still to go
+      (void)co_await out.write(std::string(3000, 'x'));
+      (void)out.add_trailer("x-sum", "3000");
+      (void)co_await out.finish();
+      said = co_await out.write(std::string_view("late"));
+    } else if (path == "/two") { // two writers of whole lines
+      co_await when_all(lines(out, 'a', 100, 1000), lines(out, 'b', 100, 1000));
+    } else if (path == "/left-line") { // the writer in the middle of the line is destroyed
+      co_await when_all(lines(out, 'a', 1, 70'000), leaves(out), lines(out, 'c', 1, 70'000));
+      caught_up = true;
+    } else if (path == "/behind") { // a byte behind what a window cuts at its end
+      (void)co_await out.write(std::string(2000, 'x'));
+      co_await pause(microseconds(10));
+      (void)co_await out.write(std::string(500, 'y'));
+      co_await pause(seconds(1));
+    } else if (path == "/wide") { // a head of 3,000 bytes that no other has, and a byte
+      const std::string wide(3400, static_cast<char>('J' + turns++)); // letters of seven bits
+      (void)out.add_field("x-wide", wide);
+      (void)co_await out.write(std::string_view("w"));
+      co_await pause(seconds(1));
+    } else if (path == "/throws" || path == "/throws-late") {
+      (void)co_await out.write(std::string_view("text"));
+      if (path == "/throws-late")
+        co_await pause(milliseconds(1));
+      throw std::runtime_error("no page");
+    }
+    ++returned;
+  }
+  // A write that waits in line until its frame is destroyed.
+  task<void> leaves(auto& out) {
+    const http2::detail::stream_run waits = one_write(out, std::string(70'000, 'b'));
+    waits.handle.resume();
+    co_await pause(microseconds(1));
+    waits.handle.destroy();
+  }
+  static http2::detail::stream_run one_write(auto& out, std::string bytes) {
+    (void)co_await out.write(bytes);
+  }
+  void failure_response(const http::request_head&, const std::exception*,
+                        http2::response& rs) noexcept {
+    rs.status = 500;
+    (void)rs.write("sorry");
+  }
+};
+
+// A served connection over the layer that holds, whose client gives each stream a window of
+// `window` bytes.
+struct held_twin : stream_fixture<held_site, 16384> {
+  explicit held_twin(std::uint32_t window = 65535, duration latency = microseconds(50)) {
+    holds = true;
+    stream_cfg.latency = latency;
+    connect();
+    http2::config offers;
+    offers.initial_window_size = window;
+    peer.emplace(*client, http2::role::client, offers);
+    st.peer = &*peer;
+    start();
+  }
+  static task<void> sleep(exec::executor& on, duration time) { (void)co_await on.sleep_for(time); }
+  void pass(duration time) { REQUIRE(run(sleep(ex, time))); }
+  bool owes() const { return layer.waits_while_owed + layer.ends_while_owed != 0; }
+  int empty_writes() const {
+    int n = 0;
+    for (const auto& each : layer.writes)
+      n += each.bytes == 0;
+    return n;
+  }
+};
+
+} // namespace
+
+TEST_CASE("h2 held: what was written leaves when its handler waits, without another act of it") {
+  held_twin f;
+  peer_stream& s = open(f.st, "GET", "/slow", 0);
+  f.pass(milliseconds(5));
+  CHECK_EQ(s.got, "a");
+  CHECK_EQ(s.length, ""); // the head went when nobody knew it
+  f.pass(milliseconds(50));
+  CHECK_EQ(s.got, "ab");
+  f.pass(milliseconds(50));
+  CHECK_EQ(s.got, "abc");
+  CHECK(!s.ended);
+  REQUIRE(f.until([&] { return s.ended; }));
+  CHECK_EQ(s.got, "abc");
+  CHECK(!f.owes());
+}
+
+TEST_CASE("h2 held: a handler that returns without a wait has its length and one frame, with the "
+          "end") {
+  held_twin f;
+  peer_stream& s = open(f.st, "GET", "/at-once", 0);
+  REQUIRE(f.until([&] { return s.ended; }));
+  CHECK_EQ(s.got, "at once");
+  CHECK_EQ(s.length, "7");
+  CHECK_EQ(s.frames, 1);
+}
+
+TEST_CASE("h2 held: a write with io::write or io::flush: the connection has it when it returns") {
+  for (const char* const path : {"/written", "/flushed"}) {
+    held_twin f;
+    f.h.said = false;
+    peer_stream& s = open(f.st, "GET", path, 0);
+    REQUIRE(f.until([&] { return s.ended; }));
+    CHECK(f.h.said);
+    CHECK_EQ(s.got, "now");
+    CHECK_EQ(s.length, ""); // its head had gone
+  }
+}
+
+TEST_CASE("h2 held: the trailers of a response whose text has gone follow it") {
+  held_twin f;
+  peer_stream& s = open(f.st, "GET", "/trailed", 0);
+  f.pass(milliseconds(5));
+  CHECK_EQ(s.got, "text");
+  CHECK(!s.ended);
+  REQUIRE(f.until([&] { return s.ended; }));
+  CHECK_EQ(s.trailers, "x-sum: 4\n");
+  CHECK(s.ended_by_trailers);
+}
+
+TEST_CASE("h2 held: a graceful stop cuts nothing from an answer whose handler has returned") {
+  held_twin f(1000, milliseconds(1));
+  peer_stream& s = open(f.st, "GET", "/long", 0);
+  REQUIRE(f.until([&] { return f.h.returned == 1; }));
+  CHECK(s.got.size() < 79'000); // its last piece waits behind another
+  f.stop.request_cancel();
+  REQUIRE(f.until([&] { return s.ended; }));
+  CHECK(!s.reset);
+  CHECK_EQ(s.got.size(), 80'000u);
+  f.pass(milliseconds(1));
+  CHECK_EQ(f.resp_pool.in_use(), 0u);
+}
+
+TEST_CASE("h2 held: the last word of a handler that is stopped arrives, behind what a window "
+          "holds") {
+  ending_fixture<held_site> f;
+  f.stream_cfg.latency = milliseconds(10);
+  http2::config offers;
+  offers.initial_window_size = 1000;
+  f.connect_apart(offers);
+  f.start();
+  peer_stream& s = open(f.st, "GET", "/last-word", 0);
+  REQUIRE(f.until([&] { return !s.got.empty(); }));
+  f.ending.request_cancel();
+  REQUIRE(f.until([&] { return s.ended; }));
+  CHECK(f.h.said);
+  CHECK(!s.reset);
+  CHECK_EQ(s.got, std::string(3000, 'x') + "bye");
+}
+
+TEST_CASE("h2 held: a page without an end stops when nobody reads its body") {
+  struct page {
+    const char *method, *path;
+    std::uint16_t status;
+  };
+  for (const page& each : {page{"HEAD", "/endless", 200}, page{"HEAD", "/endless-slow", 200},
+                           page{"GET", "/endless-204", 204}, page{"GET", "/endless-304", 304}}) {
+    held_twin f;
+    peer_stream& s = open(f.st, each.method, each.path, 0);
+    REQUIRE(f.until([&] { return s.ended && f.h.returned == 1; }));
+    CHECK_EQ(s.status, each.status);
+    CHECK_EQ(s.heads, 1);
+    CHECK_EQ(s.got, "");
+    CHECK(!s.reset);
+    CHECK(!f.h.said);
+    CHECK(f.h.turns < 100); // a buffer's worth at most
+  }
+}
+
+TEST_CASE("h2 held: when the head is refused, what was written is dropped, and the next write "
+          "says so") {
+  held_twin f;
+  peer_stream& s = open(f.st, "GET", "/refused", 0);
+  REQUIRE(f.until([&] { return s.ended && f.h.returned == 1; }));
+  CHECK_EQ(s.status, 500);
+  CHECK_EQ(s.heads, 1);
+  CHECK_EQ(s.got, "");
+  CHECK(!f.h.said);
+}
+
+TEST_CASE("h2 held: a write after finish() says no, and adds nothing to what is on its way") {
+  held_twin f(1000, milliseconds(1));
+  peer_stream& s = open(f.st, "GET", "/late", 0);
+  REQUIRE(f.until([&] { return s.ended; }));
+  CHECK(!f.h.said);
+  CHECK_EQ(s.got, std::string(3000, 'x'));
+  CHECK_EQ(s.trailers, "x-sum: 3000\n");
+  CHECK(!s.reset);
+}
+
+TEST_CASE("h2 held: a throw gets failure_response's answer until what was written has gone, and "
+          "a reset after") {
+  held_twin f;
+  peer_stream& at_once = open(f.st, "GET", "/throws", 0);
+  peer_stream& late = open(f.st, "GET", "/throws-late", 0);
+  REQUIRE(f.until([&] { return at_once.ended && late.ended; }));
+  CHECK_EQ(at_once.status, 500);
+  CHECK_EQ(at_once.got, "sorry");
+  CHECK_EQ(late.status, 200);
+  CHECK_EQ(late.got, "text");
+  CHECK(late.reset);
+}
+
+TEST_CASE("h2 held: two writers of text each stay whole but where a buffer is full") {
+  held_twin f(1000);
+  peer_stream& s = open(f.st, "GET", "/two", 0);
+  REQUIRE(f.until([&] { return s.ended; }));
+  CHECK_EQ(s.got.size(), 200'000u);
+  CHECK_EQ(f.h.written, 200'000u);
+  int broken = 0;
+  for (std::string_view rest = s.got; !rest.empty();) {
+    const std::string_view line = rest.substr(0, rest.find('\n'));
+    rest.remove_prefix(line.size() + 1);
+    broken += line.size() != 999 || line.find_first_not_of(line[0]) != std::string_view::npos;
+  }
+  CHECK(broken <= 2 * 4); // 200,000 bytes end three buffers, and each cuts a line in two
+}
+
+TEST_CASE("h2 held: a writer destroyed in line leaves its place to the next") {
+  held_twin f(65535, milliseconds(1));
+  peer_stream& s = open(f.st, "GET", "/left-line", 0);
+  REQUIRE(f.until([&] { return s.ended; }, seconds(5))); // no write_timeout
+  CHECK(f.h.caught_up);
+  CHECK_EQ(f.h.written, 140'000u);
+  CHECK(!s.reset);
+}
+
+TEST_CASE("h2 held: bytes behind a piece that ends with its window wait for the next, and no "
+          "empty write goes before them") {
+  held_twin f(1000, milliseconds(1));
+  peer_stream& s = open(f.st, "GET", "/behind", 0);
+  f.pass(milliseconds(20));
+  CHECK_EQ(s.got, std::string(2000, 'x') + std::string(500, 'y'));
+  CHECK_EQ(f.empty_writes(), 0);
+  for (const auto& each : f.layer.writes)
+    CHECK(each.level == io::write); // nothing could go at once behind any of them
+}
+
+TEST_CASE("h2 held: streams that write in one turn share one write, and heads that find no room "
+          "go with io::more before them") {
+  held_twin f;
+  f.pass(milliseconds(1));
+  const auto before = f.layer.writes.size();
+  std::vector<peer_stream*> asked;
+  for (int i = 0; i < 6; ++i) // the sixth head finds no room in the output buffer
+    asked.push_back(&open(f.st, "GET", "/wide", 0));
+  f.pass(milliseconds(5));
+  for (const peer_stream* each : asked)
+    CHECK_EQ(each->got, "w");
+  const std::span<const layer_log::one_write> writes = std::span(f.layer.writes).subspan(before);
+  REQUIRE(writes.size() == 2u);
+  CHECK(writes[0].level == io::more);
+  CHECK(writes[1].level == io::write);
+  CHECK(!f.owes());
+}
+
+namespace {
+
+// Answers at once, with a head of 1,000 bytes and no body; a request with a body when it is whole.
+struct heads_site {
+  exec::executor* ex = nullptr;
+  std::string wide = std::string(1000, 'w');
+  void operator()(const http::request&, http::response& rs) { (void)rs.add_field("x-wide", wide); }
+};
+
+} // namespace
+
+TEST_CASE("h2 held: a write that promised more is redeemed when nothing more comes") {
+  int empty = 0;
+  for (int count = 20; count < 40; ++count) { // at one of them DATA is what finds no room
+    stream_fixture<heads_site> f;
+    f.holds = true;
+    f.start();
+    REQUIRE(f.until([&] { return f.layer.writes.size() != 0; }));
+    std::vector<peer_stream*> asked;
+    for (int i = 0; i < count; ++i)
+      asked.push_back(&open(f.st, "GET", "/", 0));
+    peer_stream& body = open(f.st, "POST", "/", 1000);
+    body.stop_at = 10; // the client waits for its answers now
+    REQUIRE(f.until(
+        [&] {
+          for (const peer_stream* each : asked)
+            if (!each->ended)
+              return false;
+          return true;
+        },
+        seconds(1)));
+    CHECK_EQ(f.layer.waits_while_owed, 0);
+    for (const auto& each : f.layer.writes)
+      empty += each.bytes == 0;
+  }
+  CHECK(empty > 0);
+}

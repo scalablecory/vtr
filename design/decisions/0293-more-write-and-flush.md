@@ -313,6 +313,11 @@ its lines back. The price is paid by an answer that waits between its writes, fo
 database say: its parts go in more frames and segments when nothing else is ready. Step 4
 counts that.
 
+The tables above are from before HTTP/2's part was built. Row b came out as 21 records and
+21 segments for 8 streams, and 18 and 52 for 64: each pass is a turn of its own, so eight
+busy streams do not fill a segment
+(`plan/adhoc/phase-16-http2-levels.md`, "What the segments say").
+
 **Where the held bytes lie:** in each stream's own buffer, as today, and with rooms (0294)
 in the stream's list. The connection sees them there: it has a pointer to each stream's
 writer, and both are on one core. What it lacks is a turn that takes them all.

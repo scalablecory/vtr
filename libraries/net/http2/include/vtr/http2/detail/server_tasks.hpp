@@ -136,8 +136,10 @@ void server_connection<Stream, Timers, Handler, Storage>::answer_ended() noexcep
       if (streams_out(c)) {
         // Its response went out through its writer (or is still going: fill_output's
         // response_done releases it); a failure before the head is answered here.
-        if (c.body.answer != 0 && out_.tailroom() < response_room + 64)
+        if (c.body.answer != 0 && out_.tailroom() < response_room + 64) {
+          left_ = true;
           continue; // after the flush
+        }
         std::exchange(c.run.task, {}).destroy();
         c.body.posted.reset();
         if (c.body.reset && !c.sent)
@@ -150,8 +152,10 @@ void server_connection<Stream, Timers, Handler, Storage>::answer_ended() noexcep
       }
     }
     if constexpr (!streaming) { // an awaited (or pulling) handler's response
-      if (out_.tailroom() < response_room + 64)
+      if (out_.tailroom() < response_room + 64) {
+        left_ = true;
         continue; // after the flush
+      }
       const std::coroutine_handle<> task = std::exchange(c.run.task, {});
       if constexpr (pulling) {
         if (c.body.status != 0) { // its body failed: answered by the failure's status
@@ -169,9 +173,13 @@ void server_connection<Stream, Timers, Handler, Storage>::answer_ended() noexcep
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 void server_connection<Stream, Timers, Handler, Storage>::stop_handlers() noexcept {
+  wake_.over = true;
   for (auto& c : ctx_) {
-    if constexpr (roomy) { // a flush and a finish wait for the loop, which has ended
+    if constexpr (roomy)
       c.body.rooms.abandon();
+    if constexpr (streamed) { // a flush and a finish wait for the loop, which has ended
+      if (c.body.out != nullptr)
+        c.body.out->failed_ = true;
       if (c.body.posting)
         took(c.body, true);
     }

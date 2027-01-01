@@ -9,14 +9,77 @@
 
 namespace vtr::http2 {
 
+// A writer's place in its stream's line, in the frame of its post(). The first posts, and is called
+// when the loop has taken its piece; when it leaves, however that comes, the next is called.
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+struct server_connection<Stream, Timers, Handler, Storage>::post_place {
+  explicit post_place(pulled_state& of) noexcept : stream(&of) {
+    post_place** last = &of.line;
+    while (*last != nullptr)
+      last = &(*last)->next;
+    *last = this;
+  }
+  post_place(const post_place&) = delete;
+  post_place& operator=(const post_place&) = delete;
+  ~post_place() {
+    post_place** at = &stream->line;
+    while (*at != this)
+      at = &(*at)->next;
+    *at = next;
+    call_first(*stream);
+  }
+  [[nodiscard]] bool may_post() const noexcept { return stream->line == this && !stream->posting; }
+  static void call_first(pulled_state& of) noexcept {
+    if (of.line != nullptr && of.line->waits != nullptr)
+      of.line->waits->request_cancel();
+  }
+
+  pulled_state* stream;
+  post_place* next = nullptr;
+  io::cancel_source* waits = nullptr; // its wait, while it waits
+};
+
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 void server_connection<Stream, Timers, Handler, Storage>::took(pulled_state& q,
                                                                bool refused) noexcept {
   q.posting = false;
   q.refused = refused;
   q.posted.reset();
-  if (q.writer != nullptr)
-    q.writer->request_cancel();
+  post_place::call_first(q);
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+void server_connection<Stream, Timers, Handler, Storage>::mark(stream_ctx& c) noexcept {
+  if constexpr (streamed) {
+    const auto at = static_cast<std::size_t>(&c - ctx_.begin());
+    told_.bits[at / 64] |= std::uint64_t{1} << (at % 64);
+  }
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+void server_connection<Stream, Timers, Handler, Storage>::tell(stream_ctx& c) noexcept {
+  mark(c);
+  wake();
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+void server_connection<Stream, Timers, Handler, Storage>::shut_writer(stream_ctx& c) noexcept {
+  pulled_state& q = c.body;
+  q.held = false;
+  bool whole = false; // a response without a body, whose head has gone: nothing was lost
+  if (q.out != nullptr) {
+    whole = q.out->dropped() && q.head_sent;
+    q.out->pending_.reset();
+    if (!whole && !q.end_after)
+      q.out->failed_ = true;
+  }
+  if constexpr (roomy) {
+    q.rooms.close();
+    if (c.sent || c.run.orphaned)
+      c.resp.reset(); // the rest of a piece that a reset cut
+  }
+  if (q.posting)
+    took(q, !whole);
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
@@ -32,36 +95,50 @@ void server_connection<Stream, Timers, Handler, Storage>::reset_response(stream_
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 void server_connection<Stream, Timers, Handler, Storage>::take_posts() noexcept {
-  for (auto& c : ctx_) {
-    if (c.id == 0 || !c.run.task || c.run.ended)
-      continue;
-    pulled_state& q = c.body;
-    if (q.reset && !c.sent)
-      reset_response(c);
-    if constexpr (roomy)
-      if (take_slices(c))
-        continue;
-    if (!q.posting)
-      continue;
-    if (c.sent || c.answered || c.run.orphaned || q.out == nullptr) { // reset, or ended
-      took(q, !(q.out != nullptr && q.out->dropped() && q.head_sent));
-      continue;
-    }
+  for (std::size_t word = 0; word < std::size(told_.bits); ++word)
+    for (std::uint64_t bits = std::exchange(told_.bits[word], 0); bits != 0; bits &= bits - 1)
+      take_post(ctx_.begin()[word * 64 + static_cast<std::size_t>(std::countr_zero(bits))]);
+}
+
+// The head first, then the piece that a writer waits for, then what is held; each of the last two
+// only when `resp` is empty (fill_output marks the stream again when it has sent that).
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+void server_connection<Stream, Timers, Handler, Storage>::take_post(stream_ctx& c) noexcept {
+  if (c.id == 0 || !c.run.task || c.run.ended)
+    return;
+  pulled_state& q = c.body;
+  if (q.reset && !c.sent)
+    reset_response(c);
+  if (c.sent || c.answered || c.run.orphaned || q.out == nullptr || q.answer != 0) {
+    shut_writer(c); // reset, ended, or to be answered otherwise when its handler has returned
+    return;
+  }
+  if constexpr (roomy)
+    if (take_slices(c))
+      return;
+  while (q.posting || q.held) {
     if (!q.head_sent && !take_head(c))
-      continue;
+      return;
     if (c.resp.size() != 0)
-      continue; // the piece before it is still being sent
-    const std::size_t n = q.posted.size();
-    if (n == 0 && !q.end) { // a flush: the head is out
+      return;                                          // the piece before it is still being sent
+    if (q.posting && q.posted.size() == 0 && !q.end) { // a flush: the head is out
       took(q, false);
       continue;
     }
-    c.resp = std::move(q.posted);
-    q.end_after = q.end;
-    if (q.end)
-      keep_trailers(c);
-    c_->set_pending(c.id, n, q.end);
-    took(q, false);
+    if (q.posting) {
+      c.resp = std::move(q.posted);
+      q.end_after = q.end;
+      if (q.end)
+        keep_trailers(c);
+      c_->set_pending(c.id, c.resp.size(), q.end);
+      took(q, false);
+      return;
+    }
+    q.held = false;
+    if (q.out->pending_.size() != 0) {
+      c.resp = std::move(q.out->pending_);
+      c_->set_pending(c.id, c.resp.size(), false);
+    }
   }
 }
 
@@ -76,33 +153,40 @@ void server_connection<Stream, Timers, Handler, Storage>::keep_trailers(stream_c
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 bool server_connection<Stream, Timers, Handler, Storage>::take_head(stream_ctx& c) noexcept {
-  pulled_state& q = c.body;
-  if (out_.tailroom() < response_room + 64)
-    return false; // after the flush
+  pulled_state& body = c.body;
+  response_stream& out = *body.out;
+  if (out_.tailroom() < response_room + 64) {
+    left_ = true;
+    mark(c); // after the flush
+    return false;
+  }
   // A response whose memory holds more (its trailers, or fields past inline_fields) ends in
   // fill_output (write_more), not with its head.
-  bool end = q.out->dropped() || (q.end && q.posted.size() == 0 && !q.out->more().holds());
+  const bool nothing = body.posting && body.end && body.posted.size() == 0 && !out.more().holds();
+  bool end = out.dropped() || nothing;
   if constexpr (roomy) {
-    if (q.out->dropped())
-      q.rooms.close(); // also what was written before the status said that there is no content
-    end = end && q.rooms.empty();
+    if (out.dropped())
+      body.rooms.close(); // also what was written before the status said that it has no content
+    end = end && body.rooms.empty();
   }
   const std::uint64_t* length =
-      q.out->content_length != response_stream::unknown_length ? &q.out->content_length : nullptr;
-  if (!q.out->valid_status()) {
+      out.content_length != response_stream::unknown_length ? &out.content_length : nullptr;
+  if (!out.valid_status()) {
     ++stats_->invalid_status;
     answer(c.id, 500, &c); // the stream ended: released when its task does
-    took(q, true);
+    shut_writer(c);
     return false;
   }
-  if (!write_head(c.id, q.out->status, &c, q.out, length, end)) {
-    took(q, true); // answered 500 instead, or reset
+  if (!write_head(c.id, out.status, &c, body.out, length, end)) {
+    shut_writer(c); // answered 500 instead, or reset
     return false;
   }
-  q.head_sent = true;
+  body.head_sent = true;
   if (end) {
     response_done(c);
-    took(q, false);
+    body.held = false;
+    if (body.posting)
+      took(body, false);
     return false;
   }
   return true;

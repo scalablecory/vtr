@@ -219,38 +219,47 @@ alone.
 
 `server_connection::run(stop)` requests every handler's stop with that. `run(ending, cut)`
 gives the open requests time: at `ending` GOAWAY goes and only the streaming handlers are
-stopped, whose responses may have no end of their own (one that is cut short ends with
-RST_STREAM); the awaited handlers go on until `cut`. A request whose body is still
-arriving at `ending` is served too. Neither signal ends the connection: an answer goes out
-as slowly as its client takes it, within `write_timeout`, `read_timeout` and
-`window_timeout`. A caller who has to end sooner ends the stream's reads and writes. A
-handler that does not listen to its stop holds `run`.
+stopped, whose responses may have no end of their own. What such a handler has written by
+its return arrives, its last word after the stop too; a write that waits at the stop for
+the buffer before it ends the response with RST_STREAM. The awaited handlers go on until
+`cut`. A request whose body is still arriving at `ending` is served too. Neither signal
+ends the connection: an answer goes out as slowly as its client takes it, within
+`write_timeout`, `read_timeout` and `window_timeout`. A caller who has to end sooner ends
+the stream's reads and writes. A handler that does not listen to its stop holds `run`.
 
 ### Pulled bodies
 A streaming or pulling handler's body goes through at most `body_buffers` (4) `conn_pool`
 buffers per stream, plus one while the reader still holds the front of the first: the
 stream's receive window advertised is at most four input buffers' worth (SETTINGS), the
 connection's window is given back as DATA arrives, and a stream's only as the handler
-reads, so a handler that stops reading holds those buffers and its sender, nothing more.
-A connection's pulled bodies together hold at most its concurrent streams times
+reads, so a handler that stops reading holds those buffers and its sender, nothing more. A
+connection's pulled bodies together hold at most its concurrent streams times
 `body_buffers + 1` buffers (100 × 5 with `connection_storage<>`, beside its input and
 output buffers), the bound `server_stats::buffers_peak` is tested against;
 `max_request_buffers` counts buffered bodies only, and refuses no pulled one. The pool
-lends what it has to whoever asks first: a connection that holds that many takes them
-from the others, whose next take then fails at once (a refused stream, a 503).
-DATA that does not fit the stream's buffers (a peer using the default 65,535-octet window
-before it acknowledged a smaller one) is parked in the input buffer, counted in
+lends what it has to whoever asks first: a connection that holds that many takes them from
+the others, whose next take then fails at once (a refused stream, a 503). DATA that does
+not fit the stream's buffers (a peer using the default 65,535-octet window before it
+acknowledged a smaller one) is parked in the input buffer, counted in
 `server_stats::parked`: nothing more is read from the connection until it is stored, and
 after `read_timeout` its stream is reset with CANCEL (`parked_resets`). A body over
 `limits.max_body` fails the reader (`invalid_argument`) and is answered 413 when the
 response has not started; a body that stops arriving for `read_timeout` fails it
 (`timed_out`, 408); a reset stream fails it (`connection_reset`) and drops the response. A
 streaming response is copied into `resp_pool` buffers, one in flight at a time: a write
-returns once the connection has taken the buffer before it. A write that finds the pool
-empty returns false, counted in `no_response_buffer`: the stream is answered 503 when the
-handler returns if its head has not gone out, else reset (INTERNAL_ERROR) at once. Its
-head goes out with the first piece or flush, with content-length only when the handler
-declared one or finished before flushing. The handler's task frame is from
+that fills a buffer returns once the connection has taken it, and one with `io::write` or
+`io::flush` once the connection has all that was written. What was written with
+`io::more`, the default, goes in the connection's next turn, when the handler waits for
+something, and needs no flush. Several tasks may write: they stand in line, and a write
+longer than the room left in the buffer may have another's bytes between its parts. A
+write that finds the pool empty returns false, counted in `no_response_buffer`: the stream
+is answered 503 when the handler returns if its head has not gone out, else reset
+(INTERNAL_ERROR) at once. Its head goes out with the first piece, so a handler that writes
+and then waits has sent it: with content-length only if the handler declared one, and a
+throw after it resets the stream. A handler that returns without a wait has its length,
+and its last DATA frame ends the stream. A response without a body (HEAD, 204, 304) has
+ended with its head: a write after it returns false, so a page without an end stops. A
+write after `finish()` returns false too. The handler's task frame is from
 `alloc::default_pool` as an awaited one's, its body_reader and response_stream in it.
 
 An awaited handler's task frame comes from `alloc::default_pool`, not from the request's
@@ -299,7 +308,8 @@ Every limit is a template argument or a config value; the defaults:
   100 fields, and the last 116 streams we reset (the streams and `resets_owed_bound`:
   every stream the peer may still count as open has its frames in flight ignored, RFC 9113
   5.1; a view with fewer starts failed). A server's connection with it and its 100 stream
-  slots is 108,456 bytes (GCC 14, the usage guide's station handler over a TCP stream), in
+  slots is 109,168 bytes, `server_connection`'s 108,416 and `connection`'s 752 (GCC 14, a
+  streaming handler over io_uring's TCP stream), in
   the connection's coroutine frame. It looks only at the places up to the last one that a
   stream is in: with one request at a time that is one of the 100. That bound falls when
   the next stream opens, so after 100 requests at once a connection looks at 100 places
@@ -404,6 +414,9 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   with loss (`http2_rooms_test`, 14 cases) and io_uring's sockets
   (`http2_rooms_linux_test`); how the last bytes get out (`http2_rooms_ends_test`, 29
   cases), and random writers, lines and stops (`http2_rooms_random_test`).
+- Text written with a level, and who lets it go: 15 cases of `http2_held_test`, over a
+  layer that holds what it may; random writers of text over random lines, with a stop at
+  any time, in `http2_rooms_random_test`.
 - h2spec 2.6.0 (146 of 146) and curl with nghttp2 on io_uring sockets (`http2_interop`,
   `http2_stream_interop`).
 - Fuzz targets `http2_connection_fuzz` and `http2_hpack_fuzz`; the usage guide's examples
@@ -440,9 +453,9 @@ change:
 
 | An operation | as text | in a room |
 |---|---|---|
-| one row of 32 bytes | 26,926 | 27,587 |
-| ten rows, each a write | 29,933 | 30,739 |
-| eight such streams at once | 169,145 | 175,900 |
+| one row of 32 bytes | 26,956 | 27,603 |
+| ten rows, each a write | 30,053 | 30,727 |
+| eight such streams at once | 170,816 | 176,503 |
 
-So a room costs a small answer 700 to 800 instructions: it is for a program that makes its
+So a room costs a small answer 650 to 710 instructions: it is for a program that makes its
 bytes in place, not for one that has them already.

@@ -24,7 +24,10 @@
 //   - streaming: `vtr::task<void> stream(const http::request_head&, body_reader&,
 //     response_stream&)`, its task started at the request's HEADERS, as an awaited one's.
 //     The body comes as its DATA arrives (detail/server_stream.hpp has the readers'
-//     contracts); the response's head goes out with its first piece or flush.
+//     contracts). What it writes with io::more, the default level, needs no further act of it: the
+//     connection takes it in its next turn, when the handler waits for something. So its head goes
+//     with the first bytes, and has a length only if the handler gave one, or returned before it
+//     waited.
 // A handler that is awaited and also streams (http::mixed_handler, decision 0117 item 1) is asked
 // `streams(head)` at each request's HEADERS: a request it claims is served as the streaming kind's,
 // the others as the awaited (or pulling) kind's. A streamed request's response_stream::stop() is
@@ -110,6 +113,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <concepts>
 #include <coroutine>
 #include <cstdint>
@@ -473,6 +477,7 @@ private:
   };
   struct not_running {};
   struct no_rooms {};
+  struct post_place; // a writer's place in its stream's line (detail/server_posts.hpp)
   // A pulled body (body_reader) and a streaming handler's response (response_stream),
   // between the stream's task and the loop (detail/server_stream.hpp). The task only posts
   // and waits; the loop moves the bytes, writes the frames, and wakes it.
@@ -484,7 +489,7 @@ private:
     std::uint32_t count = 0;
     std::size_t handed = 0;              // bytes of seg[0] the reader holds since its read
     io::cancel_source* reader = nullptr; // the reader's wait for data, while it waits
-    io::cancel_source* writer = nullptr; // the writer's wait for its piece to be taken
+    post_place* line = nullptr;          // the writers in post(): the first one's is `posted`
     vtr::lease posted;                   // the writer's piece, until the loop takes it
     response_stream* out = nullptr;      // the writer, whose fields the head is written from
     std::uint64_t received = 0;          // body bytes stored (limits.max_body)
@@ -494,10 +499,14 @@ private:
     bool failed = false;      // the body ended with an error: no more is stored
     bool posting = false;     // `posted` (perhaps empty, with `end`) waits for the loop
     bool end = false;         // the posted piece is the response's last
-    bool head_sent = false;   // the response's HEADERS went out
-    bool end_after = false;   // END_STREAM follows `resp` (else the writer has more)
-    bool refused = false;     // the loop could not take the writer's piece: the writer fails
-    bool reset = false;       // the response is given up (abort, a throw after the head)
+    // The response holds something that the loop has not taken and nobody waits for: bytes written
+    // with io::more (in the writer's `pending_`, or slices), or a head whose body nobody reads. Set
+    // by hold(), which tells the loop the first time; cleared as the loop or a post takes them.
+    bool held = false;
+    bool head_sent = false; // the response's HEADERS went out
+    bool end_after = false; // END_STREAM follows `resp` (else the writer has more)
+    bool refused = false;   // the loop could not take the writer's piece: the writer fails
+    bool reset = false;     // the response is given up (abort, a throw after the head)
     // What the writer wrote in slices and `resp` has not taken yet (detail/server_rooms.hpp).
     [[no_unique_address]] std::conditional_t<roomy, http::detail::room_list, no_rooms> rooms{};
   };
@@ -690,10 +699,18 @@ private:
                                        io::cancel_token stop);
   static detail::stream_run run_streaming(server_connection& self, stream_ctx& c,
                                           io::cancel_token stop);
-  // Takes what streaming handlers posted: their heads written, their pieces queued to send.
+  // Takes what the streams named in `told_` have for the loop (detail/server_posts.hpp): their
+  // heads written, their pieces queued to send.
   void take_posts() noexcept;
+  void take_post(stream_ctx& c) noexcept;
+  // The stream takes nothing more of its writer (it ended, or was refused): what the writer still
+  // holds is dropped, and it hears so.
+  void shut_writer(stream_ctx& c) noexcept;
+  // take_posts looks at the stream in its next turn; tell() also wakes the loop for it.
+  void mark(stream_ctx& c) noexcept;
+  void tell(stream_ctx& c) noexcept;
   // The same for what they wrote in slices (detail/server_rooms.hpp): true when the stream has
-  // nothing for take_posts to do this turn.
+  // nothing for take_post to do this turn.
   bool take_slices(stream_ctx& c) noexcept;
   // When all of `resp` is sent: gives its buffer back, which calls who waits for room, and
   // takes the next piece.
@@ -748,6 +765,7 @@ private:
               response* rs = nullptr, vtr::lease* body = nullptr) noexcept;
   void response_done(stream_ctx& c) noexcept;
   void fill_output() noexcept;
+  void look_behind(stream_ctx& c) noexcept;
   // The next DATA, or the trailers, of a response holding more than its buffer
   // (server_answer.hpp).
   [[gnu::cold, gnu::noinline]] data_written write_more(stream_ctx& c) noexcept;
@@ -785,7 +803,10 @@ private:
   // wake_.stop.
   template <bool Apart>
   vtr::task<void> serve_until(io::cancel_token stop);
-  vtr::task<bool> flush();
+  // Writes out_ to the stream: with io::more when the loop comes at once with more, which the
+  // stream may hold until then. What it was promised is redeemed by the next io::write, which goes
+  // also when out_ is empty.
+  vtr::task<bool> flush(io::write_level level);
   // Whether what was received ends inside something that is to come in one go.
   [[nodiscard]] bool amid_head() const noexcept;
   vtr::task<read_result> read_more(io::cancel_token stop, bool stopping);
@@ -810,6 +831,16 @@ private:
   // (server_config::head_timeout, and all of it while nothing is begun). Taken from by read_more,
   // given back there and by the loop once it is whole.
   time::duration head_left_{};
+  // `owes_`: the last write to the stream was io::more, so one with io::write must come before the
+  // loop waits for anything else. `left_`: something that could go now found no room in out_, or
+  // stands behind a piece that just went, so the next write is io::more; cleared by each write.
+  bool owes_ = false, left_ = false;
+  // The slots that take_posts looks at next, a bit for each.
+  struct told_slots {
+    std::uint64_t bits[(slots::count + 63) / 64]{};
+  };
+  struct nobody_told {};
+  [[no_unique_address]] std::conditional_t<streamed, told_slots, nobody_told> told_{};
   slots ctx_;
   // The awaited kind's wake-up: the read to cancel when a handler ends, the loop to resume
   // when it waits for the last handlers, and whether one ended since the loop last looked.
@@ -819,6 +850,7 @@ private:
     std::coroutine_handle<> waiter;       // run(), while it waits for the last handlers
     unsigned running = 0;                 // handler tasks started and not yet ended
     bool woken = false;                   // a handler ended since the loop last answered
+    bool over = false;                    // the loop has ended: nobody takes a post
     // A slot may be held by a handler whose stream has ended: reset, or answered in full. Set where
     // that begins, cleared by hold_for_room when it finds none.
     bool outlived = false;
