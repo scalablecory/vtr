@@ -17,6 +17,7 @@
 #include <malloc.h>
 #include <stdlib.h>
 #include <unistd.h>
+#include <vtr/allocators/allocator.hpp>
 #include <vtr/allocators_hosted/mmap_provider.hpp>
 #include <vtr/gheap/linux.hpp>
 
@@ -33,12 +34,21 @@ using heap = vtr::gheap::system_heap<shim_system>;
 
 constexpr std::size_t least_align = alignof(std::max_align_t);
 
-// `align` is a power of two. Sets errno when there is no memory.
+// Whether `bytes`, a size or an alignment, is more than any machine has: a wrong argument, and
+// not memory that ran out. Sets errno.
+bool impossible(std::size_t bytes) noexcept {
+  if (bytes <= vtr::alloc::max_request) [[likely]]
+    return false;
+  errno = ENOMEM;
+  return true;
+}
+
+// `align` is a power of two. nullptr and errno for an impossible argument. Without memory the
+// heap ends the program.
 void* allocate(std::size_t bytes, std::size_t align = least_align) noexcept {
-  void* const block = heap::allocate(bytes, std::max(align, least_align));
-  if (block == nullptr) [[unlikely]]
-    errno = ENOMEM;
-  return block;
+  if (impossible(bytes | align)) [[unlikely]]
+    return nullptr;
+  return heap::allocate(bytes, std::max(align, least_align));
 }
 
 bool foreign(const void* block) noexcept { return !heap::owns(block); }
@@ -86,10 +96,9 @@ VTR_SHIM_EXPORT void* realloc(void* block, std::size_t bytes) noexcept {
   }
   if (foreign(block)) [[unlikely]] // only its own malloc knows its size
     return __libc_realloc(block, bytes);
-  void* const moved = heap::reallocate(block, bytes, least_align);
-  if (moved == nullptr)
-    errno = ENOMEM;
-  return moved;
+  if (impossible(bytes)) [[unlikely]]
+    return nullptr;
+  return heap::reallocate(block, bytes, least_align);
 }
 
 VTR_SHIM_EXPORT void* reallocarray(void* block, std::size_t count, std::size_t each) noexcept {

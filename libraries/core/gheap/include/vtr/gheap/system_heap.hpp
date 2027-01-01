@@ -60,7 +60,7 @@ public:
   static_assert(sync::is_concurrent || (!__STDC_HOSTED__ && VTR_ALLOC_MAX_CPUS == 1),
                 "a heap for each thread or CPU needs alloc::concurrent");
 
-  // As heap's; nullptr too when there is no memory for the thread's own heap.
+  // As heap's.
   [[nodiscard]] static void* allocate(std::size_t bytes,
                                       std::size_t align = alloc::natural) noexcept {
     if (heap_type* const mine = current()) [[likely]]
@@ -238,8 +238,8 @@ private:
 #if __STDC_HOSTED__
   // The calling thread's heap if it has one already.
   static heap_type* held() noexcept { return mine_; }
-  // The same, made or taken over if need be. nullptr when the thread is exiting, there is no
-  // memory for one, or this very call is under way and has called back.
+  // The same, made or taken over if need be. nullptr when the thread is exiting, or this very
+  // call is under way and has called back.
   static heap_type* current() noexcept {
     if (heap_type* const mine = mine_) [[likely]]
       return mine;
@@ -253,30 +253,23 @@ private:
     // here, when this heap is behind malloc. That call borrows a heap and gives it back.
     hook_.held = nullptr;
     node* const taken = take(*started());
-    barred_ = false;
-    if (taken == nullptr)
-      return nullptr;
     hook_.held = taken;
     mine_ = &taken->one;
     return mine_;
   }
-  // A heap without a thread, or a new one, or nullptr.
+  // A heap without a thread, or a new one.
   static node* take(shared& all) noexcept {
     if (node* const left = all.abandoned.pop())
       return left;
     std::byte* const memory = all.store.allocate_permanent(sizeof(node));
-    if (memory == nullptr)
-      return nullptr;
     all.heaps.fetch_add(1, std::memory_order_relaxed);
     return ::new (static_cast<void*>(memory)) node(all.store);
   }
-  // Calls `work` on a heap taken for the call: nullptr when there is none to be had.
+  // Calls `work` on a heap taken for the call.
   template <class F>
   [[gnu::noinline]] static void* borrow(F work) noexcept {
     shared& all = *started();
     node* const taken = take(all);
-    if (taken == nullptr)
-      return nullptr;
     void* const block = work(taken->one);
     taken->one.flush();
     all.abandoned.push(*taken);
@@ -298,7 +291,8 @@ private:
     }
   };
   static inline constinit thread_local heap_type* mine_ = nullptr;
-  // No heap may be attached: attach() is under way, or hook_ is gone.
+  // No heap may be attached: attach() has begun. It is never undone: the heap is in mine_ until
+  // the thread exits, and after that hook_ is gone.
   static inline constinit thread_local bool barred_ = false;
   static inline thread_local exit_hook hook_;
   // Of this thread's round of collect(): the heaps without a thread it has looked through, and

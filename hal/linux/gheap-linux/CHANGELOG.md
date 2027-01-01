@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A program that Linux gives no memory ends, as `gheap` says (decision 0295); `allocate`
+  never returns null.
 - Experimental: `general_heap` and `hugetlb_heap` (decision 0205), the general heap of a
   Linux process over `mmap_provider` and `hugetlb_provider`.
 - `gheap_compare`: a benchmark beside glibc's malloc, mimalloc and tcmalloc (decision 0206).

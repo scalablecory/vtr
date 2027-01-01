@@ -155,6 +155,12 @@ TEST_CASE("gheap windows: memory waits for its next use before it goes back") {
   CHECK(heap::footprint() < mib);
 }
 
+TEST_CASE("gheap windows: a program that Windows gives no memory ends and says what it wanted") {
+  CHECK(testing::panics_saying( // more than a process has addresses
+      "out of memory: general heap, 281474976710656 bytes",
+      [] { (void)general_heap::allocate(std::size_t{1} << 48); }));
+}
+
 TEST_CASE("gheap windows: a second free ends the program") {
   CHECK(testing::panics([] {
     void* const block = general_heap::allocate(100);

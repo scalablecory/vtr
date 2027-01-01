@@ -29,7 +29,7 @@
 // purge_delay_ms halves the raise (without a clock only give_back ends it). Only a call acts on
 // that: a page that empties, or collect(), which answers `later` while the raise holds memory.
 //
-// Failure: nullptr, at once, with the heap as it was (store_stats::refusals counts them).
+// Without memory the program ends (store.hpp); a null pointer is never an answer.
 // Misuse panics with the hardened policy, and is undefined with no_hardening: freeing a block
 // twice, a pointer this heap's store never gave out, or with a size of another class; writing
 // to a freed block (found when it is handed out again).
@@ -42,6 +42,7 @@
 #include <cstdint>
 #include <type_traits>
 #include <vtr/allocators/allocator.hpp>
+#include <vtr/core/panic.hpp>
 #include <vtr/gheap/segment.hpp>
 #include <vtr/gheap/store.hpp>
 
@@ -73,10 +74,9 @@ public:
   ~heap();
 
   // At least `bytes`, aligned to `align` as the allocator concept says (0 bytes: a smallest
-  // block), or nullptr.
+  // block). Panics on an alignment that is no power of two.
   [[nodiscard]] void* allocate(std::size_t bytes, std::size_t align = alloc::natural) noexcept {
-    if (!alloc::valid_alignment(align)) [[unlikely]]
-      return nullptr;
+    VTR_ASSERT(alloc::valid_alignment(align));
     if (classes::is_small(bytes, align)) [[likely]]
       return allocate_class(classes::small_class(bytes, align));
     return allocate_other(bytes, align);
@@ -134,9 +134,8 @@ public:
   [[nodiscard]] static std::size_t usable_size(const Store& store, const void* block) noexcept;
 
   // A block of `bytes` with the first of `block`'s bytes in it, as many as fit: `block` itself
-  // when its size still suits, else a new one, `block` freed. nullptr when there is no memory:
-  // `block` is then as it was. A null `block` is an allocation. Never frees for 0 bytes. The
-  // hardened policy panics on a `block` it would not free.
+  // when its size still suits, else a new one, `block` freed. A null `block` is an allocation.
+  // Never frees for 0 bytes. The hardened policy panics on a `block` it would not free.
   [[nodiscard]] void* reallocate(void* block, std::size_t bytes,
                                  std::size_t align = alloc::natural) noexcept;
 

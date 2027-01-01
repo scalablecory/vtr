@@ -32,8 +32,8 @@ Footprint gate: `gheap-linux_footprint`
 
 ## Ownership, cancellation, allocation
 
-As `gheap`: a block belongs to whoever has it, a null pointer says there was no memory,
-and misuse panics. A thread's heap goes to the next thread that needs one when it exits;
+As `gheap`: a block belongs to whoever has it, a program without memory ends, and misuse
+panics. A thread's heap goes to the next thread that needs one when it exits;
 neither heap is ever destroyed. No entropy from the kernel at the first use panics. A
 thread that waits for the lock of what the heaps share yields the CPU.
 
@@ -69,16 +69,16 @@ The process's address space and `RLIMIT_AS`. No coroutines, no frames.
 
 ## Verification
 
-- `gheap_linux_test` (9 cases): `/proc/self/smaps` shows every mapping of segments and
+- `gheap_linux_test` (10 cases): `/proc/self/smaps` shows every mapping of segments and
   large blocks advised to take huge pages (`hg`), what huge pages the kernel gave staying
   whole while more of the heap is used than free, and gone once its blocks are (how many
   it gives depends on the machine's free memory, so no count is asserted); no page of a
   segment returned, and none of its huge pages split, in 30,000 steps of a steady load;
   free pages returned above a memory target; the one-second delay; threads that come and
-  go; children forked while four threads allocate; the reserved-pool heap on whatever pool
-  there is. The three cases that need what `smaps` counts skip where it says nothing of a
-  mapping of the test's own (qemu's user mode). **Not run: a pool with pages in it**,
-  which needs `nr_hugepages` set.
+  go; children forked while four threads allocate; the end without memory; the
+  reserved-pool heap on whatever pool there is. The three cases that need what `smaps`
+  counts skip where it says nothing of a mapping of the test's own (qemu's user mode).
+  **Not run: a pool with pages in it**, which needs `nr_hugepages` set.
 - The heap itself is tested in `libraries/core/gheap`. Mutations: `tests/mutations.json`.
 
 ## Benchmarks

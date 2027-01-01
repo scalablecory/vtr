@@ -4,7 +4,9 @@
 - Date: 2027-01-01
 - Phase: 16
 - Governs: `libraries/core/allocators/`, `libraries/core/pools/`, `libraries/core/coro/`,
-  `libraries/core/arena/`, `libraries/core/core/`, `libraries/io/async-io/`,
+  `libraries/core/arena/`, `libraries/core/core/`, `libraries/core/gheap/`,
+  `hal/linux/gheap-linux/`, `hal/linux/malloc-shim/`, `hal/windows/gheap-windows/`,
+  `libraries/io/async-io/`,
   `libraries/io/executor/`, `libraries/net/http/`, `libraries/net/http2/`,
   `libraries/net/http3/`, `libraries/net/quic/`, `libraries/net/web-server/`,
   `libraries/net/postgres/`, `libraries/net/uri/`, `libraries/net/web/`,

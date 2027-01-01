@@ -25,6 +25,8 @@
 #include <span>
 #include <vtr/allocators/allocator.hpp>
 #include <vtr/allocators/provider.hpp>
+#include <vtr/core/out_of_memory.hpp>
+#include <vtr/core/panic.hpp>
 
 namespace vtr::gheap {
 
@@ -60,15 +62,13 @@ public:
   }
 
   // Under the store's lock, as the rest are. `base` is not in the map; `word` is not
-  // `absent`. False, with nothing changed, when a larger table is due and `provider` refuses
-  // its memory.
+  // `absent`. A larger table comes from `provider`; without memory for it the program ends.
   template <alloc::memory_provider Provider>
-  [[nodiscard]] bool insert(std::uintptr_t base, std::uintptr_t word, Provider& provider) noexcept {
-    if (live_ + 1 > (std::size_t{1} << current().log2) / 2 && !grow(provider))
-      return false;
+  void insert(std::uintptr_t base, std::uintptr_t word, Provider& provider) noexcept {
+    if (live_ + 1 > (std::size_t{1} << current().log2) / 2)
+      grow(provider);
     place(current(), base, word);
     ++live_;
-    return true;
   }
   // `base` is in the map.
   void erase(std::uintptr_t base) noexcept {
@@ -165,14 +165,13 @@ private:
     to.entries[place].base.store(base, std::memory_order_release);
   }
   template <class Provider>
-  bool grow(Provider& provider) noexcept {
+  void grow(Provider& provider) noexcept {
     const table old = current();
     const std::size_t level = old.log2 - first_log2;
-    if (level >= levels)
-      return false;
+    VTR_ASSERT(level < levels); // the last has an entry in two for every segment there can be
     const auto memory = provider.allocate(bytes_at(level, provider), provider.page_size());
-    if (!memory)
-      return false;
+    if (!memory) [[unlikely]]
+      vtr::out_of_memory("general heap", bytes_at(level, provider));
     const unsigned log2 = old.log2 + 1;
     auto* const entries = reinterpret_cast<entry*>(memory->data());
     for (std::size_t i = 0; i <= mask(log2); ++i)
@@ -182,7 +181,6 @@ private:
       if (const auto base = old.entries[i].base.load(std::memory_order_relaxed); base > removed)
         place({entries, log2}, base, old.entries[i].word.load(std::memory_order_relaxed));
     use({entries, log2});
-    return true;
   }
 
   atomic<std::uintptr_t> current_{0}; // current()'s; never 0 once constructed

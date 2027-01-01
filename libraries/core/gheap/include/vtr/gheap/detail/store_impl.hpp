@@ -70,11 +70,9 @@ template <alloc::paging_provider Provider, class Policy>
 std::byte* segment_store<Provider, Policy>::allocate_permanent(std::size_t bytes) noexcept {
   const std::size_t page = provider_->page_size();
   const auto got = locked_provider{*this}.allocate(round_to(bytes, page), page);
+  if (!got) [[unlikely]]
+    vtr::out_of_memory("general heap", bytes);
   const guard hold(lock_);
-  if (!got) {
-    ++stats_.refusals;
-    return nullptr;
-  }
   stats_.overhead += got->size();
   return got->data();
 }
@@ -107,9 +105,12 @@ auto segment_store<Provider, Policy>::take(std::size_t bytes, std::size_t align,
     }
   }
   run got = obtain(bytes, align);
-  // Refused, while the cache has memory that would do: it goes back, the oldest first.
+  // The provider has none, while the cache has memory that would do: it goes back, the oldest
+  // first. With the cache empty too, memory is out.
   while (got.base == nullptr && drop_oldest(true))
     got = obtain(bytes, align);
+  if (got.base == nullptr) [[unlikely]]
+    vtr::out_of_memory("general heap", bytes);
   // As at a small block's new page: a program of large blocks alone gives memory back too.
   if (how == fit::roomy)
     purge(1);
@@ -165,41 +166,28 @@ void segment_store<Provider, Policy>::purge_all() noexcept {
 // ---- what is out
 
 template <alloc::paging_provider Provider, class Policy>
-bool segment_store<Provider, Policy>::record(run got, std::uintptr_t word) noexcept {
+void segment_store<Provider, Policy>::record(run got, std::uintptr_t word) noexcept {
   const auto base = reinterpret_cast<std::uintptr_t>(got.base);
-  bool in = false;
   if constexpr (sync::is_concurrent) {
     locked_provider tables{*this};
-    in = map_.insert(base, word, tables);
+    map_.insert(base, word, tables);
   } else {
-    in = map_.insert(base, word, *provider_);
+    map_.insert(base, word, *provider_);
   }
-  if (!in)
-    ++stats_.refusals;
-  return in;
 }
 
 template <alloc::paging_provider Provider, class Policy>
 void* segment_store<Provider, Policy>::allocate_large(std::size_t bytes,
                                                       std::size_t align) noexcept {
   const std::size_t aligned = align > segment_bytes ? align : segment_bytes;
-  run got;
-  if (bytes <= alloc::max_request && aligned <= alloc::max_request)
-    got = take(bytes, aligned, fit::roomy);
-  {
-    const guard hold(lock_);
-    if (got.base == nullptr) {
-      ++stats_.refusals;
-      return nullptr;
-    }
-    if (record(got, got.bytes | static_cast<unsigned>(std::countr_zero(got.align)))) {
-      ++stats_.large_blocks;
-      stats_.large_bytes += got.bytes;
-      return got.base;
-    }
-  }
-  give(got);
-  return nullptr;
+  if (bytes > alloc::max_request || aligned > alloc::max_request) [[unlikely]]
+    vtr::out_of_memory("general heap", bytes > aligned ? bytes : aligned);
+  const run got = take(bytes, aligned, fit::roomy);
+  const guard hold(lock_);
+  record(got, got.bytes | static_cast<unsigned>(std::countr_zero(got.align)));
+  ++stats_.large_blocks;
+  stats_.large_bytes += got.bytes;
+  return got.base;
 }
 
 template <alloc::paging_provider Provider, class Policy>
@@ -226,19 +214,11 @@ void segment_store<Provider, Policy>::deallocate_large(void* block) noexcept {
 template <alloc::paging_provider Provider, class Policy>
 std::byte* segment_store<Provider, Policy>::take_segment() noexcept {
   const run got = take(segment_bytes, segment_bytes, fit::exact);
-  {
-    const guard hold(lock_);
-    if (got.base == nullptr) {
-      ++stats_.refusals;
-      return nullptr;
-    }
-    if (!Policy::hardening::checks || record(got, segment_word)) {
-      ++stats_.segments;
-      return got.base;
-    }
-  }
-  give(got);
-  return nullptr;
+  const guard hold(lock_);
+  if constexpr (Policy::hardening::checks)
+    record(got, segment_word);
+  ++stats_.segments;
+  return got.base;
 }
 
 template <alloc::paging_provider Provider, class Policy>

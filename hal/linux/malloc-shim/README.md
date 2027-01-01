@@ -49,6 +49,10 @@ The process's address space and `RLIMIT_AS`. No coroutines, no frames.
 - **A block freed twice ends the program**, as does one freed at an address inside it or
   with a wrong size, or written to after its free: the heap is the hardened one, and it
   panics where glibc might have gone on.
+- **A program without memory ends**, in `malloc` itself, with the bytes asked for
+  (decision 0295). It gets null and `errno` only for arguments that no machine could
+  serve: a size or alignment over a quarter of the address space, a product that
+  overflows, a bad alignment.
 - **A forked child keeps the other threads' free memory.** The heaps of the threads it
   does not have stay as they were: their blocks can be freed, and nothing allocates from
   them.
@@ -68,8 +72,9 @@ The process's address space and `RLIMIT_AS`. No coroutines, no frames.
 
 ## Verification
 
-- `malloc_shim_test` (13 cases) links the shim: whose blocks are whose, a thread whose
-  first allocation comes from inside the C library, sizes, alignments and `errno`, blocks
+- `malloc_shim_test` (14 cases) links the shim: whose blocks are whose, a thread whose
+  first allocation comes from inside the C library, sizes, alignments and `errno`, the end
+  of a program without memory, blocks
   of the C library's own `malloc`, one right behind a block of the heap's among them,
   misuse, and children forked while four threads allocate.
 - `malloc_shim_functions_test` (3 cases): the same functions under other names, beside the

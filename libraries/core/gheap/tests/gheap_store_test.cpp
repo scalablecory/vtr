@@ -9,10 +9,12 @@
 #include <map>
 #include <memory>
 #include <random>
+#include <string>
 #include <thread>
 #include <utility>
 #include <vector>
 #include <vtr/gheap/segment_map.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
@@ -86,7 +88,7 @@ TEST_CASE("gheap map: finds what is in it, and only that, as it grows and entrie
     wrong += map.find(base) != (known == model.end() ? map.absent : known->second);
     if (known == model.end()) {
       const std::uintptr_t word = random() % 1000;
-      REQUIRE(map.insert(base, word, provider));
+      map.insert(base, word, provider);
       model.emplace(base, word);
     } else {
       REQUIRE(map.find(base) == known->second); // else erase looks for ever
@@ -111,7 +113,7 @@ TEST_CASE("gheap map: an entry just put farther than any before it is found") {
     for (int i = 0; i < 8; ++i) { // as many as the table inside the map takes
       const std::uintptr_t base = (random() % (std::uint64_t{1} << 20) + 1) * segment;
       if (map.find(base) == map.absent) {
-        REQUIRE(map.insert(base, 1, provider));
+        map.insert(base, 1, provider);
         lost += map.find(base) == map.absent;
       }
     }
@@ -127,7 +129,7 @@ TEST_CASE("gheap map: a search for what is not there stays short after many entr
   std::vector<std::uintptr_t> live;
   std::uintptr_t next = segment;
   for (; live.size() < 1000; next += segment) {
-    REQUIRE(map.insert(next, 1, provider));
+    map.insert(next, 1, provider);
     live.push_back(next);
   }
   const auto mean_loads = [&] {
@@ -142,7 +144,7 @@ TEST_CASE("gheap map: a search for what is not there stays short after many entr
     std::uintptr_t& one = live[random() % live.size()];
     map.erase(one);
     one = next;
-    REQUIRE(map.insert(one, 1, provider));
+    map.insert(one, 1, provider);
   }
   CHECK(mean_loads() < 100); // of 2048 places, no longer one of them never used
   std::size_t lost = 0;
@@ -154,23 +156,21 @@ TEST_CASE("gheap map: a search for what is not there stays short after many entr
   map.release(provider);
 }
 
-TEST_CASE("gheap map: an insertion that finds no memory to grow changes nothing") {
+TEST_CASE("gheap map: an insertion that finds no memory to grow ends the program") {
   recording_provider provider;
   provider.fail_after = 0;
   gheap::segment_map<alloc::local, segment> map;
-  std::uintptr_t base = segment;
-  while (map.insert(base, base, provider)) {
-    REQUIRE(base < 100 * segment);
-    base += segment;
-  }
-  CHECK_EQ(map.size(), std::size_t{8}); // half of the table inside the map
-  for (std::uintptr_t at = segment; at < base; at += segment)
-    CHECK_EQ(map.find(at), at);
-  CHECK_EQ(map.find(base), map.absent);
+  for (std::uintptr_t base = segment; base <= 8 * segment; base += segment)
+    map.insert(base, base, provider); // half of the table inside the map
+  const auto [ended, said] =
+      testing::panics_with([&] { map.insert(9 * segment, 9 * segment, provider); });
+  CHECK(ended);
   provider.fail_after = SIZE_MAX;
-  CHECK(map.insert(base, 7, provider));
-  CHECK_EQ(map.find(base), std::uintptr_t{7});
-  CHECK_EQ(map.find(segment), segment);
+  map.insert(9 * segment, 9 * segment, provider);
+  CHECK(said.find("out of memory: general heap, " + std::to_string(provider.held()) + " bytes") !=
+        std::string::npos);
+  for (std::uintptr_t at = segment; at <= 9 * segment; at += segment)
+    CHECK_EQ(map.find(at), at);
   map.release(provider);
 }
 
@@ -205,7 +205,6 @@ TEST_CASE("gheap store: huge pages refused are smaller ones, counted, never a fa
   void* const large = one.heap.allocate(8 * mib);
   REQUIRE(large != nullptr);
   CHECK_EQ(one.store.stats().huge_refusals, 2u);
-  CHECK_EQ(one.store.stats().refusals, 0u);
   one.heap.deallocate(large);
   one.heap.deallocate(block);
 }
@@ -250,7 +249,7 @@ TEST_CASE("gheap store: memory given back serves the next request until its dela
   CHECK_EQ(one.provider.runs(), 0u);
 }
 
-TEST_CASE("gheap store: a refusal gives up what is cached, the oldest first, and no more") {
+TEST_CASE("gheap store: a provider without memory gets the cached back, the oldest first") {
   test_clock::now = 0;
   one_heap<timed> one({.purge_delay_ms = 50});
   for (const std::size_t bytes : {4 * mib, 6 * mib, 10 * mib}) // none serves the next
@@ -258,13 +257,10 @@ TEST_CASE("gheap store: a refusal gives up what is cached, the oldest first, and
   REQUIRE(one.store.stats().cached == 20 * mib);
   one.provider.refuse_one = one.provider.requests;
   void* const block = one.heap.allocate(16 * mib);
-  CHECK(block != nullptr);
   CHECK_EQ(one.store.stats().cached, 16 * mib); // the 4 MiB went, and that was enough
-  CHECK_EQ(one.store.stats().refusals, 0u);
   one.provider.fail_after = 0;
-  CHECK(one.heap.allocate(32 * mib) == nullptr);
-  CHECK_EQ(one.store.stats().cached, 0u);
-  CHECK_EQ(one.store.stats().refusals, 1u);
+  CHECK(testing::panics_saying("out of memory: general heap, 33554432 bytes",
+                               [&] { (void)one.heap.allocate(32 * mib); }));
   one.heap.deallocate(block);
 }
 

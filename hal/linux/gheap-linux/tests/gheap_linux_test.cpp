@@ -15,6 +15,7 @@
 #include <unistd.h>
 #include <vector>
 #include <vtr/gheap/linux.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
@@ -252,6 +253,12 @@ TEST_CASE("gheap linux: the reserved-pool heap works, whatever the pool holds") 
   }
   CHECK(whole);
   hugetlb_heap::deallocate(large[0]);
+}
+
+TEST_CASE("gheap linux: a program that Linux gives no memory ends and says what it asked for") {
+  CHECK(testing::panics_saying( // more than a process has addresses
+      "out of memory: general heap, 281474976710656 bytes",
+      [] { (void)general_heap::allocate(std::size_t{1} << 48); }));
 }
 
 TEST_CASE("gheap linux: threads that come and go share it") {

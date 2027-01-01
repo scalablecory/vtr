@@ -34,8 +34,8 @@ Footprint gate: none (a Windows program has no symbol table to check; decision 0
 
 ## Ownership, cancellation, allocation
 
-As `gheap`: a block belongs to whoever has it, a null pointer says there was no memory,
-and misuse panics. A thread's heap goes to the next thread that needs one when it exits;
+As `gheap`: a block belongs to whoever has it, a program without memory ends, and misuse
+panics. A thread's heap goes to the next thread that needs one when it exits;
 the heap is never destroyed. No entropy from Windows at the first use panics. A thread
 that waits for the lock of what the heaps share gives up the processor, and sleeps a
 millisecond when no other thread is ready on it.
@@ -73,10 +73,10 @@ a write. No coroutines, no frames.
 
 All run on Windows (decision 0210 item 5), in the `windows-clang` preset.
 
-- `gheap_windows_test` (5 cases): the process's working set and its commit charge while
+- `gheap_windows_test` (6 cases): the process's working set and its commit charge while
   50,000 blocks come and most go; pages given back that are used again; eight threads at a
-  time that free each other's blocks and end; the wait before memory goes back; a second
-  free. Mutations: `tests/mutations.json`.
+  time that free each other's blocks and end; the wait before memory goes back; the end
+  without memory; a second free. Mutations: `tests/mutations.json`.
 - The heap itself is tested in `libraries/core/gheap`, whose tests run on Windows too, but
   for three programs that need `fork` or glibc (`cmake/registry.json`).
 - **Not tested**: `thread_sync`'s sleep, which no result shows; a program that comes to

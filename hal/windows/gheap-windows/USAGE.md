@@ -22,9 +22,9 @@ memory, and 204 still counted against the commit limit, which is what the whole 
 may promise. A program that has to stay under a limit, a job object's for example, goes by
 that number.
 
-**A refusal and no surprise.** Windows promises only what it has. At the commit limit
-`allocate` returns `nullptr` and a container throws `std::bad_alloc`; no write fails
-later.
+**No memory, no program.** Windows promises only what it has. At the commit limit an
+allocation ends the program with `out of memory: general heap` and the bytes asked for; no
+write fails later.
 
 **A heap for each module.** A program and a DLL that both use `general_heap` have one
 each. A block goes back to the heap of the module that allocated it: the other one says
@@ -48,8 +48,7 @@ using heap = vtr::gheap::general_heap; // one for the whole program: there is no
 int main() {
   std::vector<void*> visitors;
   for (int i = 0; i < 100'000; ++i)
-    if (void* const visitor = heap::allocate(2'000))
-      visitors.push_back(visitor);
+    visitors.push_back(heap::allocate(2'000));
   std::printf("%zu visitors: %zu MiB\n", visitors.size(), heap::footprint() >> 20);
 
   std::vector<void*> regulars;
