@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: sorting the responder's IPv6 addresses no longer triggers GCC 14's array-bounds
+  warning for the range capped at four.
 - Added: `browse_table` reads NSEC records (RFC 6762 6.1): what its owner says is not
   there is not asked for, and a service without a text is told of at once, not after 1.3
   s. It is believed for two minutes at the most, for each record by itself. A service and
