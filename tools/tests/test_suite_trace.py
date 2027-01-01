@@ -135,6 +135,19 @@ class Refusals(Fake):
         self.assertIn('--windows', self.refused(self.trace('--with', 'samples', '--counters',
                                                            'core')))
 
+    def test_only_vtr_on_linux_counts_its_operations(self):
+        trace = self.trace('--count-operations', '--with', 'samples')
+        trace.said.server = 'tokio'
+        self.assertIn('only its rings count', self.refused(trace))
+        trace.said.server, trace.said.windows, trace.by = 'vtr', True, 'uprof'
+        self.assertIn('only its rings count', self.refused(trace))
+
+    def test_the_program_that_counts_is_built_by_its_own_name(self):
+        trace = self.trace('--count-operations', '--with', 'samples')
+        self.assertTrue(trace.program.endswith('/vtr/shop/shop_counted'))
+        with mock.patch.object(suite_trace, 'stale', lambda row: 'old: ' + row.target):
+            self.assertIn('build -p linux-clang-shipped shop_counted', self.refused(trace))
+
     def test_net_on_windows_is_refused_since_its_functions_would_have_no_names(self):
         trace = self.trace()
         trace.said.server, trace.said.windows, trace.by = 'aspnet', True, 'uprof'
@@ -221,6 +234,20 @@ class Runs(Fake):
         self.assertGreater(told['the system counted']['own code'] +
                            told['the system counted']['kernel'], 0)
         self.assertIsNone(told['system calls'])
+
+    def test_a_shop_that_counts_is_looked_at_before_and_after(self):
+        rings = suite_trace.ring_counts
+        size = 2 * len(rings.REASONS) + rings.OPCODES
+        with mock.patch.object(rings, 'now', side_effect=[
+                size * [10], [10, 6010, *(size - 2) * [10]]]) as now:
+            _, folder = self.run_trace('--rate', '70', '--count-operations')
+        self.assertEqual([call.args for call in now.call_args_list],
+                         2 * [(str(folder / 'ring-counts'),)])
+        its = json.loads((folder / 'trace.json').read_text())['the system counted']
+        self.assertEqual(its['its rings']['enters']['poll'], 6000)
+        # 3,000 answers a second, in the seconds between the two looks.
+        self.assertIn('its rings, for a request: %s calls' % suite_trace.kernel_side.each(
+            6000, 3000 * its['seconds']), (folder / 'page.txt').read_text())
 
     def test_with_them_the_calls_are_watched_under_a_load_of_their_own(self):
         for rate, options, held in (('70', ('--rate', '70'), True), ('full', (), False)):
@@ -327,6 +354,11 @@ class Start(Fake):
         # 60,000 a second for 10 + 30 + 75 s and 105 s for the system calls, and each twentieth
         # takes a session of its own.
         self.assertEqual(cold, 660_000)
+
+    def test_the_shop_that_counts_is_told_where(self):
+        self.assertEqual(self.started('vtr', '--count-operations')[2].get('VTR_RING_COUNTS'),
+                         str(self.root / 'new/ring-counts'))
+        self.assertNotIn('VTR_RING_COUNTS', self.started('vtr')[2])
 
     def test_net_writes_the_names_of_what_it_compiles(self):
         self.assertEqual(self.started('aspnet')[2].get('DOTNET_PerfMapEnabled'), '1')

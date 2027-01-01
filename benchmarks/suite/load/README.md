@@ -496,6 +496,10 @@ a cost that is smaller than this says nothing. For that it needs the numbers of 
 kernel's events, which only an administrator may read. Without them the page says by which
 command they are written down, once for each kernel.
 
+With `--count-operations` vtr on Linux also says what it asked io_uring for, and why it
+entered the kernel each time. It is then another program, `shop_counted`, which the page
+names.
+
 ### How is the page kept fair?
 
 **Who says that it is fair.** The page names each server's versions and settings, and who

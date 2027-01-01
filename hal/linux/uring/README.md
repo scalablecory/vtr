@@ -80,6 +80,9 @@ selects it (the M1 TAP image keeps `tap_device`).
   (`net_linux_descriptors_test`).
 - `include/vtr/uring/waiting.hpp`, `src/waiting.cpp`: the UDP sockets' `receive_waiting`
   (`io::waiting_datagram_socket`), by recvmmsg(2): up to 16 datagrams for one system call.
+- `include/vtr/uring/ring_counts.hpp`: `ring_counts`, the system calls by reason and the
+  operations by kind, for a program that compiles `src/ring.cpp` itself with
+  `VTR_URING_COUNTS` and defines `counts_of_this_thread()`. The library has none of it.
 - `src/ring.cpp`: ring setup and teardown, submission, reaping, cancellation, `wait`
   and errno mapping.
 - `src/net.cpp`: address conversion, the sockets' opening (both families), `connect` and
@@ -139,7 +142,8 @@ on its slot and sent by the next `poll()` or `wait()`.
 `flush()` enters to submit. `poll()` enters to run deferred completions only when the
 kernel says some wait (`IORING_SETUP_TASKRUN_FLAG`: it sets `IORING_SQ_TASKRUN`, or
 `IORING_SQ_CQ_OVERFLOW`; `uring_test` "poll enters the kernel only when completions wait
-for it"). `wait()` enters to block. `ring::stats()` counts the entries, SQEs and CQEs.
+for it"). `wait()` enters to block. `ring::stats()` counts the entries, SQEs and CQEs; why
+each entry was made, a program built with `ring_counts.hpp` can say.
 
 A stream's write with `io::more` or `io::write` waits for the next `poll()`, whose one
 entry takes what all connections wrote in the turn. One with `io::flush` calls `flush()`
@@ -405,11 +409,12 @@ Every socket, the TAP devices and `block_file` pass `async-io`'s shared contract
 (stream, datagram, clock, socket and stream sources, listener, packet, segmentation,
 block) over loopback, a TAP in a namespace and files: `uring_test`, `uring_ipv6_test`,
 `uring_multishot_test`, `uring_tap_netns`, `uring_block_test`, `uring_exchange_test`.
-`uring_levels_test` counts the system calls of each write level, and
-`uring_descriptor_test` holds the descriptor-lifetime cases; the guide's three examples
-run against their outputs (`*_runs`), and `uring_footprint` is the footprint gate. Each
-test, with its case count, is in `tests/README.md`. Mutations: `tests/mutations.json`,
-each killed but those whose `why` says why they survive (`tests/README.md` lists them).
+`uring_levels_test` counts the system calls of each write level, `uring_counts_test` holds
+the counts by reason against the ring's own, and `uring_descriptor_test` holds the
+descriptor-lifetime cases; the guide's three examples run against their outputs
+(`*_runs`), and `uring_footprint` is the footprint gate. Each test, with its case count,
+is in `tests/README.md`. Mutations: `tests/mutations.json`, each killed but those whose
+`why` says why they survive (`tests/README.md` lists them).
 
 ## Benchmarks
 

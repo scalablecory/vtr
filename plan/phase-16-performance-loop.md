@@ -45,7 +45,8 @@ costs that no trace asks for stay in 12k, 12j and 17.
   - [ ] Once in six runs on Hyper-V the image stood still for 0.2 s
         ([detail](adhoc/phase-16-details.md#one-standstill-of-02-s)).
   - [ ] Coalesced, batched writes
-        ([detail](adhoc/phase-16-details.md#writes-in-the-largest-packets-and-in-batches)).
+        ([detail](adhoc/phase-16-details.md#writes-in-the-largest-packets-and-in-batches);
+        io_uring's system calls for a request: [proposal](adhoc/phase-16-enters.md)).
   - [ ] A receive window that grows with its reader; TCP timers due at once in turns
         ([detail](adhoc/phase-16-details.md#a-receive-window-that-grows)).
   - [ ] RFC 6675's duplicate ACK slows a lossy line

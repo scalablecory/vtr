@@ -27,11 +27,15 @@ no rights: the kernel notes once for each millisecond of a thread where it is. W
 for the server is one line with it, and with uProf. Below the functions stands what the system
 counts of that part, for a request. On Linux it's then divided by system call too, in a minute
 more, where the kernel gives the numbers of its events (tools/perf/calls.py says how).
+
+--count-operations, for vtr on Linux, takes the same shop built to count (`shop_counted`): what it
+asked io_uring for and why it entered the kernel, for a request (tools/perf/ring_counts.py).
 """
 import argparse
 import concurrent.futures
 import contextlib
 import csv
+import dataclasses
 import functools
 import hashlib
 import json
@@ -57,6 +61,7 @@ sys.path.insert(0, os.path.join(suite.ROOT, 'tools/perf'))
 import calls  # noqa: E402
 import kernel_side  # noqa: E402
 import lock  # noqa: E402
+import ring_counts  # noqa: E402
 import sampling  # noqa: E402
 import uprof  # noqa: E402
 import vtune  # noqa: E402
@@ -106,6 +111,9 @@ def asked_for(words):
                         choices=list(win_counters.SETS),
                         help='Windows: count these too, under a load of their own: ' +
                              ', '.join(win_counters.SETS))
+    parser.add_argument('--count-operations', action='store_true',
+                        help='vtr on Linux: what its rings are asked for, and why it enters the '
+                             'kernel, by a program that is built to count that')
     parser.add_argument('--seconds', type=seconds_of, default=10, help='to collect (default: 10)')
     parser.add_argument('--warm-up', type=seconds_of,
                         help='seconds of full load before (default: 10, and 120 for aspnet, which '
@@ -148,6 +156,9 @@ class Trace:
         if said.windows:
             suite.take_windows()
         self.row = programs.of_row(said.server, said.scenario, windows=said.windows)
+        if said.count_operations:
+            self.row = dataclasses.replace(self.row, program=self.row.program + '_counted',
+                                           target=self.row.target + '_counted')
         self.program = os.path.join(suite.ROOT, self.row.program)
         self.by = said.by or self.usual()
         self.division = suite.Division(said.division,
@@ -180,6 +191,8 @@ class Trace:
         if said.windows and said.server == 'aspnet':
             raise suite.Cannot('uProf has no names for what .NET compiles while it runs. On Linux '
                                'they are there: leave out --windows')
+        if said.count_operations and (said.server != 'vtr' or said.windows):
+            raise suite.Cannot('--count-operations is for vtr on Linux: only its rings count')
         if said.counters and not said.windows:
             raise suite.Cannot('--counters needs --windows. VTune has cycles and instructions by '
                                'itself, and WSL has no counters')
@@ -235,6 +248,8 @@ class Trace:
             if self.said.server == 'aspnet' and self.by == 'samples':
                 # Else what .NET compiles while it runs has no names.
                 shop.environment['DOTNET_PerfMapEnabled'] = '1'
+            if self.said.count_operations:
+                shop.environment[ring_counts.VARIABLE] = self.path('ring-counts')
             try:
                 shop.start()
                 os.sched_setaffinity(0, self.division.tool)
@@ -323,13 +338,18 @@ class Trace:
         """(functions()'s answer, what the system counted of the server meanwhile)."""
         pid, look = self.pid(shop), (
             kernel_side.of_windows if self.said.windows else kernel_side.now)
-        looks = [look(pid)]
+        counted = ([functools.partial(ring_counts.now, self.path('ring-counts'))]
+                   if self.said.count_operations else [])
+        looks = [[look(pid), *(count() for count in counted)]]
 
         def done():
-            looks.append(look(pid))
+            looks.append([look(pid), *(count() for count in counted)])
             over()
         found = self.functions(shop, done)
-        return found, kernel_side.between(*looks)
+        took = kernel_side.between(looks[0][0], looks[1][0])
+        if counted:
+            took['its rings'] = ring_counts.between(looks[0][1], looks[1][1])
+        return found, took
 
     def by_call(self, shop, rate):
         """What of the page is about the server's system calls, and all that was found."""
@@ -408,7 +428,9 @@ class Trace:
                                             functools.partial(self.count, label))
                 tables.append((label, counts, other))
         about['processor time'], about['the system counted'] = times, took
-        kernel = [*kernel_side.lines(took, answered(load)), *by_call]
+        kernel = [*kernel_side.lines(took, answered(load)),
+                  *(ring_counts.lines(took['its rings'], answered(load) * took['seconds'])
+                    if 'its rings' in took else []), *by_call]
         suite.keep_json(self.path('trace.json'), about)
         with open(self.path('functions.csv'), 'w', encoding='utf-8', newline='') as f:
             out = csv.writer(f)
