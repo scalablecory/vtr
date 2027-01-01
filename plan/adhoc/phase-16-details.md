@@ -543,6 +543,11 @@ delays a lone answer isn't one.
           `io_uring_enter`; 1 MiB: 1,026 to 1,042). `more` and `write` change nothing.
           What was counted, and a proposal in five steps: [QUIC's batches and
           levels](phase-16-quic-batches.md).
+    - [ ] Step 6, the card's batch: the Intel cards and the GEM are told of every frame
+          (48 register writes for 16 answers of three frames in QEMU, 1.1 in a trial);
+          virtio and NetVSC ask the host, which seldom wants to hear. What was counted,
+          and a proposal in four steps, for TCP and UDP: [the card's
+          batch](phase-16-card-batches.md).
     - [ ] An HTTP/3 handler's last word of more than `write_window` (32 KiB) after the
           server's stop is cut: a write that waits for room fails at the stop, which
           HTTP/2's no longer does.
