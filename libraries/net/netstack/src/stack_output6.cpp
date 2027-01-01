@@ -339,16 +339,11 @@ handover stack::send_ipv6(vtr::lease f, const io::ipv6_address& dst, const io::m
   const bool solicit = !e;
   if (!e)
     v6_start_resolution(hop, now);
-  if (v6::pending_frame* slot = v6_pending_slot(hop)) {
-    slot->frame = std::move(f);
-    slot->next_hop = hop;
-    slot->seq = v.s->pending_seq++;
-  } else {
-    ++v.s->st.pending_dropped;
-  }
+  const bool waits =
+      wait_for(v.pending, hop, std::move(f), v.s->pending_seq, v.s->st.pending_dropped);
   if (solicit) // after queueing: the solicitation takes the frame's source (v6_solicit_source)
     send_ns(hop, io::ipv6_address::solicited_node(hop), false);
-  return handover::taken;
+  return waits ? handover::taken : handover::unresolved;
 }
 
 } // namespace vtr::net

@@ -561,6 +561,9 @@ delays a lone answer isn't one.
             `http3_flushed_test`, `web_server_machine_h3_test`).
       - [ ] `room_to_send()` has no destination, so QUIC to the machine's own address waits
             too while the card is full, though its frames never reach the card.
+      - [ ] What waited for a neighbor's address goes out when it comes, and a frame that
+            the card refuses then is lost without a word: `flush_pending` and
+            `v6_flush_pending` drop the outcome. The sender has heard "sent" long before.
     - [ ] An HTTP/3 handler's last word of more than `write_window` (32 KiB) after the
           server's stop is cut: a write that waits for room fails at the stop, which
           HTTP/2's no longer does.

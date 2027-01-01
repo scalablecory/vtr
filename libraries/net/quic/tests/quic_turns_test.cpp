@@ -720,7 +720,8 @@ TEST_CASE("quic turns: the connection of a datagram has the next turn, however m
 }
 
 TEST_CASE("quic turns: clients that nothing can be sent to hold up no other") {
-  for (const io::error why : {io::error::network_unreachable, io::error::connection_refused})
+  for (const io::error why :
+       {io::error::network_unreachable, io::error::host_unreachable, io::error::connection_refused})
     for (const std::size_t lost : {3u, 10u, 100u}) {
       hall h(lost + 1, false, lost);
       h.server_socket->sending = why;

@@ -182,23 +182,18 @@ handover stack::send_ipv4(vtr::lease f, io::ipv4_address dst, std::uint32_t segm
     } else {
       if (segment_size != 0) // too large to wait in the queue: the sender takes it back
         return handover::full;
-      // Park the frame until resolution completes.
-      ethernet::write(eth, h);
-      pending_frame* slot = nullptr;
-      for (auto& p : pending_)
-        if (p.frame.empty()) {
-          slot = &p;
-          break;
-        }
-      if (!slot) {
+      // Park the frame until resolution completes. The cache's entry first: making it may end
+      // another address's resolution, whose frames go. Without one nobody would be asked.
+      if (!arp_.begin(hop, now)) {
         ++stats_.arp_pending_dropped;
-      } else {
-        slot->frame = std::move(f);
-        slot->next_hop = hop;
+        return handover::unresolved;
       }
+      drop_orphaned_pending();
+      ethernet::write(eth, h);
+      const bool waits =
+          wait_for(pending_, hop, std::move(f), pending_seq_, stats_.arp_pending_dropped);
       request_address(hop, now);
-      // Without a place in the cache the address is not asked for, and the frame is gone again.
-      return slot && arp_.known(hop) ? handover::taken : handover::unresolved;
+      return waits ? handover::taken : handover::unresolved;
     }
   }
   ethernet::write(eth, h);

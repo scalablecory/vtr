@@ -1,9 +1,12 @@
-// Constants shared by the stack's source files (stack.cpp and its sections in src/): an
-// implementation detail, not part of the stack's interface.
+// Constants and functions shared by the stack's source files (stack.cpp and its sections in
+// src/): an implementation detail, not part of the stack's interface.
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
+#include <utility>
+#include <vtr/buffer/lease.hpp>
 #include <vtr/net/detail/slot_chunks_impl.hpp>
 #include <vtr/net/stack.hpp>
 #include <vtr/net/steering.hpp>
@@ -44,6 +47,54 @@ constexpr std::uint32_t cookie_value(std::uint32_t period, std::uint8_t mss_inde
 constexpr bool cookie_fresh(std::uint32_t cookie, std::int64_t now_ns) noexcept {
   const auto now = static_cast<std::uint32_t>(now_ns / cookie_period_ns) & 31;
   return ((now - (cookie >> cookie_period_shift)) & 31) <= 1;
+}
+
+// Puts `frame` among those that wait for their next hops' hardware addresses, IPv4's or IPv6's (RFC
+// 1122 2.3.2.2, RFC 4861 7.2.2): in a free place; else the oldest frame of `hop` itself gives way;
+// else the oldest of the hop that has the most, if it has more than one. So each hop keeps its
+// newest, and one that never answers leaves room for another. False: every place has a hop of its
+// own, and `frame` is dropped. `dropped` counts whatever goes, `next_seq` is the next frame's
+// order.
+template <class Entry, class Address, class Count>
+bool wait_for(std::span<Entry> places, const Address& hop, vtr::lease frame,
+              std::uint32_t& next_seq, Count& dropped) noexcept {
+  const auto older = [](const Entry& a, const Entry* b) noexcept {
+    return b == nullptr || a.seq - b->seq > 0x80000000u;
+  };
+  Entry* place = nullptr;
+  for (Entry& p : places) {
+    if (p.frame.empty()) {
+      place = &p;
+      break;
+    }
+    if (p.next_hop == hop && older(p, place))
+      place = &p;
+  }
+  if (place == nullptr) {
+    std::size_t most = 1;
+    for (const Entry& p : places) {
+      std::size_t n = 0;
+      Entry* oldest = nullptr;
+      for (Entry& q : places)
+        if (q.next_hop == p.next_hop) {
+          ++n;
+          if (older(q, oldest))
+            oldest = &q;
+        }
+      if (n > most) {
+        most = n;
+        place = oldest;
+      }
+    }
+  }
+  if (place == nullptr || !place->frame.empty())
+    ++dropped;
+  if (place == nullptr)
+    return false;
+  place->frame = std::move(frame);
+  place->next_hop = hop;
+  place->seq = next_seq++;
+  return true;
 }
 
 // IPv6's, shared by its sections (stack_ipv6.cpp, stack_nd6.cpp, stack_mld6.cpp,

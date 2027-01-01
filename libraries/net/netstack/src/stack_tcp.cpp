@@ -450,9 +450,10 @@ void stack::flush_conn(conn_slot& c) noexcept {
 #endif
     finish_ipv4(f, ip::proto::tcp, c.local.address(), c.remote.address(), c.ttl ? c.ttl : cfg_.ttl,
                 ecn);
-    if (holds_output(send_ipv4(std::move(f), c.remote.address(), o->segment_size))) {
+    const handover went = send_ipv4(std::move(f), c.remote.address(), o->segment_size);
+    if (holds_output(went)) {
       ++stats_.tcp_segments_refused;
-      c.c.not_sent(*o);
+      c.c.not_sent(*o, went == handover::broken);
       block_output(c, now);
       break;
     }

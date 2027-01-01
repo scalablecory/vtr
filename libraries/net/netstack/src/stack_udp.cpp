@@ -115,8 +115,8 @@ udp_socket::send_as(vtr::lease& buffer, io::ipv4_endpoint to, io::ipv4_address s
   std::memcpy(seg.data() + udp::header_size, buffer.bytes().data(), size);
   udp::finish(seg, slot->port, to.port(), source, to.address(), s_->caps_.tx_checksum_offload);
   s_->finish_ipv4(f, ip::proto::udp, source, to.address(), ttl);
-  if (told_no(s_->send_ipv4(std::move(f), to.address())))
-    return {{std::unexpected(io::error::no_buffer_space), std::move(buffer)}};
+  if (const handover went = s_->send_ipv4(std::move(f), to.address()); told_no(went))
+    return {{std::unexpected(why_not(went)), std::move(buffer)}};
   return {{size, std::move(buffer)}};
 }
 

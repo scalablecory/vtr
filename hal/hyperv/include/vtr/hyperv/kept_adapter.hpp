@@ -63,7 +63,9 @@ enum class kept_standing : std::uint8_t {
 
 // How much memory carries an adapter's frames.
 struct adapter_options {
-  std::size_t ring_pages = 64;     // of each of its two rings
+  // Of each of its two rings. A datagram goes in fragments only when all of them have a place: two
+  // pages have 30, so with them one of more than about 44 kB is refused every time.
+  std::size_t ring_pages = 64;
   std::size_t receive_pages = 256; // the host makes a part of some 2 KB for each frame
   // The adapter panics on what this refuses: less than the driver works with, or more than the
   // host takes.

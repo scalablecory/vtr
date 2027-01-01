@@ -850,7 +850,6 @@ private:
   // The source address for a solicitation resolving `hop`: that of a packet waiting for it
   // when it is still ours and usable (RFC 4861 7.2.2), else by source address selection.
   io::ipv6_address v6_solicit_source(const io::ipv6_address& hop) noexcept;
-  v6::pending_frame* v6_pending_slot(const io::ipv6_address& hop) noexcept;
   void send_rs() noexcept;
   void v6_flush_pending(const io::ipv6_address& ip, const io::mac_address* mac) noexcept;
   v6::neighbor* v6_neighbor(const io::ipv6_address& ip) noexcept;
@@ -900,6 +899,7 @@ private:
   std::span<std::uint32_t> due_;
   detail::slot_lists<conn_slot>* lists_; // in the run; null without TCP
   std::uint32_t heap_size_ = 0;
+  std::uint32_t pending_seq_ = 0; // the next frame's order in pending_
   std::span<listener_slot> listeners_;
   std::span<udp_slot> udps_;
   detail::port_index ports_; // the ports of the UDP sockets and listeners in use

@@ -225,9 +225,11 @@ no room, or is refused all the same, says `no_buffer_space` and no longer "sent"
 | a datagram of several fragments | room for all of them, or none is made |
 | TCP | as today: refused, taken back, tried again. It may ask first too, which saves making the segment |
 | an awaited flush | waits until the packets are made and the card told; it ends with the connection, as today |
-| the next hop of an IPv4 datagram isn't known, and all places to wait for it are taken | UDP hears `no_buffer_space`. A TCP segment counts as lost and its timer sends it again: taken back, it would hold up every other connection |
-| a card is broken, and never takes a frame again | UDP is told "sent", as over a cable that is out. TCP takes its segments back, and its connections end by their own timers |
-| DNS or NTP asks a server | DNS asks again within the same attempt, and doesn't blame the server. NTP's server goes on to the next question without a pause |
+| a next hop isn't known, and all places to wait for its address are taken | its oldest frame gives way, or one of the hop that has the most, for both IP versions: a hop that never answers leaves room for a living one |
+| so many hops are asked for that this one can't be | UDP hears `host_unreachable`, which QUIC takes for a lost datagram: `no_buffer_space` would hold up every other client. A TCP segment counts as lost and its timer sends it again |
+| a card is broken, and never takes a frame again | UDP is told "sent", as over a cable that is out. TCP takes its segments back, but counts its probes as lost, and its connections end by their own timers |
+| a card stays full for more than a minute | the hardware addresses are forgotten and can't be asked for, so TCP's segments count as lost then, and its connections end some minutes later |
+| DNS or NTP asks a server | DNS asks again within the same attempt, reads on meanwhile, and doesn't blame the server. NTP's server goes on to the next question without a pause |
 | the server stops | the stop is bounded by its limit, and no flush says "sent". The farewell to a client does not ask: on a full card it is refused, and that client waits for its own timer |
 | the cable is out | room: the frame is dropped there, as now |
 | core 0 never empties the ring | other cores never have room. Their clients time out; today they lose the same frames and call them sent |

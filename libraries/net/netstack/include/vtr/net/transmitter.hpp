@@ -33,10 +33,15 @@ enum class handover : std::uint8_t {
   broken,     // dropped, for the card threw
 };
 
-// Whether the sender of a datagram or a ping hears no_buffer_space. What a broken card got counts
-// as lost on its way: to send it again is no help.
+// Whether the sender of a datagram or a ping hears that it was not sent. What a broken card got
+// counts as lost on its way: to send it again is no help.
 [[nodiscard]] constexpr bool told_no(handover frame) noexcept {
   return frame == handover::full || frame == handover::unresolved;
+}
+// What it hears then. Whoever holds all its output back at no_buffer_space (QUIC's driver) is not
+// to do so for one neighbor: the card would take the datagrams to others.
+[[nodiscard]] constexpr io::error why_not(handover frame) noexcept {
+  return frame == handover::unresolved ? io::error::host_unreachable : io::error::no_buffer_space;
 }
 
 // Whether TCP takes the segment back and holds all its connections' output for a moment. Not for

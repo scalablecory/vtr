@@ -558,7 +558,7 @@ std::optional<outgoing> connection::output_fin(seq end, time::instant now) noexc
   return std::nullopt;
 }
 
-void connection::not_sent(const outgoing& o) noexcept {
+void connection::not_sent(const outgoing& o, bool probes_count) noexcept {
   ++stats_.not_sent;
   const std::uint8_t f = o.seg.flags;
   ack_now_ = true; // whatever it acknowledged is still owed (make() cleared the obligation)
@@ -581,7 +581,7 @@ void connection::not_sent(const outgoing& o) noexcept {
   }
 #endif
   if (len == 0) {
-    if (o.seg.sequence == snd_una_ - 1 && o.seg.sequence != snd_nxt_) {
+    if (!probes_count && o.seg.sequence == snd_una_ - 1 && o.seg.sequence != snd_nxt_) {
       keepalive_now_ = true; // RFC 1122 4.2.3.6 probe: it goes again, and counts then
       --keepalive_sent_;
       --stats_.keepalive_probes;
@@ -594,7 +594,8 @@ void connection::not_sent(const outgoing& o) noexcept {
     snd_nxt_ = o.seg.sequence;
     if (rtt_active_ && rtt_seq_ == o.seg.sequence)
       rtt_active_ = false; // it was never timed on the wire
-    if (snd_wnd_ == 0 && (o.payload_length == 1 || (o.payload_length == 0 && (f & flag::fin)))) {
+    if (!probes_count && snd_wnd_ == 0 &&
+        (o.payload_length == 1 || (o.payload_length == 0 && (f & flag::fin)))) {
       probe_now_ = true; // a zero-window probe (a byte, or the FIN) goes again, and counts then
       if (probes_unanswered_ > 0) // 0: a byte that was sent again, and no probe
         --probes_unanswered_;
