@@ -47,6 +47,17 @@ bool connection::acceptable(const segment& s) const noexcept {
          in_range(s.sequence + (len - 1), rcv_nxt_, rcv_nxt_ + wnd);
 }
 
+// A bare ACK of a peer whose probe of our shut window was refused, and which counts the
+// probe's byte as sent: RFC 9293's <SEQ=SND.NXT> then lies one past the edge (lwIP sends
+// such). "Special allowance should be made to accept valid ACKs" (3.10.7.4): without it
+// nothing that we send would be acknowledged before the next probe. No reset, SYN, FIN or
+// data is taken there, and process_ack holds the acknowledgment to RFC 5961, so a stranger
+// has two numbers to guess here in place of one, where an open window gives thousands.
+bool connection::behind_probe(const segment& s) const noexcept {
+  return receive_window() == 0 && s.sequence == rcv_nxt_ + 1 && s.length() == 0 &&
+         s.has(flag::ack) && !s.has(flag::rst);
+}
+
 void connection::reset_bare(seq s) noexcept {
   rst_bare_ = true;
   rst_seq_ = s;
@@ -156,8 +167,8 @@ void connection::on_segment(const segment& s, time::instant now) noexcept {
     return;
   }
 #endif
-  bool ok = acceptable(s);
-  const bool zero_window_ack_only = !ok && receive_window() == 0 && s.sequence == rcv_nxt_;
+  const bool ok = acceptable(s);
+  const bool zero_window_ack_only = !ok && (at_shut_window(s) || behind_probe(s));
   if (!ok && !zero_window_ack_only) {
     if (!s.has(flag::rst)) {
       ack_now_ = true;
@@ -493,8 +504,10 @@ void connection::ack_update_window(const segment& s, std::uint32_t seg_wnd) noex
   const seq a = s.acknowledgment;
   // The peer answers: a zero window held open this way stays open (RFC 1122 4.2.2.17).
   probes_unanswered_ = 0;
-  // Window update (RFC 9293 3.10.7.4).
-  if (snd_wl1_ < s.sequence || (snd_wl1_ == s.sequence && snd_wl2_ <= a)) {
+  // Window update (RFC 9293 3.10.7.4). An ACK behind a refused probe counts as one at the
+  // probe: the probe's byte comes again under its old number, with a newer window.
+  const seq at = behind_probe(s) ? rcv_nxt_ : s.sequence;
+  if (snd_wl1_ < at || (snd_wl1_ == at && snd_wl2_ <= a)) {
     // Reopened with a probe unacknowledged: the probe byte goes again with what follows it,
     // and a FIN sent as the probe goes again under the RTO (no timer guards it otherwise:
     // a lost one left the connection in FIN-WAIT-1 for good; M3 review M3N-1).
@@ -503,7 +516,7 @@ void connection::ack_update_window(const segment& s, std::uint32_t seg_wnd) noex
       snd_nxt_ = snd_una_;
     snd_wnd_ = seg_wnd;
     max_snd_wnd_ = std::max(max_snd_wnd_, snd_wnd_);
-    snd_wl1_ = s.sequence;
+    snd_wl1_ = at;
     snd_wl2_ = a;
     if (snd_wnd_ > 0) {
       persist_deadline_ = time::instant::max();

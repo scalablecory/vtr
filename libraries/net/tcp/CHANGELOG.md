@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: while the peer's window was shut, what the peer sent was acknowledged with a
+  number one past that window, behind our probe. The peer, Linux's TCP too, dropped such
+  an ACK and sent its data again with a growing wait, so an answer beside an unread upload
+  stood still for minutes; a reset sent then was never heard. Both stand at the window's
+  edge now. And while our own window is shut, the ACK of a peer that numbers it so (lwIP)
+  is taken.
+Usage guide unchanged: no call changed, and none of its programs leaves a window shut.
+
 - Added (decision 0293): `write(data, true)` and `write_external(data, token, true)`
   promise that more follows. What is left after the last full segment then stays until a
   write without the promise, `release()`, `push()`, `shutdown_write()`, or until it fills

@@ -44,7 +44,7 @@ costs that no trace asks for stay in 12k, 12j and 17.
         ([numbers](adhoc/phase-16-details.md#the-shops-image-with-10000-connections-by-http2)).
   - [ ] Once in six runs on Hyper-V the image stood still for 0.2 s
         ([detail](adhoc/phase-16-details.md#one-standstill-of-02-s)).
-  - [ ] The native TCP stack's answer stalls during an unread upload
+  - [x] The native TCP stack's answer goes on during an unread upload
         ([detail](adhoc/phase-16-details.md#an-answer-beside-an-unread-upload)).
   - [ ] Coalesced, batched writes
         ([detail](adhoc/phase-16-details.md#writes-in-the-largest-packets-and-in-batches);

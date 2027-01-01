@@ -108,14 +108,15 @@ A, 300 each second, and A reads at once. A should have them all at 59.0 s:
 | 60 s | 77.0 s |
 | 600 s | 481.2 s |
 
-Supposed and not counted: after A's probe of the shut window its acknowledgments carry a
-sequence number behind that window, B drops them, and sends again with a growing wait.
-First count the ACKs that B drops, which can show that wrong. Then look at both sides:
-what a receiver with a shut window accepts (an ACK, a window update, a RST; RFC 9293
-3.10.7.4), and what number a sender's ACKs carry after its probe. Each against Linux's TCP
-as the peer, over TAP, in both roles. The two streams become a case of `netstack`'s tests.
-Until then `http_rooms_random_test` keeps its uploads over this stack below the window
-(`most_body` in `rooms_below.hpp`).
+Done on 2027-01-01: A has them at 59.0 s in all three rows. The cause was counted first: B
+dropped 31, 45 and 65 segments, among them 19, 28 and 45 ACKs of new data, and each of
+these stood exactly one past the shut window, behind A's probe. Linux's TCP drops such a
+segment too and sends none, so as the sender ours stalled against Linux as well, and a
+reset sent then never arrived; lwIP sends such ACKs. Both sides changed: an ACK and a
+reset of ours stand at the window's edge, and a receiver whose window is shut takes a bare
+ACK one past it, under RFC 5961 5.2 as ever, and nothing else there. The two streams are a
+case of `netstack_test`, both roles against Linux are `tcp_with_linux_netns`, and the
+uploads of `http_rooms_random_test` over this stack go over the window again.
 
 ## The shop's memcached
 
@@ -473,11 +474,16 @@ delays a lone answer isn't one.
   - [ ] `exchange_stream`, the simulated end of `io::stream`, doesn't report bytes that
         were promised by `io::more` and never redeemed; `sim::stream` does. rio's stream
         has no contract suite for the levels: it isn't a `byte_stream`.
-  - [ ] A TLS stream whose output ended (a frame of its pump was refused) closes its
-        transport although its last write there said `io::more`: `sim::stream` panics,
-        since who stops on purpose calls `abort()`. Seen with seed 829 of the random test
-        of rooms over TLS when it refused frames; over TCP the bytes would go with the
-        close.
+  - [x] A TLS stream whose pump was refused a frame ends its transport's output too, which
+        may hold bytes of `io::more` (seed 829 of the random test of rooms over TLS, with
+        refused frames). The same panic without a refused frame (seed 2933) was the
+        simulated stream's fault: a write that was refused since the peer had gone did not
+        end the promise before the peer's end had arrived. And a write over TLS that
+        waited for room could fail for want of a frame after it had taken bytes: that wait
+        needs none now.
+  - [ ] A small streamed answer over HTTP/1.1 costs 769 instructions more in a room than
+        as text. Where they go is to be counted by function, beside row 3 of
+        [the enters page](phase-16-enters.md).
   - [ ] iocp's contract fixture gets a `told` hook with 0293's step 5, so that
         `flush_is_now` and `more_is_held` are asked there too.
   - [ ] A compile-fail test: `| io::end` is refused on a response write.
