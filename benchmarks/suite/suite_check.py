@@ -283,6 +283,32 @@ def row_of(server, row):
     return (server in suite.MACHINES and ON_A_MACHINE.get(row)) or ROWS[row]
 
 
+def cells_of(server, rows, ways, processors):
+    """[(row, way, what is asked, why it cannot be)] of a server with so many processors for it at
+    most; the last one is empty when it can. What no server has in a row is not among them."""
+    out = []
+    for row in ROWS:
+        its = row_of(server, row)
+        for way in ways if row in rows else ():
+            if way in its.ways:
+                why = suite.not_there(server, its.asked, way, its.on)
+                if processors < its.on:
+                    why = 'the server is to have %d processors, and there are %d for it here' % (
+                        its.on, processors)
+                out.append((row, way, its, why))
+    return out
+
+
+def list_text(servers, rows, ways, processors):
+    """All rows, and how many cells a run of these asks."""
+    every = [why for name in servers for *_, why in cells_of(name, rows, ways, processors)]
+    return '\n'.join([
+        *('%-22s %s' % (name, row_of(servers[0], name).title) for name in ROWS), '',
+        'Cells that these options ask: %d; that cannot be asked: %d (%s; %d of %d rows; %s).' % (
+            every.count(''), len(every) - every.count(''), ', '.join(servers), len(rows),
+            len(ROWS), ', '.join(ways))])
+
+
 def take_windows():
     """suite.take_windows(), and the rows as they can be there."""
     suite.take_windows()
@@ -543,8 +569,7 @@ class Part:
             raise NoResult(why_none(base + '.txt'))
         file = readable.read(base + '.json')
         if self.threads and its.fills:
-            with open(base + '.txt', encoding='utf-8', errors='replace') as said:
-                share_cell.name_the_tool(file['loads'], threads, said.read())
+            share_cell.name_the_tool(file['loads'], threads, file['server']['processors'])
         return file
 
     def start(self, on, normal, cells):
@@ -582,20 +607,12 @@ class Part:
 
     def run(self, rows, ways):
         asked = {}  # what one start can answer: the same program on as many processors
-        for row in ROWS:
-            for way in ways if row in rows else ():
-                its = row_of(self.name, row)
-                if way not in its.ways:
-                    continue
-                why = suite.not_there(self.name, its.asked, way, its.on)
-                if len(self.own) < its.on:
-                    why = 'the server is to have %d processors, and there are %d for it here' % (
-                        its.on, len(self.own))
-                if why:
-                    self.note(row, way, YET + why)
-                else:
-                    asked.setdefault((its.on, its.asked.part, self.alone and its.shares),
-                                     []).append((row, way))
+        for row, way, its, why in cells_of(self.name, rows, ways, len(self.own)):
+            if why:
+                self.note(row, way, YET + why)
+            else:
+                asked.setdefault((its.on, its.asked.part, self.alone and its.shares),
+                                 []).append((row, way))
         ended_badly = in_use = None
         for (on, _, normal), left in asked.items():
             while left:
@@ -860,7 +877,7 @@ def main():
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('folder', metavar='FOLDER')
+    parser.add_argument('folder', metavar='FOLDER', nargs='?')
     parser.add_argument('--servers', default=','.join(suite.SERVERS))
     parser.add_argument('--ways', default=','.join(WAYS))
     parser.add_argument('--rows', default=','.join(USUAL))
@@ -887,7 +904,8 @@ def main():
     trials.add_argument('--connections', type=int, metavar='N', help=str(TO_FILL_A_MACHINE))
     trials.add_argument('--count', type=int, metavar='N',
                         help='rows of %s (%d)' % (CACHED, ROWS_OF_A_SEGMENT))
-    parser.add_argument('--list', action='store_true')
+    parser.add_argument('--list', action='store_true',
+                        help='the rows, and how many cells a run with these options asks')
     parser.add_argument('--program', action='append', default=[], metavar='SERVER=PATH')
     parser.add_argument('--part', help=argparse.SUPPRESS)
     parser.add_argument('--lane', type=int, help=argparse.SUPPRESS)
@@ -901,18 +919,21 @@ def main():
         raise suite.Cannot("vtr-test is the machine of vtr's shop here: the databases take another")
     if said.hyperv or said.machine:
         said.servers = machine = suite.take_machine(shlex.split(said.machine or ''))
-    if said.list:
-        print('\n'.join('%-22s %s' % (name, row.title) for name, row in ROWS.items()))
-        return 0
-    said.folder = os.path.abspath(said.folder)
+    if not said.folder and not said.list:
+        parser.error('the following arguments are required: FOLDER')
     trial = trial_of(said)
     ON_A_MACHINE.update(on_a_machine(**trial))
-    keep_trials_apart(said.folder, trial)
+    if not said.list:
+        said.folder = os.path.abspath(said.folder)
+        keep_trials_apart(said.folder, trial)
     servers = suite.names_of(said.servers, suite.SERVERS, 'servers')
     ways, rows = (suite.names_of(said.ways, WAYS, 'ways'), suite.names_of(said.rows, ROWS, 'rows'))
     own, stores = lanes(suite.one_of_each_core(os.sched_getaffinity(0)), alone=machine,
                         # A part knows it from what started it.
                         elsewhere=place.of() or said.databases)
+    if said.list:
+        print(list_text(servers, rows, ways, len(own[0])))
+        return 0
     look_at_threads(said.tool_threads, machine, rows, own[0])
     placed = suite.placed_by(said.program)
     if said.part:
