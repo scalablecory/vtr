@@ -52,6 +52,12 @@ for the turn (`marks::held`). The part that an ending write with `io::more` took
 wait. Streams of short writes, with send buffers of 2 to 16 KiB, are as fast as with
 `io::flush` where nothing is held, and take at most half as long again elsewhere.
 
+## netstack_full_card_test
+
+`tests/netstack_full_card_test.cpp` (3 cases): with a card that refuses, a datagram over
+IPv4 and IPv6, to one, to all and to a group, is `no_buffer_space` with its buffer given
+back, and arrives once the card has a place; a ping ends at once.
+
 ## netstack_orphan_test
 
 `tests/netstack_orphan_test.cpp` (2 cases): the native application's close reports

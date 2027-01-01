@@ -292,24 +292,25 @@ The TCP handles and UDP sockets are converted to decision 0096 (`io::byte_stream
   either family; `out_of_space` (`no_space`) when every UDP slot of `stack_limits` is
   taken; `udp6_bind` throws `invalid_argument` (`unsupported`) on a stack without IPv6.
 - `receive_from`, `send_to`: the values are `io::is_datagram_outcome`'s: `canceled`,
-  `no_buffer_space` (no frame for the datagram or one of its fragments: answered at
-  once), `network_unreachable` (no route) and `connection_refused`. A connected socket
-  (`udp_connect`) whose peer answered a datagram with port or protocol unreachable reports
-  `connection_refused` once, on its next receive or send (that send sends nothing and
-  hands its lease back), as a connected Linux socket does; an unconnected socket hears of
-  ICMP errors only through `take_error()`, so a forged error cannot end a server's loop.
-  They throw `state_conflict` (`closed`) on a closed socket (a receive pending at the
-  close included), `invalid_argument` (`message_too_long`) for a datagram over UDP's limit
-  or, with `set_dont_fragment(true)`, over the path MTU, and for IPv6
-  (`address_unavailable`, `invalid_argument`) with no source address for the destination
-  (before DAD passes) or an unspecified destination or port 0. The lease goes back to its
-  pool as the exception leaves the awaiter; nothing was sent.
+  `no_buffer_space` (no frame for the datagram or one of its fragments, or the card did
+  not take it: answered at once), `network_unreachable` (no route) and
+  `connection_refused`. A connected socket (`udp_connect`) whose peer answered a datagram
+  with port or protocol unreachable reports `connection_refused` once, on its next receive
+  or send (that send sends nothing and hands its lease back), as a connected Linux socket
+  does; an unconnected socket hears of ICMP errors only through `take_error()`, so a
+  forged error cannot end a server's loop. They throw `state_conflict` (`closed`) on a
+  closed socket (a receive pending at the close included), `invalid_argument`
+  (`message_too_long`) for a datagram over UDP's limit or, with `set_dont_fragment(true)`,
+  over the path MTU, and for IPv6 (`address_unavailable`, `invalid_argument`) with no
+  source address for the destination (before DAD passes) or an unspecified destination or
+  port 0. The lease goes back to its pool as the exception leaves the awaiter; nothing was
+  sent.
 - `send_from`: `send_to`'s values and throws, and `invalid_argument` (`invalid_argument`)
   for a source that is neither the interface's address nor 0.0.0.0 to the limited
   broadcast, sending nothing.
 - `ping`: a value always (`io::completion<echo_reply>`): `unsupported`,
   `address_unavailable`, `network_unreachable`, `message_too_long` and `no_buffer_space`
-  before sending; `host_unreachable` (or `network_unreachable`) when the address
+  when nothing was sent; `host_unreachable` (or `network_unreachable`) when the address
   resolution fails or an ICMP error quoting the request arrives; else no reply ends only
   with the token (`canceled`).
 
@@ -781,7 +782,8 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
 ## Verification
 
 - `netstack_test` (85 cases), `netstack_levels_test` (21: which bytes `io::more`,
-  `io::write` and `io::flush` hold), `netstack_orphan_test` (2), `netstack_unpinged_test`
+  `io::write` and `io::flush` hold), `netstack_full_card_test` (3: what a UDP socket and a
+  ping say when the card refuses), `netstack_orphan_test` (2), `netstack_unpinged_test`
   (6), `netstack_ipv4_test`, `netstack_ipv6_test` (with their `_minimal_cubic` builds, the
   TCP features off), `netstack_udp_memory_test` (2: full UDP sockets leave memory to a
   connection and to the card), `netstack_tso_test`, `netstack_known_frame_test` (5, each

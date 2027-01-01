@@ -55,7 +55,9 @@ public:
     io::cancel_token t_;
     wait_node w_{};
   };
-  // Sending never waits: the datagram is built and queued (or dropped) immediately.
+  // Sending never waits. The datagram is with the card when this ends, or it is for a neighbor
+  // whose address is being asked for, and then it waits for that. `no_buffer_space`, with the
+  // buffer given back: no frame was free for it, or the card had no place.
   struct send_awaiter {
     io::completion<std::size_t> result; // every code; await_resume raises the failures
     bool await_ready() const noexcept { return true; }

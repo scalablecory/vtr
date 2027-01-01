@@ -152,22 +152,22 @@ stored leases across restarts (the client always solicits), the domain search li
 (option 24). More than `max_dns_servers` (3) DNS servers (the rest are dropped).
 
 ## Verification
-`tests/dhcp6_test.cpp` (41 cases): scripted servers on the native stack over a simulated
+`tests/dhcp6_test.cpp` (42 cases): scripted servers on the native stack over a simulated
 segment and a raw router port sending advertisements. Bind and renew, the Solicit's timing
 and backoff, preference, SOL_MAX_RT, ignored Advertises, DAD and Decline, an exhausted
 Request, Renew to Rebind, expiry, NoBinding, withdrawal, a Reply without our IA, addresses
 no host may be given, the information mode, flags arriving late, Confirm on link return,
 `start_over`, Release, stops and reruns, an empty pool, short buffers, a full address
-table, a socket whose every operation fails, and the frames, whose sizes `dhcp6_frames`
-checks. `tests/dhcp6_sweep_test.cpp` (20 cases): a stop, a link's return, `start_over` or
-an empty pool at each step of the client's time, a stop at each 10 ms of a slow link, how
-long a stop waits for a Reply, each frame refused, a server that insists on a used
-address, a year; and the Release and the Decline, lost, answered late or not at all,
-interrupted, and limited. `tests/dhcp6_codec_test.cpp` (4 cases): what `parse` refuses.
-`dhcp6_message_fuzz` fuzzes the parser and a build check. The examples run each
-against its expected output: `dhcp6_first` and `dhcp6_watch` with dnsmasq on a TAP device,
-the others on the simulated network. `netstack_ipv6_test` covers the
-stack's side (`set_ipv6_address`, the flags). The mutation spec is `tests/mutations.json`.
+table, a network card that refuses, a socket whose every operation fails, and the frames,
+whose sizes `dhcp6_frames` checks. `tests/dhcp6_sweep_test.cpp` (20 cases): a stop, a
+link's return, `start_over` or an empty pool at each step of the client's time, a stop at
+each 10 ms of a slow link, how long a stop waits for a Reply, each frame refused, a server
+that insists on a used address, a year; and the Release and the Decline, lost, answered
+late or not at all, interrupted, and limited. `tests/dhcp6_codec_test.cpp` (4 cases): what
+`parse` refuses. `dhcp6_message_fuzz` fuzzes the parser and a build check. The examples
+run each against its expected output: `dhcp6_first` and `dhcp6_watch` with dnsmasq on a
+TAP device, the others on the simulated network. `netstack_ipv6_test` covers the stack's
+side (`set_ipv6_address`, the flags). The mutation spec is `tests/mutations.json`.
 
 ## Benchmarks
 

@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Over `netstack`'s sockets a lookup whose question the network card refuses ends at once
+  with `no_resources`. Until now the socket called it sent, and the lookup asked again
+  after its first wait.
+  Usage guide unchanged: it says what `no_resources` is.
 - Changed: the streams of `either_family` take an `io::write_mode`.
   Usage guide unchanged: no program of it names one.
 - Added: `question_stream`, many questions over one stream that the caller reads and

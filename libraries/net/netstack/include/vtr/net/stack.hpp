@@ -282,8 +282,8 @@ public:
   // clock. No reply ends only with the token: canceled (a deadline gives the timeout).
   // Errors before sending: unsupported (IPv6 on a stack without it), address_unavailable
   // (no source address), network_unreachable (no route), message_too_long (over 65535
-  // bytes), no_buffer_space (no frame). Requests that do not fit the path MTU go in
-  // fragments. Several may wait at once; a reply that matches none is dropped.
+  // bytes), no_buffer_space (no frame, or no place for it at the card). Requests over the path
+  // MTU go in fragments. Several may wait at once; a reply that matches none is dropped.
   class ping_awaiter;
   ping_awaiter ping(io::ipv6_address to, std::uint16_t identifier, std::uint16_t sequence,
                     vtr::lease data, io::cancel_token t = {}) noexcept;

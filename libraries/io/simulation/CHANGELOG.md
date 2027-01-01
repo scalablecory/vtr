@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `net::testing::full_card`, a network card with few places in front of a simulated
+  host's, which refuses frames with `no_buffer_space`.
+  Usage guide unchanged: its tests need no full card.
 - Changed: `sim::test_bench` and `net::testing::sim_network` sleep as `exec::event_loop`
   does now: after the first pass in which no source had anything and no task is ready
   (decision 0016, amendment).

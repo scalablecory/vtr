@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- **Fixed: a UDP send whose frame the network card refused said that it was sent.** It is
+  `no_buffer_space` now, at once, with the buffer given back, over IPv4 and IPv6, and so
+  is a `ping`, which waited for an answer that could not come. A program that sends in a
+  loop without looking at the answer loses the same datagrams as before; one that looks
+  waits a moment and sends again.
+Usage guide unchanged: its programs send one datagram at a time.
 - Fixed: a write on a TCP stream whose token was requested before it began is `canceled`
   and sends nothing, as on every other stream. It was sent when the send buffer had room,
   so code that worked here lost its last words over io_uring and on Windows. What must go

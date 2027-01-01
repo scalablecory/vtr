@@ -60,8 +60,7 @@ io::error stack::send_echo(const io::ipv6_address& to, std::uint16_t id, std::ui
     std::memcpy(f.append(header).data(), head, header);
     append_data(f, data);
     finish_ipv4(f, ip::proto::icmp, cfg_.ip.address, dst, ttl);
-    send_ipv4(std::move(f), dst);
-    return {};
+    return send_ipv4(std::move(f), dst) ? io::error{} : io::error::no_buffer_space;
   }
   // ICMPv6 (RFC 4443 4.1).
   if (!has_ipv6())
@@ -95,8 +94,7 @@ io::error stack::send_echo(const io::ipv6_address& to, std::uint16_t id, std::ui
   std::memcpy(f.append(header).data(), head, header);
   append_data(f, data);
   finish_ipv6(f, ip::v6::next::icmp6, src, to, hops, 0, label);
-  (void)send_ipv6(std::move(f), to);
-  return {};
+  return send_ipv6(std::move(f), to) ? io::error{} : io::error::no_buffer_space;
 }
 
 // The echo's input, a friend of the stack and of its awaiter, reached only through

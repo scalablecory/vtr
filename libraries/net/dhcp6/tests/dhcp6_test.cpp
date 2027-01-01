@@ -17,6 +17,7 @@
 #include <vtr/ip/ipv6.hpp>
 #include <vtr/net/host_adapters.hpp>
 #include <vtr/net/legacy.hpp>
+#include <vtr/net/testing/full_card.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
@@ -1234,6 +1235,25 @@ TEST_CASE("dhcp6: with the buffer pool empty, each attempt is waited out, not sp
   CHECK(no_buffer >= 3u);
   CHECK(no_buffer <= 6u);
   CHECK_EQ(t.last_stats.send_no_buffer, no_buffer); // each found the pool empty twice
+  CHECK(t.script.of(dhcp6::message_type::solicit)[0]->at >= instant{} + seconds(30));
+}
+
+TEST_CASE(
+    "dhcp6: messages that the network card refuses are counted, and go again on the backoff") {
+  lab t;
+  std::optional<net::testing::full_card> card;
+  std::uint64_t errors = 0;
+  t.n.w.at(instant{} + seconds(2), [&] { card.emplace(t.client_stack()); });
+  t.n.w.at(instant{} + seconds(30), [&] { card.reset(); });
+  REQUIRE(t.scenario(
+      true, false,
+      [&](client_type& c, net::dhcp6_host_adapter&) {
+        errors = c.stats().send_errors;
+        return c.current() == dhcp6::state::bound;
+      },
+      seconds(100), [](auto&, auto&) {}));
+  CHECK(errors >= 3u); // Solicits, as with the pool empty, above
+  CHECK(errors <= 6u);
   CHECK(t.script.of(dhcp6::message_type::solicit)[0]->at >= instant{} + seconds(30));
 }
 

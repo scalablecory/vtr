@@ -213,9 +213,10 @@ ignore a reply, the server's answers and refusals and its rate limit, and client
 server in the simulator with no server, no buffer, forgeries, kisses and cancellation.
 `ntp_full_test` (the full client's twin over 12 hours on twelve seeds: decision 0056's
 bounds, a liar, a stepping server, interleaved mode), `ntp_full_client_test` (its driver,
-snapshots, events and the pool), `ntp_late_test` (4 cases: a loaded host) and
-`ntp_burst_test` (18 cases: lost requests). Interoperability with chronyd and ntpsec:
-`ntp_interop_chrony`, `ntp_full_interop_chrony_server`, `ntp_full_interop_chrony`,
+snapshots, events and the pool), `ntp_late_test` (4 cases: a loaded host),
+`ntp_burst_test` (18 cases: lost requests) and `ntp_full_card_test` (3 cases: a network
+card that refuses what the clients and the server send). Interoperability with chronyd and
+ntpsec: `ntp_interop_chrony`, `ntp_full_interop_chrony_server`, `ntp_full_interop_chrony`,
 `ntp_interop_ntpsec` (examples/sntp-tool). The guide's examples run as `ntp_first_runs`
 (io_uring in a network namespace), `ntp_keep_runs` and `ntp_serve_runs` (simulated).
 `ntp_packet_fuzz` fuzzes the codec. Evidence: `tests/README.md`; mutations:
