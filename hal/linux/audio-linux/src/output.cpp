@@ -1,5 +1,5 @@
 #include <vtr/audio_linux/output.hpp>
-#include <vtr/audio_output/detail/callback_gate.hpp>
+#include <vtr/audio_output/backend_support/callback_gate.hpp>
 
 #include <alsa/asoundlib.h>
 
@@ -40,7 +40,7 @@ struct output::implementation {
   audio_output::callback render{};
   std::vector<float> block;
   std::thread worker;
-  audio_output::detail::callback_gate callback_gate;
+  audio_output::backend_support::callback_gate callback_gate;
   std::atomic<audio_output::state> status{audio_output::state::closed};
   std::atomic<bool> has_error{false};
   std::atomic<audio_output::error> last_error{audio_output::error::device_lost};
@@ -167,9 +167,11 @@ struct output::implementation {
       }
       if (static_cast<std::uint64_t>(available) < frames)
         continue;
-      const auto began = clock::now();
-      if (!callback_gate.invoke(render, block))
+      if (!callback_gate.begin())
         break;
+      const auto began = clock::now();
+      render.render(render.context, block);
+      callback_gate.end();
       const auto elapsed = clock::now() - began;
       count(callback_calls);
       count(frames_rendered, frames);
@@ -364,8 +366,8 @@ audio_output::stop_result output::stop(audio_output::stop_mode mode, vtr::time::
                                : now_ns + timeout.ns;
   impl_->stop_deadline_ns.store(deadline_ns, std::memory_order_relaxed);
   impl_->stop_result.store(audio_output::stop_result::discarded, std::memory_order_relaxed);
-  impl_->stopping.store(true, std::memory_order_release);
   impl_->callback_gate.request_stop();
+  impl_->stopping.store(true, std::memory_order_release);
   if (impl_->worker.joinable())
     impl_->worker.join();
   const auto result = impl_->stop_result.load(std::memory_order_acquire);

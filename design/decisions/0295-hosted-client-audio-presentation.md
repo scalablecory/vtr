@@ -3,7 +3,8 @@
 - Status: proposed
 - Date: 2027-01-01
 - Phase: 0
-- Governs: `libraries/media/audio-output/`, `hal/linux/audio-linux/`
+- Governs: `libraries/media/audio-output/`, `hal/linux/audio-linux/`,
+  Windows audio backend at hal/windows/audio-windows/
 
 The audio-output contract is a hosted presentation service for clients. Its callback
 boundary accepts complete interleaved float frames at an exact requested rate and channel

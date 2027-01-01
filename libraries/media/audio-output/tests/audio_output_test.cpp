@@ -1,4 +1,4 @@
-#include <vtr/audio_output/detail/callback_gate.hpp>
+#include <vtr/audio_output/backend_support/callback_gate.hpp>
 #include <vtr/audio_output/error.hpp>
 #include <vtr/audio_output/output.hpp>
 #include <vtr/audio_output/testing/simulated_output.hpp>
@@ -70,13 +70,24 @@ TEST_CASE("audio-output: open distinguishes absent and unsupported endpoints") {
 }
 
 TEST_CASE("audio-output: a stop between device readiness and callback admission blocks entry") {
-  audio_output::detail::callback_gate gate;
-  std::array<float, 2> block{};
+  audio_output::backend_support::callback_gate gate;
   callback_state state{};
   // The worker has observed readiness; stop closes the gate before it enters the callback.
   gate.request_stop();
-  CHECK(!gate.invoke(callback_of(state), block));
+  if (gate.begin()) {
+    const auto render = callback_of(state);
+    render.render(render.context, std::span<float>{});
+    gate.end();
+  }
   CHECK_EQ(state.calls, 0u);
+}
+
+TEST_CASE("audio-output: a stop racing an admitted callback closes the next admission") {
+  audio_output::backend_support::callback_gate gate;
+  REQUIRE(gate.begin());
+  gate.request_stop();
+  gate.end();
+  CHECK(!gate.begin());
 }
 
 TEST_CASE("audio-output: invalid request and wrong state throw mapped failures") {
