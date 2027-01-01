@@ -257,33 +257,34 @@ after `read_timeout` its stream is reset with CANCEL (`parked_resets`). A body o
 `limits.max_body` fails the reader (`invalid_argument`) and is answered 413 when the
 response has not started; a body that stops arriving for `read_timeout` fails it
 (`timed_out`, 408); a reset stream fails it (`connection_reset`) and drops the response;
-the server's stop fails a read that waits (`canceled`). What the handler then says goes
-out. One that says nothing (no byte, no trailer, a status still 200) is answered with 503,
-or reset when its head has gone, so no client takes a cut upload for one that arrived. A
-streaming response is copied into `resp_pool` buffers, one in flight at a time: a write
-that fills a buffer returns once the connection has taken it, and one with `io::write`
-once the connection has all that was written; it gives them to the layer below, which may
-keep them until its own turn ends (TCP does, for a fuller packet). One with `io::flush`,
-and `flush()`, says true once all that was written has been given to the wire, also what
-left the connection before: then the handler may compute for long. Only what the client's
-windows hold back stays. A flush with nothing below costs nothing, and else, when no byte
-is left to send, an empty write to the stream. A slice's `write` doesn't wait, so one with
-`io::flush` goes to the wire when the handler next waits. What was written with
-`io::more`, the default, goes in the connection's next turn, when the handler waits for
-something, and needs no flush. While handlers that are ready to run bring more with each
-turn, their bytes go together, those of 17 turns at most, so that packets are full; an
-answer's end, a `write` or a `flush` of any of them ends that at once. Several tasks may
-write: they stand in line, and a write longer than the room left in the buffer may have
-another's bytes between its parts. A write that finds the pool empty returns false,
-counted in `no_response_buffer`: the stream is answered 503 when the handler returns if
-its head has not gone out, else reset (INTERNAL_ERROR) at once. Its head goes out with the
-first piece, so a handler that writes and then waits has sent it: with content-length only
-if the handler declared one, and a throw after it resets the stream. A handler that
-returns without a wait has its length, and its last DATA frame ends the stream. A response
-without a body (HEAD, 204, 304) has ended with its head: a write after it returns false,
-so a page without an end stops. A write after `finish()` returns false too. The handler's
-task frame is from `alloc::default_pool` as an awaited one's, its body_reader and
-response_stream in it.
+the server's stop fails a read that waits (`canceled`). What the handler says after that
+goes out: a byte, a slice, a trailer, another status, or `finish()`. One that returns
+without a word is answered with 503, or reset when its head has gone, whatever it wrote
+before: an echo that the stop cut has written a part, which no client may take for the
+whole. A streaming response is copied into `resp_pool` buffers, one in flight at a time: a
+write that fills a buffer returns once the connection has taken it, and one with
+`io::write` once the connection has all that was written; it gives them to the layer
+below, which may keep them until its own turn ends (TCP does, for a fuller packet). One
+with `io::flush`, and `flush()`, says true once all that was written has been given to the
+wire, also what left the connection before: then the handler may compute for long. Only
+what the client's windows hold back stays. A flush with nothing below costs nothing, and
+else, when no byte is left to send, an empty write to the stream. A slice's `write`
+doesn't wait, so one with `io::flush` goes to the wire when the handler next waits. What
+was written with `io::more`, the default, goes in the connection's next turn, when the
+handler waits for something, and needs no flush. While handlers that are ready to run
+bring more with each turn, their bytes go together, those of 17 turns at most, so that
+packets are full; an answer's end, a `write` or a `flush` of any of them ends that at
+once. Several tasks may write: they stand in line, and a write longer than the room left
+in the buffer may have another's bytes between its parts. A write that finds the pool
+empty returns false, counted in `no_response_buffer`: the stream is answered 503 when the
+handler returns if its head has not gone out, else reset (INTERNAL_ERROR) at once. Its
+head goes out with the first piece, so a handler that writes and then waits has sent it:
+with content-length only if the handler declared one, and a throw after it resets the
+stream. A handler that returns without a wait has its length, and its last DATA frame ends
+the stream. A response without a body (HEAD, 204, 304) has ended with its head: a write
+after it returns false, so a page without an end stops. A write after `finish()` returns
+false too. The handler's task frame is from `alloc::default_pool` as an awaited one's, its
+body_reader and response_stream in it.
 
 An awaited handler's task frame comes from `alloc::default_pool`, not from the request's
 arena: the handler may take the arena and give it back while its task still runs. No frame
@@ -443,7 +444,7 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
 - Text written with a level, and who lets it go: 24 cases of `http2_held_test`, over a
   layer that holds what it may; what a stopped server still sends, and until when: 11
   cases of `http2_last_words_test`; what is on the wire after a flush that said true, and
-  what arrives after a stop that cut the request's body: 10 cases of `http2_flushed_test`.
+  what arrives after a stop that cut the request's body: 12 cases of `http2_flushed_test`.
 - h2spec 2.6.0 (146 of 146) and curl with nghttp2 on io_uring sockets (`http2_interop`,
   `http2_stream_interop`).
 - Fuzz targets `http2_connection_fuzz` and `http2_hpack_fuzz`; the usage guide's examples

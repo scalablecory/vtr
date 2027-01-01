@@ -22,9 +22,10 @@ namespace vtr::http2 {
 // body_buffers connection buffers. An error ends the body for good: timed_out (nothing
 // arrived for read_timeout: 408 is answered if the response has not started),
 // invalid_argument (over limits.max_body: 413; trailers too large: 431), connection_reset
-// (the stream was reset), canceled (the server stops). A handler that then says nothing, with a
-// 200 that it did not change, is answered for: the error's status, 503 for canceled, or a reset
-// when its head has gone.
+// (the stream was reset), canceled (the server stops). What the handler says after that stands: a
+// byte, a slice, a trailer, a status, or finish(). One that returns without a word has its
+// response given up, whatever it wrote before, which is a part: the error's status, 503 for
+// canceled, or a reset when its head has gone.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 class server_connection<Stream, Timers, Handler, Storage>::body_reader {
 public:
@@ -43,7 +44,7 @@ public:
     }
     for (;;) {
       if (q.failed)
-        co_return std::unexpected(q.error);
+        co_return tell();
       if (q.count != 0 && q.seg[0].size() != 0) {
         q.handed = q.seg[0].size();
         co_return std::span<const std::byte>(q.seg[0].bytes());
@@ -114,6 +115,30 @@ private:
       take_into_ = nullptr;
     }
   }
+  // How much of its response a handler has said. Mirrored in http3's detail/server_stream.hpp:
+  // change both.
+  struct words {
+    std::uint64_t bytes = 0;
+    std::uint32_t trailers = 0;
+    std::uint16_t status = 0;
+    bool operator==(const words&) const = default;
+  };
+  [[nodiscard]] words said() const noexcept {
+    if constexpr (streamed)
+      if (const response_stream* const out = c_->body.out; out != nullptr)
+        return {out->written_, out->trailers_held(), out->status};
+    if constexpr (!streaming)
+      return {c_->run.rs->body_size(), 0, c_->run.rs->status};
+    return {};
+  }
+  // The failure, for the handler: what it has said so far, it said without knowing.
+  [[nodiscard]] std::unexpected<io::error> tell() noexcept {
+    if (!std::exchange(told_, true))
+      before_ = said();
+    return std::unexpected(c_->body.error);
+  }
+  // For the handler's return: it was told that the body failed, and has said nothing since.
+  [[nodiscard]] bool left_silent() const noexcept { return told_ && said() == before_; }
 
   server_connection* s_;
   stream_ctx* c_; // valid while the stream's task runs (the slot is held until it ends)
@@ -121,6 +146,8 @@ private:
   // Where take_arena() asked the arena to go at the body's end; cleared once the handler
   // call ends, since `out` may not outlive it.
   alloc::arena* take_into_ = nullptr;
+  words before_{};    // what the handler had said when a read first told it of the failure
+  bool told_ = false; // one has
   bool finished_;
 };
 
@@ -274,9 +301,10 @@ public:
     finished_ = true;
     if (failed_)
       co_return false;
-    if (silent_on_cut(*c_, *this, written_) &&
-        more_.fields(http::response_more::list::trailers).empty())
-      co_return give_up(503); // or the failure's own status: run_streaming
+    // An end without a word behind a body that failed with a status of its own, which answers it
+    // (run_streaming). Behind the server's stop the handler's finish() stands.
+    if (c_->body.status != 0 && written_ == 0 && status == 200 && trailers_held() == 0)
+      co_return give_up(c_->body.status);
     if constexpr (roomy) {
       text_ = {};
       // A read still fills a part of it: not whole. Of a closed list nothing is sent (an answer
@@ -336,6 +364,9 @@ private:
   bool fail() noexcept {
     failed_ = true;
     return false;
+  }
+  [[nodiscard]] std::uint32_t trailers_held() const noexcept {
+    return static_cast<std::uint32_t>(more_.fields(http::response_more::list::trailers).size());
   }
   // No response buffer: out of memory, answered at once (decision 0124), never left for the
   // client's read_timeout.
@@ -704,6 +735,8 @@ detail::stream_run server_connection<Stream, Timers, Handler, Storage>::run_pull
   try {
     const http::request rq(*c.head, {}, &lent, c.arena, handler_stop.token(), &c.taken);
     co_await http::detail::call_handler(self.handler_of(c), rq, rs, *self.s_);
+    if (c.body.status == 0 && reader.left_silent())
+      c.body.status = 503; // answers the cut body instead of the handler (answer_ended)
   } catch (const std::exception& e) {
     self.handler_failed(c, &e, rs, rb);
   } catch (...) {
@@ -756,6 +789,8 @@ detail::stream_run server_connection<Stream, Timers, Handler, Storage>::run_stre
       q.answer = 500;
   } else if (q.failed && q.status != 0 && !q.head_sent) {
     q.answer = q.status;
+  } else if (!out.finished_ && reader.left_silent()) {
+    (void)out.give_up(503);
   } else if (!out.finished_) {
     bool refused = false;
     try {

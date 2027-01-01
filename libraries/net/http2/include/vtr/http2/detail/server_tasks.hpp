@@ -163,11 +163,6 @@ void server_connection<Stream, Timers, Handler, Storage>::answer_ended() noexcep
           refuse(c, c.body.status);
           continue;
         }
-        if (silent_on_cut(c, *c.run.rs, c.run.rs->body_size())) { // by the stop
-          task.destroy();
-          refuse(c, 503);
-          continue;
-        }
       }
       respond(c.id, c, *c.run.rs, *c.run.rb); // may release `c`
       task.destroy();

@@ -515,7 +515,7 @@ TEST_CASE("hello-web events twin: an events route streams through the logged han
   twin t;
   const auto got = t.request("/ticks");
   CHECK_EQ(got.code, 200);
-  // Each event one chunk (web::event_writer's send flushes it).
+  // Each event one chunk (web::event_writer's send sends it).
   const auto first = got.body.find("13\r\nevent:tick\ndata:1\n\n\r\n");
   const auto second = got.body.find("13\r\nevent:tick\ndata:2\n\n\r\n");
   const auto third = got.body.find("13\r\nevent:tick\ndata:3\n\n\r\n");

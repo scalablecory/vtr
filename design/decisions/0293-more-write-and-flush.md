@@ -235,7 +235,8 @@ void operator()(const http::request&, http::response& to) { to.write("hello"); }
 
 while (co_await file.read(piece))       // a big body: full units go as they fill
   co_await out.write(piece);
-co_await events.send({.data = price});  // server-sent events: `send` flushes each
+co_await events.send({.data = price});  // server-sent events: `send` is a write, and
+                                        // `events.flush()` sends now (0117 A3)
 co_await out.write(tick, io::flush);    // an HTTP/2 message whose time matters
 co_await peer.write(header, io::more);  // raw TCP: the body comes next
 co_await peer.write(body);              // both leave, in one segment if they fit

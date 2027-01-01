@@ -474,9 +474,10 @@ delays a lone answer isn't one.
           for 10,000. No client can bring it about: it needs handlers that hear their stop
           and then begin their answers one after the other. The worker's advice is to
           close this without the change.
-    - [x] HTTP/3 too answers for a handler that says nothing of an upload which the
-          server's end cut: 503 or a reset, where it sent an empty 200
-          (`http3_server_cut_test`).
+    - [x] A handler that returns at a read which the stop ended has its response given up
+          over HTTP/2 and HTTP/3, by 503 or a reset, whatever it wrote before: a part of
+          an echo ended as a whole 200. What it says after the failed read stands, and so
+          does `finish()` (`http2_flushed_test`, `http3_server_cut_test`).
     - [ ] No test fails without the first half of `post_place::may_post()`
           (`stream->line == this`, `detail/server_posts.hpp`): a writer that is woken
           while it is not the first of its stream's line. Either a case in which that

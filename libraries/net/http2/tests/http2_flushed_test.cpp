@@ -94,6 +94,35 @@ struct pages {
     gave_up = true;
   }
 
+  // Writes an 'e' for each byte that it reads ("/echo-mixed": half of them in the other way), and
+  // leaves when the body ends or cannot go on. "/echo-late" has written nothing until the server
+  // stops, and then four bytes before it asks for the rest of the body.
+  task<void> echo(std::string_view path, auto& body, auto& out) {
+    const bool late = path == "/echo-late";
+    for (std::size_t got = 0;;) {
+      const auto piece = co_await body.read();
+      if (!piece || piece->empty())
+        break;
+      const std::size_t n = piece->size(), text = path == "/echo-mixed" ? n / 2 : 0;
+      got += n;
+      if (!late) {
+        co_await put(out, n - text, 'e');
+        if (text != 0)
+          (void)co_await out.write(std::string(text, 'e'));
+      } else if (got == 5000) {
+        while (!out.stop().requested())
+          (void)co_await ex->sleep_for(microseconds(100));
+        co_await put(out, 4, 'e');
+      }
+    }
+    if (path == "/echo-finish")
+      said = co_await out.finish();
+    if (path == "/echo-says") {
+      co_await put(out, 1, '!');
+      CHECK(!co_await body.read()); // which takes nothing back of what was said
+    }
+  }
+
   task<void> page(std::string_view path, auto& body, auto& out) {
     if (path == "/first") { // flushes four bytes, and is quiet for long
       co_await first(out);
@@ -148,9 +177,15 @@ struct pages {
           break;
       }
       co_await put(out, 3000, 'r');
+    } else if (path.starts_with("/echo")) {
+      co_await echo(path, body, out);
     } else if (path.starts_with("/silent")) { // the same, and says nothing of it
       if (path == "/silent-head")
         (void)co_await out.flush();
+      if (path == "/silent-early") { // before it knows that the body is cut
+        out.status = 204;
+        (void)out.add_trailer("x-state", "whole");
+      }
       for (;;) {
         const auto piece = co_await body.read();
         if (!piece || piece->empty())
@@ -179,17 +214,24 @@ struct in_rooms : pages<true> {
   }
 };
 
-// Pulls its body and says nothing, or what stands beside the path. Its refusals have a page.
+// Pulls its body and says nothing, or what stands beside the path ("/echo": an 'e' for each byte
+// that it reads). Its refusals have a page.
 struct pulls {
   static constexpr bool pulls_body = true;
   exec::executor* ex = nullptr;
   const layer_log* layer = nullptr;
   task<void> operator()(const http::request& rq, http::response& rs) {
+    if (rq.target() == "/silent-early")
+      rs.status = 204;
     for (http::body_stream* const body = rq.streamed_body(); body != nullptr;) {
       const auto piece = co_await body->read();
       if (!piece || piece->empty())
         break;
+      if (rq.target().starts_with("/echo"))
+        (void)rs.write(std::string(piece->size(), 'e'));
     }
+    if (rq.target() == "/echo-says")
+      (void)rs.write("!");
     if (rq.target() == "/silent-204")
       rs.status = 204;
     if (rq.target() == "/reads")
@@ -406,6 +448,14 @@ void not_served(const peer_stream& s) {
   CHECK_EQ(s.got, "");
   CHECK(s.code == http2::error_code::no_error);
 }
+void refused_page(const peer_stream& s) { // of a handler that has one
+  CHECK_EQ(s.status, 503);
+  CHECK_EQ(s.got, "no: the server is stopping");
+}
+void given_up(const peer_stream& s) {
+  CHECK(s.reset);
+  CHECK(s.code == http2::error_code::internal_error);
+}
 
 } // namespace
 
@@ -445,25 +495,47 @@ TEST_CASE("h2 flushed: a handler whose read the stop ends is heard out") {
 
 TEST_CASE("h2 flushed: who says nothing of a body that the stop cut is answered for: 503, or a "
           "reset when the head has gone") {
-  for (const char* const path : {"/silent", "/silent-finish"}) {
+  for (const char* const path : {"/silent", "/silent-early"}) {
     stopped<as_text>(path, not_served);
     stopped<in_rooms>(path, not_served);
+    stopped<pulls>(path, refused_page);
   }
-  stopped<pulls>("/silent", [](const peer_stream& s) {
-    CHECK_EQ(s.status, 503);
-    CHECK_EQ(s.got, "no: the server is stopping");
-  });
-  const auto reset = [](const peer_stream& s) {
-    CHECK(s.reset);
-    CHECK(s.code == http2::error_code::internal_error);
+  stopped<as_text>("/silent-head", given_up);
+  stopped<in_rooms>("/silent-head", given_up);
+}
+
+TEST_CASE("h2 flushed: a part that was written before the stop cut the body is not taken for the "
+          "whole answer") {
+  for (const char* const path : {"/echo", "/echo-mixed"}) {
+    stopped<as_text>(path, given_up);
+    stopped<in_rooms>(path, given_up);
+  }
+  stopped<as_text>("/echo-late", not_served); // nothing of it has gone
+  stopped<in_rooms>("/echo-late", not_served);
+  stopped<pulls>("/echo", refused_page);
+}
+
+TEST_CASE("h2 flushed: what is written after the stop cut the body, or a finish(), stands") {
+  const auto said = [](std::string text) {
+    return [text](const peer_stream& s) {
+      CHECK_EQ(s.status, 200);
+      CHECK_EQ(s.got, text);
+      CHECK(s.code == http2::error_code::no_error);
+    };
   };
-  stopped<as_text>("/silent-head", reset);
-  stopped<in_rooms>("/silent-head", reset);
+  const std::string part(5000, 'e');
+  stopped<as_text>("/echo-says", said(part + "!"));
+  stopped<in_rooms>("/echo-says", said(part + "!"));
+  stopped<pulls>("/echo-says", said(part + "!"));
+  stopped<as_text>("/echo-finish", said(part));
+  stopped<in_rooms>("/echo-finish", said(part));
+  stopped<as_text>("/silent-finish", said(""));
+  stopped<in_rooms>("/silent-finish", said(""));
 }
 
 template <class Site>
 void stalled() { // the body stops arriving, without a stop
-  for (const std::string_view path : {"/silent-head", "/silent-finish"}) {
+  for (const std::string_view path : {"/silent-head", "/silent-finish", "/echo"}) {
     ending_fixture<Site> f;
     f.h.layer = &f.layer;
     f.scfg.read_timeout = milliseconds(50);
@@ -471,7 +543,7 @@ void stalled() { // the body stops arriving, without a stop
     peer_stream& s = open(f.st, "POST", path, 10'000);
     s.stop_at = 5000;
     REQUIRE(f.until([&] { return s.ended; }));
-    CHECK_EQ(s.got, "");
+    CHECK_EQ(s.got, std::string(path == "/echo" ? 5000 : 0, 'e'));
     if (path == "/silent-finish")
       CHECK_EQ(s.status, 408);
     else

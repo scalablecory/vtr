@@ -10,11 +10,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   the wire with `io::flush`. When nothing is left to send but the stream may keep what it
   got before, that is an empty write. A connection with a streaming handler has 8 bytes
   more, and a streamed answer that flushes nothing costs 21 instructions more.
-- Fixed: a handler whose `body.read()` the server's stop ended, and which then wrote
-  nothing, sent an empty 200, so its client took the upload for arrived. It is answered
-  with 503 now, or reset when its head has gone; so is a body that failed for another
-  reason when its handler says nothing after its head, or ends the response itself.
-  Usage guide unchanged: its handlers answer a failed read.
+- Fixed: a handler whose `body.read()` the server's stop ended, and which then returned,
+  sent what it had written until then as a whole answer: a part of an echo, or an empty
+  200, so its client took the upload for arrived. It is answered with 503 now, or reset
+  when its head has gone. What it writes after the failed read stands, and so does its
+  `finish()`. A read that failed for another reason is treated alike, but that a
+  `finish()` without a word is answered with the failure's own status (408, 413).
+  Usage guide unchanged: none of its handlers reads a body piece by piece.
 - Changed: what a streaming handler writes with `io::more`, the default, goes when the
   handler waits for something. Before, it stayed until a buffer was full, a flush or the
   end, so an event stream without flushes stood still. Such a handler's head goes with the
