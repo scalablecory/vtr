@@ -12,6 +12,7 @@ import unittest
 import running
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../../../tools'))
+import check  # noqa: E402
 import known_skips  # noqa: E402
 
 # Away from the checks: a failure that quotes these words is a skip for who reads it.
@@ -68,6 +69,10 @@ class Judged(unittest.TestCase):
                 self.assertIn(what, printed)
                 self.assertTrue(re.search(CASE, printed))
                 self.assertTrue(re.search(WHY % why, printed))
+                # By itself and below ctest, which numbers each line.
+                below = ''.join('7: %s\n' % line for line in printed.splitlines())
+                for out, direct in ((printed, True), (below, False)):
+                    self.assertTrue(check.outcome(0, out, direct) == 'skip')
                 for name in ('load_machine_share_test', 'load_server_cpu_test'):
                     # On each computer, whatever its kernel.
                     for release in ('6.8.0-generic', '6.18-microsoft-standard-WSL2'):

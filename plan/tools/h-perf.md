@@ -54,18 +54,19 @@
   ask; and half of `test_a_part_gives_the_tool_the_processors_of_databases_that_are_elsewhere`
   tries `--hyperv` without databases elsewhere, which can't happen any more: `--machine`
   there. (12r one-way-to-databases self-review, 2026-12-30.)
-- [ ] **H80.** `load_machine_share_test` in half its time: 44 s of its 60 s limit
-  today, 8.4 s of them for two machines that play after the others. First measure whether
-  the one Python process that plays all machines makes them slow (each machine alone
-  against all at once, with its time told). If so, a process for each machine, and all at
-  once again. Else the cases that try 64, 256 and 512 connections ("waits", "waits at
-  first", "dear", 20 to 25 s each) as few as the promises need, since
-  `load_full_looks_test` plays most verdicts without a server. The limit stays 60 s. (12r
-  what-stops-a-machine self-review, 2026-12-31.) And `load_server_cpu_test`, 51 to 53 s
-  alone: it ran into its limit at a load of 8.6 and failed a `done` that had nothing to do
-  with it. (12r tool-threads, 2026-12-31.) And the machines' test says that the computer is
-  busy, with the load, when its cases run out of time. (13g, how evenly cores compute,
-  2026-12-31.)
+- [x] **H80.** `load_machine_share_test` takes 9 s, and `load_server_cpu_test` 20 s on a
+  quiet computer (44 and 52 s before). The one Python process was not what made the
+  machines slow: alone "waits" took 19.7 s and beside all others 20.0, "waits at first"
+  23.7 and 23.8. The looks of the search itself took the time, so these cases moved to
+  `load_shares_test`, which plays every look and needs no server. Beside two builds of the
+  whole tree, at a load of 8 to 15, each ran 12 times without a failure, in 9.5 and 25.5 s
+  (medians). What fails while other programs have the processors is a `[SKIP]` with the
+  load; before, five of eight cases were skipped in silence at a load of 11.
+  (`running_test`; 12r what-stops-a-machine, tool-threads and 13g how-evenly-cores-compute
+  self-reviews, 2026-12-31.)
+  - [ ] At such a load `load_server_cpu_test` judges little: four of its five cases were
+    skipped in the last of the 12 runs. A server that computes for a set time of its own
+    processor is needed for these, so only a quiet computer gives their verdict.
 - [ ] **H81.** `load`'s result file has how busy the tool's threads were and the rate it got
   to, for a share that was not reached, and `share_cell.name_the_tool()` reads these: today
   it reads the printed sentences, and a changed word in `load/shares.cpp` makes a fault of a

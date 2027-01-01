@@ -162,7 +162,9 @@ def alone():
 class Crowd:
     """Whether other programs kept this test, or the load tool, from the processors since begin():
     a thread here wants one a hundred times a second, and the tool says it itself."""
-    HELD_UP = 0.1  # seconds
+    # Seconds. The longest wait was 3 to 5 ms on a quiet computer, and 15 to 85 beside two builds
+    # of the whole tree, where the machines' cases all passed.
+    HELD_UP = 0.1
     # What the tool says of itself or of its server.
     TOLD = re.compile('tood in line|something held it up')
 
@@ -218,6 +220,9 @@ def ended(result):
     (tools/known_skips.json), for which it is no pass."""
     for case, why in result.skipped:
         print('SKIPPED: %s\nSKIP: %s' % (case.id(), why), flush=True)
+    if result.skipped:
+        # Below ctest, which begins each line with a number, check.py looks for this one.
+        print('%d cases, %d skipped' % (result.testsRun, len(result.skipped)), flush=True)
     return 0 if result.testsRun and result.wasSuccessful() else 1
 
 
