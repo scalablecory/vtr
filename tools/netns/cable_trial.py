@@ -40,6 +40,7 @@ import sweep  # noqa: E402  a trial of two commands in namespaces of its own
 HEAD_START = 1  # seconds, in which the server begins to listen
 SAID = re.compile(r' *(\d+) ([AB]) (.*)')  # a line of sweep.py's log
 NAMES = {'A': 'network', 'B': 'program'}
+UNCHANGED = 'the cable did not change'
 
 
 def cable(text):
@@ -63,8 +64,10 @@ def network(changes, server):
         lines.append('{ dnsmasq -d -C /dev/null -hR5 --leasefile-ro -i tap0 %s 2>&1; '
                      'echo "the server ended with $?"; } &' % server)
     for at, how in changes:
-        lines.append('sleep %g; ip link set tap0 carrier %s && echo "the cable is %s"' % (
-            at - now, how, {'on': 'in', 'off': 'out'}[how]))
+        # Told before it is done: a quick program answers before a busy `ip` has returned.
+        lines.append('sleep %g; echo "the cable is %s"; '
+                     'ip link set tap0 carrier %s || echo "%s"' % (
+            at - now, {'on': 'in', 'off': 'out'}[how], how, UNCHANGED))
         now = at
     return '\n'.join(lines + ['wait'])
 
@@ -84,8 +87,9 @@ def trial(program, changes, args, log):
         f.writelines('%8.2f %s  %s\n' % line for line in said)
     changed = [at for at, who, line in said
                if who == 'network' and line.startswith('the cable is')]
-    if why == 'passed' and len(changed) < len(changes):
-        why = 'the cable did not change'
+    if why == 'passed' and (len(changed) < len(changes) or
+                            any(who == 'network' and line == UNCHANGED for _, who, line in said)):
+        why = UNCHANGED
     good = None
     if args.good and changed:
         good = next((at - changed[-1] for at, who, line in said if who == 'program' and

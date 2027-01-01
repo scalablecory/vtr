@@ -175,7 +175,7 @@ under a line naming its old parent; `tools/lint/backlog.py` counts them.
 
 ## Slow and load-sensitive tests
 
-*4 done: [in full](done/upkeep.md).*
+*5 done: [in full](done/upkeep.md).*
 
 Tests over the one-minute limit, and tests that fail only under load: found one at a
 time, forever. A test that fails only under load is a defect, not a timeout to raise.
@@ -189,11 +189,6 @@ change 2), each under a line naming its old parent.
       the firmware took 31.8 s to start the image, the address was on the console 2 s
       later, and the test had given up by 40 s. It counts from QEMU's start; wanted: from
       the image's first line. 36 s and green at load 10.
-- [ ] `test_cable_trial.py`'s sweep failed once at load 35 (2026-12-28): its shell program
-      never saw a cable that was out for 0.3 s, since each look runs `ip` and `grep`. 3 of
-      3 green at load 10. Wanted: it reads the carrier from `/sys`, or the shortest outage
-      is made of looks and not of seconds. Failed a second time in `ci.sh deps` under load
-      (2026-12-29), and passed 3 of 3 alone.
 - [ ] `test_hello_linux_keep.py` failed once among the tool tests of a commit while other
       builds ran (2026-12-29), and passed at the next try. Not explained.
 - [ ] `fat_torn_test` (12 cases) takes 41.3 s alone, and more than 120 s in the outer tier
