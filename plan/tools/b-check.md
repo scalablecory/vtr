@@ -222,6 +222,17 @@
   breaks at the same seed (2027-01-01). And the stories of the random tests of rooms over
   HTTP/1.1 and HTTP/2 hold what the client got, when a rule about the whole answer breaks.
   A rule that breaks while a handler still writes has no such line.
+- [ ] **B100.** `header_users.py` keeps which sources passed with which inputs, as the tests'
+  ledger does, and goes on where the last run was cut: `done` gives it 45 s, begins at the
+  first source each time, and so never ends for a change under six components (180
+  sources). Until then `done` names the command for the rest, with its time. And for a
+  source that only a compile-fail test compiles (`http2_rooms_refused.cpp`,
+  `web_server_refused.cpp`) it names that test, by its label `compiler-contract:SOURCE`,
+  rather than "no configured preset". (QUIC's batches self-review, 2027-01-01.)
+- [ ] **B101.** `check.py test NAME --with COMPONENT[,..]@REV`: the working tree's test against
+  the named components of a revision, with the failed checks printed: "red on the old
+  code" was asked for ten times in one batch. `tools/probe.py --at REV` does it for one file
+  and refuses an include by a relative path. (The same self-review.)
 
 Done:
 
