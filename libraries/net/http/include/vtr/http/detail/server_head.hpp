@@ -824,10 +824,10 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr:
     if (torn(out, threw))
       co_return false;
   if (threw) {
-    if (out.head_sent_) { // its status cannot change: reset the stream (finish())
-      ending_.cut_short();
+    // A status behind its head can't change. The answer's framing says that it isn't whole, or
+    // start() has said that only a reset can.
+    if (out.head_sent_)
       co_return false;
-    }
     // Then drained and kept by the usual rules, as below; a handler's failure_response
     // already made `out` its answer (stream_failed). A body that fails then doesn't give that up.
     if constexpr (!answers_failures)

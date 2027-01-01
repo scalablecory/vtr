@@ -57,8 +57,11 @@
 // a type not derived from std::exception; an empty head when the handler took the request's arena,
 // whose bytes the head's views name), and after the catch: before the response head went out,
 // discards the response and answers `500` with an empty body (what() never reaches the client), the
-// connection kept by the usual rules; after it, aborts the stream (io::abortable_stream; closed
-// otherwise), so the client never takes the truncated body for a whole one. A handler of any kind
+// connection kept by the usual rules; after it, closes the connection: the last chunk or the rest
+// of the length is missing. Where only the close ends the body (HTTP/1.0 without a length), it
+// aborts the stream (io::abortable_stream; closed otherwise), up to server_config::linger later
+// when a whole answer went before. So the client never takes the truncated body for a whole one. A
+// handler of any kind
 // may answer its own failures instead of the bare 500 (decision 0105): a member
 // `void failure_response(const request_head&, const std::exception*, response&) noexcept` is called
 // inside the catch, after on_failure, with the response emptied to a 500, and what it writes and
@@ -195,6 +198,8 @@ public:
           h_->response_written();
         if (!keep)
           break;
+        if constexpr (streaming || mixed)
+          ending_.answered();
       }
     }
     co_await finish(in, stop); // one call site (see `failure`)
@@ -560,6 +565,9 @@ private:
   vtr::task<void> send_error(std::uint16_t status, const char* why, vtr::lease* fallback = nullptr);
   vtr::lease error_response(std::uint16_t status, const char* why, vtr::lease* fallback) noexcept;
   vtr::task<void> finish(vtr::lease& scratch, io::cancel_token stop);
+  // Waits until then, or until `ends`. Out of line, as send_held(): a rare wait at a connection's
+  // end is no part of every connection's frame. Throws what its frame allocation throws.
+  [[gnu::noinline]] vtr::task<void> wait_until(time::instant until, io::cancel_token ends);
   // Pipelined responses (decision 0052): a buffered response whose next request is
   // already complete in the connection buffer is held and leaves with the next one's
   // (coalesced into the held response buffer while it has room), unless it has the pool's

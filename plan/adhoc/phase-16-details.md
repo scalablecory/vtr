@@ -1106,17 +1106,20 @@ rule in a batch of their own.
       `linger` (1 s), though its client has no answer to lose: only one that waits for a
       request's first byte closes at once (`idle_`). A server whose clients are all in
       the middle of a head ends that second later. Read in the code, not timed.
-- [ ] A reset that cuts one answer takes a finished one before it along, over TLS at
-      least. An HTTP/1.0 answer without a length can be cut only by a reset; when its
-      handler gives up while the answer to the pipelined request before it is still on its
-      way, the client gets that one's head and none of its 75 bytes. Seed 979952148 of
-      `http_rooms_random_test`'s TLS case (`VTR_SEEDS=979952148-979952148`; no frame
-      refused; a pipe of 50 bytes each 10 ms) breaks the rule "page 1 is not whole", at
-      c52fbdd56 too, and holds when the third handler returns instead. None of the seeds 1
-      to 7200 over TLS shows it. Only a client that pipelines meets it, and it can ask
-      again. A likely repair: what was finished is awaited, for `write_timeout` at most,
-      before the head of an answer that only a reset can cut. Text has the same end
-      (`~connection`); not run.
+- [x] A reset that cuts an HTTP/1.0 answer without a length waits up to `linger` when a
+      whole answer went before it on the connection, which it took along before, for rooms
+      and text (`http_late_reset_test`; seed 979952148 of `http_rooms_random_test` over
+      TLS found it). The wait is the ordinary close's: it reads and discards, and a
+      stranger holds the connection no longer by it. It doesn't ask what the client has
+      acknowledged: that is no proof of what its program has read, a client's stack may
+      drop it at the reset, and over TLS it says nothing of the record's reader. Native
+      TCP could tell (`unsent_or_unacked()`), the stream doesn't pass it on; of Linux
+      (`SIOCOUTQ`) and Windows (`SIO_TCP_INFO`) we know only that they can be asked,
+      without an event, and neither was tried.
+  - [x] Text that throws behind its head over HTTP/1.1, or with a declared length, closes
+        in good order, as rooms do: no reset where the framing shows the cut. This narrows
+        decision 0096 item 19's "never a graceful close" to answers that only the close
+        ends, which is the case that the record gives as its reason.
 
 **The price:** a server on `http` itself can take a `write_timeout` (30 s by default) to
 end, when a client reads slowly or nothing. Who wants a shorter end gives

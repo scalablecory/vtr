@@ -115,7 +115,14 @@ What each test covers, the evidence behind the README's Verification.
   connection lingers and while it waits for a request.
 - `tests/http_ending_test.cpp` (`http_ending_test`, 5 cases): the same end without a
   connection: what the close does for every combination of the last send, a request that
-  was waited for, a cut answer and the stop; and until when sends go on.
+  was waited for, a cut answer, a whole one before it and the stop; and until when sends
+  go on.
+- `tests/http_late_reset_test.cpp` (`http_late_reset_test`, 7 cases): an HTTP/1.0 answer
+  cut behind a whole one, for rooms and text: the whole one arrives, over sweeps of its
+  size on slow TLS and on native TCP, also at a client that has closed its side; the
+  connection's first answer is reset at once; who sends on, stalls or has gone holds the
+  connection no longer than `linger`, and `cut` ends the wait; and text whose framing
+  shows the cut closes in good order.
 - `tests/http_rooms_ends_test.cpp` (`http_rooms_ends_test`, 29 cases): the suite
   `vtr/http/testing/room_ends.hpp` over HTTP/1.1 (`tests/rooms_twin.hpp`), for a streaming
   handler and for a mixed one.

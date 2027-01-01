@@ -25,7 +25,8 @@
    "vtr::http::connection<>::send_error": 320,
    "vtr::http::connection<>::send_gather": 448,
    "vtr::http::connection<>::send_raw": 320,
-   "vtr::http::connection<>::stream_request": 1280
+   "vtr::http::connection<>::stream_request": 1280,
+   "vtr::http::connection<>::wait_until": 320
   },
   "Clang-RelWithDebInfo-async": {
    "vtr::http::connection<>::body_reader::drain": 1216,
@@ -49,7 +50,8 @@
    "vtr::http::connection<>::send_error": 832,
    "vtr::http::connection<>::send_gather": 1088,
    "vtr::http::connection<>::send_raw": 768,
-   "vtr::http::connection<>::stream_request": 4288
+   "vtr::http::connection<>::stream_request": 4288,
+   "vtr::http::connection<>::wait_until": 320
   }
  }
 }

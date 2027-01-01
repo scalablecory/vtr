@@ -4,6 +4,16 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed behaviour: a text handler that throws after its head went out no longer resets
+  the connection when the answer's framing shows the cut (chunks without a last one, fewer
+  bytes than the `Content-Length`): it closes in good order, as rooms do. Over HTTP/1.0
+  without a length it is a reset, as before. A client that waited for `connection_reset`
+  sees the end of the stream inside a message instead.
+  Usage guide unchanged: it speaks of a cut connection, which it still is.
+- Fixed: the reset that cuts such an HTTP/1.0 answer threw away the whole answer to the
+  pipelined request before it, while that was still on its way. It waits up to `linger`
+  now, when a whole answer went before. New hazard: "A reset can take the answer before it
+  along, from a client slower than `linger`".
 - Changed behaviour: the server's stop cuts no answer. What a handler writes after its
   stop reaches the client, as over HTTP/2; over io_uring and on Windows it was lost
   before. A send that is under way at the stop goes on for its own `write_timeout`, and

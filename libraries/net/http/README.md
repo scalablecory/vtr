@@ -396,7 +396,12 @@ alive:
 | Thrown | Response | Connection |
 |---|---|---|
 | By a buffered or awaited handler, or a streaming one before its head went out | what it wrote and set is discarded: `500 Internal Server Error`, `Content-Length: 0`, the server's own fields; `what()` never reaches the client | kept by the usual rules: a streamed body is drained first, and a client still waiting for `100 Continue` gets `Connection: close` |
-| By a streaming handler after its head went out | none: no last chunk | reset when the stream is an `io::abortable_stream` (native TCP, io_uring TCP, the simulator), closed otherwise; pipelined requests behind it are not served |
+| By a streaming handler after its head went out | none: no last chunk, or fewer bytes than its `Content-Length` | closed in good order, since that shows the cut; over HTTP/1.0 without a length, where only the close ends the body, reset when the stream is an `io::abortable_stream` (native TCP, io_uring TCP, the simulator) and closed otherwise; pipelined requests behind it are not served |
+
+A reset can take along what the client hasn't read yet. So when whole answers went before
+the cut one on the same connection, the server waits before the reset, as it does at an
+ordinary close: until the client closes, for `linger` at most, reading and discarding what
+it still sends. A connection's first answer is reset at once (`http_late_reset_test`).
 
 A handler of any kind may answer its failures before the head itself (decision 0105): a
 member
@@ -504,6 +509,12 @@ compile-time choice: a server whose handler has none carries no code for it.
   `write_timeout` together, from the stop, or from the first of them when none was under
   way. Then the connection lingers for `linger`. A program that doesn't wait so long
   requests `server_config::cut` some time after the stop.
+- **A reset can take the answer before it along, from a client slower than `linger`.** An
+  answer that only the close ends (HTTP/1.0 without a length) is cut by a reset, which
+  waits `linger` for the whole answers before it on that connection. A pipelining client
+  that hasn't received them by then loses their rest. The server doesn't ask its stream
+  what the client has acknowledged. A coroutine frame refused to the connection itself, or
+  `server_config::cut`, resets without the wait.
 - **Trailers on an unflushed stream are dropped.** A streamed response finished before
   its first flush goes out with a Content-Length, so trailers added to it are not sent.
 - **Pipelined receives wait in order, without their own deadline.** A `receive()` waits
@@ -539,8 +550,9 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   (17 cases of `http_rooms_test`; 4 of `http_rooms_random_test`, over random connections,
   native TCP and TLS), the same with a short pool, refused frames and a body that fails
   (16 cases of `http_rooms_short_test`, some over native TCP or TLS) and over real streams
-  (2 cases of `http_rooms_streams_test`, 1 of `http_rooms_linux_test`), arenas and
-  budgets, handler failures and refused frames.
+  (2 cases of `http_rooms_streams_test`, 1 of `http_rooms_linux_test`), a cut answer
+  behind a whole one (7 cases of `http_late_reset_test`, over TLS and native TCP), arenas
+  and budgets, handler failures and refused frames.
 - The client and `pipelined_client` over scripted streams and the simulator.
 - Coroutine frames against `tests/frames.json` and `tests/frames_awaited.json`.
 - Real peers: curl, Python and raw pipelining (`http_interop`), nginx and Python's

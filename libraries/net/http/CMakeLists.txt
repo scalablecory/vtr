@@ -55,6 +55,8 @@ vtr_test(NAME http_rooms_random_test SOURCES tests/http_rooms_random_test.cpp
   DEPS http executor netstack simulation tls-connect REFUSES_NTH)
 vtr_test(NAME http_rooms_short_test SOURCES tests/http_rooms_short_test.cpp
   DEPS http executor netstack simulation tls-connect REFUSES_NTH)
+vtr_test(NAME http_late_reset_test SOURCES tests/http_late_reset_test.cpp
+  DEPS http executor netstack simulation tls-connect REFUSES_NTH)
 vtr_test(NAME http_rooms_streams_test SOURCES tests/http_rooms_streams_test.cpp
   DEPS http netstack executor simulation)
 vtr_test(NAME http_rooms_linux_test SOURCES tests/http_rooms_linux_test.cpp
