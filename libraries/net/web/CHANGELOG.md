@@ -9,7 +9,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   100 listeners on connections of their own, the server on Linux sends their events with 4
   system calls over HTTP/1.1, and 1 over HTTPS; it took 102 and 100. An event to one
   listener leaves in the same moment as before. `event_writer::flush()` is new: what was
-  sent goes now, for a handler that computes for long afterwards.
+  sent goes now, for a handler that computes for long afterwards. It returns true when the
+  bytes are on the wire, over each version of HTTP.
 - Fixed: `web::serve` refused to compile with a state object that only events routes take
   (`binds_state` said that no handler does).
 - Changed behaviour, over HTTP/1.1: a `web::body_reader&` handler whose read is

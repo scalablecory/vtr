@@ -110,37 +110,40 @@ the driver's and `serve`'s frames, one each, are the default pool's and are take
 `serve` is called, none after that); each takes one response buffer from the responses
 pool (none free: 503 at once, `no_response_buffer`). A streaming write waits while the
 stream's queued output is over `write_window`, bounded by `write_timeout` (then the stream
-is reset). With `stall_timeout` set, a response whose octets, queued here or held by QUIC
-and not acknowledged, make no progress for that long is reset (H3_REQUEST_CANCELLED,
-`stall_timeouts`), each octet taken or acknowledged restarting it; an answered request's
-record then stays until the client has acknowledged its response. With `idle_timeout` set,
-a connection no request uses for that long (none open, everything sent on request streams
-acknowledged, so a response still in QUIC's stream buffer is a use) gets a GOAWAY
-(`idle_closes`) and, unless its client closes it first, is closed one `idle_timeout` later
-(H3_NO_ERROR). Both deadlines come from one timer of the server's. With
-`max_connections_per_address` set, a connection one past it from an address whose
-handshakes have completed is closed at its own handshake's end (H3_EXCESSIVE_LOAD,
-`address_refusals`). The pulled kinds (pulling, streaming, mixed) start at the request's
-head; their body reader takes a 4096-octet piece buffer (`body_reader::chunk_bytes`) from
-the request's arena at its first read, reads QUIC no further than that buffer, and waits
-for input at most `read_timeout` (408); a body past `max_body` is 413. The server's end
-fails a read that waits (`canceled`): a handler that streams and has an object for each
-request (`for_one`) at the stop, any other one of these at `serve`'s `cut`. What the
-handler says after that goes out: a byte, a trailer, another status, or `finish()`. One
-that returns without a word is answered with 503, or reset when its head has gone,
-whatever it wrote before: an echo that the end cut has written a part, which no client may
-take for the whole. A mixed handler's request it does not stream is gathered
-first. A peer's reset or the connection's end cancels the request's stop token. `serve`'s
-stop sends each connection a GOAWAY (RFC 9114 5.2: a request opened later is refused with
-H3_REQUEST_REJECTED, one taken goes on), closes a connection whose handshake ends after it
-(H3_NO_ERROR), closes a connection once its client has acknowledged the GOAWAY and every
-answer, each response to its end (H3_NO_ERROR, `acknowledged_closes`; quic's
-`send_acknowledged`, so a lost packet's octets wait) a closing period (three PTOs, RFC
-9000 10.2) after that acknowledgment, so a client whose application reads behind its QUIC
-stack gets every octet, never past `drain_timeout`, leaves the others to their client to
-close for at most `drain_timeout` and closes the rest then (H3_NO_ERROR, `drain_closes`);
-`serve` returns once every QUIC slot has ended, the handlers still running stopped, and
-every request's task has ended.
+is reset). Its `flush()`, and a write with `io::flush`, wait until the socket has taken
+the packets with all that was written, bounded in the same way from the last octet that
+went; when the socket refused a packet of the connection, until the client has
+acknowledged it all. One task at a time writes or flushes a response. With `stall_timeout`
+set, a response whose octets, queued here or held by QUIC and not acknowledged, make no
+progress for that long is reset (H3_REQUEST_CANCELLED, `stall_timeouts`), each octet taken
+or acknowledged restarting it; an answered request's record then stays until the client
+has acknowledged its response. With `idle_timeout` set, a connection no request uses for
+that long (none open, everything sent on request streams acknowledged, so a response still
+in QUIC's stream buffer is a use) gets a GOAWAY (`idle_closes`) and, unless its client
+closes it first, is closed one `idle_timeout` later (H3_NO_ERROR). Both deadlines come
+from one timer of the server's. With `max_connections_per_address` set, a connection one
+past it from an address whose handshakes have completed is closed at its own handshake's
+end (H3_EXCESSIVE_LOAD, `address_refusals`). The pulled kinds (pulling, streaming, mixed)
+start at the request's head; their body reader takes a 4096-octet piece buffer
+(`body_reader::chunk_bytes`) from the request's arena at its first read, reads QUIC no
+further than that buffer, and waits for input at most `read_timeout` (408); a body past
+`max_body` is 413. The server's end fails a read that waits (`canceled`): a handler that
+streams and has an object for each request (`for_one`) at the stop, any other one of these
+at `serve`'s `cut`. What the handler says after that goes out: a byte, a trailer, another
+status, or `finish()`. One that returns without a word is answered with 503, or reset when
+its head has gone, whatever it wrote before: an echo that the end cut has written a part,
+which no client may take for the whole. A mixed handler's request it does not stream is
+gathered first. A peer's reset or the connection's end cancels the request's stop token.
+`serve`'s stop sends each connection a GOAWAY (RFC 9114 5.2: a request opened later is
+refused with H3_REQUEST_REJECTED, one taken goes on), closes a connection whose handshake
+ends after it (H3_NO_ERROR), closes a connection once its client has acknowledged the
+GOAWAY and every answer, each response to its end (H3_NO_ERROR, `acknowledged_closes`;
+quic's `send_acknowledged`, so a lost packet's octets wait) a closing period (three PTOs,
+RFC 9000 10.2) after that acknowledgment, so a client whose application reads behind its
+QUIC stack gets every octet, never past `drain_timeout`, leaves the others to their client
+to close for at most `drain_timeout` and closes the rest then (H3_NO_ERROR,
+`drain_closes`); `serve` returns once every QUIC slot has ended, the handlers still
+running stopped, and every request's task has ended.
 
 Cancellation: a peer's RESET_STREAM drops the request's record; a peer's STOP_SENDING
 drops its response, and the request is not offered. Whenever a request stream's input is
@@ -289,6 +292,8 @@ What each test checks is in `tests/README.md`.
   refused client does not end a server that has no client.
 - `http3_server_cut_test` (6 cases, the same bench): an upload that the server's end or
   the time cuts, and what its handler then says or does not say.
+- `http3_flushed_test` (14 cases, the same bench): what the socket has when a flush says
+  true, and what holds one up or ends it.
 - `http3_frame_fuzz`, `http3_server_fuzz`: the frame reader, and a client's streams into
   the server connection.
 - The usage guide's examples (`http3_first_runs` asked by curl over HTTP/3,

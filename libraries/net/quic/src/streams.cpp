@@ -85,6 +85,14 @@ std::size_t connection::writable(stream_id id) const noexcept {
   return s->tx.room();
 }
 
+std::uint64_t connection::unsent(stream_id id) const noexcept {
+  const auto* s = find_stream(id);
+  if (!s || s->tx_state == detail::send_state::reset_sent ||
+      s->tx_state == detail::send_state::reset_recvd)
+    return 0;
+  return s->tx.end - s->tx.next;
+}
+
 std::expected<std::size_t, stream_error>
 connection::write(stream_id id, std::span<const std::byte> data, io::write_mode mode) noexcept {
   if (state_ == conn_state::closing || state_ == conn_state::draining ||

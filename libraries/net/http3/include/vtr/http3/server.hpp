@@ -19,7 +19,8 @@
 //     with its first write or flush, each write a DATA frame; a write waits while more
 //     than `write_window` octets of the stream are still queued for QUIC (the stream's
 //     flow control and the peer's reading are the back-pressure), at most
-//     `write_timeout`, after which the stream is reset.
+//     `write_timeout`, after which the stream is reset. A flush waits, in the same bound, until
+//     the socket has the packets with all that was written.
 // A handler that is awaited and also streams (http::mixed_handler, decision 0117 item 1) is
 // asked `streams(head)` for each request: a request it claims is served as the streaming
 // kind's, the others as the awaited (or pulling) kind's.
@@ -158,7 +159,7 @@ struct server_config {
   config protocol{};            // every connection's server_connection
   std::string_view server_name; // the server field on every response; empty: none
   // A streaming write waits for its stream's queue to drain at most this long; past it the
-  // stream is reset (write_timeouts).
+  // stream is reset (write_timeouts). A flush: at most this long for each octet to go.
   time::duration write_timeout = time::seconds(10);
   // A streaming write waits while more than this many octets of its stream are queued.
   std::size_t write_window = 32768;
@@ -213,7 +214,7 @@ struct server_stats {
   std::uint64_t no_response_buffer = 0;  // no response buffer: 503
   std::uint64_t oversized_heads = 0;     // more fields than a head holds: 500
   std::uint64_t invalid_status = 0;      // a status outside 200 to 599: 500
-  std::uint64_t write_timeouts = 0;      // streaming writes that waited write_timeout: reset
+  std::uint64_t write_timeouts = 0;      // streaming writes and flushes past write_timeout: reset
   std::uint64_t read_timeouts = 0;       // pulled body reads that waited read_timeout: 408
   std::uint64_t oversized_bodies = 0;    // pulled bodies past config::max_body: 413
   std::uint64_t stall_timeouts = 0;      // responses past server_config::stall_timeout: reset
@@ -434,6 +435,11 @@ private:
   void end_drained(quic::connection& c) noexcept;
   void end_if_drained() noexcept;
   void wake_writers(session& s) noexcept;
+  // For flushes (detail/server_stream.hpp): the turn's packets are with the socket, but for some
+  // that it refused; and what a response still has to put into one.
+  void packets_sent(quic::connection& c) noexcept;
+  void packets_missed(quic::connection& c) noexcept;
+  [[nodiscard]] static std::uint64_t owed(run& r) noexcept;
   void wake_reader(session& s, quic::stream_id id) noexcept;
   // Requests: started, answered (detail/server_impl.hpp).
   void start(session& s, quic::stream_id id) noexcept;

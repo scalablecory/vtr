@@ -77,6 +77,7 @@ struct server<Socket, Timers, Handler, Frames>::session final : quic::connection
   // then waits until `acked_close_at` (a closing period later), for the client's application
   // to read what its QUIC stack acknowledged.
   bool acked = false;
+  bool in_turn = false; // from a turn's start until its packets are with the socket (`streamed`)
   time::instant acked_close_at{};
   // While a request uses the connection: when its client gets the next PING ({}: none does).
   struct asked_part {
@@ -95,8 +96,10 @@ struct server<Socket, Timers, Handler, Frames>::run {
   std::coroutine_handle<> task{};
   bool gone = false;                    // the peer reset the stream, or the connection ended
   bool taken = false;                   // the handler took the request's arena (its head is gone)
+  bool flushing = false;                // `waiting` is a flush's, for the next turn's packets
+  bool missed = false;                  // the socket refused a packet, maybe one with its bytes
   io::cancel_source* stop = nullptr;    // the handler's stop, in the task's frame
-  io::cancel_source* waiting = nullptr; // a streaming write waiting for room, in its frame
+  io::cancel_source* waiting = nullptr; // a streaming write or flush that waits, in its frame
   // A pulled body's: the read waiting for input (in its frame; the turn's event_kind::body
   // cancels it), and the status its failure is answered with (0: none). `stopped`: it failed since
   // the server ends.
@@ -123,6 +126,16 @@ struct server<Socket, Timers, Handler, Frames>::turn {
   server* self;
   void operator()(quic::connection& c) noexcept { self->on_turn(c); }
   void no_turn() noexcept { self->end_if_drained(); }
+  void missed(quic::connection& c) noexcept
+    requires streamed
+  {
+    self->packets_missed(c);
+  }
+  void sent(quic::connection& c) noexcept
+    requires streamed
+  {
+    self->packets_sent(c);
+  }
 };
 
 // The same, for serve with a watch: the watch reads the connection after its turn, and one with
@@ -146,11 +159,20 @@ struct server<Socket, Timers, Handler, Frames>::watched_turn {
   }
   void no_turn() noexcept { self->end_if_drained(); }
   // After the turn's packets went to the socket (quic::driver::serve's `sent`), for a watch
-  // that reads what they carried (quic::connection::send_ended).
-  void sent(quic::connection& c) noexcept
-    requires requires(Watch& w, const quic::connection& conn) { w.sent(conn); }
+  // that reads what they carried (quic::connection::send_ended), and for flushes.
+  static constexpr bool hears = requires(Watch& w, const quic::connection& conn) { w.sent(conn); };
+  void missed(quic::connection& c) noexcept
+    requires streamed
   {
-    watch->sent(static_cast<const quic::connection&>(c));
+    self->packets_missed(c);
+  }
+  void sent(quic::connection& c) noexcept
+    requires(hears || streamed)
+  {
+    if constexpr (hears)
+      watch->sent(static_cast<const quic::connection&>(c));
+    if constexpr (streamed)
+      self->packets_sent(c);
   }
 };
 
@@ -259,6 +281,8 @@ void server<Socket, Timers, Handler, Frames>::on_turn(quic::connection& c) noexc
       state->h3.on_quic_event(e);
   }
   if (state != nullptr) {
+    if constexpr (streamed)
+      state->in_turn = true;
     time::instant next = time::instant::max(); // this connection's next deadline
     // Before the events: a claimed request it resets is reported by poll below.
     if (cfg_->stall_timeout != time::duration{}) [[unlikely]]
@@ -497,24 +521,6 @@ void server<Socket, Timers, Handler, Frames>::stop_run(session& s, quic::stream_
       return;
     }
   s.h3.release(id); // a request no task serves (answered already)
-}
-
-// Wakes the streaming writes whose streams' queues are within the window again.
-template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
-void server<Socket, Timers, Handler, Frames>::wake_writers(session& s) noexcept {
-  if constexpr (streamed)
-    for (run* r = s.runs; r != nullptr; r = r->next)
-      if (r->waiting != nullptr && s.h3.pending_output(r->stream) <= cfg_->write_window)
-        r->waiting->request_cancel();
-}
-
-// The pulled body on `id` has input: its waiting read, if any, tries again.
-template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
-void server<Socket, Timers, Handler, Frames>::wake_reader(session& s, quic::stream_id id) noexcept {
-  if constexpr (pulled)
-    for (run* r = s.runs; r != nullptr; r = r->next)
-      if (r->stream == id && r->pull.reading != nullptr)
-        r->pull.reading->request_cancel();
 }
 
 // Resets `s`'s stalled responses (stall_timeouts; a claimed one's handler is stopped when

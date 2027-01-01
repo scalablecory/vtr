@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `connection::unsent(stream)`, the octets written that have not been in a packet,
+  and a server handler's `missed(connection&)`, told when the socket did not take one of a
+  turn's packets: for a server that says when its bytes are on the wire.
+Usage guide unchanged: it drives a connection by hand, and these are for a server above
+it.
 - Fixed: a `connection::write` that names no mode is sent at the connection's next turn.
   It was held until a packet was full, and for good when nothing followed; that is
   `io::more`, which a caller names (decision 0293).

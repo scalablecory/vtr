@@ -274,8 +274,7 @@ co_await peer.write(goodbye, io::end);  // and the peer reads the end
 
 ## Steps
 
-Each is merged alone. Until step 8 the guide of HTTP/3 says that a flush goes when the
-handler next waits. Documents go in the commit of their code.
+Each is merged alone. Documents go in the commit of their code.
 
 | Step | Files | Documents |
 |---|---|---|
@@ -287,7 +286,7 @@ handler next waits. Documents go in the commit of their code.
 | 5. Full packets on the systems' sockets. First measure item 11: segments for the 200 KiB answer with and without `MSG_MORE`, and what releases a held tail. Then `more` holds on Linux, or this record says why not and the segments that it costs. An empty `send` doesn't release `MSG_MORE`, and TLS lets go of what it gave with `more` by an empty write: this step brings the socket a release of its own. Queued writes go as one `send`; Nagle off in `uring` and `iocp` | `hal/linux/uring/`, `hal/windows/iocp/`, the adapter in `libraries/io/async-io/` | guides of `uring` and `iocp`; items 10 and 11 |
 | 6. The card's batch, one core. Two things that step 3 leaves to it: many short writes of one turn that together fill several segments go as one TSO frame, not one for each full segment; and one write of full segments and a tail costs one output, not two (the full ones in the write, the tail at the turn's end), counted in frames and notifications for a write of 4,000 bytes with TSO | `concepts.hpp`, `hal/virtio/`, `hal/e1000/`, netstack's `poll()` | guides of `netstack` and `virtio` |
 | 7. HTTP/2's flush without an await: closed without the change (the lead's decision, 2026-12-31). A second sender could keep the promise only sometimes, and its `bool` couldn't say when; `co_await out.flush()` before a long computation keeps it, and the guides say so. [The design](../../plan/adhoc/phase-16-http2-levels.md#step-7-a-flush-without-an-await) has the table of who sends against each event. What is left is item 13 for a streaming handler of HTTP/1.1, which rooms (0294) bring | none | guides of `http`, `http2`, `web` |
-| 8. QUIC: `more` no longer holds past a turn; the awaited flush waits for the driver's turn; UDP batches | `libraries/net/quic/`, `libraries/net/http3/`, the sockets | their guides |
+| 8. QUIC: `more` no longer holds past a turn; the awaited flush waits for the driver's turn: built ([who waits for whom](../../plan/adhoc/phase-16-http2-levels.md#step-8-first-part-http3s-awaited-flush)); UDP batches | `libraries/net/quic/`, `libraries/net/http3/`, the sockets | their guides |
 | 9. Records of 16,384 bytes (12 KiB more a secure connection, or sealed from HTTP/2's buffer); whole DATA frames | `libraries/net/web-server/`, `libraries/net/http2/` | guide of `web-server` |
 | 10. After 0292's merge: its item 17, a flush from every core, segmentation offload in production images | `hal/hyperv/`, `hal/hyperv-board/`, `libraries/net/net-config/`, netstack's steering | guide of `net-config`; 0292 |
 

@@ -299,9 +299,8 @@ say it either: the server fills buffers and lets the rest go when the handler is
 There `out.flush()`, or `io::flush` beside the write, is for a reader who shall see it now
 ([more, write or flush](../../io/async-io/USAGE.md#say-whether-more-is-coming)). Before a
 long computation, await `out.flush()`:
-`co_await out.write(row); co_await out.flush(); compute();`. Over HTTP/1.1 and HTTP/2 the
-bytes have left when a flush returns; HTTP/3 sends when the handler next waits for
-something.
+`co_await out.write(row); co_await out.flush(); compute();`. The bytes have left when it
+returns true.
 
 Each open stream holds one of `connections` for as long as it is open, so count the pages
 you expect against that limit. A client that vanishes without closing (a pulled cable) is

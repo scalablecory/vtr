@@ -449,9 +449,9 @@
   "filter": "claimed request the peer resets"
  },
  {
-  "file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp",
-  "from": "      if (r->waiting != nullptr && s.h3.pending_output(r->stream) <= cfg_->write_window)",
-  "to": "      if (r->waiting != nullptr && s.h3.pending_output(r->stream) <= cfg_->write_window && false)",
+  "file": "libraries/net/http3/include/vtr/http3/detail/server_stream.hpp",
+  "from": "          s.h3.pending_output(r->stream) <= cfg_->write_window)",
+  "to": "          s.h3.pending_output(r->stream) <= cfg_->write_window && false)",
   "test": "http3_server_test",
   "why": "a write waiting on the window is woken when QUIC takes the queue",
   "filter": "waits for QUIC to take it"
@@ -602,7 +602,7 @@
   "filter": "trailers past the section limit"
  },
  {
-  "file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp",
+  "file": "libraries/net/http3/include/vtr/http3/detail/server_stream.hpp",
   "from": "        r->pull.reading->request_cancel();",
   "to": "        (void)0;",
   "test": "http3_server_test",
@@ -901,7 +901,7 @@
  {"file": "libraries/net/http3/src/arriving.cpp", "from": "    if (s->stall_until != time::instant{}) {", "to": "    if (false) {", "test": "http3_arriving_test", "why": "a request that waits for its 100 (Continue) is late at once, since the stall deadline writes into the same field"},
  {"file": "libraries/net/http3/src/arriving.cpp", "from": "        s->at >= record::phase::offered) {", "to": "        s->at >= record::phase::trailers_done) {", "test": "http3_arriving_test", "why": "a request whose trailers came and whose end did not has no deadline"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp", "from": "        for (quic::event unheard; c.poll_event(unheard);) {\n        }", "to": "", "test": "http3_server_test", "filter": "whom a watch refuses", "why": "a session is opened for a client that is refused, and closed again at once", "preset": "linux-clang"},
- {"file": "libraries/net/http3/include/vtr/http3/detail/server_stream.hpp", "from": "  vtr::task<bool> write(Bytes bytes, io::write_level) {\n    co_return co_await write(std::move(bytes));", "to": "  vtr::task<bool> write(Bytes bytes, io::write_level) {\n    (void)bytes;\n    co_return true;", "test": "http3_server_alone_test", "filter": "goes out while it rests afterwards", "why": "a write with a level writes"},
+ {"file": "libraries/net/http3/include/vtr/http3/detail/server_stream.hpp", "from": "    const bool written = co_await write(std::move(bytes));", "to": "    (void)bytes;\n    const bool written = true;", "test": "http3_server_alone_test", "filter": "goes out while it rests afterwards", "why": "a write with a level writes"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_stream.hpp", "from": "    if (unmet) {\n      abort();", "to": "    if (false) {\n      abort();", "test": "http3_server_test", "filter": "a streamed HEAD declares", "why": "a declared length that was not met is no whole answer"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_stream.hpp", "from": "      const bool whole = !trailing && !unmet;", "to": "      const bool whole = !trailing;", "test": "http3_server_test", "filter": "a streamed HEAD declares", "why": "nor does its head end it"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp", "from": "      if (r.pull.failed_status == 0 && reader.left_silent())", "to": "      if (r.pull.failed_status == 0 && reader.left_silent() && false)", "test": "http3_server_cut_test", "filter": "answered for, with 503", "why": "a buffered handler that says nothing of a cut upload sends an empty 200"},

@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Changed behaviour: a streamed response's `flush()`, and a write with `io::flush`, return
+  true when the packets with all that was written are with the socket (decision 0293).
+  They returned at once, before anything had gone. A flush can wait for the client now:
+  for at most `write_timeout` from the last octet that went, then the stream is reset.
 - Fixed: a handler whose `body.read()` the server's end cut short, and which then
   returned, sent what it had written until then as a whole answer: a part of an echo, or
   an empty 200, so its client took the upload for arrived. It is answered with 503 now, or

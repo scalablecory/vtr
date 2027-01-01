@@ -84,7 +84,8 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   runs a client connection or a server endpoint over an `io::datagram_socket` and an
   `io::timer_service`; `wake(connection)` has one of a server's run outside its turn; a
   server handler with `sent(connection&)` is told after each turn's packets went to the
-  socket, one with `no_turn()` of a datagram that gave no connection a turn.
+  socket, one with `missed(connection&)` when it did not take one of them, and one with
+  `no_turn()` of a datagram that gave no connection a turn.
 - `include/vtr/quic/testing/fake_tls.hpp`: testing support (hosted): `fake_tls`, a TLS 1.3
   handshake double with the same message flow and levels that can misbehave on request,
   and two scripted sessions.

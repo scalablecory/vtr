@@ -249,12 +249,15 @@ public:
     co_return true;
   }
   // Any of the writes with a level of its own (the others are io::more: more of this response
-  // comes). What is written goes to QUIC at once with every level, so none changes anything.
-  // The end is finish(): `| io::end` does not compile. Mirrored in http's
+  // comes). What is written goes to QUIC at once with every level; io::flush then does what
+  // flush() does. The end is finish(): `| io::end` does not compile. Mirrored in http's
   // detail/server_response.hpp and http2's detail/server_stream.hpp: change all three.
   template <class Bytes>
-  vtr::task<bool> write(Bytes bytes, io::write_level) {
-    co_return co_await write(std::move(bytes));
+  vtr::task<bool> write(Bytes bytes, io::write_level level) {
+    const bool written = co_await write(std::move(bytes));
+    if (!written || level != io::flush)
+      co_return written;
+    co_return co_await flush();
   }
   // As write(span): the bytes are copied.
   vtr::task<bool> write(vtr::lease piece) {
@@ -263,8 +266,42 @@ public:
   vtr::task<bool> write_borrowed(std::span<const std::byte> data) {
     co_return co_await write(data);
   }
-  // Sends the head, if it has not gone; what was written is with QUIC already.
-  vtr::task<bool> flush() { co_return !failed_ && head(); }
+  // Waits until all that is written, and the head, has been in a packet that the socket took: true,
+  // so the handler may compute for long now. A packet that is lost after that was sent, and QUIC
+  // sends its bytes again. While the client's window or the congestion window holds them back, it
+  // waits: write_timeout for each octet that goes at the most, then the stream is reset (false).
+  // False at once when the client resets the stream or the connection ends; the server's stop
+  // does not end it. When the socket refused a packet of the connection, it waits until the
+  // client has acknowledged all. One task at a time writes or flushes a response.
+  vtr::task<bool> flush() {
+    if (failed_ || !head())
+      co_return false;
+    const session& s = *r_->owner;
+    std::uint64_t left = owed(*r_);
+    time::instant until = self_->timers_->now() + self_->cfg_->write_timeout;
+    while (!r_->gone && (s.in_turn || left != 0)) {
+      {
+        io::cancel_source turned;
+        r_->waiting = &turned;
+        r_->flushing = true;
+        co_await io::pause_until(*self_->timers_, until, turned.token());
+        r_->flushing = false;
+        r_->waiting = nullptr;
+      }
+      if (r_->gone)
+        break;
+      const std::uint64_t before = std::exchange(left, owed(*r_));
+      const time::instant now = self_->timers_->now();
+      if (left < before) {
+        until = now + self_->cfg_->write_timeout;
+      } else if (now >= until && (s.in_turn || left != 0)) {
+        ++self_->stats_->write_timeouts;
+        abort();
+        co_return false;
+      }
+    }
+    co_return !r_->gone || fail();
+  }
   // Ends the response. A declared length not met resets the stream instead, as abort().
   vtr::task<bool> finish() { co_return end(); }
   // Gives up on the response: nothing more is sent, and the stream is reset
@@ -385,6 +422,60 @@ private:
   bool finished_ = false;
   bool failed_ = false;
 };
+
+// Wakes the streaming writes whose streams' queues are within the window again.
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
+void server<Socket, Timers, Handler, Frames>::wake_writers(session& s) noexcept {
+  if constexpr (streamed)
+    for (run* r = s.runs; r != nullptr; r = r->next)
+      if (r->waiting != nullptr && !r->flushing &&
+          s.h3.pending_output(r->stream) <= cfg_->write_window)
+        r->waiting->request_cancel();
+}
+
+// The pulled body on `id` has input: its waiting read, if any, tries again.
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
+void server<Socket, Timers, Handler, Frames>::wake_reader(session& s, quic::stream_id id) noexcept {
+  if constexpr (pulled)
+    for (run* r = s.runs; r != nullptr; r = r->next)
+      if (r->stream == id && r->pull.reading != nullptr)
+        r->pull.reading->request_cancel();
+}
+
+// The octets of `r`'s response that no packet has had yet; after a refused packet, which may have
+// had some of them, those that the client has not acknowledged, until there are none.
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
+std::uint64_t server<Socket, Timers, Handler, Frames>::owed(run& r) noexcept {
+  const session& s = *r.owner;
+  if (s.quic == nullptr)
+    return 0;
+  const std::uint64_t queued = s.h3.pending_output(r.stream);
+  if (!r.missed)
+    return queued + s.quic->unsent(r.stream);
+  const std::uint64_t left = queued + s.quic->unacknowledged(r.stream);
+  r.missed = left != 0;
+  return left;
+}
+
+// After a turn's packets: each flush of the connection looks again. None is resumed here.
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
+void server<Socket, Timers, Handler, Frames>::packets_sent(quic::connection& c) noexcept {
+  auto* const s = static_cast<session*>(c.user());
+  if (s == nullptr)
+    return;
+  s->in_turn = false;
+  for (run* r = s->runs; r != nullptr; r = r->next)
+    if (r->flushing)
+      r->waiting->request_cancel();
+}
+
+// The socket refused one of them, and nobody knows whose bytes it had.
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
+void server<Socket, Timers, Handler, Frames>::packets_missed(quic::connection& c) noexcept {
+  if (auto* const s = static_cast<session*>(c.user()); s != nullptr)
+    for (run* r = s->runs; r != nullptr; r = r->next)
+      r->missed = true;
+}
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 detail::request_run<Frames> server<Socket, Timers, Handler, Frames>::run_streamed(

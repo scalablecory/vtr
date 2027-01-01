@@ -314,7 +314,8 @@ waits only for its own bytes. HEAD gets the fields alone, without the handler wr
 row. A client that does not trust the certificate gets no answer at all: curl refuses the
 handshake (exit 60) before a request is sent. What a handler writes goes at the
 connection's next turn, when this handler and those ready before it wait for something.
-Neither `out.flush()` nor `io::flush` beside a write makes that sooner.
+One that computes for long without waiting says `co_await out.flush()` before it: that
+returns true when the packets with all that was written are with the socket.
 
 What it costs. The four connection slots are held from the start, each 369,552 bytes with
 GCC 14 for this program: a QUIC connection's storage (16 streams' rings of 8 KiB each way,
@@ -481,7 +482,7 @@ or in each connection's `stats` (`connection.hpp`), which `protocol_answers` add
 | sent a gathered body over `max_body` (1 MiB) | 413 | `protocol_answers` | `src/request.cpp:443` |
 | sent a pulled body over `max_body` to a handler that reads it | 413, if no response has begun | `oversized_bodies` | `detail/server_stream.hpp:50` |
 | sent nothing for `read_timeout` (30 s) while a handler waits in a body read | 408, if no response has begun | `read_timeouts` | `detail/server_stream.hpp:71` |
-| took nothing for `write_timeout` (10 s) while a streaming write waits | the stream is reset | `write_timeouts` | `detail/server_stream.hpp:207` |
+| took nothing for `write_timeout` (10 s) while a streaming write or flush waits | the stream is reset | `write_timeouts` | `detail/server_stream.hpp:244`, `:298` |
 | took or acknowledged none of a response's octets (queued here, or held by QUIC) for `stall_timeout` (when set) | the stream is reset (H3_REQUEST_CANCELLED), a handler still writing stopped | `stall_timeouts` | `src/response.cpp:354` |
 | used its connection for no request for `idle_timeout` (when set), PINGs or not | a GOAWAY, then the connection closes (H3_NO_ERROR) one `idle_timeout` later unless the client closes it | `idle_closes` | `detail/server_impl.hpp:522`, `:526` |
 | opened a request after the stop's GOAWAY | the stream is reset (H3_REQUEST_REJECTED) | | `src/connection.cpp:169` |
