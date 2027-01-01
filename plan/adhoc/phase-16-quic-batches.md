@@ -268,9 +268,9 @@ refused, by the size of the link alone. False, or no such member: no probe at al
 | the pool's buffers are smaller | the probe is as large as the buffer, or there is none | | a pool of 1,300 |
 | a larger link (jumbo) | not sought: the pool's buffers are 2,048 | | none |
 | a message says "too big" | not read, neither by us nor by the socket's system | 14.2.1 (MAY) | |
-| the system refuses a datagram (the link's own size fell) | as one that was lost: the probe, or three large ones. Linux's and Windows' sockets throw it, which ended `serve` for everybody until the driver took it for a lost one | | a socket that throws `message_too_long` |
+| the system refuses a datagram (the link's own size fell) | as one that was lost: the probe, or three large ones. Linux's and Windows' sockets throw it, which ended `serve` for everybody until the driver took it for a lost one. A refused probe is no `missed` for its connection: it has nothing of a stream in it, and a flush of the same turn is true | | a socket that throws `message_too_long`; `quic_small_link_test`, over the kernel's sockets and a link of 1,400 |
 | the connection ends | no probe any more: its CONNECTION_CLOSE would go in one, and not arrive | 10.2 | a close with bytes that wait, over a line of 1,200 |
-| a flush waits | not for the probe: it has no stream bytes | | none of its own: each file's end is flushed |
+| a flush waits | not for the probe, also when the socket refuses that one: it has no stream bytes. For a refused large one that has some, until they are acknowledged | | both in `http3_flushed_test`, with a socket that says it and one that throws it |
 | large ones arrive in one direction only | each side searches for itself: one sends 1,444, the other stays at 1,200 after three probes | 14.3 | both files arrive |
 | one in three of the large ones arrives (a tunnel with more than one way) | it falls and rises, and after the third fall waits 600 s | 8899 4.3 | see "Built" |
 | bytes held by `more` when the size rises | fewer than now fill a packet stay held until the flush, as promised | | |
@@ -348,6 +348,10 @@ So the end of a piece that the ring cut short waits for what its writer brings n
 | Event | The tail | Its test in `quic_shared_packets_test` |
 |---|---|---|
 | a flush, the end, or a write that fits, behind it | goes at once | "stays until its writer adds to it" |
+| bytes before it whose flush was taken whole | go at once, and the tail with them: a promise that was given isn't taken back | "whatever is written behind them"; "as soon as the congestion window lets it" |
+| a later tail, when those bytes are sent | stays, as any | "once a flush's bytes are sent" |
+| it is the end of a flush that the ring cut | stays: the call took a part, and the promise is the whole write's | "fills the buffer again and again" |
+| its stream is reset | there is none, and nobody is asked to let it go | "a reset stream has no tail" |
 | the writer hears of room and writes nothing | goes at the next turn | "has heard of room and adds nothing" |
 | the writer neither asks nor writes | goes when fewer than 17 packets' bytes are left of the stream | "goes without its writer" |
 | all before it is lost | goes after the probe timeout and its acknowledgment | "though all before it is lost" |
@@ -383,9 +387,14 @@ the same to 0.1 %):
 **What it found.** A stream could stand still for good when lost packets came again in
 another size: the receiver remembers eight ranges, and a ninth gap threw away bytes in
 order too. It keeps the eighth for these now, and a sender's second PTO sends the first
-missing bytes. Without larger datagrams it never came (0 over 3 s). A download of 100 KB
-before and after, 1,000 seeds, the mean: 146.2 and 146.2 ms with 2 % lost, 454.3 and 454.4
-with 10 %, 3,245.5 and 3,241.6 with 25 %.
+missing bytes and no other range of the stream: with the oldest packet's bytes beside them
+it stood still again, when a peer with 7 gaps had no place for those. Clients that share
+few rings gain by it too, for bytes in order need a ring only for a moment: of 20 clients
+at one free ring (`quic_shared_rings_test`, one seed each) 14 were done within a minute
+with 2 % lost and 20 are now, after 17.5 s; with 5 % it was 19.3 s and is 0.7. Without
+larger datagrams it never came (0 over 3 s). A download of 100 KB before and after, 1,000
+seeds, the mean: 146.2 and 146.2 ms with 2 % lost, 454.3 and 454.4 with 10 %, 3,245.5 and
+3,241.6 with 25 %.
 
 ## Not worth building
 

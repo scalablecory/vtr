@@ -326,6 +326,69 @@ TEST_CASE("quic shared packets: a flushed tail of a full buffer stays until its 
   CHECK(sum(with) >= 20u);
 }
 
+TEST_CASE("quic shared packets: bytes whose flush was taken whole go at once, whatever is written "
+          "behind them") {
+  for (const std::size_t taken : {0u, 1u, 100u, 2'000u}) { // of the write behind them
+    plain_sender<> s;
+    const stream_id id = s.open();
+    const std::size_t before = long_ring - taken - 200;
+    REQUIRE(s.net.client.write(id, pattern(before), io::more).value_or(0) == before);
+    REQUIRE(s.net.client.write(id, pattern(200), io::flush).value_or(0) == 200u);
+    REQUIRE(s.net.client.write(id, pattern(10'000), io::flush).value_or(9) == taken);
+    CHECK(sum(s.turn()) >= long_ring - taken);
+  }
+}
+
+TEST_CASE("quic shared packets: once a flush's bytes are sent, the tail of what fills the buffer "
+          "later stays") {
+  plain_sender<> s;
+  const stream_id id = s.open();
+  REQUIRE(s.net.client.write(id, pattern(200), io::flush).value_or(0) == 200u);
+  CHECK(sum(s.turn()) >= 200u);
+  REQUIRE(s.net.client.write(id, pattern(100'000), io::flush).value_or(0) == long_ring - 200);
+  const octets sizes = s.turn();
+  CHECK(sizes.size() >= 20u);
+  CHECK_EQ(part_filled(sizes), 0u);
+  CHECK(s.net.client.unsent(id) > 0u);
+}
+
+TEST_CASE("quic shared packets: a flush taken whole goes as soon as the congestion window lets it, "
+          "whatever is written behind it") {
+  // How long the peer waits for the flushed bytes, which the first window does not take.
+  const auto wait_of = [](bool more_behind) {
+    constexpr std::uint32_t ring = 65536;
+    basic_sharer<uneven<ring, 1u << 20>, false> s(1u << 30);
+    const stream_id id = s.open();
+    REQUIRE(s.net.client.write(id, pattern(ring - 100), io::flush).has_value());
+    CHECK(sum(s.turn()) < ring / 2); // the window is shut
+    if (more_behind)
+      REQUIRE(s.net.client.write(id, pattern(10'000), io::flush).value_or(0) == 100u);
+    std::size_t came = 0;
+    const instant begin = s.net.now;
+    REQUIRE(s.net.run_until(
+        [&] {
+          std::array<std::byte, 4096> b{};
+          bool fin = false;
+          while (const auto n = s.net.server.read(id, b, fin).value_or(0))
+            came += n;
+          return came >= ring - 100;
+        },
+        time::seconds(3)));
+    return s.net.now - begin;
+  };
+  CHECK_EQ(wait_of(true).ns, wait_of(false).ns);
+}
+
+TEST_CASE("quic shared packets: a reset stream has no tail that stays") {
+  plain_sender<> s;
+  const stream_id id = s.open();
+  REQUIRE(s.net.client.write(id, pattern(long_ring + 100), io::more).value_or(0) == long_ring);
+  (void)s.turn();
+  CHECK(s.net.client.release_held(false));
+  REQUIRE(s.net.client.reset_stream(id, 7).has_value());
+  CHECK(!s.net.client.release_held(false));
+}
+
 TEST_CASE("quic shared packets: a flushed tail goes without its writer once the room that it "
           "waited for is there") {
   for (const bool listens : {false, true}) {

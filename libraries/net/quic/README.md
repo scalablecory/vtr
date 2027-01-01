@@ -170,8 +170,9 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   Nobody else waits for that: who is ready has its turn first, and what has come is read
   first.
 - When a write finds its send buffer full, the end of what the buffer took fills no
-  packet, and its writer has more. It waits for what is written next, also when it was
-  flushed, while acknowledgments are due that bring room. It goes at once when the writer
+  packet, and its writer has more. It waits for what is written next, also when that write
+  was a flush, while acknowledgments are due that bring room. Bytes before it whose flush
+  was taken whole do not wait, and take it with them. It goes at once when the writer
   flushes again or ends the stream, when it heard of room and wrote nothing, and where the
   peer's window leaves no room to fill the packet. It waits only where 16 full packets of
   the stream stand before it, 2 after `share_packets()`: in a shorter buffer it goes at
@@ -236,8 +237,8 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   duplicates); `buffer_ranges` (8) byte ranges per stream direction, the last of them for
   bytes that come in order: an out-of-order fragment past the other 7 is dropped and the
   packet that carried it is not acknowledged, so the peer declares it lost and sends it
-  again. For a peer that drops some in this way, each probe timeout after the first also
-  sends the stream's first missing bytes.
+  again. For a peer that drops some in this way, each probe timeout after the first
+  sends each stream's first missing bytes and no others.
 - `max_pending_retires` (16) of the peer's connection IDs retired and not yet
   acknowledged (RFC 9000 5.1.2 asks for twice `active_connection_id_limit`); a peer
   that makes us retire more is CONNECTION_ID_LIMIT_ERROR, a lost retirement never is.
@@ -382,12 +383,13 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
   connections. `quic_endpoint_names_test` (12) and `quic_id_table_test` (6): the index,
   also without memory. `quic_turns_test` (27): who has a turn at a server of up to 400
   connections, also when sends or receives fail, and again over a socket whose sends cost
-  less together (`quic_turns_together_test`). `quic_together_test` (19): how sends that
+  less together (`quic_turns_together_test`). `quic_together_test` (20): how sends that
   are on their way at once end. `quic_larger_datagrams_test` (19): the probe, what its
-  loss means, and paths that take less than they did, one way only or some of the time.
-  `quic_rounds_test` (5): connections that wait for a round of the ready tasks beside
+  loss means, and paths that take less than they did, one way only or some of the time;
+  `quic_small_link_test` (2): both sides over io_uring's sockets, whose link takes it or
+  not. `quic_rounds_test` (5): connections that wait for a round of the ready tasks beside
   others, over each kind of socket. `quic_backlog_test` (8): what the driver keeps of a
-  burst. `quic_shared_packets_test` (15): small writes of several streams in packets that
+  burst. `quic_shared_packets_test` (19): small writes of several streams in packets that
   they fill together, and the tail of a full send buffer.
 - `quic_on_demand_test` (25): what a connection with memory on demand holds and until
   when, and its pools without a buffer. `quic_short_of_rings_test` (7): what counts of a
@@ -400,7 +402,7 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
   acknowledged), `quic_handshake_test` (22, keys per level, Retry, Version Negotiation,
   key updates, resets, the anti-deadlock probe, no 1-RTT PTO before confirmation),
   `quic_paths_test` (37, validation, migration, an address that comes back,
-  NO_VIABLE_PATH), `quic_timing_test` (19, ACK timing, RTT samples (an ACK-only largest's
+  NO_VIABLE_PATH), `quic_timing_test` (21, ACK timing, RTT samples (an ACK-only largest's
   too), losses, the PTO, idle and keep-alive, closing, a close's period from the driver's
   next turn) on the virtual clock.
 - The simulated twin (`quic_adapter_test`), QUIC over the TLS library (`quic_tls_test`),

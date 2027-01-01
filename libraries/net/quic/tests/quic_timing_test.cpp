@@ -496,6 +496,76 @@ TEST_CASE("quic recovery: the second PTO in a row sends a stream's first bytes t
   CHECK_EQ(first_offset(3), 0u);
 }
 
+TEST_CASE("quic recovery: the second PTO in a row sends a short gap of a stream alone, without the "
+          "bytes behind it, which a peer may have no room for") {
+  established<> peers;
+  timeline t(peers);
+  auto& pair = peers.h;
+  std::size_t flight = 0;
+  t.lose = [&](const timeline::entry& x) { return x.way == dir::to_server && ++flight != 2; };
+  const auto id =
+      *pair.client.open_stream(stream_kind::bidi);       // no small ring with memory on demand
+  for (const std::size_t octets : {100u, 50u, 3'000u}) { // the 50 arrive
+    REQUIRE(pair.client.write(id, pattern(octets), io::flush).value_or(0) == octets);
+    REQUIRE(pair.flush());
+  }
+  const auto before = pair.client.statistics().pto_count;
+  REQUIRE(pair.run_until([&] { return pair.client.statistics().pto_count == before + 2; },
+                         time::seconds(5)));
+  const std::size_t from = t.all.size();
+  REQUIRE(pair.flush());
+  std::size_t pieces = 0;
+  for (const auto& f : t.all.at(from).packets.at(0).frames())
+    if (f.type == frame_type::stream) {
+      ++pieces;
+      CHECK_EQ(f.offset, 0u);
+      CHECK_EQ(f.data.size(), 100u);
+    }
+  CHECK_EQ(pieces, 1u);
+}
+
+TEST_CASE("quic recovery: a stream whose oldest packet lies behind more gaps than its peer "
+          "remembers goes on once the path is clean") {
+  established<> peers;
+  auto& pair = peers.h;
+  bool arrives = true;
+  pair.tap = [&](dir way, std::vector<std::byte>&) { return way == dir::to_client || arrives; };
+  const auto id = *pair.client.open_stream(stream_kind::uni);
+  const auto other = *pair.client.open_stream(stream_kind::uni);
+  const auto put = [&](stream_id on, std::size_t octets, bool comes) { // in a datagram of its own
+    arrives = comes;
+    REQUIRE(pair.client.write(on, pattern(octets), io::flush).value_or(0) == octets);
+    REQUIRE(pair.flush());
+    arrives = false;
+  };
+  // Seven pieces arrive, with a gap before each, and nothing behind the last one: 300 octets, 240
+  // and 300 in packets of their own.
+  put(id, 1'100, false);
+  put(id, 1'100, false);
+  for (int i = 0; i < 7; ++i) {
+    put(id, 50, true);
+    put(id, i < 6 ? 100 : 300, false);
+  }
+  put(id, 240, false);
+  put(other, 10, true);
+  put(other, 10, true);
+  put(id, 300, false);
+  // The acknowledgement says by its distance that all before the 240 are lost. They go again, then
+  // another stream's packet, which arrives, and then the 240, which are late enough by now.
+  const auto& seen = pair.client.statistics();
+  const std::uint64_t resent = seen.retransmitted_bytes;
+  REQUIRE(pair.run_until([&] { return seen.retransmitted_bytes != resent; }, time::seconds(1)));
+  put(other, 10, true);
+  // That one's says that what went before it is lost again, which goes behind the 240.
+  const auto timeouts = seen.pto_count;
+  REQUIRE(pair.run_until([&] { return seen.pto_count == timeouts + 1; }, time::seconds(5)));
+  REQUIRE(pair.flush());
+  REQUIRE(pair.client.unacknowledged(id) == 3'990u); // none of it
+  arrives = true;
+  REQUIRE(pair.run_until([&] { return pair.client.unacknowledged(id) == 0; }, time::seconds(5)));
+  CHECK(seen.pto_count <= timeouts + 3);
+}
+
 TEST_CASE("quic recovery: of a stream's first bytes only those go again that have been sent") {
   std::array<std::byte, 64> ring{};
   quic::detail::send_buffer bytes;

@@ -81,8 +81,10 @@ struct fixture {
     quic::config c{.entropy = random::entropy_ref(ent), .static_key = key};
     c.max_streams_bidi = 8;
     c.max_streams_uni = 8;
+    c.max_udp_payload_size = accepts;
     return c;
   }
+  std::size_t accepts = 0; // the largest datagram that a client says it takes (0: 1,200 octets)
 
   sim::world world;
   sim::io_backend backend;
@@ -99,10 +101,10 @@ struct fixture {
   const io::ipv4_endpoint client_ep{io::ipv4_address::from_octets(10, 0, 0, 2), 50000};
 };
 
-// The server's QUIC side: `Slots` slots, each with its handshake double.
-template <std::size_t Slots = 1>
+// The server's QUIC side: `Slots` slots, each a `Memory` with its handshake double.
+template <std::size_t Slots = 1, class Memory = storage>
 struct server_side {
-  std::array<storage, Slots> st;
+  std::array<Memory, Slots> st;
   std::array<quic::connection, Slots> conn = make_conns(std::make_index_sequence<Slots>{});
   std::array<quic::testing::fake_tls, Slots> tls = make_tls(std::make_index_sequence<Slots>{});
   std::array<quic::connection*, Slots> slots = make_slots(std::make_index_sequence<Slots>{});
@@ -193,17 +195,17 @@ inline task<void> fetch(fixture& f, socket_t& sock, quic::connection& c,
 }
 
 // One server with `Handler` (its tasks' frames from `Frames`, `Slots` QUIC slots, its socket a
-// `Socket` made from the network's) and one client, whose windows are those of `Client`, run until
-// the client's requests are done.
+// `Socket` made from the network's, its connections in a `Memory` each) and one client, whose
+// windows are those of `Client`, run until the client's requests are done.
 template <class Handler, class Frames = alloc::default_pool, std::size_t Slots = 1,
-          class Socket = socket_t, class Client = storage>
+          class Socket = socket_t, class Client = storage, class Memory = storage>
 struct scenario {
+  using side = server_side<Slots, Memory>;
   explicit scenario(Handler& handler, sim::datagram_config dc = {.latency = time::milliseconds(5)},
                     std::uint64_t seed = 1, h3::server_config cfg = {}, turn_log* watch = nullptr,
                     no_room* full = nullptr, std::span<quic::closed_connection> records = {})
-      : fx(dc, seed), config(cfg), srv(std::make_unique<server_side<Slots>>()),
-        ep(quic::endpoint_config{.connection = fx.qcfg(),
-                                 .tls = {srv.get(), &server_side<Slots>::make}},
+      : fx(dc, seed), config(cfg), srv(std::make_unique<side>()),
+        ep(quic::endpoint_config{.connection = fx.qcfg(), .tls = {srv.get(), &side::make}},
            srv->slots, records),
         ss(*socket_t::bind(fx.net, fx.server_ep)), cs(*socket_t::bind(fx.net, fx.client_ep)),
         server(ss, fx.ex, fx.datagrams, fx.responses, handler, fx.memory, config, stats, dstats,
@@ -230,7 +232,7 @@ struct scenario {
   void stop_server() noexcept { halt.source().request_cancel(); }
   io::cancel_source cut; // of serve_to_cut
   h3::server_config config;
-  std::unique_ptr<server_side<Slots>> srv;
+  std::unique_ptr<side> srv;
   quic::endpoint ep;
   Socket ss;
   socket_t cs;

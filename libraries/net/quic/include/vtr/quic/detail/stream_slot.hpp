@@ -153,6 +153,9 @@ struct stream_slot {
   bool cut = false;   // the last write did, and its writer has not heard of room since (tail_waits)
   bool large = false; // `lent` is one of config::send_rings
   bool small = false; // `lent` is one of connection_memory::small_rings; never both
+  // Of the bytes from tx.next on, those up to the end of the last write that was taken whole and
+  // is to go (any level but io::more).
+  std::uint32_t promised = 0;
   // The ring from a pool that `tx` works in, and the storage's, which waits meanwhile. Both
   // empty while tx has the storage's. A slot without rings of its own (rings on demand,
   // connection_memory.hpp) never has an own_ring: with nothing lent, tx.mem is null and

@@ -580,6 +580,12 @@ delays a lone answer isn't one.
               page](phase-16-quic-batches.md), "Part-filled datagrams").
         - [ ] What Windows puts on the wire with the option was not looked at, nor a
               client behind a path of less than 1,444 counted (a second size).
+        - [ ] A connected client socket with `never_fragment()` and a forged ICMP "too
+              big": the kernel may then tell a receive or the next send of it, and what
+              the driver does with that was not tried. Nobody connects such a socket
+              today: the driver's are bound and not connected.
+        - [x] A probe that the socket refuses holds up no flush (`http3_flushed_test`),
+              and both sides go on over a real link of 1,400 (`quic_small_link_test`).
       - [x] 45 datagrams of each MiB sent again in the image were the counting program's
             fault: its client's socket held 8 waiting datagrams and dropped the others.
             With `hold_datagrams` at both ends nothing is lost.

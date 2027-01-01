@@ -228,7 +228,7 @@ connection::datagram connection::send(std::span<std::byte> out, instant now) noe
   std::size_t target = pad ? std::min(limit, min_initial_datagram) : 0;
   if (mem_.larger != nullptr && !probe)
     if (const std::size_t larger = mem_.larger->calls_.next(*this, out.size(), limit); larger != 0)
-      limit = target = larger; // a probe of the path, in a packet of its own
+      limit = target = larger, d.asks = true; // a probe of the path, in a packet of its own
   std::size_t used = 0;
   for (std::size_t i = 0; i < n; ++i) {
     const std::size_t min_size = (i + 1 == n && target > used) ? target - used : 0;
@@ -430,6 +430,9 @@ void connection::add_stream_frames(builder& b) noexcept {
   using detail::send_state;
   const std::size_t n = mem_.streams.size();
   const std::size_t threshold = cfg_.max_datagram_size - 64;
+  // The packet of a second PTO in a row: a peer takes the first bytes that it misses, but may drop
+  // any others for their gap, and then acknowledges nothing of the packet (buffer_ranges).
+  const bool firsts = spaces_[lvl(level::application)].probe && pto_count_ > 1;
   for (std::size_t i = 0; i < n && !b.full(); ++i) {
     auto& s = mem_.streams[(rr_ + i) % n];
     if (!s.used)
@@ -473,7 +476,7 @@ void connection::add_stream_frames(builder& b) noexcept {
       std::uint64_t off = 0;
       std::size_t len = 0;
       bool resend = false;
-      if (!s.tx.next_range(limit, rem - overhead, off, len, resend))
+      if (!s.tx.next_range(limit, rem - overhead, off, len, resend) || (firsts && off != s.tx.base))
         break;
       const bool fin = s.fin && s.fin_pending && off + len == s.fin_at;
       const bool ok = b.put([&](writer& w) {
@@ -485,10 +488,12 @@ void connection::add_stream_frames(builder& b) noexcept {
         break;
       b.note(detail::frame_kind::stream, s.id, off, len, fin);
       s.tx.sent(off, len, resend);
-      if (resend)
+      if (resend) {
         stats_.retransmitted_bytes += len;
-      else
+      } else {
         tx_data_ += len;
+        s.promised -= static_cast<std::uint32_t>(std::min<std::size_t>(s.promised, len));
+      }
       if (fin)
         s.fin_pending = false;
     }

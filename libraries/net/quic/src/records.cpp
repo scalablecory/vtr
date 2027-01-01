@@ -126,7 +126,7 @@ bool connection::take_ack_only(space& s, std::uint64_t pn, instant& out_time) no
   return false;
 }
 
-void connection::requeue(level l, const detail::sent_packet& p, bool first_too) noexcept {
+void connection::requeue(level l, const detail::sent_packet& p, bool firsts) noexcept {
   using detail::frame_kind;
   auto& sp = spaces_[lvl(l)];
   for (std::size_t i = 0; i < p.nframes; ++i) {
@@ -138,10 +138,10 @@ void connection::requeue(level l, const detail::sent_packet& p, bool first_too) 
     case frame_kind::stream:
       if (auto* s = find_stream(f.id); s && s->tx_state != detail::send_state::reset_sent &&
                                        s->tx_state != detail::send_state::reset_recvd) {
-        if (f.len)
+        if (firsts)
+          s->tx.first_again(cfg_.max_datagram_size);
+        else if (f.len)
           s->tx.on_lost(f.offset, f.offset + f.len);
-        if (first_too)
-          s->tx.first_again(f.len);
         if (f.fin && !s->fin_acked)
           s->fin_pending = true;
       }

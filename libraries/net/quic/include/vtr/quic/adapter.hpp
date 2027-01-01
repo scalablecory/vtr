@@ -223,7 +223,8 @@ private:
   // Sends one datagram. Its value: whether the socket took it, and when not, whether the next may
   // go: not without a buffer in the socket, or after `stop` (held). One that failed for another
   // reason is lost, which concerns only its own connection. It is no endless loop: a lost
-  // datagram counts as sent, so the congestion window ends it.
+  // datagram counts as sent, so the congestion window ends it. Of a probe of the path's size that
+  // is lost it says yes: nothing of a stream was in it.
   enum class taken : std::uint8_t { yes, lost, held };
   class sending;
   // Waits for a datagram until `at` (or a wake()); with the pool empty, receives into the
@@ -254,6 +255,7 @@ private:
   io::cancel_source* waiting_ = nullptr;
   bool woken_ = false;    // the next wait ends at once
   bool all_ = false;      // server: every connection has a turn
+  bool asks_ = false;     // next_datagram's last one is a probe; for the `sending` made of it
   bool reported_ = false; // the last receive failed with what ICMP says (rest)
   // No receive begins before it (rest), and how long the next failure moves it.
   time::instant receive_at_ = time::instant::min();

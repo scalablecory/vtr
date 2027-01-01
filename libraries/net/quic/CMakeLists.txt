@@ -66,6 +66,9 @@ if(TARGET quic_tls_test)
 endif()
 vtr_test(NAME quic_adapter_test SOURCES tests/adapter_test.cpp DEPS quic executor simulation
   TIMEOUT 600)
+# Larger datagrams over the kernel's sockets, and over a link that refuses them.
+vtr_test(NAME quic_small_link_test SOURCES tests/quic_small_link_test.cpp
+  DEPS quic uring executor pools random LABELS uring)
 # What the driver keeps of what came while it worked.
 vtr_test(NAME quic_backlog_test SOURCES tests/quic_backlog_test.cpp DEPS quic)
 # Which connection of many the driver runs, and when, on the simulator.

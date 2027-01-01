@@ -43,7 +43,8 @@ bool connection::holds() const noexcept {
 // with its ACKs, of which the writer hears, or a probe timeout brings a turn. Over a path whose
 // round trip empties the ring, the tail's part of the ring carries nothing meanwhile: so only where
 // that is small. And only where the peer's windows have room for a packet more: else what the
-// writer brings cannot fill this one, and an ACK does not open them.
+// writer brings cannot fill this one, and an ACK does not open them. Bytes of a write that was
+// taken whole and flushed have left first: that promise is not the tail's to break (0293 item 3).
 bool connection::tail_waits(const detail::stream_slot& s) const noexcept {
   // Packets of the stream beside the tail. Two bring an ACK without the peer's delay (RFC 9000
   // 13.2.2), which is enough for who writes for all streams: another one's packet takes the tail.
@@ -51,7 +52,8 @@ bool connection::tail_waits(const detail::stream_slot& s) const noexcept {
   // and not 380 (100 Mbit/s, 5 ms each way), though in 258 datagrams and not 381.
   const std::uint64_t least = shares_ ? 2 : 16;
   const std::uint64_t packet = cfg_.max_datagram_size;
-  return s.cut && s.tx.end - s.tx.base >= (least + 1) * packet && s.tx.end + packet <= s.tx_limit &&
+  return s.cut && s.promised == 0 && s.tx_state == detail::send_state::send &&
+         s.tx.end - s.tx.base >= (least + 1) * packet && s.tx.end + packet <= s.tx_limit &&
          s.tx.end - s.tx.next + packet <= left(tx_max_data_, tx_data_);
 }
 

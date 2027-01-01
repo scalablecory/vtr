@@ -158,8 +158,11 @@ connection::write(stream_id id, std::span<const std::byte> data, io::write_mode 
   s->cut = n < data.size();
   s->was_blocked |= s->cut;
   s->tx_state = detail::send_state::send;
-  if (mode.level() != io::more || mode.ends())
+  if (mode.level() != io::more || mode.ends()) {
     s->flush = true;
+    if (!s->cut)
+      s->promised = static_cast<std::uint32_t>(s->tx.end - s->tx.next);
+  }
   if (mode.ends() && n == data.size()) {
     s->fin = true;
     s->fin_at = s->tx.end;

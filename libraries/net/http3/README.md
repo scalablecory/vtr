@@ -325,7 +325,7 @@ What each test checks is in `tests/README.md`.
   its client has gone.
 - `http3_server_cut_test` (6 cases, the same bench): an upload that the server's end or
   the time cuts, and what its handler then says or does not say.
-- `http3_flushed_test` (22 cases, the same bench): what the socket has when a flush says
+- `http3_flushed_test` (24 cases, the same bench): what the socket has when a flush says
   true, and what holds one up or ends it, a full network card included, also at the stop.
 - `http3_flush_lost_test` (3 cases, the same bench): no flush says true when the stream
   was reset under it, and one behind `finish()` waits for the end.
