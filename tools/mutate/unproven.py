@@ -6,7 +6,8 @@ A verdict is one of the last runs' (verdicts.py) or a kept record (proven.py), i
 in another worktree of the repository. One of older code counts: `older` says how many are, and
 `mutate.py --skip-proven` leaves out those proven at this one. An entry whose last verdict is no
 pass is named with it. One whose oracle skipped when it was run here can have no verdict on this
-machine: a note says so."""
+machine: a note says so. One that main has too, with the same text but for the file, moved with its
+code and needs no run of its own (`moved`); one that the branch itself added and moved does."""
 import json
 import os
 
@@ -35,6 +36,25 @@ def branch_entries(root, base):
         fresh = specs.entries_since(path, entries, base, root)
         out += [(spec, i, m) for i, m in enumerate(entries) if m in fresh]
     return out
+
+
+def moved(root, base, entries):
+    """Of `entries` (branch_entries') the indices of those that are an entry of their spec at `base`
+    but for the file, which the spec no longer has: code went to another file, and they with it."""
+    gone, out = {}, set()
+    for i, (spec, _, m) in enumerate(entries):
+        if spec not in gone:
+            now = json.loads(specs.read_text(os.path.join(root, spec)))
+            gone[spec] = [without_file(old) for old in specs.entries_at(spec, base, root)
+                          if old not in now]
+        if without_file(m) in gone[spec]:
+            gone[spec].remove(without_file(m))  # one entry of two files is two
+            out.add(i)
+    return out
+
+
+def without_file(entry):
+    return {k: v for k, v in entry.items() if k != 'file'}
 
 
 class Named:
@@ -75,8 +95,9 @@ def unproven(root, base, save=None):
     the branch has)."""
     entries = branch_entries(root, base)
     last = on_this_machine([m for *_, m in entries], root, save)
+    went = moved(root, base, entries)
     return [(spec, index, last.get(i)) for i, (spec, index, _) in enumerate(entries)
-            if last.get(i) not in GOOD], len(entries)
+            if last.get(i) not in GOOD and (i in last or i not in went)], len(entries)
 
 
 def to_run(root):

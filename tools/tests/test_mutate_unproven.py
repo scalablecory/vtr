@@ -160,6 +160,27 @@ class Branch(unittest.TestCase):
         self.specs(a=[entry('old'), entry('one', to='beta')])
         self.assertIn('    a_mutations.json: 1: never ran', self.lines())
 
+    def test_an_entry_that_only_moved_with_its_code_needs_no_run(self):
+        (self.root / 'new.txt').write_text('keep alpha here\n')
+        self.specs(a=[entry('old', file='new.txt')])
+        self.assertEqual(self.lines(), [])
+        # Its own last run has the word all the same.
+        self.specs(a=[entry('old', file='new.txt', cmd='true')])
+        self.commit()
+        self.base = mutate_tree.git(self.root, 'rev-parse', 'HEAD')
+        self.specs(a=[entry('old', cmd='true')])
+        self.assertEqual(self.lines(), [])
+        self.run_tool('--spec', 'a_mutations.json')
+        self.assertIn('    a_mutations.json: 0: survived', self.lines())
+
+    def test_a_second_entry_with_the_text_of_one_that_stayed_or_moved_is_new(self):
+        self.specs(a=[entry('old'), entry('old', file='new.txt')])
+        self.assertIn('    a_mutations.json: 1: never ran', self.lines())
+        self.specs(a=[entry('old', file='new.txt'), entry('old', file='other.txt')])
+        self.assertIn('    a_mutations.json: 1: never ran', self.lines())
+        self.specs(a=[entry('old', file='new.txt', to='beta')])
+        self.assertIn('    a_mutations.json: 0: never ran', self.lines())
+
 
 class Gate(unittest.TestCase):
     def test_a_repository_without_main_or_with_a_broken_spec_stops_no_gate(self):
