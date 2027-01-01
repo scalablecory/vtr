@@ -73,8 +73,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   and says so. A handler that takes any `auto& out` is served as before, and costs as
   much. Over HTTP/1.1 a small answer is one send with its `Content-Length`. A response
   pool has two buffers for each response with rooms that is under way, or it can be
-  answered 503. Usage guide: a short section, which points to `http2`'s for the whole
-  example.
+  answered 503. The usage guide has a bill whose total stands first (`http_bill`).
+- Changed: servers over several kinds of stream in one program share the coroutine that
+  starts a handler's awaiter: `hello_web` is 816 bytes smaller on KVM.
+  Usage guide unchanged: no program sees it.
 - Changed behaviour: a server ends no connection for the number of its requests, unless it
   is told to: `server_config::max_requests_per_connection` is `http::no_limit`, and was
   1000. Who counted on that sets it.

@@ -109,6 +109,15 @@
 
 namespace vtr::http {
 
+namespace detail {
+// A handler's answer as a task, for an awaiter that isn't one. Not a connection's member, so that
+// servers over several kinds of stream have one of it.
+template <class Frames, class Answer>
+vtr::task<void> wait_for(std::allocator_arg_t, Frames&, Answer& answer) {
+  co_await std::move(answer);
+}
+} // namespace detail
+
 // `Frames` is where the connection's coroutine frames come from (its own, not a streaming
 // handler's): any allocator of the family (decision 0040), the default pool by default. A
 // stateful one is referenced and must outlive the connection (see the README for frames
@@ -430,11 +439,6 @@ private:
     }
     void await_resume() { started.handle().promise().rethrow_failure(); }
   };
-  // A handler's answer as a task, for an awaiter that isn't one.
-  template <class Answer>
-  vtr::task<void> wait_for(Answer& answer) {
-    co_await std::move(answer);
-  }
   // Runs a handler to its first suspension or its end, before it is awaited (by `finished`):
   // the task that it returned, or one that awaits `answer`, which must outlive it. Empty, with
   // nothing run, when there is no memory for that one.
@@ -445,7 +449,8 @@ private:
       call = std::move(answer);
     } else {
       try {
-        call = wait_for(answer);
+        auto&& f = coroutine_frame_allocator();
+        call = detail::wait_for(std::allocator_arg, f, answer);
       } catch (...) {
         return call;
       }

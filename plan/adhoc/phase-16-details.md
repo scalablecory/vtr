@@ -574,9 +574,10 @@ delays a lone answer isn't one.
           | `stream_request`, resume | 1,464 | 1,512 |
           | `try_hold` | 364 | 384 |
 
-          Places to look, none tried: `wait_for` needs only the answer and the frames'
-          memory, so as a free function over these two both kinds could have one; the
-          router's awaiters could give out their task, and need no `wait_for`; the awaited
+          Won back on 2027-01-01: 816 of `.text` on KVM and 788 of symbols on aarch64 (its
+          `.text` has the same size), by `wait_for` as a free function that both kinds
+          share, with the other changes of rooms over HTTP/1.1 in the numbers. Places to
+          look, none tried: the router's awaiters could give out their task, and need no `wait_for`; the awaited
           and the streamed path could share one place that sends what is held. `send` itself
           depends on the stream and the timers. 316 bytes of each `stream_request` are the
           release of a coroutine frame, written out in place.

@@ -472,9 +472,9 @@ auto connection<Stream, Timers, Handler, Frames>::respond_awaited(vtr::lease& in
   }
   const bool is_head = to_head_, keep_alive = head.keep_alive;
   bool threw = false;
-  // What was held could not be sent: the client has a part of it at most, or, without memory
-  // for the send, nothing yet.
-  bool held_cut = false, held_back = false;
+  // What became of an answer that was held: `cut`, the client has a part of it at most; `back`, it
+  // is still held, for want of memory for its send.
+  enum class earlier : std::uint8_t { gone, cut, back } held = earlier::gone;
   // The handler's stop: the server's, or the peer's drop while the handler waits. The
   // request is watched, body or not (watch_peer reads into `in`'s spare room; a failed
   // read no longer takes the buffer away, so a body the handler borrows stays valid).
@@ -516,14 +516,16 @@ auto connection<Stream, Timers, Handler, Frames>::respond_awaited(vtr::lease& in
         // No exception may leave this block: `call` runs, and refers to this frame.
         try {
           auto leaving = send_held();
-          held_cut = true; // until it has gone
-          held_cut = !co_await std::move(leaving);
+          held = earlier::cut; // until it has gone
+          if (co_await std::move(leaving))
+            held = earlier::gone;
         } catch (...) { // no frame for the send: it stays held; or the send threw
         }
+        if (!held_.empty())
+          held = earlier::back;
         // Cut, or still held behind a handler that may wait for what the client does with it:
         // the handler is asked to end.
-        held_back = !held_.empty();
-        if (held_cut || held_back)
+        if (held != earlier::gone)
           handler_stop.source().request_cancel();
       }
     }
@@ -544,8 +546,8 @@ auto connection<Stream, Timers, Handler, Frames>::respond_awaited(vtr::lease& in
     last_ = true;
   // No answer may follow one that the client has a part of: the close. And what a handler left
   // that was stopped for want of memory, its client still there, may be half an answer: 503.
-  if (held_cut || held_back)
-    co_return reply::none(ds.detached, held_back);
+  if (held != earlier::gone)
+    co_return reply::none(ds.detached, held == earlier::back);
   if constexpr (pulling) {
     if (unread(b)) {
       // What the handler left of the body is read and discarded, so the next request can be
