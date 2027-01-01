@@ -166,12 +166,26 @@ TEST_CASE("cold runs: neighbors are cooled in one call, whichever was freed firs
 TEST_CASE("cold runs: a load that rises and falls by less than the limit cools nothing") {
   machine m;
   heap_type h(source{&m});
-  const auto held = take(h, 200);
+  const auto all = take(h, 2 * (warm + batch - 1)); // every second one stays: no chunk goes back
+  for (std::size_t i = 0; i < all.size(); i += 2)
+    h.deallocate(all[i], run);
   for (int i = 0; i < 100; ++i)
-    for (std::byte* p : take(h, warm))
+    for (std::byte* p : take(h, warm + batch - 1))
       h.deallocate(p, run);
   CHECK(m.cooled.empty());
-  CHECK(held.back() != nullptr);
+  CHECK_EQ(h.stats().given_back, 0u);
+}
+
+TEST_CASE("cold runs: what nobody has used yet is cold") {
+  machine m;
+  heap_type h(source{&m});
+  constexpr std::size_t quarter = chunk / 4, half = chunk / 2;
+  void* const used = h.allocate(quarter);
+  h.deallocate(used, quarter);
+  REQUIRE(h.allocate(half)); // the end of the first chunk
+  REQUIRE(h.allocate(half)); // that of the next, in front of which a quarter stays free
+  CHECK_EQ(h.stats().chunks, 2u);
+  CHECK(h.allocate(quarter) == used);
 }
 
 TEST_CASE("cold runs: smaller runs are never cooled") {
@@ -266,18 +280,68 @@ TEST_CASE("cold runs: emptying the spare or the current chunk again walks no sta
     machine m;
     chunk_page_heap<counted, source, chunk> h(source{&m});
     std::vector<void*> a;
-    for (int i = 0; i < (current ? 1 : 15); ++i)
+    for (int i = 0; i < 15; ++i) // the spare's
       a.push_back(h.allocate(run));
-    void* const other = current ? nullptr : h.allocate(run); // in the next chunk
+    void* const other = h.allocate(run); // in the next chunk, the current one
     for (void* p : a)
       h.deallocate(p, run);
+    if (current)
+      h.deallocate(other, run);
     counted::swaps = 0;
     for (int i = 0; i < 100; ++i)
       h.deallocate(h.allocate(run), run);
     CHECK_EQ(counted::swaps, 200u); // a pop and a push
-    if (other)
+    if (!current)
       h.deallocate(other, run);
   }
+}
+
+TEST_CASE("cold runs: a free looks at the other free runs only when it cools some") {
+  machine memory;
+  chunk_page_heap<counted, source, chunk> h(source{&memory});
+  void* const held = h.allocate(run);
+  void* const mine = h.allocate(run);
+  const auto pairs = [&](void* p) { // (`held` keeps its chunk in use)
+    counted::swaps = 0;
+    for (int i = 0; i < 20; ++i) {
+      h.deallocate(p, run);
+      p = h.allocate(run);
+    }
+    CHECK_EQ(counted::swaps, 40u);
+  };
+  // Chunks that go back take their runs along.
+  for (int round = 0; round < 4; ++round) {
+    std::vector<void*> burst;
+    for (int i = 0; i < 60; ++i)
+      burst.push_back(h.allocate(run));
+    for (void* p : burst)
+      h.deallocate(p, run);
+  }
+  CHECK(h.stats().given_back >= 6); // 90 runs, more than stay warm
+  CHECK(memory.cooled.empty());
+  pairs(mine);
+  // And so do those that were cooled. The free that cools takes the stack and puts back what stays;
+  // beside a free chunk too, since those whose runs it cools are in use.
+  std::vector<void*> many;
+  for (std::size_t i = 0; i < 4 * warm; ++i)
+    many.push_back(h.allocate(run));
+  const auto in = [](void* p) { return reinterpret_cast<std::uintptr_t>(p) / chunk; };
+  const std::uintptr_t newest = in(many.back()); // the current chunk
+  std::ranges::sort(many);
+  std::size_t whole = 0; // a chunk that has all its runs here
+  while (in(many[whole]) != in(many.at(whole + 14)) || in(many[whole]) == newest)
+    ++whole;
+  std::ranges::rotate(many, many.begin() + static_cast<std::ptrdiff_t>(whole));
+  std::size_t most = 0;
+  for (std::size_t i = 0; i < 15 + 2 * (warm + batch / 2); i += i < 15 ? 1 : 2) {
+    counted::swaps = 0;
+    h.deallocate(many[i], run);
+    most = std::max(most, counted::swaps);
+  }
+  CHECK(!memory.cooled.empty());
+  CHECK_EQ(most, 1 + 2 + batch);
+  pairs(mine);
+  h.deallocate(held, run);
 }
 
 // Two clients by turns, each alone in a chunk of its own, neither the current one: whoever goes

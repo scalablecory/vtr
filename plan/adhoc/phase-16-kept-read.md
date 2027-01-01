@@ -65,6 +65,24 @@ then chose the small version that is described here.
         needs the large part today.
   - [ ] With `web::h2` in the clear, a client that connects and says nothing holds the
         16 KiB for its first bytes until `times::silence`.
+  - [ ] **Before it goes to main** (branch `worktree-agent-af94f42031dee2048`, from
+        1fa5fedd1 on, stopped on 2027-01-01 with its code, tests and mutation entries
+        done), in this order:
+        1. The heap's two tests on linux-clang, linux-asan, linux-tsan and windows-clang,
+           tls-stream's and http's changed ones on linux-asan: they have run on linux-gcc
+           only since their last change, or since the last free has one push.
+        2. Not run yet: the component sets of allocators, tls-stream, http and web-server
+           (linux-gcc, windows-clang); frames and `*_runs`; `tls_stream_abandoned_test`,
+           `http_abandoned_read_test`, `http_kept_read*`; the 32-bit probes; the
+           kvm-x86_64 lists; `gate ... --only release,lint`; `ci.sh deps`;
+           `mutate.py --unproven`.
+        3. `hello_web`'s bytes at the last code, kvm-x86_64 and qemu-aarch64 (+240 and +0
+           of .text at 6c4b75cee, less is expected), the footprint gates,
+           `readme_image.py measure --build --check`.
+        4. The table of "What came back" once more on Linux, http and https: it is from
+           before the repairs of 6c4b75cee. On Windows too, if that takes ten minutes.
+        5. `origin/main` merged (`mutate.py --union` for web-server's spec; coro's part of
+           decision 0295 comes after this), `check.py done`, the report.
 - [ ] Then HTTP/2's connection, 81 KB for each, the largest of all: one decoding room for
       each core, and places for streams as they come ("HTTP/2's connection").
 - [ ] HTTP/2, only once its three conditions have an answer ("HTTP/2, not with this").
@@ -287,6 +305,11 @@ and 22.4 KiB resident in the pause for 31.6 to 32.2. By the counted prices (2.4 
 threads. The time of the processor didn't show it: three pairs by turns gave 117, 154 and
 133 ms a second with, 153, 135 and 152 without. An answer after a pause pays some 7.5 us
 of faults, and a connection whose end cools 32 runs, the most, some 77 us.
+
+**What a busy server pays,** in instructions, both ends together: a request over a kept
+http connection 8,089 for 8,041, over https 324,130 for 324,006, over a new connection
+14,109 for 13,982. A run of 16 KiB or more taken from the page heap and freed, 154 for
+129, and one page 138 for 129; where that empties a chunk, 169 for 688.
 
 In an image nothing is cooled, and what goes back is free for others alone (1,000
 connections; taken and held): http 67.6 and 42.7, where 58.4 were held; https 149.5 and

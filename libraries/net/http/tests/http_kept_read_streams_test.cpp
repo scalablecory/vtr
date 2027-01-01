@@ -235,11 +235,11 @@ TEST_CASE("http kept read: over TLS that rests, requests with pauses between the
   at.ends();
 }
 
-// The read of TLS waits for room behind an answer that the client takes slowly, and to end that
-// read ends the output. The quiet time passes in the middle of it.
+// The read of TLS waits for room behind an answer that the client takes slowly, and what the client
+// sent fills its `in`: to end that read ends the output. The quiet time passes in the middle of it.
 TEST_CASE("http kept read: over TLS that rests, an answer that the client takes after the quiet "
           "time is whole") {
-  for (std::size_t size = 44'000; size <= 62'000; size += 1000) {
+  for (std::size_t size = 24'000; size <= 42'000; size += 1000) {
     resting_twin at({.capacity = 1000});
     at.handler.size = size;
     at.serves_it();
@@ -249,7 +249,7 @@ TEST_CASE("http kept read: over TLS that rests, an answer that the client takes 
     bool broken = false;
     for (int records = 0; records < 3; ++records)
       REQUIRE(at.run(reads_one(*at.client, at.client_pool, &body, &broken)));
-    for (int n = 0; n < 400; ++n) {
+    for (int n = 0; n < 900; ++n) { // 27 bytes each
       REQUIRE(at.tls.clients.front().state.update_key(true));
       if (n % 30 == 0)
         at.passes(milliseconds(1));

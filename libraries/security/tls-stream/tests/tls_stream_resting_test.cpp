@@ -40,6 +40,13 @@ struct half_server : rig::server_t {
   using rig::server_t::server_t;
   bool half = false;
   [[nodiscard]] bool mid_message() const noexcept { return half || rig::server_t::mid_message(); }
+  std::size_t message_room = tls::max_record; // what the stream gave it last for such messages
+  [[nodiscard]] bool move_messages(std::span<std::byte> storage) noexcept {
+    const bool moved = rig::server_t::move_messages(storage);
+    if (moved)
+      message_room = storage.size();
+    return moved;
+  }
 };
 
 // The server's end.
@@ -230,6 +237,7 @@ TEST_CASE("tls stream: one that rests has no large buffers, and the next record 
         at.begins_read();
         CHECK(at.ended == "waits");
         CHECK(at.has(false)); // a read that waits needs none
+        CHECK_EQ(at.block->inside().connection().message_room, 0u);
         at.at_server.clear();
         at.at_client.clear();
         at.client_writes(text);
@@ -243,6 +251,7 @@ TEST_CASE("tls stream: one that rests has no large buffers, and the next record 
           at.sends(at.says.size());
         }
         CHECK(at.at_server == text);
+        CHECK(at.block->inside().connection().message_room > 0);
         const std::uint64_t records = at.client.stats().records_received;
         at.server_writes(text);
         while (at.writing && !at.writing->handle().done())
@@ -549,6 +558,13 @@ TEST_CASE("tls stream: a transport read that outlives a connection keeps its pag
     }
     std::memset(room.data(), 0xee, room.size()); // on linux-asan: it is memory still
     at.on.kept.reset();
+    if (!rests && !pages_from_new) { // what the system wrote is gone too
+      void* const again = alloc::pages::allocate(large_size);
+      REQUIRE(again == large);
+      CHECK(std::ranges::count(std::span(large, large_size), std::byte{0}) ==
+            std::ptrdiff_t{large_size});
+      alloc::pages::deallocate(again, large_size);
+    }
   }
 }
 

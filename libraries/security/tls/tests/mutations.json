@@ -63,5 +63,6 @@
   "test": "tls_handshake_test",
   "filter": "shorter than 8",
   "why": "a TLS 1.2 ClientHello's extensions block shorter than 8 writes back unchanged"
- }
+ },
+ {"file": "libraries/security/tls/include/vtr/tls/handshake.hpp", "from": "    if (!empty())\n      return false;\n    storage_ =\n", "to": "    storage_ =\n", "test": "tls_handshake_test", "filter": "another storage, but not in the middle of a message", "why": "the part of a message that is held is lost"}
 ]

@@ -118,5 +118,7 @@
   "test": "allocators_hosted_huge_test",
   "filter": "a provider reads the system's setting once",
   "why": "every huge request reads /sys again"
- }
+ },
+ {"file": "hal/linux/allocators-hosted/src/system_chunks.cpp", "from": "  ::madvise(pages, bytes, MADV_DONTNEED);", "to": "  (void)pages, (void)bytes;", "test": "allocators_hosted_pages_test", "why": "cooled pages keep their memory"},
+ {"file": "hal/linux/allocators-hosted/src/system_chunks.cpp", "from": "  errno = kept;", "to": "  (void)kept;", "test": "allocators_hosted_pages_test", "why": "a free changes errno"}
 ]
