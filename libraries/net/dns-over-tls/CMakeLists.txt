@@ -4,7 +4,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME dns-over-tls KIND portable HEADER_ONLY
   DEPS core coro time random allocators async-io buffer executor dns network x509 tls-connect)
-foreach(t dns_over_tls_connections_test dns_over_tls_memory_test dns_over_tls_secure_test)
+foreach(t dns_over_tls_connections_test dns_over_tls_secure_test)
   vtr_test(NAME ${t} SOURCES tests/${t}.cpp DEPS dns-over-tls network-testing)
 endforeach()
 # Through the finished calls of other libraries, which take a network and know nothing of this one.
@@ -25,7 +25,3 @@ vtr_example(NAME check_names SOURCES examples/check_names.cpp
 vtr_example(NAME pill_box SOURCES examples/pill_box.cpp examples/private_office.hpp
   DEPS dns-over-tls web-client ntp ntp-keeper net-config net-config-testing network-testing
   OUTPUT examples/pill_box.out)
-if(TARGET dns_over_tls_memory_test) # its pages come from the test (refusing_pages.hpp)
-  set_target_properties(dns_over_tls_memory_test PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
-  target_compile_definitions(dns_over_tls_memory_test PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
-endif()

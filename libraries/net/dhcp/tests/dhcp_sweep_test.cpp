@@ -258,32 +258,6 @@ TEST_CASE("dhcp: a link that returns while a stopped client ends its check costs
   CHECK(world.address().is_any());
 }
 
-TEST_CASE("dhcp: a frame refused, whichever it is, ends the run and leaves no address; the "
-          "client runs again") {
-  bool refused = true;
-  std::size_t nth = 0;
-  for (; refused; ++nth) {
-    REQUIRE(nth < 100);
-    refusal_world world({}, {}, {}, true, false);
-    world.frames.refuse_after = nth;
-    world.frames.refusals = 1;
-    world.client_ended = false;
-    world.network.ex.spawn(world.run_client(world.stop.token()));
-    world.run(seconds(80)); // past a renewal
-    refused = world.frames.refused != 0;
-    CHECK_EQ(world.client_ended, refused);
-    CHECK_EQ(world.client_threw, refused);
-    if (!refused)
-      break;
-    CHECK(world.address().is_any());
-    CHECK_EQ(world.frames.in_use(), 0u);
-    world.client_ended = false;
-    world.network.ex.spawn(world.run_client(world.stop.token()));
-    CHECK(world.binds(seconds(20)));
-  }
-  CHECK(nth >= 2); // run's and the states' block; without elision each send's and receive's too
-}
-
 // --- a stranger ---------------------------------------------------------------------------
 
 namespace {

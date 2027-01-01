@@ -208,35 +208,6 @@ task<void> run_and_catch(named_world& world, io::cancel_token stop, bool* ended,
 }
 } // namespace
 
-TEST_CASE("mdns: a frame refused, whichever it is, ends the run, and the responder runs again") {
-  bool refused = true;
-  std::size_t nth = 0;
-  for (; refused; ++nth) {
-    REQUIRE(nth < 200);
-    named_world world(false);
-    world.host.frames.refuse_after = nth;
-    world.host.frames.refusals = 1;
-    io::cancel_source stop;
-    bool ended = false, threw = false;
-    world.net.ex.spawn(run_and_catch(world, stop.token(), &ended, &threw));
-    world.wait(seconds(5));
-    refused = world.host.frames.refused != 0;
-    CHECK_EQ(threw, refused);
-    CHECK_EQ(ended, refused);
-    if (refused) {
-      CHECK_EQ(world.host.frames.in_use(), 0u);
-      CHECK_EQ(world.host.pool.available(), 8u);
-      world.net.ex.spawn(run_and_catch(world, stop.token(), &ended, &threw));
-      world.wait(seconds(5));
-      CHECK_EQ(world.works(), std::string());
-    }
-    stop.request_cancel();
-    world.wait(milliseconds(10));
-    CHECK(ended);
-  }
-  CHECK(nth >= 2);
-}
-
 namespace {
 // Queries for box.local's address from `st`, `pause` apart, to the group.
 task<void> ask(exec::executor& ex, net::stack& st, duration pause, unsigned count, bool* ended) {

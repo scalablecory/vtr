@@ -18,7 +18,7 @@ an address that goes before the stop or comes back.
 
 `tests/mdns_sweep_test.cpp`: at each 50 ms of a responder's life, alone and beside a host
 with its name, a stop and a second run, another address or a link's return. A model of a
-neighbor's cache says what others believe after it. Also each frame refused, 1,000 queries
+neighbor's cache says what others believe after it. Also 1,000 queries
 a second (one answer a second), and a rival for every name (a name a second at most). Left
 out: a year of simulated time. The responder looks at its addresses each second, 31
 million steps, and has no other timer that comes again.

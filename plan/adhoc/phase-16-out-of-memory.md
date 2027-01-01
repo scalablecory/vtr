@@ -78,7 +78,8 @@ come before an answer, in both clients and in `web-client`. Of the six servers' 
 `dwc2`, `lan95xx`, `block`, `kept`, `sd`, `drive`, `fat`, `exfat`, `spi-nor`, `i2c`,
 `spi`, `executor`, `async-io`, `simulation`, `uring`,
 `netstack` (whose UDP queue no longer looks for room for others), `dns`, `dns-linux`,
-`dhcp`, `dhcp6`, `ntp`, `mdns` and their three guide programs.
+`dhcp`, `dhcp6`, `ntp`, `mdns` and their three guide programs, `net-config`,
+`tls-connect`, `dns-over-tls`, `web-client`.
 
 Left (the numbers are those of the brief's list, not an order):
 
@@ -86,15 +87,15 @@ Left (the numbers are those of the brief's list, not an order):
    `platforms/uefi-common/demo/` built once for each (as `guides_panic_demo.cpp` is), on
    kvm-x86_64 and aarch64. Boot `gheap_qemu` too, whose demo has changed.
 3. Delete the tests that assert survival, with their helpers and mutation entries, in all
-   components but those above: `net-config`, `web-client`, `postgres`, `memcached`, `neighbors`, the other drivers; then `simulation`'s
-   `faulty_allocator` and `faulty_provider`. Found with `git grep -lE
-   'faulty_allocator|refusing_pages|refuse_nth|refused_frames|faulty_provider|refuse_after|\.refusals'`.
-   They are red until then. `web_client_cost`'s output is out of date since `tls-stream`'s
-   last change (59,184 bytes, 68 blocks).
-   For step 3: the branches for an empty pool in `dns`, `dhcp`, `dhcp6`, `ntp` and `mdns`
-   (their counters `no_buffer`, `send_no_buffer` and `receive_no_buffer`, the guides' lines
-   "this machine has no buffer free") and `dns`' refused frames in `race.hpp`, which have
-   no test now.
+   components but those above: `postgres`, `memcached`, `passwords`, `neighbors`, the
+   other drivers, the twins; then `simulation`'s `faulty_allocator` and `faulty_provider`.
+   Found with
+   `git grep -lE 'faulty_allocator|refusing_pages|refuse_nth|refused_frames|faulty_provider|refuse_after|\.refusals'`.
+   They are red until then. For step 3: the branches for an empty pool in `dns`, `dhcp`,
+   `dhcp6`, `ntp`, `mdns` and `net-config` (its frames that wait for a buffer between
+   cores too; their counters `no_buffer`, `send_no_buffer` and `receive_no_buffer`, the
+   guides' lines "this machine has no buffer free") and `dns`' refused frames in
+   `race.hpp`, which have no test now.
 5. Last of all `arena_stats::refusals`, `test_memory`'s faults, `refuse_nth.hpp`,
      `refused_frames.hpp`, `refusing_pages.hpp`, `frame_try_allocate` and the refusals of
      `counting_frames`.

@@ -380,36 +380,6 @@ task<void> run_and_catch(swept6_world& world, io::cancel_token stop, bool* ended
 }
 } // namespace
 
-TEST_CASE("dhcp6: a frame refused, whichever it is, ends the run and leaves no address; the "
-          "client runs again") {
-  bool refused = true;
-  std::size_t nth = 0;
-  for (; refused; ++nth) {
-    REQUIRE(nth < 100);
-    swept6_world world;
-    world.frames.refuse_after = nth;
-    world.frames.refusals = 1;
-    io::cancel_source stop;
-    bool ended = false, threw = false;
-    world.net.ex.spawn(run_and_catch(world, stop.token(), &ended, &threw));
-    world.wait(seconds(60)); // past a Renew
-    refused = world.frames.refused != 0;
-    CHECK_EQ(threw, refused);
-    CHECK_EQ(ended, refused);
-    if (refused) {
-      CHECK(!world.has(host_number(0x50)));
-      CHECK_EQ(world.frames.in_use(), 0u);
-      world.net.ex.spawn(run_and_catch(world, stop.token(), &ended, &threw));
-      world.wait(seconds(20));
-      CHECK_EQ(world.works(), std::string());
-    }
-    stop.request_cancel();
-    world.wait(seconds(1));
-    CHECK(ended);
-  }
-  CHECK(nth >= 2); // the states' block; without elision each send's and receive's too
-}
-
 TEST_CASE("dhcp6: a server that gives a used address again and again is asked on the failure "
           "wait") {
   swept6_world world(one_lease_server{.insists = true});

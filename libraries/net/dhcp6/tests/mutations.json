@@ -2,7 +2,6 @@
  {"file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp", "from": "  if (bound_)\n    owe(message_type::release);", "to": "  if (bound_ && state_ == state::bound)\n    owe(message_type::release);", "test": "dhcp6_test", "filter": "a stop at any moment gives the lease back", "why": "a stop while DAD checks the address gives the lease back"},
  {"file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp", "from": "  if (bound_)\n    owe(message_type::release);", "to": "  if (bound_ && state_ != state::rebinding)\n    owe(message_type::release);", "test": "dhcp6_test", "filter": "a stop while the lease is renewed, rebound or over", "why": "a stop during the Rebind gives the lease back"},
  {"file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp", "from": "  state_ = state::soliciting;\n  co_await wait_out(timers_->now() + cfg_.failure_wait, stop);", "to": "  state_ = state::soliciting;", "test": "dhcp6_test", "filter": "that gives a used address again and again", "why": "an address that is in use each time is declined at the failure wait's pace"},
- {"file": "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp", "from": "~run_end() { self->end_run(); }", "to": "~run_end() { (void)self; }", "test": "dhcp6_test", "filter": "a frame refused, whichever it is", "why": "an exception out of run leaves no address"},
  {
   "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
   "from": "    if (!host_address(a))",

@@ -158,9 +158,9 @@ Request, Renew to Rebind, expiry, NoBinding, withdrawal, a Reply without our IA,
 no host may be given, the information mode, flags arriving late, Confirm on link return,
 `start_over`, Release, stops and reruns, short buffers, a full address
 table, a network card that refuses, a socket whose every operation fails, and the frames,
-whose sizes `dhcp6_frames` checks. `tests/dhcp6_sweep_test.cpp` (19 cases): a stop, a
+whose sizes `dhcp6_frames` checks. `tests/dhcp6_sweep_test.cpp` (18 cases): a stop, a
 link's return or `start_over` at each step of the client's time, a stop at
-each 10 ms of a slow link, how long a stop waits for a Reply, each frame refused, a server
+each 10 ms of a slow link, how long a stop waits for a Reply, a server
 that insists on a used address, a year; and the Release and the Decline, lost, answered
 late or not at all, interrupted, and limited. `tests/dhcp6_codec_test.cpp` (4 cases): what
 `parse` refuses. `dhcp6_message_fuzz` fuzzes the parser and a build check. The examples

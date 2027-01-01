@@ -193,9 +193,9 @@ conflicts, expiry, release, INIT-REBOOT, link return, options, buffers and frame
 `tests/dhcp_refusal_test.cpp` (33 cases: a server that refuses once or always, or is away
 (the DISCOVER's and a stored address's REQUEST's waits), addresses no host may have, a
 network card that refuses its messages, stops, reruns and `start_over`),
-`tests/dhcp_sweep_test.cpp` (17 cases: a stop, a link's return or a lost address
+`tests/dhcp_sweep_test.cpp` (16 cases: a stop, a link's return or a lost address
 at each quarter of a second, a stop at each 10 ms of a slow link, how long a stop
-waits for an answer, each frame refused, a stranger's replies, a year),
+waits for an answer, a stranger's replies, a year),
 `tests/dhcp_lease_times_test.cpp` (12 cases: T1, short leases, a host told each state
 change once, a renewal sent again being none, the waits a host is told with their
 deadlines, and that the end of a lease ends its connections) and

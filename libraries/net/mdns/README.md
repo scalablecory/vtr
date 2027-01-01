@@ -331,7 +331,7 @@ one. The constructor and `set_services` do not throw.
 - `mdns_test`: a simulated three-host segment: probing, announcing, every query kind,
   rate limits, known answers, conflicts and renames, goodbyes, a second run,
   askers from off the subnet; the codec's limits (`tests/mdns_codec_test.cpp`); stops
-  and events at each 50 ms, floods and rivals (`tests/mdns_sweep_test.cpp`, 6 cases).
+  and events at each 50 ms, floods and rivals (`tests/mdns_sweep_test.cpp`, 5 cases).
 - `mdns_frames`: the coroutine frames against `tests/frames.json`.
 - `mdns6_test`: a dual-stack responder on the native stack, both families' records,
   conflicts, tie-break, goodbyes, unicast sources, and what an observer is told of probes
