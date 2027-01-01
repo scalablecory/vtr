@@ -45,6 +45,7 @@
 #include <vtr/arena/arena.hpp>
 #include <vtr/core/panic.hpp>
 #include <vtr/coro/when_all.hpp>
+#include <vtr/crypto/bytes.hpp>
 #include <vtr/crypto/ecdsa.hpp>
 #include <vtr/crypto/hmac_drbg.hpp>
 #include <vtr/http/server.hpp>
@@ -279,7 +280,8 @@ struct converted_of<io::legacy_stream<S>> {
 
 // One TLS connection's memory, taken by the accept loop and given back by the connection's
 // task, or by the read that the system still has then (the base: who owns `in`); its frames from
-// `Frames`. The buffers are not cleared: the TLS stream writes each before it reads it.
+// `Frames`. The buffers are not cleared before use (the TLS stream writes each before it reads
+// it), and wiped after it (give_slot).
 // `Provider`: tls_provider_for (tls_quic_provider with web::h3). `Hook`: the TLS stream's pump
 // hook (tls_pump_marks when the event log follows the connection).
 template <class Stream, class Frames, class Provider = tls_provider, class Hook = tls::no_pump_hook>
@@ -442,13 +444,25 @@ private:
     made->home = memory_;
     return made;
   }
-  // The heap has the slot back when no read has its `in`: now, or when the system lets go of one.
+  // Ends `part`, and wipes the memory that it lay in.
+  template <class T>
+  static void wipe_out(std::optional<T>& part) noexcept {
+    part.~optional();
+    crypto::wipe_object(part);
+    ::new (static_cast<void*>(&part)) std::optional<T>;
+  }
+  // Ends the slot's connection and wipes what it had, now. The heap has the slot back, its `in`
+  // wiped too, when no read has that: now, or when the system lets go of one.
   void give_slot(slot_type* sl) noexcept {
-    sl->state.reset();
-    sl->conn.reset();
+    wipe_out(sl->state); // it refers to `conn`
+    wipe_out(sl->conn);
+    crypto::wipe(sl->out);
+    crypto::wipe(sl->plain);
+    crypto::wipe(sl->storage);
     --slots_in_use_;
     sl->when_free([](tls::input_owner* owner) noexcept {
       auto* const free = static_cast<slot_type*>(owner);
+      crypto::wipe(free->in);
       alloc::arena_memory* const home = free->home;
       free->~slot_type();
       home->give(home->ctx, free, sizeof(slot_type), alignof(slot_type));

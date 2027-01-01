@@ -148,6 +148,13 @@ void asking::answered() noexcept {
   streams_ = false;
   asked = false;
 }
+void visit::answered() noexcept {
+  asking::answered();
+  // `cut_idle` stays as it is: a request was under way, so http still reads away what its client
+  // sends behind the answer.
+  if (reading != nullptr && all->ending.requested())
+    reading->request_cancel();
+}
 void visit::ends(io::cancel_registration* self) noexcept {
   auto* const one = static_cast<visit*>(self);
   if (one->streams_)
