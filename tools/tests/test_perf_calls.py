@@ -224,10 +224,10 @@ class Spent(unittest.TestCase):
 
 
 TOUCHES = '''
-import mmap, time
-end = time.monotonic() + 20
+import mmap, os, time
+test = os.getppid()
 print('on', flush=True)
-while time.monotonic() < end:
+while os.getppid() == test:
     with mmap.mmap(-1, 64 * 4096, mmap.MAP_PRIVATE | mmap.MAP_ANONYMOUS) as pages:
         pages.madvise(mmap.MADV_NOHUGEPAGE)
         for place in range(0, len(pages), 4096):
