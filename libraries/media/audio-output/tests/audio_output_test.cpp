@@ -157,6 +157,14 @@ TEST_CASE("audio-output: drain timeout and discard are distinct outcomes") {
         audio_output::stop_result::discarded);
 }
 
+TEST_CASE("audio-output: a device failure during drain reports loss") {
+  simulated_output endpoint({.drain_loses_device = true});
+  REQUIRE(endpoint.open({}).has_value());
+  CHECK(endpoint.stop(audio_output::stop_mode::drain, vtr::time::seconds(1)) ==
+        audio_output::stop_result::device_lost);
+  CHECK(endpoint.stats().last_error == error::device_lost);
+}
+
 TEST_CASE("audio-output: stop from callback does not deadlock or stop reentrantly") {
   simulated_output endpoint;
   REQUIRE(endpoint.open({}).has_value());

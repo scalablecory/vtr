@@ -15,6 +15,7 @@ struct simulated_options {
   bool fail_open = false;
   bool fail_start = false;
   bool drain_times_out = false;
+  bool drain_loses_device = false;
 };
 
 // Calls the supplied callback only when render() is invoked by its test driver. The callback is
@@ -64,7 +65,12 @@ public:
     if (stats_.status == state::closed)
       return stop_result::not_started;
     callback_gate_.request_stop();
-    const bool lost = stats_.status == state::device_lost;
+    const bool lost = stats_.status == state::device_lost ||
+                      (mode == stop_mode::drain && options_.drain_loses_device);
+    if (lost) {
+      stats_.last_error = error::device_lost;
+      stats_.status = state::device_lost;
+    }
     stats_.status = state::closed;
     callback_ = {};
     if (lost)

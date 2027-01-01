@@ -31,8 +31,9 @@ outcomes. Other open, start and device errors use the `audio-output` VTR error d
 The null PCM plugin accepts samples without a listener. Its test cannot show that a physical
 device plays or that audio sounds correct. The ALSA integration probe verifies only successful
 open/start/callback/stop on the null plugin; it does not inject ALSA open/start failures,
-device removal, or a timed-out/blocked drain. The deterministic portable model covers those
-contract outcomes, but it does not exercise ALSA recovery calls.
+device removal, or a timed-out/blocked drain. The deterministic portable model covers open,
+start, loss during drain, timeout and discard outcomes, but it does not exercise ALSA recovery
+calls.
 
 ## Not supported
 

@@ -119,13 +119,20 @@ struct output::implementation {
   [[nodiscard]] bool drain_until(clock::time_point deadline) noexcept {
     while (clock::now() < deadline) {
       snd_pcm_sframes_t queued = 0;
-      if (snd_pcm_delay(pcm, &queued) < 0)
+      const int delay = static_cast<int>(snd_pcm_delay(pcm, &queued));
+      if (delay < 0) {
+        if (recover(delay))
+          continue;
+        lost();
         return false;
+      }
       if (queued <= 0)
         return true;
       const int ready = wait_one_ms();
-      if (ready < 0 && !recover(ready))
+      if (ready < 0 && !recover(ready)) {
+        lost();
         return false;
+      }
     }
     return false;
   }
