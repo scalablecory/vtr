@@ -6,7 +6,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - Fixed: canceling a read cut what was being written, when the read had to answer a
   KeyUpdate behind a large write that the peer had not taken. The output goes on now,
-  unless `in` is full or the peer has ended its side.
+  unless `in` is full, the transport's input has ended or failed, or an earlier read was
+  abandoned. A failure or an end of the transport meanwhile is told behind the records
+  that had come before it.
 Usage guide unchanged: no call changed.
 
 - Fixed: a write that waited for room could fail for want of a frame after it had taken

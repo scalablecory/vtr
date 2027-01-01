@@ -115,7 +115,8 @@ auto stream_state<Conn, Inner, Frames, Hook>::run_read(vtr::lease buffer, io::ca
       continue; // handled at the top
     // While it waits for room in `out`, it reads on, where that is possible (fill_input).
     const bool for_room = found == next::need_room;
-    if (for_room && (in_ended_ || reading_ || in_len_ == in_.size() || token.requested())) {
+    const bool nothing_to_read = in_ended_ || in_failed_ || reading_ || in_len_ == in_.size();
+    if (for_room && (nothing_to_read || token.requested())) {
       if (!token.requested())
         co_await wait_for_pump(token, reader_wait_);
       if (token.requested())
@@ -322,6 +323,8 @@ auto stream_state<Conn, Inner, Frames, Hook>::fill_input(io::cancel_token token,
     in_error_ = io::error::io_failure;
     co_return std::unexpected(io::error::io_failure);
   }
+  if (!for_room && in_failed_)
+    co_return std::unexpected(*std::exchange(in_failed_, std::nullopt));
   struct room_guard {
     std::optional<io::linked_cancel_source>& wait;
     ~room_guard() { wait.reset(); } // also when the read is abandoned
@@ -336,9 +339,11 @@ auto stream_state<Conn, Inner, Frames, Hook>::fill_input(io::cancel_token token,
     auto c = co_await transport_read(vtr::lease::borrow(in_.subspan(in_len_)), token);
     reading_ = false;
     if (!c.status) {
-      if (for_room && c.status.error() == io::error::canceled)
-        co_return io::outcome<void>{}; // by whom, the caller sees
-      co_return std::unexpected(c.status.error());
+      if (!for_room)
+        co_return std::unexpected(c.status.error());
+      if (c.status.error() != io::error::canceled) // by whom, the caller sees
+        in_failed_ = c.status.error();
+      co_return io::outcome<void>{};
     }
     in_len_ += *c.status;
     in_ended_ = *c.status == 0;

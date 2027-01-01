@@ -73,9 +73,11 @@ caller's: the HTTPS example's is 10 s).
 A read may have to wait for room in `out`: the transport has not taken what the connection
 must send first, such as the answers to a peer's KeyUpdates while that peer does not read.
 It reads the transport meanwhile, and a cancellation ends that read: the operation
-completes with `canceled`, and the output stays whole. When `in` is full or the peer has
-ended its side, there is nothing to read, and then the cancellation cancels the pump's
-transport write and the output ends. A handshake that waits for room ends so too; a failed
+completes with `canceled`, and the output stays whole. A failure of the transport, or its
+end, is told once the records that came before it have been read. When `in` is full, the
+transport's input has ended or failed, or an earlier read was abandoned, there is nothing
+to read, and then the cancellation cancels the pump's transport write and the output
+ends. A handshake that waits for room ends so too; a failed
 one that waits for its alert to go out ends the wait and throws the failure. So a peer
 that floods KeyUpdate requests and never reads holds a connection only until the caller's
 timeout.
@@ -85,7 +87,9 @@ pool by default); each pump start also takes a starter frame from the default po
 frame of the pump is refused (memory is out), the stream is broken and its operations
 throw `out_of_space` (`no_space`): what was queued is never sent, and the transport's
 output ends. A read or write that is refused a frame of its own throws the same and took
-nothing, and the stream goes on. Waiting for the pump takes no frame. Whoever gives up
+nothing, and the stream goes on. A write that waits for the pump takes no frame for that.
+A read that waits for room in `out` does, and an operation of the transport: when either
+is refused, the read throws `out_of_space`, and the stream goes on. Whoever gives up
 then after an `io::more` calls `abort()`, not `close()`.
 
 ### Errors

@@ -54,8 +54,9 @@
 // io_failure. A read may have to wait for room in `out` (the transport has not taken what the
 // connection must send first, such as the answers to a peer's KeyUpdates while that peer does
 // not read). It reads the transport meanwhile, and that read is what a cancellation ends: the
-// output goes on. Only when there is nothing to read, since `in` is full or the peer has ended
-// its side, does a cancellation end the output, as a waiting write's does. So does that of a
+// output goes on. Only when there is nothing to read, since `in` is full, the transport's input
+// has ended or failed, or an earlier read was abandoned, does a cancellation end the output, as a
+// waiting write's does. What came before such an end is read first. So does that of a
 // handshake that waits for room, and of a failed one that waits for its alert to go out,
 // which then throws the failure.
 //
@@ -512,8 +513,8 @@ private:
   }
   next advance() noexcept;
   // Reads more of the transport into `in`, which has room. Its end is a truncation, but for a
-  // read that waits `for_room` in `out`: that one ends without a failure, whatever ended it but
-  // the transport's own.
+  // read that waits `for_room` in `out`: that one ends without a failure, and keeps the
+  // transport's for later.
   vtr::task<io::outcome<void>> fill_input(io::cancel_token token, bool for_room = false);
   void drop_input(std::size_t count) noexcept;
   // What the next transport read waits for (read_wait): `in` holds the unread start of one
@@ -557,6 +558,9 @@ private:
   std::coroutine_handle<> writer_wait_{}, reader_wait_{}, drain_wait_{};
   // The failure of each direction as a code (an alert's is to_errc of alert_); set once.
   std::optional<io::error> in_error_, out_error_;
+  // How a transport read failed beside a read that waited for room: told once, when `in` has no
+  // more to give, and then the transport is asked again.
+  std::optional<io::error> in_failed_;
   std::optional<alert> alert_;
   bool alert_from_peer_ = false;
   bool started_ = false, handshake_done_ = false, closed_ = false;
