@@ -355,15 +355,19 @@ Three things to know:
 - Say `out.content_length` where the size is known. A slice that was forgotten then fails
   the response, instead of ending it as a shorter one that looks whole.
 
-The handler that serves the three. Its first `stream` asks for a response with rooms,
-which only HTTP/2 gives for now; the second answers a client of HTTP/1.1:
+The handler that serves the three. Its `stream` asks for a response with rooms, which
+HTTP/2 and HTTP/1.1 give. HTTP/3's has none: a handler served there too has a second
+`stream`, whose last parameter is `http::plain_stream auto& out`.
+
+When memory is refused, a handler's own coroutine ends with a 500, and so does a part of
+it. When it is the connection's own, the connection ends and the client gets no answer.
 
 <!-- example: examples/rooms.hpp#pages -->
 ```cpp
 struct pages {
   disk_file& file;
 
-  // For HTTP/2, whose responses give rooms.
+  // For HTTP/2 and HTTP/1.1, whose responses give rooms.
   vtr::task<void> stream(const http::request_head& request, auto&, http::room_stream auto& out) {
     if (request.target == "/sketch") {
       co_await sketch(out);
@@ -375,12 +379,6 @@ struct pages {
       out.status = 404;
       (void)co_await out.write("ask for /sketch, /lines or /file\n");
     }
-  }
-
-  // For HTTP/1.1, whose responses don't yet.
-  vtr::task<void> stream(const http::request_head&, auto&, http::plain_stream auto& out) {
-    out.status = 505; // HTTP Version Not Supported
-    (void)co_await out.write("These pages need HTTP/2, and this was HTTP/1.1.\n");
   }
 };
 ```
@@ -400,8 +398,10 @@ GET /file eight times at once, on one connection
   the file's bytes: 8 of 8
 GET /other
   ask for /sketch, /lines or /file
+GET /sketch over HTTP/1.1
+  Content-Length: 12: first second
 GET /file over HTTP/1.1
-  505 These pages need HTTP/2, and this was HTTP/1.1.
+  1000123 bytes, the file's: yes
 ```
 
 ## Ask several things on one connection

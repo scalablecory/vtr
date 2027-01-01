@@ -37,6 +37,10 @@ vtr_test(NAME iocp_http_failure_test SOURCES
   ${VTR_ROOT}/tests/integration/http_failure_test.cpp
   DEPS http netstack executor simulation iocp)
 over_iocp(iocp_http_failure_test)
+vtr_test(NAME iocp_http_rooms_test SOURCES
+  ${VTR_ROOT}/libraries/net/http/tests/http_rooms_linux_test.cpp
+  DEPS http executor iocp)
+over_iocp(iocp_http_rooms_test)
 
 vtr_test(NAME windows_error_page_test SOURCES error_page_test.cpp DEPS web executor simulation)
 if(TARGET windows_error_page_test)

@@ -125,7 +125,7 @@ vtr::task<void> send_file(Out& out, disk_file& file) {
 struct pages {
   disk_file& file;
 
-  // For HTTP/2, whose responses give rooms.
+  // For HTTP/2 and HTTP/1.1, whose responses give rooms.
   vtr::task<void> stream(const http::request_head& request, auto&, http::room_stream auto& out) {
     if (request.target == "/sketch") {
       co_await sketch(out);
@@ -137,12 +137,6 @@ struct pages {
       out.status = 404;
       (void)co_await out.write("ask for /sketch, /lines or /file\n");
     }
-  }
-
-  // For HTTP/1.1, whose responses don't yet.
-  vtr::task<void> stream(const http::request_head&, auto&, http::plain_stream auto& out) {
-    out.status = 505; // HTTP Version Not Supported
-    (void)co_await out.write("These pages need HTTP/2, and this was HTTP/1.1.\n");
   }
 };
 // guide: end

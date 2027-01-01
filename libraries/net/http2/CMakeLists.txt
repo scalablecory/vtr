@@ -50,8 +50,8 @@ if(TARGET http2_rooms_test AND VTR_COMPILE_TESTS)
   set(rooms_refused_1 "says that it takes rooms: .http::room_stream auto& out")
   set(rooms_refused_2 "let the other stream.. take .http::plain_stream auto& out")
   set(rooms_refused_3 "static constexpr bool takes_rooms = true")
-  set(rooms_refused_4 "which HTTP/1.1 doesn't give")
-  set(rooms_refused_5 "HTTP/1.1 gives no rooms yet")
+  set(rooms_refused_4 "${rooms_refused_1}")
+  set(rooms_refused_5 "${rooms_refused_3}")
   foreach(n RANGE 5)
     add_test(NAME http2_rooms_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} @${rooms_flags}

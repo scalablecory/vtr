@@ -273,6 +273,71 @@ A field that you add (`out.add_field`) and `content_type` are borrowed until the
 out, a trailer until `finish()` returns: give them text that outlives the handler, as the
 literal here.
 
+## Write into the response's own buffer
+
+`out.write(text)` copies the text. A handler that makes its bytes itself can ask for the
+buffer instead, a room, and fill parts of it, its slices, in any order. They leave in the
+order in which they are written. So a bill can begin with its total, which is known last:
+
+<!-- example: examples/http_bill.cpp#bill -->
+```cpp
+struct item {
+  const char* name;
+  unsigned cents;
+};
+constexpr item items[] = {{"coffee", 320}, {"bread", 410}, {"two eggs", 260}};
+
+// "bread                4.10" and a line's end, into `to`; how long it is.
+std::size_t put_line(std::span<std::byte> to, const char* name, unsigned cents) {
+  const int n = std::snprintf(reinterpret_cast<char*>(to.data()), to.size(), "%-16s%5u.%02u\n",
+                              name, cents / 100, cents % 100);
+  return static_cast<std::size_t>(n);
+}
+
+struct bill {
+  vtr::task<void> stream(const vtr::http::request_head&, auto&, vtr::http::room_stream auto& out) {
+    auto page = co_await out.send_room(); // a buffer of `answers`, less some 100 bytes
+    if (!page)
+      co_return; // the client has gone, asked with HEAD, or there is no memory
+    constexpr std::size_t line = 32;
+    vtr::http::slice total = page.slice(0, line);
+    vtr::http::slice rows = page.slice(line, std::size(items) * line);
+    std::size_t used = 0;
+    unsigned cents = 0;
+    for (const item& each : items) {
+      used += put_line(rows.bytes().subspan(used), each.name, each.cents);
+      cents += each.cents;
+    }
+    const std::size_t size = put_line(total.bytes(), "To pay", cents);
+    // The order of the writes is the order of the page. `first` leaves out what wasn't filled.
+    out.write(std::move(total).first(size));
+    out.write(std::move(rows).first(used));
+  }
+};
+```
+
+<!-- output: examples/http_bill.out -->
+```text
+GET /
+  200, Content-Length: 100
+  To pay              9.90
+  coffee              3.20
+  bread               4.10
+  two eggs            2.60
+```
+
+By the type of `out`, `vtr::http::room_stream auto&`, the handler says that it takes
+rooms; the same handler serves HTTP/2. This answer is one send with a `Content-Length`,
+since the handler doesn't wait behind its first write. What is written when it does wait
+goes then, as one chunk. Give the pool of answers two buffers or more for each such
+response at once: with one it can be answered 503.
+
+When memory is refused, a handler's own coroutine ends with a 500. When it is the
+connection's own, the connection ends and the client gets no answer.
+
+Many lines from one room, and a file of which three parts are read at once, are in
+[http2's guide](../http2/USAGE.md#write-into-the-responses-own-buffer).
+
 ## Ask another server
 
 The client sends one request at a time on a connection you open, and reads the answer's

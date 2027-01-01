@@ -9,38 +9,28 @@ namespace vtr::http {
 
 // How long one send may take: write_timeout, and server_config::cut ends it at once. The server's
 // stop doesn't: what a handler says when it is told to stop is for the client to have. But all
-// sends after the stop end at one time (sends_until_), or a handler that goes on writing to a
-// client that goes on reading would hold the server's end for good.
+// sends after the stop end at one time (connection_ending::begins).
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 class connection<Stream, Timers, Handler, Frames>::send_limit {
 public:
   send_limit(connection& c, io::write_mode o) noexcept
-      : by_cut_(c.cfg_->cut), deadline_(*c.t_, by_cut_.source(), until(c)) {
-    c.kept_ = o.level() != io::flush && !o.ends(); // nothing may follow the end, a flush neither
-    if (c.sends_until_ != time::instant{} && c.sends_until_ <= c.t_->now())
-      by_cut_.source().request_cancel(); // a write that is taken at once would outrun the timer
+      : by_cut_(c.cfg_->cut),
+        deadline_(*c.t_, by_cut_.source(),
+                  c.ending_.begins(o, c.t_->now(), c.cfg_->write_timeout, c.stop_.requested())) {
+    if (c.ending_.over(c.t_->now()))
+      by_cut_.source().request_cancel();
   }
   send_limit(const send_limit&) = delete;
   send_limit& operator=(const send_limit&) = delete;
   io::cancel_token token() noexcept { return by_cut_.token(); }
 
-  // The stop: a send that is under way keeps its own time, and the later ones have theirs from
-  // now. Without one, their time begins with the first.
+  // The server's stop, as the connection hears it.
   static void stopped(io::cancel_registration* self) noexcept {
     connection& c = *static_cast<connection*>(self);
-    if (c.sending_)
-      c.sends_until_ = c.t_->now() + c.cfg_->write_timeout;
+    c.ending_.stopped(c.t_->now(), c.cfg_->write_timeout);
   }
 
 private:
-  static time::instant until(connection& c) noexcept {
-    const time::instant own = c.t_->now() + c.cfg_->write_timeout;
-    if (!c.stop_.requested())
-      return own;
-    if (c.sends_until_ == time::instant{})
-      c.sends_until_ = own;
-    return c.sends_until_;
-  }
   io::linked_cancel_source by_cut_;
   typename Timers::deadline deadline_;
 };
@@ -50,10 +40,10 @@ private:
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 class connection<Stream, Timers, Handler, Frames>::under_way {
 public:
-  explicit under_way(connection& c) noexcept : c_(c) { c_.sending_ = true; }
+  explicit under_way(connection& c) noexcept : c_(c) { c_.ending_.sending(true); }
   under_way(const under_way&) = delete;
   under_way& operator=(const under_way&) = delete;
-  ~under_way() { c_.sending_ = false; }
+  ~under_way() { c_.ending_.sending(false); }
 
 private:
   connection& c_;
@@ -93,11 +83,21 @@ public:
     ++trailer_count_;
     return true;
   }
-  // Rooms (room.hpp) are HTTP/2's for now: a handler of several versions has a stream() for each.
+  // For http::room_stream: whether this response gives rooms (room_response does). Who asks
+  // without having said that the handler takes them would hear "no" in silence, so the question
+  // doesn't compile then. Mirrored in http2's detail/server_stream.hpp: change both.
+  static consteval bool gives_rooms() noexcept {
+    static_assert(
+        roomy || requires { Handler::takes_rooms; },
+        "http::room_stream asked of a response whose handler doesn't say that it takes "
+        "rooms: let the other stream() take `http::plain_stream auto& out`, or say "
+        "`static constexpr bool takes_rooms = true;` in the handler (vtr/http/room.hpp)");
+    return roomy;
+  }
   template <bool Given = false>
   room send_room() {
-    static_assert(Given, "send_room(): HTTP/1.1 gives no rooms yet: call it in a stream() that "
-                         "takes `http::room_stream auto& out`, and write text in another");
+    static_assert(Given, "send_room(): the handler's stream() says that it takes rooms: "
+                         "`http::room_stream auto& out` (vtr/http/room.hpp)");
     return {};
   }
   vtr::task<bool> write(std::string_view s) {
@@ -266,7 +266,7 @@ public:
     vtr::lease l = std::move(pending_);
     if (!l.empty() && !finish_head(l))
       co_return fail();
-    if (l.size() == 0 && (o.level() != io::flush || !c_->kept_))
+    if (l.size() == 0 && (o.level() != io::flush || !c_->ending_.may_keep()))
       co_return true;
     if (!co_await c_->send(std::move(l), o))
       co_return fail();
@@ -321,6 +321,8 @@ public:
     // Content-Length is what GET would send (RFC 9110 9.3.2, 8.6), with no body to meet it.
     if (content_length != unknown_length && written_ != content_length && !head_only_)
       failed_ = true;
+    else
+      c_->ending_.whole();
     co_return !failed_;
   }
   [[nodiscard]] bool started() const noexcept { return started_; }
@@ -365,9 +367,10 @@ private:
     }
     if (content_length != unknown_length)
       kind_ = body_kind::length;
-    else if (http10_)
+    else if (http10_) {
       kind_ = body_kind::until_close;
-    else
+      c_->ending_.cut_short(); // until its last byte has gone
+    } else
       kind_ = body_kind::chunked;
   }
   // Frames the body in `l` as a chunk and, the first time, puts the head in front.
@@ -823,26 +826,17 @@ vtr::task<void> connection<Stream, Timers, Handler, Frames>::finish(vtr::lease& 
   // would add a send frame to the connection's merged frame under Clang, beyond the 16 KiB
   // class the M1 composition provides.)
   held_ = {};
-  if (abort_) {
-    // A streaming handler threw after its head went out (decision 0096 item 19): a reset,
-    // so the client never takes the truncated body for a whole one; a stream that cannot
-    // send one closes.
-    if constexpr (io::abortable_stream<Stream>)
-      s_->abort();
-    else
-      s_->close();
-    co_return;
-  }
-  // The close drops what the stream still has of an answer that was to keep the connection (TLS
-  // has a part until TCP takes it), and the stop chooses no good moment: so it all goes first.
-  if (kept_ && stop.requested()) {
+  const auto how = ending_.how(stop.requested());
+  if (how == detail::connection_ending::close::reset)
+    co_return; // the destructor's
+  if (how == detail::connection_ending::close::flush_first) {
     auto leaving = send_held(io::flush | io::end);
     (void)co_await std::move(leaving);
   }
   (void)s_->shutdown_write();
   // The client may have sent more than was read, and the server's stop makes no reset out of its
   // answer. A connection that waited for a request ends with the stop.
-  const io::cancel_token ends = idle_ ? stop : cfg_->cut;
+  const io::cancel_token ends = ending_.ends_with_stop() ? stop : cfg_->cut;
   const time::instant until = t_->now() + cfg_->linger;
   if (scratch.empty())
     scratch = conn_pool_->try_acquire();

@@ -21,6 +21,7 @@ public:
     if (!armed_)
       armed_.emplace(*t_, at_, stop_);
   }
+  void hear(io::cancel_token stop) noexcept { stop_ = stop; } // before arm()
   // The token for a read; arm() first.
   io::cancel_token token() noexcept { return armed_->src.token(); }
   // Starts the next phase (one object serves the idle wait and then the head, which
@@ -78,7 +79,12 @@ public:
       // head, where its line would be a part of the answer's body: the body is waited for.
       const bool answered = out_ != nullptr && out_->head_sent_;
       if (head_->expect_continue && in_->size() == h_ && !answered && !stop_.requested()) {
-        if (!co_await c_->send_raw("HTTP/1.1 100 Continue\r\n\r\n")) {
+        bool told = false;
+        if constexpr (roomy)
+          told = co_await send_continue();
+        else
+          told = co_await c_->send_raw("HTTP/1.1 100 Continue\r\n\r\n");
+        if (!told) {
           note_peer_loss(peer_loss::failed);
           co_return fail(io::error::connection_reset, 0, "");
         }
@@ -180,7 +186,7 @@ public:
       co_return false;
     if (finished_)
       co_return true;
-    if (head_->expect_continue && !continued_ && in_->size() == h_)
+    if (head_->expect_continue && !continued_ && in_->size() == h_) // unasked()
       co_return false;
     continued_ = true;
     for (;;) {
@@ -192,6 +198,10 @@ public:
     }
   }
   [[nodiscard]] bool done() const noexcept { return finished_; }
+  // The client still waits for `100 Continue`, so it never sent the body.
+  [[nodiscard]] bool unasked() const noexcept {
+    return head_->expect_continue && !continued_ && in_->size() == h_;
+  }
   // What `in` holds of the body without consuming it, for the peer watch: incomplete, all
   // of it with nothing after it, or all of it with bytes after it (a pipelined request).
   [[nodiscard]] body_buffered buffered_state() const noexcept {
@@ -254,6 +264,20 @@ private:
         stop_(stop), remaining_(head->body == framing::length ? head->content_length : 0),
         finished_(head->body == framing::none) {}
 
+  // Beside a handler with rooms the connection alone writes to the stream: it is asked to.
+  vtr::task<bool> send_continue() {
+    if (out_ != nullptr)
+      return out_->send_continue();
+    return c_->send_raw("HTTP/1.1 100 Continue\r\n\r\n");
+  }
+  // For a handler with rooms, before the first read: a stop that the constructor's stop requests,
+  // and the response too, which ends before this reader.
+  io::linked_cancel_source* own_stop() noexcept {
+    own_stop_.emplace(stop_);
+    stop_ = own_stop_->token();
+    phase_.hear(stop_);
+    return &*own_stop_;
+  }
   // The body ended whole: a take_arena() asked for takes effect now.
   void finish() noexcept {
     finished_ = true;
@@ -319,6 +343,14 @@ private:
     in_->trim_back(static_cast<std::uint32_t>(in_->size() - (dst + rest)));
     raw_ = dst;
   }
+  // The request is over: only the pipelined rest behind its head, body and trailers stays.
+  void leave_rest() noexcept {
+    compact();
+    const std::size_t rest = in_->size() - raw_;
+    if (rest)
+      std::memmove(in_->bytes().data(), in_->bytes().data() + raw_, rest);
+    in_->trim_back(static_cast<std::uint32_t>(raw_));
+  }
 
 public:
   [[nodiscard]] decltype(auto) coroutine_frame_allocator() const noexcept {
@@ -333,7 +365,10 @@ private:
   std::size_t kept_ = 0;                     // trailer bytes kept behind the head
   std::size_t raw_;                          // first byte not yet processed
   std::size_t pend_from_ = 0, pend_len_ = 0; // trailer bytes from the last feed
-  read_phase phase_;                         // the body timeout, for every read of the body
+  struct no_own_stop {};
+  [[no_unique_address]] std::conditional_t<roomy, std::optional<io::linked_cancel_source>,
+                                           no_own_stop> own_stop_{}; // outlives phase_
+  read_phase phase_; // the body timeout, for every read of the body
   io::cancel_token stop_;
   // The request's peer watch, while the handler runs; empty for a streaming-only handler.
   [[no_unique_address]]
@@ -346,7 +381,7 @@ private:
   // once the handler call ends, since `into` may not outlive it.
   alloc::arena* take_into_ = nullptr;
   // A streaming handler's response (set by stream_request), aborted when the body fails.
-  response_stream* out_ = nullptr;
+  streamed_response* out_ = nullptr;
   // A pulling handler's (set by respond_awaited before the handler runs).
   struct not_whole {};
   [[no_unique_address]] std::conditional_t<pulling, const response*, not_whole> whole_{};

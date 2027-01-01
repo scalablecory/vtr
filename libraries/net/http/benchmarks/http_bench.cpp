@@ -273,6 +273,22 @@ struct owned_body {
   }
 };
 
+// A small answer of a streaming handler, as text and in a room (decision 0294).
+struct small_text {
+  task<void> stream(const http::request_head&, auto&, auto& out) {
+    (void)co_await out.write(std::string_view("Hello from vtr!\n"));
+  }
+};
+struct small_room {
+  task<void> stream(const http::request_head&, auto&, http::room_stream auto& out) {
+    static constexpr std::string_view text = "Hello from vtr!\n";
+    auto room = co_await out.send_room();
+    http::slice piece = room.slice(0, text.size());
+    std::memcpy(piece.bytes().data(), text.data(), text.size());
+    out.write(std::move(piece));
+  }
+};
+
 // `n` reads of `request`, which holds `per_read` requests.
 template <class Handler>
 std::uint64_t round_trips(std::uint64_t n, std::string_view request, Handler h = {},
@@ -355,6 +371,12 @@ BENCHMARK("http: round trip, owned body without room for the head (2 sends)", n)
   expect_sends(round_trips<owned_body>(n, "GET / HTTP/1.1\r\nHost: vtr.local\r\n\r\n",
                                        owned_body{&resp, 32}, &resp),
                n, 2);
+}
+BENCHMARK("http: round trip, a streamed answer of 16 bytes, as text (1 send)", n) {
+  expect_sends(round_trips<small_text>(n, "GET / HTTP/1.1\r\nHost: vtr.local\r\n\r\n"), n, 1);
+}
+BENCHMARK("http: round trip, a streamed answer of 16 bytes, in a room (1 send)", n) {
+  expect_sends(round_trips<small_room>(n, "GET / HTTP/1.1\r\nHost: vtr.local\r\n\r\n"), n, 1);
 }
 // Pipelined requests (decision 0052): a response whose next request is already in the
 // buffer is held and leaves with the next one's, so eight GETs in one read get one send
