@@ -1,6 +1,7 @@
 # 0292: A channel for each core on Hyper-V
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-31; step 10
+  is not built)
 - Date: 2026-12-31
 - Phase: 16
 - Governs: `hal/hyperv/`, `hal/hyperv-board/`, `libraries/net/net-config/`,

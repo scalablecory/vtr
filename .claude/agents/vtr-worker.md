@@ -215,7 +215,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   `~/.local/opt/qemu-11.1.4/bin`.
 - Nothing may show a window on the desktop. A browser runs through
   `tools/browser/browser.py` alone: Edge, headless, with a profile of its own.
-- Hyper-V: only when the brief allows it, and only through `tools/hyperv/hv_run.py`.
+- Hyper-V: only when the brief allows it, and only through `tools/hyperv/hv_run.py`. A
+  command that you hand to the lead to run is started once up to the point that only the
+  lead may pass, or your report names what it needs that you did not look at.
 - Skips expected here are in `tools/known_skips.json`; the gate's last line tells them
   from failures.
 

@@ -179,7 +179,8 @@ zero/N profiles. Compare pointwise deltas as well as independent maxima and mean
 idle work separately when exit handlers would add it to instruction or wall counts; a
 large upload/echo does not measure a tiny request's large response throughput. An estimate
 for a lookup path names how many lookups and probes per operation it assumes; a per-probe
-cost times a chain length is the number. A hot-path change to how memory is taken or given
+cost times a chain length is the number. A saving reckoned from some of its costs is called
+"at least", with the parts left out named. A hot-path change to how memory is taken or given
 runs `insn.py --by-function --base` at its first benchmark build.
 
 End to end, over the web-app compositions:
