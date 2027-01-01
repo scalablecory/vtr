@@ -243,6 +243,8 @@ Footprint gate: `http_footprint`, `m1_footprint_linux`, `m1_footprint_tap`, `m1_
   `body_reader` (part of `server.hpp`).
 - `include/vtr/http/detail/server_response.hpp`: the response side: `response_stream`,
   head formatting, sends and graceful close (part of `server.hpp`).
+- `include/vtr/http/detail/server_ending.hpp`: how a connection ends: until when its sends
+  may go on after the server's stop, and what its close does (part of `server.hpp`).
 - `include/vtr/http/detail/server_accept.hpp`: `serve()`'s connection tasks and its
   admission, the policy of `io::accept_loop` (part of `server.hpp`).
 - `include/vtr/http/client.hpp`: `client`, one request at a time on a kept-alive
@@ -517,7 +519,8 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   `http_bodies_test`), bodies the client ends early (10 cases of `http_cut_test`), a ready
   answer in front of a handler that waits (14 cases of `http_held_test`, one over random
   pipelines), `100 Continue` (2 cases of `http_expect_test`), what a stopped server still
-  sends and until when (28 cases of `http_stop_test`), arenas and budgets, handler
+  sends and until when (28 cases of `http_stop_test`; 5 of `http_ending_test`, without a
+  connection), arenas and budgets, handler
   failures and refused frames.
 - The client and `pipelined_client` over scripted streams and the simulator.
 - Coroutine frames against `tests/frames.json` and `tests/frames_awaited.json`.

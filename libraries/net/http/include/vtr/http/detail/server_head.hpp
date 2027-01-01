@@ -87,7 +87,7 @@ connection<Stream, Timers, Handler, Frames>::one_request(std::allocator_arg_t, r
       break;
     }
     if (r != read_result::data) {
-      idle_ = waiting;
+      ending_.without_request(waiting);
       co_return false;
     }
     if (waiting)
@@ -819,7 +819,7 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr:
   body.take_into_ = nullptr;
   if (threw) {
     if (out.head_sent_) { // its status cannot change: reset the stream (finish())
-      abort_ = true;
+      ending_.cut_short();
       co_return false;
     }
     // Then drained and kept by the usual rules, as below; a handler's failure_response
@@ -880,7 +880,8 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr:
     }
     // Where only the close ends the body, the client takes one that was given up for a whole one,
     // unless a reset comes in its place (finish()).
-    abort_ = out.failed_ && out.head_sent_ && out.kind_ == body_kind::until_close;
+    if (out.failed_ && out.head_sent_ && out.kind_ == body_kind::until_close)
+      ending_.cut_short();
     co_return false;
   }
   // The connection closes: `in` may carry the answer when the response pool is empty (what

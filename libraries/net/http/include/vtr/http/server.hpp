@@ -94,6 +94,7 @@
 #include <vtr/charconv/integer.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/http/detail/server_ending.hpp>
 #include <vtr/http/handler.hpp> // IWYU pragma: export
 #include <vtr/http/parser.hpp>
 #include <vtr/http/peer.hpp>
@@ -187,7 +188,7 @@ public:
 
 private:
   class send_limit; // how long one send may take (detail/server_response.hpp)
-  class under_way;  // that one is under way (sending_)
+  class under_way;  // that one is under way
   enum class read_result : std::uint8_t { data, eof, timeout, failed };
 
   static constexpr bool has_stream =
@@ -538,18 +539,14 @@ private:
   // effect): the head's bytes went with it. Cleared when the request ends.
   bool arena_taken_ = false;
   bool last_ = false;    // the request being served is the connection's last
-  bool sending_ = false; // a send is under way (under_way)
-  bool kept_ = false;    // the last send was no io::flush: the stream may still keep its bytes
-  bool abort_ = false;   // a streamed answer ended after its head and isn't whole: finish() resets
   bool to_head_ = false; // the request being served is a HEAD, whose answer has no content
-  bool idle_ = false;    // the connection ended while it waited for a request: none is unanswered
   // That request's head for a refusing_handler; null while there is none that could be read.
   struct no_head {};
   [[no_unique_address]]
   std::conditional_t<refusing_handler<Handler>, const request_head*, no_head> refused_{};
-  io::cancel_token stop_{};     // run()'s, for the sends
-  time::instant sends_until_{}; // when all sends after the stop end; unset until it is known
-  vtr::lease held_;             // responses waiting to leave with the next one
+  io::cancel_token stop_{};          // run()'s, for the sends
+  detail::connection_ending ending_; // what the sends and the stop leave for the close
+  vtr::lease held_;                  // responses waiting to leave with the next one
   // A mixed handler's streamed request's stop and peer watch (only a mixed handler's).
   [[no_unique_address]] std::conditional_t<mixed, streamed_watch, not_pulled> watch_{};
 };

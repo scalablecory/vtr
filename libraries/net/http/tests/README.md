@@ -113,6 +113,9 @@ What each test covers, the evidence behind the README's Verification.
   nothing, a writer without an end and one that is late, a send without a frame; how long
   the connection stays; and `server_config::cut` during a send, before one, while the
   connection lingers and while it waits for a request.
+- `tests/http_ending_test.cpp` (`http_ending_test`, 5 cases): the same end without a
+  connection: what the close does for every combination of the last send, a request that
+  was waited for, a cut answer and the stop; and until when sends go on.
 - `tests/http_expect_test.cpp` (`http_expect_test`, 2 cases): `100 Continue` goes ahead of
   an answer that is written and not sent, and never behind the answer's head.
 - `tests/http_levels_test.cpp` (`http_levels_test`, 5 cases): which writes of a streamed

@@ -29,6 +29,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   without a length, ends with a reset: the client took what it had for the whole.
 - Fixed: after a send whose frame was refused, what a handler wrote long after the stop
   was lost.
+- Changed: how a server's connection ends is one type, `detail::connection_ending`, with a
+  test of its own; nothing behaves differently.
+  Usage guide unchanged: no program sees it.
 - No `100 Continue` is sent once the server stops: the body is not read any more.
 - Fixed: `flush()` said true while TCP still kept what an earlier `io::write` gave it, to
   the end of its turn: a handler that then computed for long held it back. With nothing
