@@ -1,6 +1,6 @@
 // A response's rooms over HTTP/2 (vtr/http/room.hpp, decision 0294): the shared suite over
 // simulated streams and over the native TCP stack, and what only frames show: how much a client
-// that reads nothing holds, time-outs, refused memory, resets, and trailers. How the last bytes of
+// that reads nothing holds, time-outs, resets, and trailers. How the last bytes of
 // a response get out is in http2_rooms_ends_test.cpp.
 #include "pumped_peer.hpp"
 #include "rooms_over.hpp"
@@ -9,7 +9,6 @@
 #include <string_view>
 #include <utility>
 #include <vector>
-#include <vtr/allocators/testing/refuse_nth.hpp>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/io/legacy.hpp>
 #include <vtr/net/testing/sim_network.hpp>
@@ -175,12 +174,10 @@ namespace {
 
 struct frames_site {
   exec::executor* ex = nullptr;
-  int rooms = 0, refused = 0;  // rooms had, and those that were not given
-  int waiting = 0;             // writers in send_room
-  bool finished = false;       // what finish() said
-  instant ended{};             // when the last handler ended
-  buffer_pool* pool = nullptr; // emptied by /dry
-  std::vector<lease> taken;
+  int rooms = 0, refused = 0; // rooms had, and those that were not given
+  int waiting = 0;            // writers in send_room
+  bool finished = false;      // what finish() said
+  instant ended{};            // when the last handler ended
 
   static http::slice filled(http::room& of, std::string_view text) {
     http::slice piece = of.slice(0, text.size());
@@ -202,10 +199,6 @@ struct frames_site {
       out.write(filled(buf, "twelve bytes"));
     }
   }
-  void drain() {
-    for (lease each = pool->try_acquire(); !each.empty(); each = pool->try_acquire())
-      taken.push_back(std::move(each));
-  }
 
   vtr::task<void> stream(const http::request_head& head, auto&, http::room_stream auto& out) {
     const std::string_view path = head.target;
@@ -213,29 +206,6 @@ struct frames_site {
       co_await crumbs(out, 1366);
     } else if (path == "/three-writers") {
       co_await when_all(crumbs(out, 500), crumbs(out, 500), crumbs(out, 500));
-    } else if (path == "/dry" || path == "/dry-late") {
-      http::room buf = co_await out.send_room();
-      if (path == "/dry-late") {
-        out.write(filled(buf, "begun, "), io::flush);
-        buf.consume(7);
-        co_await out.flush();
-      }
-      drain();
-      out.write(filled(buf, "and no more"));
-      const http::room none = co_await out.send_room();
-      refused += none ? 0 : 1;
-      http::slice late = buf.slice(20, 1);
-      refused += out.write(std::move(late), io::flush) ? 0 : 1;
-      taken.clear();
-    } else if (path == "/no-frame") {
-      co_await crumbs(out, 4);
-      const refused_frames::refuse_nth none(1);
-      try {
-        (void)co_await out.send_room();
-      } catch (const vtr::out_of_space&) {
-        ++refused;
-        throw;
-      }
     } else if (path == "/trailers") {
       auto buf = co_await out.send_room();
       out.write(filled(buf, "body"));
@@ -256,7 +226,6 @@ struct frames_site {
 // A served connection and its raw client, which gives each stream a window of `window` bytes.
 struct rooms_twin : stream_fixture<frames_site> {
   explicit rooms_twin(std::uint32_t window = 65535) : offered(window) {
-    h.pool = &resp_pool;
     scfg.write_timeout = seconds(5);
   }
   std::uint32_t offered;
@@ -335,34 +304,6 @@ TEST_CASE("rooms: a client that takes back its request frees all at once, and it
   peer_stream& head = open(f.st, "HEAD", "/crumbs", 0);
   REQUIRE(f.until([&] { return head.ended; }));
   CHECK_EQ(head.status, 200);
-}
-
-TEST_CASE("rooms: refused memory answers 503 before the head and resets after it, and takes "
-          "nothing more") {
-  for (const bool late : {false, true}) {
-    rooms_twin f;
-    peer_stream& s = f.ask(late ? "/dry-late" : "/dry");
-    REQUIRE(f.until([&] { return s.ended; }));
-    CHECK_EQ(s.reset, late);
-    CHECK_EQ(s.status, late ? 200 : 503);
-    CHECK_EQ(s.got, late ? "begun, " : "");
-    CHECK_EQ(f.h.refused, 2);
-    CHECK(!f.h.finished);
-    f.pass(milliseconds(1));
-    CHECK_EQ(f.resp_pool.in_use(), 0u);
-  }
-}
-
-TEST_CASE("rooms: a refused frame of the wait is out_of_space to the handler, whose answer is "
-          "a 500") {
-  rooms_twin f(0);
-  peer_stream& s = f.ask("/no-frame");
-  REQUIRE(f.until([&] { return s.ended; }, seconds(1)));
-  CHECK_EQ(s.status, 500);
-  CHECK_EQ(s.got, "");
-  CHECK_EQ(f.h.refused, 1);
-  f.pass(milliseconds(1));
-  CHECK_EQ(f.resp_pool.in_use(), 0u);
 }
 
 TEST_CASE("rooms: trailers follow the last slice") {

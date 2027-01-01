@@ -164,7 +164,7 @@ TEST_CASE("h2 told: each call is told its stream first, and each stream is told 
 }
 
 TEST_CASE("h2 told: twenty streams ended before one flush are each told after it, none early") {
-  fixture_t<told, 8192> f;
+  fixture_t<told, 8192, 20> f; // a response buffer for each
   told_log log;
   f.h.log = &log;
   auto [client, server] = sim::legacy::make_stream_pair(f.b, f.stream_cfg);
@@ -176,8 +176,7 @@ TEST_CASE("h2 told: twenty streams ended before one flush are each told after it
   const std::vector<std::string> paths(streams, "/");
   std::vector<std::uint64_t> ends;
   REQUIRE(f.run(gets(p, paths, f.stop.token(), &ends), seconds(30)));
-  // Each stream is answered (the fixture's six response buffers serve the first six; the
-  // others are answered 503 at once) and ends before the flush.
+  // Each stream is answered and ends before the flush.
   CHECK_EQ(f.sstats.refused_no_slot, 0u);
   CHECK_EQ(f.sstats.requests, streams);
   REQUIRE(log.written_streams.size() == streams);
@@ -185,34 +184,6 @@ TEST_CASE("h2 told: twenty streams ended before one flush are each told after it
   // More streams were held for one flush than the eight a fixed table would keep: every
   // response went in the first flush, so each of them waited for it.
   CHECK(ends[streams - 1] <= log.written_at[0]);
-  // Told in the order their slots ended (the 503s first), each once, after its END_STREAM.
+  // Told in the order their slots ended, each once, after its END_STREAM.
   check_told_once_each(log, ends, streams, 0);
-}
-
-TEST_CASE("h2 told: when the memory refuses a larger table, a stream past the held is told at "
-          "once and those held after the flush, each once") {
-  fixture_t<told, 8192> f;
-  told_log log;
-  f.h.log = &log;
-  // The connection's memory, refusing the table's growth past its first eight ids alone.
-  alloc::arena_memory memory;
-  memory.take = [](void* /*ctx*/, std::size_t bytes, std::size_t align) noexcept -> void* {
-    return bytes == 16 * sizeof(std::uint32_t) ? nullptr
-                                               : alloc::default_take(nullptr, bytes, align);
-  };
-  auto [client, server] = sim::legacy::make_stream_pair(f.b, f.stream_cfg);
-  f.ex.spawn(http2::serve_connection(counted_stream{std::move(server), &log.written}, f.ex,
-                                     f.conn_pool, f.resp_pool, f.h, f.scfg, f.sstats,
-                                     f.stop.token(), memory));
-  raw_peer p(client, http2::role::client);
-  constexpr std::size_t streams = 20;
-  const std::vector<std::string> paths(streams, "/");
-  std::vector<std::uint64_t> ends;
-  REQUIRE(f.run(gets(p, paths, f.stop.token(), &ends), seconds(30)));
-  CHECK_EQ(f.sstats.requests, streams);
-  REQUIRE(log.written_streams.size() == streams);
-  REQUIRE(ends.size() == streams);
-  // Twelve found no room (the table refused to grow past eight) and were told before the
-  // flush; the eight held, after it.
-  check_told_once_each(log, ends, streams, streams - 8);
 }

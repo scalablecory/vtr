@@ -317,8 +317,7 @@ What of decision 0029 is amended, for hosted programs that run this way:
   items 22 to 26 `web_server_h2_test`, `web_server_h2c_test`, `web_server_h2_bounds_test`,
   `web_server_h2_memory_test` and `web_server_cores_test`: the same pages in both
   versions, clients that go, take requests back or stop in the middle of the first bytes
-  or of a head, no memory, and the end. In `http2`, `http2_refused_frame_test` refuses
-  the frames of a connection one after another.
+  or of a head, and the end.
 - `libraries/net/net-config`, for items 30 to 34: `net_every_core_test` on simulated cores
   that take turns, the contract of a network on each; `net_crew_threads_test` with real
   threads, under ThreadSanitizer too. In QEMU on four processors `every_core_qemu` and

@@ -127,7 +127,7 @@ struct station {
       co_return;
     }
     if (request.target == "/reading") {
-      // False: the client reset the stream or went, or no memory was left for the response.
+      // False: the client reset the stream or went.
       (void)co_await out.write("21.4 C, 48 %, 1013 hPa\n");
       co_return;
     }
@@ -146,8 +146,8 @@ struct station {
           line, sizeof line, "%llu,%llu.%llu\n", static_cast<unsigned long long>(row),
           static_cast<unsigned long long>(15 + row % 10), static_cast<unsigned long long>(row % 7));
       // Waits while the server holds more of this response than it lets wait (the client's
-      // flow control holds it back); false once the client has reset the stream or gone,
-      // has taken nothing for `write_timeout`, or no memory was left for the response.
+      // flow control holds it back); false once the client has reset the stream or gone, or
+      // has taken nothing for `write_timeout`.
       if (!co_await out.write(std::string_view(line, static_cast<std::size_t>(n))))
         co_return;
     }
@@ -208,8 +208,7 @@ streamed response holds two of `answers`: one being sent, one being filled. A co
 state (100 streams' slots, the decoded fields' room, the streams it reset) is 109,168
 bytes with GCC 14 for this program, in the connection's coroutine frame, which comes from
 the heap; the HPACK table the client fills grows on the heap beside it, up to 4096 octets.
-A pool that is empty is answered at once: a streamed response whose write finds no buffer
-of `answers` is answered 503 when its head has not gone out, and reset after it (below).
+Both pools grow with what the clients ask for; without memory the program ends.
 
 Link `vtr::http2` and `vtr::http`, and for the program as it stands `vtr::uring`,
 `vtr::executor` and `vtr::pools`.
@@ -358,9 +357,6 @@ Three things to know:
 The handler that serves the three. Its `stream` asks for a response with rooms, which
 HTTP/2 and HTTP/1.1 give. HTTP/3's has none: a handler served there too has a second
 `stream`, whose last parameter is `http::plain_stream auto& out`.
-
-When memory is refused, a handler's own coroutine ends with a 500, and so does a part of
-it. When it is the connection's own, the connection ends and the client gets no answer.
 
 <!-- example: examples/rooms.hpp#pages -->
 ```cpp
@@ -586,13 +582,10 @@ The server answers what it can tell from the frames before or without the handle
 | kept a request arriving past `request_timeout` (none unless set: the example sets it) | 408, if the response has not started | `request_timeouts` |
 | sent a head, or its first settings, in pieces for longer than `head_timeout` (none unless set: the example sets it) | GOAWAY, the connection closes | `timeouts` |
 | kept a stream's window closed, no DATA of its response sent for `window_timeout` (none unless set: the example sets it) | RST_STREAM CANCEL; the connection's other streams go on | `window_timeouts` |
-| asked a buffered handler when no response buffer or arena memory was left | 503, or the connection closes when no output buffer is left | `no_response_buffer`, `arena_refusals`, `no_buffer` |
-| met a streaming handler whose write found no buffer of `answers` | 503 once the handler returns, if the response has not started; after it, RST_STREAM INTERNAL_ERROR at once | `no_response_buffer` |
 | opened a stream past the 100 slots, or within them while handlers of streams it reset still run after 100 ms | RST_STREAM REFUSED_STREAM: safe to retry | `stats.protocol` (`streams_refused`), `refused_no_slot` |
 | still had some of a streamed response to come `write_timeout` after the server's stop | RST_STREAM CANCEL | `stop_timeouts` |
 | opened a stream after the server's stop, before its final GOAWAY | RST_STREAM REFUSED_STREAM: safe to retry | `refused_stopping` |
 | sent a buffered handler's body past `max_request_buffers` (a streaming handler's bodies are not counted: each holds at most five buffers, the connection at most its streams' five each) | RST_STREAM REFUSED_STREAM | `refused_no_buffer` |
-| sent a streaming handler's body when no buffer was left | 503, or the stream is reset after its head | `refused_no_buffer` |
 | reset its stream | the handler's body read fails (`connection_reset`), its answer is dropped | |
 | broke the protocol (a bad frame, a field block over 16384 octets) | GOAWAY with the error, the connection closes | `stats.protocol` |
 | sent too many resets, pings, settings or empty frames | GOAWAY ENHANCE_YOUR_CALM | `stats.protocol` |

@@ -6,7 +6,6 @@
 #include <cstring>
 #include <string>
 #include <string_view>
-#include <vtr/allocators/testing/refuse_nth.hpp>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/http/room.hpp>
 #include <vtr/testing/testing.hpp>
@@ -203,52 +202,6 @@ TEST_CASE("h2 late status: nobody waits for a head when nothing is written that 
     CHECK_EQ(s.got.size(), 40'000u);
     CHECK(f.h.said);
     CHECK_EQ(f.h.took.ns, 0);
-  }
-}
-
-// What a frame of the connection's own costs when it is refused is http2_refused_frame_test's: the
-// connection closes, counted.
-TEST_CASE("h2 late status: a frame that is refused to a handler is an answer, or a cut after the "
-          "head, never silence") {
-  for (const int kind : {0, 1, 2}) {
-    bool more = true;
-    std::size_t refused = 0;
-    for (std::size_t n = 1; more; ++n) {
-      REQUIRE(n < 50u);
-      const auto run = [&](auto& f) {
-        f.stream_cfg.latency = milliseconds(5); // no frame of the client's is refused
-        f.start();
-        peer_stream& s = open(f.st, "GET", "/steps", 0);
-        REQUIRE(f.until([&] { return f.h.asleep; }));
-        f.pass(milliseconds(499));
-        REQUIRE(s.status == 0);
-        {
-          const refused_frames::refuse_nth refusal(n);
-          (void)f.until([&] { return s.ended || f.st.closed; }, milliseconds(3));
-          more = refusal.refused() != 0;
-        }
-        REQUIRE(f.until([&] { return s.ended || f.st.closed; }));
-        const bool whole = s.status == 200 && !s.reset && text(s) == "one two";
-        const bool answered = s.status == 500 || s.status == 503;
-        const bool cut = s.status == 200 && s.reset;
-        const bool closed = f.st.closed && f.sstats.frame_refusals == 1;
-        CHECK(whole || answered || cut || closed);
-        if (!more)
-          CHECK(whole);
-        refused += answered ? 1 : 0;
-      };
-      if (kind == 0) {
-        ending_fixture<text_site> f;
-        run(f);
-      } else {
-        ending_fixture<room_site> f;
-        f.h.how = kind == 1 ? as::text : as::slices;
-        run(f);
-      }
-    }
-#ifndef __clang__ // makes the writes' frames parts of the handler's
-    CHECK(refused >= 1u);
-#endif
   }
 }
 

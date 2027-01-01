@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed behaviour: without memory the program ends (decision 0295), in a handler too: a
+  `std::bad_alloc` that it throws is no 500. A request that finds a pool without a buffer
+  that can't grow gets no 503 and no REFUSED_STREAM. `server_stats::no_buffer`,
+  `no_response_buffer`, `arena_refusals`, `no_frame` and `frame_refusals`, and the
+  connection's `table_refusals`, stay 0.
 - `http2::gives_rounds` is async-io's `io::gives_rounds`, which HTTP/3's server asks for
   too.
   Usage guide unchanged: it means what it did, and no handler names it.
