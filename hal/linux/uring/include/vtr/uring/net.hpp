@@ -13,6 +13,7 @@
 
 #include <utility>
 #include <vtr/coro/task.hpp>
+#include <vtr/io/sends_together.hpp>
 #include <vtr/uring/ring.hpp>
 #include <vtr/uring/waiting.hpp>
 
@@ -290,6 +291,7 @@ public:
   // io_failure for the rest of the errno values.
   using recv_ops = detail::raising<recvmsg_ops, &io::is_datagram_outcome>;
   using send_ops = detail::raising<sendmsg_ops, &io::is_datagram_outcome>;
+  static constexpr bool sends_together = true; // one enter for all (io::together_datagram_socket)
   udp_socket() noexcept = default;
   // Binds to `ep` (port 0: an ephemeral port) with the options.
   // Throws: state_conflict (address_in_use) for an endpoint taken; invalid_argument
@@ -321,6 +323,7 @@ private:
 };
 static_assert(io::datagram_socket<udp_socket>);
 static_assert(io::waiting_datagram_socket<udp_socket>);
+static_assert(io::together_datagram_socket<udp_socket>);
 
 // Fresh UDP sockets on ephemeral ports, one per DNS query (`dns::socket_source`). The kernel
 // picks each port at random (bind to port 0), so one query's port says nothing of the next

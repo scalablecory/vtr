@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Changed: small writes of streaming handlers that are busy at once share datagrams, as
+  they share HTTP/2's buffer: what fills none waits while the tasks that are ready run
+  once. Ten streams that write 20 pieces of 50 bytes without a pause take 10 datagrams
+  instead of 20, and 1 MiB in pieces of 16 KiB some 903 instead of 989.
+  `write(bytes, io::write)` sends at the connection's next turn, as every write did.
+  `server_connection::respond_head` and `respond_data` take a level, `io::flush` unless
+  told otherwise, and `send_now()` sends what waits.
+  Usage guide unchanged: a handler writes as before.
 - Fixed: a streaming handler whose head couldn't go (larger than the client's
   SETTINGS_MAX_FIELD_SECTION_SIZE, which a client may set to 100 octets; more than 64
   fields; no memory) was answered while it still ran, and its request was freed under it.

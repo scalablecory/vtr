@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `http2::gives_rounds` is async-io's `io::gives_rounds`, which HTTP/3's server asks for
+  too.
+  Usage guide unchanged: it means what it did, and no handler names it.
 - Fixed: after a send that failed or ran out of time in the middle of a frame, the
   connection's GOAWAY and other control frames still went, which the client read as the
   rest of that frame. Nothing follows such a send now.

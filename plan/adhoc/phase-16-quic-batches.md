@@ -1,6 +1,9 @@
 # QUIC's batches and levels: what is left of 0293's step 8
 
-A proposal, with the counts it rests on (2027-01-01). Nothing of it is built. The decision
+A proposal, with the counts it rests on (2027-01-01). Accepted by the lead the same day:
+steps 1 and 2 now, 3 with 0293's step 6, 4 after a measurement, 5 afterwards. Steps 1 and
+2 are built, and what they changed is at [the end](#steps-1-and-2-built): the sections
+before it describe the time before them. The decision
 is [0293](../../design/decisions/0293-more-write-and-flush.md), items 10, 12 and 14; the
 part of step 8 that is built is HTTP/3's awaited flush ([its
 table](phase-16-http2-levels.md#step-8-first-part-http3s-awaited-flush)).
@@ -13,7 +16,7 @@ card told once a turn (it belongs to step 6). Datagrams cut by the system or the
 after a measurement. Larger datagrams save the most for a download and are an item of
 their own.
 
-## What is there today
+## What was there before steps 1 and 2
 
 **How it was counted.** A scratch program, not kept: `http3::server` with the pools of
 `web::serve` (datagrams of 2,048 bytes, rings of 8,192 and 32,768), 100 requests at once
@@ -39,17 +42,23 @@ Each row is the server's side for one pass. "Full" is within 24 bytes of the lim
 | | `flush` | 2: 856, and 86 with ten ends | the same | the same |
 | 11 streams, the same | `more` | 2: 856 and 112 | the same | the same |
 | 10 streams, 20 pieces of 50, 10 ms apart | all three | 21, of 606 | the same | the same |
-| 10 streams, 20 pieces of 50, no pause | `more`, `write` | 20, most of 606 | 21 | 16 and 27 |
-| | `flush` | 21 | 21 | 24 |
-| 1 MiB in writes of 16 KiB | `more`, `write` | 928 to 990, of which 896 full | 928 to 989, 896 full | 939 to 941, 937 to 939 full |
-| | `flush` | 964 to 1,004 | 1,086 | 989 and 990 |
-| 1 MB in writes of 1,000 | `more`, `write` | 946, 857 full | the same | 897 and 900 |
-| | `flush`, each awaited | 1,001 or 1,002, none full | 1,001 | 1,035 |
+| 10 streams, 20 pieces of 50, no pause | `more`, `write` | 20, most of 606 | 21 | 21 |
+| | `flush` | 21 | 21 | 21 |
+| 1 MiB in writes of 16 KiB | `more`, `write` | 928 to 990, of which 896 full | 928 to 989, 896 full | the same as Windows |
+| | `flush` | 964 to 1,004 | 1,086 | 1,087 |
+| 1 MB in writes of 1,000 | `more`, `write` | 946, 857 full | the same | the same |
+| | `flush`, each awaited | 1,001 or 1,002, none full | 1,001 | 1,033 |
 | 32 connections (image: 6), one answer of 200 each, one moment | `more`, `write` | 32 to 38 | 32 | 6 |
 | | `flush` | 64 | 64 | 12 |
 
-In the image some 45 datagrams of each MiB were sent again. Where they were lost was not
-looked for, and the busy row's spread there is not explained either.
+**Nothing is lost in the image** once both sockets hold as many waiting datagrams as
+`web::serve` asks for. In the first counts some 45 of each MiB were sent again, and the
+busy streams took 16 to 27 datagrams. A new UDP socket of `net::machine` holds 8 datagrams
+(`udp_sockets.hpp`), and the counting program had not asked for more: 334 were dropped at
+its client's socket in a run (`udp_queue_drops`), and the server counted 334 lost. With
+more places for the client alone, the server's socket dropped 1,255 acknowledgments; with
+both, nothing. Who drives QUIC over a `net::machine` without `web::serve` has to call
+`hold_datagrams` too.
 
 **Calls.** One for each datagram, whatever the level. Nothing of ours joins datagrams: no
 `UDP_SEGMENT`, no `sendmmsg`, no `UDP_SEND_MSG_SIZE`, and `net::system_network` uses IOCP
@@ -61,19 +70,19 @@ on Windows and not RIO.
 | 1 MiB | 988 or 989; 1,026 to 1,042; 480 to 483 | 988 or 989 | one for each datagram |
 | 32 answers of 32 connections | 32 to 37; 67 to 77; not counted | 32 | one for each datagram |
 
-Over a whole run the card was told 8,803 times of 8,802 datagrams. The 6 enters of a lone
+Over a whole run the card was told 9,222 times of 9,221 datagrams. The 6 enters of a lone
 answer include the handler's timer and the client's acknowledgment.
 
 **Acknowledgments alone.** The server sends none beside an answer, one or two in some
 passes of 1 MiB. The client sends one for each second datagram, as RFC 9000 13.2.2 has it:
-465 to 496 for 1 MiB (image: among 461 or 462 datagrams that came).
+465 to 496 for 1 MiB.
 
 **What sets the size of a batch.** A large answer waits for room: each acknowledgment
-frees two datagrams, and the server has a turn for it. So 1 MiB took 451 to 482 turns on
-Linux and Windows and 420 to 426 in the image, of two datagrams each. If all equal
-datagrams of a turn went as one send, 989 sends would be 483. With `flush` after each 16
-KiB, several acknowledgments were read before a turn and it was 75 to 276 sends on Linux,
-yet 530 on Windows. On loopback the acknowledgments come as fast as we send; over a real
+frees two datagrams, and the server has a turn for it. So 1 MiB took 451 to 482 turns
+on each of the three, of two datagrams each. If all equal datagrams of a turn went as one
+send, 989 sends would be 483. With `flush` after each 16 KiB, several acknowledgments were
+read before a turn and it was 75 to 276 sends on Linux and 286 in the image, yet 530 on
+Windows. On loopback the acknowledgments come as fast as we send; over a real
 path they come in other bunches, which was not counted.
 
 **What the levels change.** `more` and `write` nothing at all: `http3` hands each write to
@@ -85,13 +94,13 @@ more when the handler ends right after it: the end goes alone.
 are 14 full datagrams and a few bytes, and the few bytes go because of that `io::flush`.
 
 **Larger datagrams,** the same program with 1,452 bytes at most: 797 or 798 for 1 MiB on
-Linux instead of 988 or 989, and 771 to 773 in the image instead of 939 to 941.
+Linux and in the image, instead of 988 or 989.
 
 ## What was asked for, and where it is so
 
 | The owner's wish | So today | Not so |
 |---|---|---|
-| The layer with several callers is in charge, and a handler's `more` is always fine | Yes: the connection takes all that its streams have at its turn, and no level makes a handler's bytes wait for good | A raw QUIC stream's `more` holds a tail until a `write`, `flush` or end, past the turn (read in the code; `connection_test.cpp` has the case). That is the promise of a caller who is alone with its stream (0293 item 16); 0293's table has QUIC send it when dry |
+| The layer with several callers is in charge, and a handler's `more` is always fine | Yes: the connection takes all that its streams have at its turn, and no level makes a handler's bytes wait for good | A raw QUIC stream's `more` holds a tail until a `write`, `flush` or end, past the turn (read in the code; `connection_test.cpp` has the case). That is the promise of a caller who is alone with its stream (0293 item 16), and it stays so (the lead, 2027-01-01) |
 | Down with maximally coalesced packets | Ten streams of one turn share one datagram | Ready handlers that write again at once get no second turn: 20 or 21 datagrams of 606 bytes where 11 would do. HTTP/2 has its rounds for this. 60 tails for a MiB. At most 10 frames in a packet. 1,200 bytes where Ethernet takes 1,452 |
 | And in big batches | No | One call, or one word to the card, for each datagram, and the next waits for it |
 | At last, when nobody waits with bytes | Yes, and sooner: QUIC never holds anything of HTTP/3's past its turn | - |
@@ -109,7 +118,7 @@ measured at its first build.
 |---|---|---|
 | 1. Several sends on the way | Linux: 32 answers of one moment from 68 enters to about 37; 1 MiB from 1,029 to about 520. Windows and the image: nothing | 0: only for a socket that wants it |
 | 2. Rounds for HTTP/3 | busy streams: 20 or 21 datagrams to about 11; 1 MiB: up to 61 of 989 | 300 to 600 bytes with a streaming handler, 0 without |
-| 3. The card told once a turn | image: 1 MiB from 939 notifications to about 425; 6 answers of one moment from 6 to 1 | with step 6, whose bytes TCP needs too; 100 more for UDP |
+| 3. The card told once a turn | image: 1 MiB from 989 notifications to about 483; 6 answers of one moment from 6 to 1 | with step 6, whose bytes TCP needs too; 100 more for UDP |
 | 4. Datagrams cut below us | Linux and Windows: 989 sends to 483 for 1 MiB. Small answers: nothing | 0 |
 | 5. Larger datagrams | 989 to 798 for 1 MiB, everywhere, and as many fewer acknowledgments | 600 to 1,000 bytes |
 
@@ -142,8 +151,8 @@ This is the step to begin with: it serves the many small answers that a server m
 `http3` passes the handler's level to QUIC. A turn that has sent bytes of `more`, and
 nothing that may not wait, keeps the short last datagram back and lets all that is ready
 run once, at most 16 times and only while each round brings bytes; full datagrams go at
-once. Then it goes: no `more` holds past that. This is 0293's "dry" for QUIC, and the raw
-stream's tail goes by the same rule if the lead wants item 16's exception gone.
+once. Then it goes: no `more` holds past that. This is 0293's "dry" for the streams of
+HTTP/3. A raw QUIC stream's `more` stays its caller's promise (item 16).
 
 | While a datagram is kept back | What happens |
 |---|---|
@@ -151,7 +160,7 @@ stream's tail goes by the same rule if the lead wants item 16's exception gone.
 | the round brings nothing | it goes |
 | 16 rounds | it goes |
 | an acknowledgment or a credit is due, or a probe | it goes, with them |
-| a datagram comes from the client | it is read after the round; the kept one goes first |
+| a datagram comes from this client or another | it is read before the round begins, and its connection has its turn |
 | the window or the congestion window shuts | what fits went already; the rest waits for the window and not for a round |
 | the stream is reset, or the connection ends | its bytes are taken out, as before a packet is made: nothing is made yet |
 | the server's stop | no round after it: it goes |
@@ -228,12 +237,76 @@ file. For small answers it changes nothing.
   handler whose last write is a flush pays one small datagram; a plain last write and the
   return cost none. That is a sentence in the guide.
 
+## Steps 1 and 2, built
+
+The same program and the same counts, for datagrams of 1,200 bytes, server's side.
+
+| Written | Level | Before | After |
+|---|---|---|---|
+| 32 connections, one answer each, one moment: enters | `write` | 68 | 38 |
+| 1 MiB in writes of 16 KiB: enters | `write` | 1,026 to 1,042 | 142 to 172 in four runs |
+| 10 streams, 20 pieces of 50, no pause: datagrams | `more` | 20 or 21 | 10, 9 of them full |
+| 1 MiB in writes of 16 KiB: datagrams | `more` | 928 to 989 | 903, 900 full |
+| | `write` | the same | 918 to 923 |
+| 1 MB in writes of 1,000: datagrams | `more` | 946, 857 full | 862, 860 full |
+| | `write` | 946 | 877 to 886 |
+
+With `more` the datagrams are the same on Linux and in the image. One small answer is one
+datagram, as before. With `flush` nothing changed. Our own instructions for 20 rounds of
+32 answers went from 1,783 million to 1,745, 2 % fewer (callgrind, which doesn't count the
+kernel's).
+
+Four things differ from the tables above:
+
+- **The bytes.** `hello_web`'s code is 3,312 bytes larger on x86-64 and 2,048 on AArch64,
+  not 300 to 600. Of the symbols' 3,329 on x86-64 QUIC has 2,510: to say whether a
+  connection holds bytes and whether they fill a packet takes 1,179, the loop that serves
+  576 more. An image without HTTP/3 (`hello_minimal`) has the same bytes as before.
+- **The places.** `serve`'s frame has 1,344 bytes more on io_uring (1,472 over IPv6), and
+  each place makes a frame of up to 296 bytes at its first use and keeps it. No datagram
+  buffer is held while nothing is on its way. A driver that is destroyed with sends on
+  their way is allowed after all: the socket keeps the buffer of an abandoned send until
+  the system has done with it (`uring_test`).
+- **The end of QUIC's buffer.** A stream's buffer of 8,192 is 7 full datagrams and a tail.
+  The writer waits for room, so no task is ready and no round would come: the tail stayed
+  behind alone. It waits now for the acknowledgments that give the writer room, when at
+  least two packets are on their way, so that the client acknowledges at once (RFC 9000
+  13.2.2), and only where the client's own window doesn't end in it.
+- **16 rounds** are counted from the last time that all went, as HTTP/2 counts them. So
+  streams that always have more have one datagram in 16 rounds that isn't full.
+
+**Who goes next.** The driver suspends for a round only when everybody waits and nothing
+has come:
+
+| A connection is | Another is ready | A datagram waits | Nothing |
+|---|---|---|---|
+| ready | by turns | its turn first, then at most 64 turns until the next look | its turn |
+| waiting for a round | the other's turn first | it is read first; after 16 in a row the tasks run once anyway, which is its round | the round, then its turn |
+| waiting for its own datagrams to go | the other's turn first | it is read first | the driver waits for a datagram; the last answer ends that wait |
+| without a buffer, while sends hold them | the same for all | it stays at the socket | the first answer gives a buffer back |
+
+Before each round the socket is asked once whether something has come (`recvmmsg` on
+Linux). For ten busy streams that is 22 to 25 questions and not 10, 5 to 8 canceled
+receives and not 2, and 21 or 22 enters and not 17 to 20, for 20 pieces of each. A MiB
+gains by the same rule: what comes while a turn's datagrams go is read before the next
+turn, so 76 to 88 turns send what 440 or more did, and 462 to 482 enters became 142 to
+172. Windows' and the image's sockets can't be asked; there the wait for a datagram,
+ended at once, is the round.
+
+Callgrind's run had 97 receives a round after step 1 and 75 before. They were no canceled
+ones. Under callgrind the old server needed longer than 0.1 ms between two looks, so 23 to
+25 of its 32 datagrams came by `recvmmsg`, which the count of receives doesn't show. At
+full speed both have 97: the server's 32 with a datagram and one without, and the 32
+clients'.
+
+Left as it is: a client whose window is smaller than the answer (8 KiB) gets one small
+datagram at the end of each window; no credit would be there for more.
+
 ## What is not known
 
 | Question | What would show it |
 |---|---|
-| Whether fewer enters make an answer over HTTP/3 cheaper, and by how much | instructions of 32 answers at once, before and after step 1 |
+| Whether fewer enters make the kernel's part of an answer cheaper, and by how much | a measurement in a quiet window |
 | How acknowledgments bunch over a real path, and so how large a batch gets | the same counts between two computers |
 | Whether RIO or IOCP with `UDP_SEND_MSG_SIZE` cuts sends below the card | a counter of the card's packets |
-| Where the image loses 45 datagrams of a MiB | the two machines' drop counters in the same run |
 | What a browser does: it acknowledges less often than each second packet | a trace of one |

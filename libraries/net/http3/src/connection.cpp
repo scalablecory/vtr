@@ -99,9 +99,9 @@ void server_connection::start() noexcept {
   const std::size_t n = 1 + write_settings(first + 1, ours);
   const std::byte enc_type[1] = {static_cast<std::byte>(stream_type::qpack_encoder)};
   const std::byte dec_type[1] = {static_cast<std::byte>(stream_type::qpack_decoder)};
-  if (!queue(control_, control_out_, {first, n}, false) ||
-      !queue(encoder_stream_, encoder_out_, enc_type, false) ||
-      !queue(decoder_stream_, decoder_out_, dec_type, false))
+  if (!queue(control_, control_out_, {first, n}) ||
+      !queue(encoder_stream_, encoder_out_, enc_type) ||
+      !queue(decoder_stream_, decoder_out_, dec_type))
     fail(error_code::internal_error);
 }
 
@@ -485,7 +485,7 @@ void server_connection::settings_bytes(std::span<const std::byte> payload, bool 
     std::byte out[16];
     const std::size_t n =
         encoder_.configure(out, peer_.qpack_max_table_capacity, peer_.qpack_blocked_streams);
-    if (n != 0 && !queue(encoder_stream_, encoder_out_, {out, n}, false))
+    if (n != 0 && !queue(encoder_stream_, encoder_out_, {out, n}))
       fail(error_code::internal_error);
   }
 }
@@ -596,7 +596,7 @@ void server_connection::shutdown() noexcept {
   goaway_id_ = next_request_;
   std::byte out[max_frame_header_size + 8];
   const std::size_t n = write_integer_frame(out, frame_type::goaway, goaway_id_);
-  if (!queue(control_, control_out_, {out, n}, false))
+  if (!queue(control_, control_out_, {out, n}))
     fail(error_code::internal_error);
 }
 

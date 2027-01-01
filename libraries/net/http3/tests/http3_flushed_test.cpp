@@ -23,6 +23,7 @@ namespace {
 class noted_socket {
 public:
   using endpoint_type = socket_t::endpoint_type;
+  static constexpr bool sends_together = several_sends;
   explicit noted_socket(socket_t below) : below_(std::move(below)) {}
 
   class receive {
@@ -164,7 +165,7 @@ struct teller {
       else
         co_await io::pause_until(*all.ex, all.ex->now() + time::seconds(60), all.go.token());
       for (; all.busy && mine == 1 && !all.answers[0].said; ++all.chatted) {
-        CHECK(co_await out.write(std::string_view("x")));
+        CHECK(co_await out.write(std::string_view("x"), io::write));
         co_await all.ex->yield();
       }
       told& mine_told = all.answers[mine];
@@ -227,7 +228,8 @@ struct teller {
   std::size_t together = 1;
   time::duration stays{}; // after the flush
   io::cancel_source go{}; // lets them write
-  // The second one writes a byte whenever it runs, until the first has its answer.
+  // The second one writes a byte whenever it runs, which waits for no other (io::write), until the
+  // first has its answer.
   bool busy = false;
   std::size_t chatted = 0;
   std::size_t field = 0; // the length of a field of its own in each head
@@ -562,8 +564,12 @@ TEST_CASE("http3 flush: the answer comes with the turn that sent the bytes, howe
     return handler.answers[0].said.has_value();
   }));
   CHECK(handler.answers[0].said == true);
-  // The other one filled the turn, and the next had begun when the flush was resumed.
-  CHECK(handler.chatted > 64u);
+  // The other one filled the turn, and the next had begun when the flush was resumed. Where no send
+  // is waited for alone it runs between two turns only: it wrote once for each of the two.
+  if (several_sends)
+    CHECK_EQ(handler.chatted, 2u);
+  else
+    CHECK(handler.chatted > 64u);
   CHECK_EQ(handler.answers[0].turns, 2u);
   CHECK(handler.answers[0].datagrams <= 65u);
 }

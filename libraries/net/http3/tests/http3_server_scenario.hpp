@@ -8,6 +8,7 @@
 #include <array>
 #include <cstddef>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -29,7 +30,23 @@ namespace h3 = vtr::http3;
 inline constexpr std::size_t stream_window = 8192;
 // More sent packets than a turn of quic::driver has.
 using storage = quic::connection_storage<32, stream_window, 4096, 256>;
-using socket_t = sim::legacy::datagram_socket;
+// With SENDS_TOGETHER (a definition of the test's target) the driver has several sends on their way
+// at once: a simulated socket can, and doesn't say so by itself.
+#ifdef SENDS_TOGETHER
+inline constexpr bool several_sends = true;
+#else
+inline constexpr bool several_sends = false;
+#endif
+struct socket_t : sim::legacy::datagram_socket {
+  static constexpr bool sends_together = several_sends;
+  static io::result<socket_t> bind(sim::datagram_network& network, io::ipv4_endpoint at) {
+    auto bound = sim::legacy::datagram_socket::bind(network, at);
+    if (!bound)
+      return std::unexpected(bound.error());
+    return socket_t{std::move(*bound)};
+  }
+};
+static_assert(io::together_datagram_socket<socket_t> == several_sends);
 
 struct fixture {
   explicit fixture(sim::datagram_config dc = {.latency = time::milliseconds(5)},
@@ -176,21 +193,22 @@ inline task<void> fetch(fixture& f, socket_t& sock, quic::connection& c,
 }
 
 // One server with `Handler` (its tasks' frames from `Frames`, `Slots` QUIC slots, its socket a
-// `Socket` made from the network's) and one client, run until the client's requests are done.
+// `Socket` made from the network's) and one client, whose windows are those of `Client`, run until
+// the client's requests are done.
 template <class Handler, class Frames = alloc::default_pool, std::size_t Slots = 1,
-          class Socket = socket_t>
+          class Socket = socket_t, class Client = storage>
 struct scenario {
   explicit scenario(Handler& handler, sim::datagram_config dc = {.latency = time::milliseconds(5)},
                     std::uint64_t seed = 1, h3::server_config cfg = {}, turn_log* watch = nullptr,
-                    no_room* full = nullptr)
+                    no_room* full = nullptr, std::span<quic::closed_connection> records = {})
       : fx(dc, seed), config(cfg), srv(std::make_unique<server_side<Slots>>()),
         ep(quic::endpoint_config{.connection = fx.qcfg(),
                                  .tls = {srv.get(), &server_side<Slots>::make}},
-           srv->slots),
+           srv->slots, records),
         ss(*socket_t::bind(fx.net, fx.server_ep)), cs(*socket_t::bind(fx.net, fx.client_ep)),
         server(ss, fx.ex, fx.datagrams, fx.responses, handler, fx.memory, config, stats, dstats,
                frames),
-        cmem(std::make_unique<storage>()), client(cmem->memory()) {
+        cmem(std::make_unique<Client>()), client(cmem->memory()) {
     if constexpr (h3::handler_for_each<Handler>)
       fx.ex.spawn(serve_to_cut(server, ep, halt.token(), cut.token(), served, watch));
     else if (watch != nullptr)
@@ -220,7 +238,7 @@ struct scenario {
   quic::driver_stats dstats{};
   Frames frames{};
   h3::server<Socket, exec::executor, Handler, Frames> server;
-  std::unique_ptr<storage> cmem;
+  std::unique_ptr<Client> cmem;
   quic::connection client;
   quic::testing::fake_tls ctls{{.seed = 3}};
   h3::testing::client app;

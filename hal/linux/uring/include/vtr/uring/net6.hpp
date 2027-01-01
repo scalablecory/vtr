@@ -133,6 +133,7 @@ public:
   using endpoint_type = io::ipv6_endpoint;
   using recv_ops = detail::raising<recvmsg6_ops, &io::is_datagram_outcome>;
   using send_ops = detail::raising<sendmsg6_ops, &io::is_datagram_outcome>;
+  static constexpr bool sends_together = true; // as udp_socket's
   udp6_socket() noexcept = default;
   // Binds to `ep` (port 0: an ephemeral port) with IPV6_V6ONLY off and the options.
   // Throws: as udp_socket::bind; state_conflict (address_in_use) when either family's port
@@ -161,6 +162,7 @@ private:
 };
 static_assert(io::datagram_socket<udp6_socket>);
 static_assert(io::waiting_datagram_socket<udp6_socket>);
+static_assert(io::together_datagram_socket<udp6_socket>);
 
 // Fresh dual-stack UDP sockets on ephemeral ports, one per DNS query (dns::socket_source):
 // a resolver over them asks IPv6 servers and IPv4 ones at their mapped addresses, as

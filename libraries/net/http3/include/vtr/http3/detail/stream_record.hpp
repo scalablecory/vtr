@@ -43,6 +43,7 @@ struct server_connection::stream_record {
   // (encoder_written_ then; 0: they refer to nothing the peer had not acknowledged).
   std::uint64_t inserts_end = 0;
   bool out_fin = false;
+  bool more = false;            // what is in `out` was written with io::more
   bool fin_read = false;        // the stream's end has been read (or is in `held`)
   bool stopped = false;         // STOP_SENDING sent: the rest of the input is not wanted
   bool blocked = false;         // the section waits on the encoder stream

@@ -128,6 +128,15 @@
 // the end from its own idle timeout. It has had its answers, but for a connection that
 // drain_timeout or the cut closed.
 //
+// Rounds: what streaming handlers write with io::more (a write without a level too) shares
+// datagrams. A turn sends the full ones at once. What is left, less than one, waits while the tasks
+// that are ready run once, and goes with what they bring; again so for as long as each round brings
+// more, 16 times at most, and at once when no task is ready. An io::write, a flush, an end, an
+// acknowledgment or anything else that goes takes it along. So it waits for no timer and no client,
+// but for one case: a response that QUIC has no room for yet keeps the last of what it took, less
+// than a datagram, for the rest, which waits for the client's acknowledgments anyway. Timers that
+// don't run the tasks (io::gives_rounds) give no rounds: all goes with each turn.
+//
 // Errors are values throughout but the handler's (above): a connection or stream error is
 // server_connection's; what escapes nothing else here, and every function but the
 // coroutines is noexcept.
@@ -456,6 +465,12 @@ private:
   [[nodiscard]] time::instant drain(session& s) noexcept;
   void end_drained(quic::connection& c) noexcept;
   void end_if_drained() noexcept;
+  // The rounds (the header comment's "Rounds"): whether the turn that ends has one before its tail
+  // goes, decided at its end, and the driver's question after its datagrams.
+  static constexpr bool takes_rounds = streamed && io::gives_rounds<Timers>;
+  static constexpr std::uint8_t most_rounds = 16; // in which 72 octets each fill a datagram
+  void end_or_round(session& s) noexcept;
+  [[nodiscard]] static bool waits_for_round(quic::connection& c) noexcept;
   void wake_writers(session& s) noexcept;
   // For flushes (detail/server_stream.hpp): the turn's packets are with the socket, but for some
   // that it refused; and what a response still has to put into one.
@@ -484,7 +499,7 @@ private:
   template <class Fields>
   [[nodiscard]] std::uint16_t send_head(session& s, quic::stream_id id, const Fields& rs,
                                         const http::prepared_view& prepared, std::uint64_t length,
-                                        bool end) noexcept;
+                                        bool end, io::write_level level = io::flush) noexcept;
   void handler_failed(whose request, const http::request_head& head,
                       const std::exception* what) noexcept;
   void handler_failed(whose request, const http::request_head& head, const std::exception* what,

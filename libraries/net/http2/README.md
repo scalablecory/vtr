@@ -122,7 +122,7 @@ Footprint gate: `http2_footprint`, `http2_only_footprint`, `http1_only_footprint
   the server over a byte stream with http's buffered, awaited and streaming handler kinds.
 - `include/vtr/http2/server_stats.hpp`: `server_stats`, what the server counts.
 - `include/vtr/http2/rounds.hpp`: `gives_rounds`, whether a timer service lets the
-  handlers that are ready run once more before the connection writes.
+  handlers that are ready run once more before the connection writes (`io::gives_rounds`).
 - `include/vtr/http2/detail/server_impl.hpp`: the server's connection loop: its
   streams' slots, the reads, the writes, the stop and the closing GOAWAY.
 - `include/vtr/http2/detail/server_dispatch.hpp`: the stream events: a request's head

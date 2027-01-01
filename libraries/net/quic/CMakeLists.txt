@@ -9,13 +9,14 @@ vtr_library(NAME quic KIND portable
   SOURCES src/protection.cpp src/packet.cpp src/frame.cpp src/transport_params.cpp
   src/recovery.cpp src/buffers.cpp src/connection.cpp src/connection_ids.cpp src/closing.cpp
   src/on_demand.cpp src/streams.cpp src/send.cpp src/records.cpp src/endpoint.cpp src/endpoint_check.cpp
-  src/endpoint_slots.cpp src/id_table.cpp src/paths.cpp)
+  src/endpoint_slots.cpp src/id_table.cpp src/paths.cpp src/shared_packets.cpp)
 vtr_test(NAME quic_protection_test SOURCES tests/protection_test.cpp DEPS quic)
 vtr_test(NAME quic_codec_test SOURCES tests/codec_test.cpp DEPS quic)
 vtr_test(NAME quic_recovery_test SOURCES tests/recovery_test.cpp DEPS quic)
 # Whole handshakes and transfers in virtual time, several seeds of a lossy link; slow in
 # debug and sanitizer builds on a loaded machine (load ~36 when this was set).
 vtr_test(NAME quic_connection_test SOURCES tests/connection_test.cpp DEPS quic TIMEOUT 900)
+vtr_test(NAME quic_shared_packets_test SOURCES tests/quic_shared_packets_test.cpp DEPS quic)
 vtr_test(NAME quic_misbehaviour_test SOURCES tests/misbehaviour_test.cpp DEPS quic TIMEOUT 600)
 vtr_test(NAME quic_endpoint_test SOURCES tests/endpoint_test.cpp DEPS quic)
 vtr_test(NAME quic_endpoint_slots_test SOURCES tests/quic_endpoint_slots_test.cpp DEPS quic)
@@ -65,6 +66,22 @@ vtr_test(NAME quic_adapter_test SOURCES tests/adapter_test.cpp DEPS quic executo
 vtr_test(NAME quic_backlog_test SOURCES tests/quic_backlog_test.cpp DEPS quic)
 # Which connection of many the driver runs, and when, on the simulator.
 vtr_test(NAME quic_turns_test SOURCES tests/quic_turns_test.cpp DEPS quic executor simulation)
+# The same over a socket whose sends cost less together, and what only that has.
+vtr_test(NAME quic_turns_together_test SOURCES tests/quic_turns_test.cpp
+  DEPS quic executor simulation)
+vtr_test(NAME quic_together_test SOURCES tests/quic_together_test.cpp
+  DEPS quic executor simulation)
+# Connections that wait for a round of the ready tasks, over each kind of socket (hall.hpp).
+foreach(kind IN ITEMS rounds rounds_together rounds_plain)
+  vtr_test(NAME quic_${kind}_test SOURCES tests/quic_rounds_test.cpp
+    DEPS quic executor simulation)
+endforeach()
+if(TARGET quic_together_test)
+  target_compile_definitions(quic_rounds_together_test PRIVATE TURNS_TOGETHER=1)
+  target_compile_definitions(quic_rounds_plain_test PRIVATE TURNS_WITHOUT_BACKLOG=1)
+  target_compile_definitions(quic_turns_together_test PRIVATE TURNS_TOGETHER=1)
+  target_compile_definitions(quic_together_test PRIVATE TURNS_TOGETHER=1)
+endif()
 if(TARGET quic_adapter_test) # the TLS examples' credentials, for the real handshake
   target_include_directories(quic_adapter_test PRIVATE ${VTR_ROOT}/libraries/security/tls/examples)
 endif()

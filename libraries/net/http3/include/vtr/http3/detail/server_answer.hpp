@@ -93,10 +93,9 @@ void server<Socket, Timers, Handler, Frames>::answer(session& s, quic::stream_id
 // or the client takes no section of its length.
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 template <class Fields>
-std::uint16_t
-server<Socket, Timers, Handler, Frames>::send_head(session& s, quic::stream_id id, const Fields& rs,
-                                                   const http::prepared_view& prepared,
-                                                   std::uint64_t length, bool end) noexcept {
+std::uint16_t server<Socket, Timers, Handler, Frames>::send_head(
+    session& s, quic::stream_id id, const Fields& rs, const http::prepared_view& prepared,
+    std::uint64_t length, bool end, io::write_level level) noexcept {
   http::field f[64];
   std::size_t count = 0;
   std::uint8_t has = 0;
@@ -132,7 +131,7 @@ server<Socket, Timers, Handler, Frames>::send_head(session& s, quic::stream_id i
     ++stats_->oversized_heads;
     return 500;
   }
-  if (!s.h3.respond_head(id, rs.status, {f, count}, length, end))
+  if (!s.h3.respond_head(id, rs.status, {f, count}, length, end, level))
     return 503;
   ++stats_->responses;
   wake(s);
