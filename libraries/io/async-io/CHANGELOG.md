@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Both stream suites have the case `read_through_writes`: a read waits while its own end
+  writes 96 times, at every level. It ends with what the peer sends after them, or at its
+  cancellation, and never before.
+  Usage guide unchanged: it is for contract suites.
 - The contract of both forms of stream says what a write does whose token was requested
   before it began: it is `canceled` and sends nothing, whatever its mode, and one without
   bytes neither flushes nor ends the output. The stream suite has the case

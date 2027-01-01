@@ -13,7 +13,10 @@ then chose the small version that is described here.
   - [ ] Not when the peer has also ended its side, or sent more than `in` holds, behind
         that KeyUpdate: there is no transport read for the cancellation to end, so it ends
         the output as before.
-- [ ] The stream contract has a read that waits through many writes, on every stream.
+- [x] The stream contract has a read that waits through many writes, on every stream
+      (`read_through_writes`, in both suites): the simulated streams, native TCP,
+      `uring::tcp_stream` and `tcp_exchange_stream`, IOCP, RIO, TLS and the two UARTs. None
+      of them had a fault there.
 - [ ] The read is kept over HTTP/1.1, where nothing is in the way.
 - [ ] Right after it: a quiet connection gives its read buffer back ("Tens of thousands of
       quiet connections").

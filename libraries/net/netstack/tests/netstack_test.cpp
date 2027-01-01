@@ -482,6 +482,9 @@ TEST_CASE("netstack: TCP stream contract: a write whose token was requested befo
           "nothing") {
   CHECK(tcp_case("precanceled_write"));
 }
+TEST_CASE("netstack: TCP stream contract: a read waits through many writes of its own end") {
+  CHECK(tcp_case("read_through_writes"));
+}
 
 namespace {
 // Host 1 sends 100 bytes then shuts down, either with the option on the write or with a

@@ -31,7 +31,8 @@ is tested by sync's `sync_machines_test`, and its mutations are in
   connection older than the story; two copies and one between them; a world that the test
   brought; and `fixed_traces.hpp`'s twelve hashes, watched and not.
 - `contracts_test.cpp` (`simulation_contracts_test`): the stream (ideal and with chunked
-  deliveries and partial writes), datagram (IPv4 and mapped IPv6 endpoints), packet, clock
+  deliveries and partial writes; a stream whose waiting read is ended by many writes beside
+  it is found, by one case alone), datagram (IPv4 and mapped IPv6 endpoints), packet, clock
   (standing still, and moving at each reading), memory-provider and entropy contracts,
   every fixture converted (the thrown kinds and the leases back in the pool);
   `stream::abort()` read by the peer before and after the reset arrived; a port
@@ -52,7 +53,7 @@ is tested by sync's `sync_machines_test`, and its mutations are in
   suspension, abandonment, late completions, pool exhaustion as no-buffer; the same seed
   gives the same trace and another seed differs, and a stream's trace does not depend on
   what ran earlier in the process.
-- `simulation_exchange_test.cpp` (`simulation_exchange_test`, 20 cases): async-io's
+- `simulation_exchange_test.cpp` (`simulation_exchange_test`, 21 cases): async-io's
   `stream` contract suite and its panic cases on `exchange_stream`, also with writes cut
   at random under a queue of 3; the suite on `stream` through `byte_stream_as_stream`, and
   the byte-stream suite on `exchange_stream` through `stream_as_byte_stream`; the queue

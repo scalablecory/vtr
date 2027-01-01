@@ -112,7 +112,9 @@ Every header is in `include/vtr/io/`; the library is header-only.
   `testing/packet_contract.hpp`, `testing/segmentation_contract.hpp`,
   `testing/block_contract.hpp`, `testing/clock_contract.hpp`: the contract suites every
   implementation's tests run (the stream's cases about a token are in
-  `testing/detail/stream_cancel_cases.hpp`).
+  `testing/detail/stream_cancel_cases.hpp`, those about refused calls in
+  `testing/detail/stream_misuse_cases.hpp`, the one about a read that waits through many
+  writes in `testing/detail/stream_waiting_read_cases.hpp`).
 - `testing/write_level_contract.hpp`: the suite of the write levels (`io::more`,
   `io::write`, `io::flush`) and of the end, for byte streams.
 - `testing/socket_source_contract.hpp`, `testing/stream_source_contract.hpp`: the suites

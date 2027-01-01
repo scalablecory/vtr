@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstring>
 #include <new>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -296,6 +297,77 @@ vtr::task<void> cancel_read_local(F& fixture, report& rep) {
   if (!rep.ok())
     co_return;
   VTR_CONTRACT(rep, std::memcmp(in, "data", 4) == 0);
+  left.close();
+  right.close();
+}
+
+// What a read that waited beside writes ended with, once it has.
+using read_end = std::optional<outcome<vtr::lease>>;
+template <class S>
+vtr::task<void> read_beside(S& side, cancel_token stop, read_end& ended) {
+  ended.emplace(co_await side.read(stop));
+}
+
+// 96 writes, io::more, io::write and io::flush by turns and the last flushed: over 64 KiB
+// together, so some of them wait too. None ends the read, to which nobody has sent anything.
+inline constexpr std::size_t writes_beside_a_read = 96, size_beside = 700;
+template <class S>
+vtr::task<void> write_beside(S& side, const read_end& ended, report& rep) {
+  for (std::size_t number = 0; number < writes_beside_a_read; ++number) {
+    std::byte block[size_beside];
+    for (std::size_t i = 0; i < size_beside; ++i)
+      block[i] = pattern_byte(31, number * size_beside + i);
+    const write_mode modes[] = {io::more, io::write, io::flush}; // 96 is a multiple of 3
+    VTR_CONTRACT(rep, written(co_await side.write(block, modes[number % 3])));
+    VTR_CONTRACT(rep, !ended.has_value());
+  }
+}
+
+// The other end: takes all that was written, and only then does `next`.
+template <class S>
+vtr::task<void> take_then(S& side, vtr::task<void> next, const read_end& ended, report& rep) {
+  co_await read_pattern(side, writes_beside_a_read * size_beside, 31, rep);
+  if (!rep.ok())
+    co_return;
+  VTR_CONTRACT(rep, !ended.has_value());
+  co_await std::move(next);
+}
+template <class S>
+vtr::task<void> send_text(S& side, std::string_view chars, report& rep) {
+  VTR_CONTRACT(rep, written(co_await side.write(text(chars), io::flush)));
+}
+
+// A read waits through many writes of its own end. It ends with the first bytes that the peer
+// sends after them, or at its cancellation, and never before; the writes arrive whole and in
+// order beside it; and a read after the canceled one misses nothing.
+template <class F>
+vtr::task<void> read_through_writes(F& fixture, report& rep) {
+  auto [left, right] = co_await fixture.connect();
+  read_end answered;
+  co_await vtr::when_all(read_beside(left, {}, answered), write_beside(left, answered, rep),
+                         take_then(right, send_text(right, "!", rep), answered, rep));
+  if (!rep.ok())
+    co_return;
+  VTR_CONTRACT(rep, answered->has_value());
+  VTR_CONTRACT(rep, (*answered)->size() == 1 && (*answered)->bytes()[0] == std::byte{'!'});
+
+  read_end canceled;
+  cancel_source stop;
+  co_await vtr::when_all(read_beside(left, stop.token(), canceled),
+                         write_beside(left, canceled, rep),
+                         take_then(right, cancel_now(stop), canceled, rep));
+  if (!rep.ok())
+    co_return;
+  VTR_CONTRACT(rep, !canceled->has_value());
+  VTR_CONTRACT(rep, canceled->error() == error::canceled);
+  co_await send_text(right, "more", rep);
+  if (!rep.ok())
+    co_return;
+  std::byte in[4];
+  co_await read_into(left, in, rep);
+  if (!rep.ok())
+    co_return;
+  VTR_CONTRACT(rep, std::memcmp(in, "more", 4) == 0);
   left.close();
   right.close();
 }

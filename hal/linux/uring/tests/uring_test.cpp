@@ -264,6 +264,14 @@ TEST_CASE("uring: TCP stream contract: a write whose token was requested before 
           "nothing") {
   CHECK(tcp_case("precanceled_write"));
 }
+TEST_CASE("uring: TCP stream contract: a read waits through many writes of its own end") {
+  CHECK(tcp_case("read_through_writes"));
+  stream_fixture small; // and the writes wait, each for room
+  small.small_buffers = true;
+  const auto r = io::testing::run_stream_case(small, "read_through_writes");
+  print(r);
+  CHECK(r.ok());
+}
 TEST_CASE("uring: with 4 KiB socket buffers, sends that shut down deliver every byte, then EOF") {
   // A send linked to its shutdown must take all of its bytes (MSG_WAITALL): a short send
   // would fail the write, or shut down with data unsent.
