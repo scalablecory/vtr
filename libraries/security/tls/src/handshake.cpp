@@ -775,6 +775,8 @@ result<std::optional<handshake_message>> handshake_reader::next() noexcept {
       if (need > storage_.size())
         return std::unexpected(alert::illegal_parameter);
     }
+    if (pending_.empty())
+      return std::nullopt; // all read; there may be no storage
     if (pending_.size() > storage_.size())
       return std::unexpected(alert::illegal_parameter); // only for storage under 4 bytes
     std::memcpy(storage_.data(), pending_.data(), pending_.size());

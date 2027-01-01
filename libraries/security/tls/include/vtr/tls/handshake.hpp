@@ -469,6 +469,17 @@ public:
     return std::nullopt;
   }
 
+  // Another storage from here on. False, and nothing changes, unless empty(). A message that was
+  // returned is no longer valid.
+  [[nodiscard]] bool move_to(std::span<std::byte> storage) noexcept {
+    if (!empty())
+      return false;
+    storage_ = storage;
+    buffered_ = 0;
+    delivered_from_storage_ = false;
+    return true;
+  }
+
 private:
   std::span<std::byte> storage_;
   std::span<const std::byte> pending_; // unread content of the last record

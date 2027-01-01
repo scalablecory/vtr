@@ -347,6 +347,10 @@ auto stream_state<Conn, Inner, Frames, Hook>::fill_input(io::cancel_token token,
     }
     in_len_ += *c.status;
     in_ended_ = *c.status == 0;
+    if constexpr (rooms_hook<Hook>) {
+      if (in_.size() < max_record && !in_ended_) // it rests, and no read has `in` now
+        wake();
+    }
   }
   if (in_ended_ && !for_room) {
     in_error_ = io::error::connection_reset; // no close_notify: truncated (6.1)
@@ -361,6 +365,34 @@ auto stream_state<Conn, Inner, Frames, Hook>::drop_input(std::size_t count) noex
     return;
   std::memmove(in_.data(), in_.data() + count, in_len_ - count);
   in_len_ -= count;
+}
+
+template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
+void stream_state<Conn, Inner, Frames, Hook>::rest() noexcept
+  requires rooms_hook<Hook>
+{
+  if (!can_rest() || reading_ || in_.size() < max_record || !conn_->move_messages({}))
+    return;
+  const stream_buffers small = hook_.give_back();
+  VTR_ASSERT(small.in.size() >= record_header_size && small.out.size() >= min_out &&
+             !small.plain.empty() && small.owner == owner_);
+  in_ = small.in;
+  q_ = small.out;
+  plain_ = small.plain;
+}
+
+template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
+void stream_state<Conn, Inner, Frames, Hook>::wake() noexcept
+  requires rooms_hook<Hook>
+{
+  const stream_rooms large = hook_.take();
+  std::memcpy(large.buffers.in.data(), in_.data(), in_len_);
+  in_ = large.buffers.in;
+  if (!pump_running_ && q_len_ == 0 && plain_len_ == 0) {
+    q_ = large.buffers.out;
+    plain_ = large.buffers.plain;
+  }
+  (void)conn_->move_messages(large.messages); // (it holds no part of one, or it hadn't rested)
 }
 
 template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>

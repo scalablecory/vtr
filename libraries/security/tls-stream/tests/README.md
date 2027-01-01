@@ -69,6 +69,15 @@ server's state and keys are wiped at once, the pages are nobody else's and can b
 until that lease goes, and they are there again after it; without such a read, or after one
 that was canceled, they go at once.
 
+## tls_stream_resting_test
+
+Eight cases over the same stream, with a client by hand, so that the test says how the
+bytes of each record come. Eight sizes of text in four kinds of pieces, three pauses each:
+the large buffers are nobody's in the pause, and there again with the first byte. What is
+in the way, each alone: a part of a record, text that was half read, a record that the
+transport hasn't taken, text that waits for more, either side's end, a read that is under
+way or was given up. What is written to a stream that rests, also while the client sends.
+
 ## tls_stream_refused_test
 
 Two cases: a handshake, a message each way and the shutdown, once for each frame that they

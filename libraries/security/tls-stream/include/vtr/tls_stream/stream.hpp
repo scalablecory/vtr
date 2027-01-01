@@ -187,6 +187,21 @@ concept read_wait_hook = requires(H& hook, const read_wait& wait) {
   { hook.reading(wait) } noexcept;
 };
 
+// A stream's buffers, and its connection's room for handshake messages in several records.
+struct stream_rooms {
+  stream_buffers buffers;
+  std::span<std::byte> messages;
+};
+// A pump hook that has the stream's buffers in two sizes, for a stream that can rest
+// (stream_state::rest(); resting_pages.hpp has one). `give_back()` takes the large ones away,
+// wiped, and returns small ones: `in` of a record header at least, and `out` of min_out. `take()`
+// returns large ones, as a stream's first ones are. Both have the owner of the first.
+template <class H>
+concept rooms_hook = pump_hook<H> && requires(H& hook) {
+  { hook.give_back() } noexcept -> std::same_as<stream_buffers>;
+  { hook.take() } noexcept -> std::same_as<stream_rooms>;
+};
+
 template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
 class stream_state;
 
@@ -360,6 +375,18 @@ public:
     if (s_)
       s_->abort();
   }
+  // The state's, for whoever reads the stream and says when it is quiet.
+  [[nodiscard]] bool can_rest() const noexcept
+    requires rooms_hook<Hook>
+  {
+    return s_ != nullptr && s_->can_rest();
+  }
+  void rest() noexcept
+    requires rooms_hook<Hook>
+  {
+    if (s_ != nullptr)
+      s_->rest();
+  }
   [[nodiscard]] state_type* state() const noexcept { return s_; }
   // The transport's remote end, for a transport that knows it (a TCP stream). The handle
   // must refer to a state.
@@ -464,6 +491,22 @@ public:
   [[nodiscard]] bool update_key(bool ask_peer)
     requires requires(Conn& c, std::span<std::byte> o) { c.update_key(true, o); };
 
+  // Whether the large buffers hold nothing and nobody needs them, but for a read that waits for the
+  // peer's next record: nothing is on its way out, no record has begun, and neither side has ended.
+  // To cancel the read that waits ends no output then.
+  [[nodiscard]] bool can_rest() const noexcept
+    requires rooms_hook<Hook>
+  {
+    return handshake_done_ && !closed_ && !pump_running_ && !room_wait_ && in_len_ == 0 &&
+           q_len_ == 0 && plain_len_ == 0 && !peer_closed_ && !in_ended_ && !in_failed_ &&
+           !in_error_ && !out_error_ && !write_shut_;
+  }
+  // Gives the large buffers back, where can_rest() and no read is under way; else it does nothing.
+  // The next read waits with the small ones, and takes large ones when something came. What is
+  // written meanwhile goes out through the small ones, in small records.
+  void rest() noexcept
+    requires rooms_hook<Hook>;
+
 private:
   friend class detail::raising_op<stream_state, io::completion<std::size_t>>;
   friend class detail::raising_op<stream_state, io::outcome<void>>;
@@ -520,6 +563,10 @@ private:
   // transport's for later.
   vtr::task<io::outcome<void>> fill_input(io::cancel_token token, bool for_room = false);
   void drop_input(std::size_t count) noexcept;
+  // The large buffers again, with what came into the small `in`. Output that is on its way through
+  // the small ones stays there, until the next rest().
+  void wake() noexcept
+    requires rooms_hook<Hook>;
   // What the next transport read waits for (read_wait): `in` holds the unread start of one
   // record when a read is needed.
   [[nodiscard]] read_wait read_wait_now() const noexcept;

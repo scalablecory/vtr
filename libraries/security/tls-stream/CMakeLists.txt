@@ -10,6 +10,12 @@ if(TARGET tls_stream_abandoned_test)
   target_include_directories(tls_stream_abandoned_test PRIVATE
     ${VTR_ROOT}/libraries/security/tls/examples)
 endif()
+vtr_test(NAME tls_stream_resting_test SOURCES tests/tls_stream_resting_test.cpp
+  DEPS tls-stream random pools)
+if(TARGET tls_stream_resting_test)
+  target_include_directories(tls_stream_resting_test PRIVATE
+    ${VTR_ROOT}/libraries/security/tls/examples)
+endif()
 vtr_test(NAME tls_stream_test SOURCES tests/stream_test.cpp DEPS tls-stream random pools simulation
   TIMEOUT 600)
 if(TARGET tls_stream_test)
