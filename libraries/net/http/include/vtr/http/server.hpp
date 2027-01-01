@@ -280,7 +280,7 @@ private:
     peer_loss lost = peer_loss::none;
     bool reading = false;
     bool start_on_read = false;
-    bool held_cut = false; // call_behind_held could not send what was held
+    bool held_cut = false; // send_held could not send what was held
   };
   // What a buffered handler's response sends (next() in turn): the head's own buffers when it
   // did not fit in front of the body, `first`, the body's further buffers, then `second` when
@@ -399,13 +399,10 @@ private:
     }
     void await_resume() { started.handle().promise().rethrow_failure(); }
   };
-  // Awaits a handler's `answer` while an earlier request's answer is held (decision 0293 item
-  // 12). A handler that ends without waiting leaves it held, for one send with its own. Behind
-  // one that waits, the held answer is sent then, and the handler's end awaited after it; what
-  // the handler throws is thrown. A held answer that can't be sent asks the handler to stop, and
-  // sets `w.held_cut`.
-  template <class Answer>
-  vtr::task<void> call_behind_held(Answer& answer, peer_watch& w);
+  // Sends the held answer while the handler of the next request waits. When it can't, that
+  // handler's stop is requested and `w.held_cut` set. Throws nothing once it has its frame.
+  vtr::task<void> send_held(peer_watch& w);
+  // A handler's answer as a task, which can be started before it is awaited (`finished`).
   template <class Answer>
   vtr::task<void> wait_for(Answer& answer) {
     co_await std::move(answer);

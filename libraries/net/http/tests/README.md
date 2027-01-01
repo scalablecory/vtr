@@ -36,7 +36,8 @@ What each test covers, the evidence behind the README's Verification.
 - `tests/http_mixed_test.cpp` (`http_mixed_test`, 19 cases): the mixed kind: requests
   served by the kind `streams(head)` picks, pipelined in order; a held awaited response
   sent before the close of the streamed request behind it that aborts (with nothing
-  buffered, a write buffered, or a status of 600) or finds no response buffer; a streamed
+  buffered, a write buffered, or a status of 600), and whose buffer, the pool's last, is
+  then there for the streamed request; a streamed
   status outside 200 to 599 left unfinished answered 500, with and without a held response
   in front and a buffered write, in the connection buffer when the response pool is empty,
   and in place of a failed body's status, and ignored once the head went out; a streamed
@@ -91,6 +92,14 @@ What each test covers, the evidence behind the README's Verification.
   closes with no last chunk; a reset gets no answer, the handler's writes refused; a body
   ended whole, then closed, is answered as usual; a buffered handler's cut body is
   answered 400 without the handler. The pulling handler's case is `http_pulled_test`'s.
+- `tests/http_held_test.cpp` (`http_held_test`, 7 cases): an answer that is ready while
+  the next request is there: it goes as soon as that one's handler waits (awaited,
+  pulling, mixed, streamed), also when the handler waits for the client's reaction to it;
+  it shares a send with those of handlers that never wait; a handler that ends while it is
+  on its way, or throws, is answered behind it; when the client takes nothing, the handler
+  is stopped and nothing follows; each frame refused in its turn.
+- `tests/http_expect_test.cpp` (`http_expect_test`, 2 cases): `100 Continue` goes ahead of
+  an answer that is written and not sent, and never behind the answer's head.
 - `tests/http_levels_test.cpp` (`http_levels_test`, 3 cases): which writes of a streamed
   response wait for more of it, and how `io::write` and `io::flush` reach the stream; a
   whole answer goes with `io::write`, one that closes the connection too, and so does a

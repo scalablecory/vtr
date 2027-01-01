@@ -494,8 +494,22 @@ auto connection<Stream, Timers, Handler, Frames>::respond_awaited(vtr::lease& in
       start_peer_watch(watch);
     }
     if (!at_once && !held_.empty()) [[unlikely]] {
-      auto behind = call_behind_held(answer, watch); // kept, so its frame isn't a part of this one
-      co_await std::move(behind);
+      // An earlier answer is held (decision 0293, item 12). It stays held, for one send with
+      // this one, only if the handler ends without waiting. One that waits, perhaps for what
+      // the client does with that answer, writes nothing to the stream itself, so the held one
+      // can go meanwhile. (Named tasks, so that their frames aren't a part of this one.)
+      vtr::task<void> call = wait_for(answer);
+      call.handle().resume(); // to the handler's first suspension, or its end
+      if (!call.done()) {
+        vtr::task<void> leaving;
+        try {
+          leaving = send_held(watch);
+        } catch (...) { // no frame: it leaves with this one's; `call` must not end here
+        }
+        if (leaving.valid())
+          co_await std::move(leaving);
+      }
+      co_await finished{call};
     } else {
       co_await std::move(answer);
     }
@@ -540,26 +554,17 @@ auto connection<Stream, Timers, Handler, Frames>::respond_awaited(vtr::lease& in
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
-template <class Answer>
-vtr::task<void> connection<Stream, Timers, Handler, Frames>::call_behind_held(Answer& answer,
-                                                                              peer_watch& w) {
-  vtr::task<void> call = wait_for(answer);
-  call.handle().resume(); // to the handler's first suspension, or its end
-  if (!call.done()) {
-    // It waits, perhaps for what the client does with the answer that is held. The handler
-    // writes nothing to the stream itself, so this is the one send under way.
-    bool went = false;
-    try {
-      went = co_await send({}, io::write);
-    } catch (...) { // no frame for the send, or the stream threw; `call` must not end here
-      went = !held_.empty(); // still held: it leaves with this request's answer
-    }
-    if (!went) {
-      w.held_cut = true;
-      w.dropped->request_cancel();
-    }
+vtr::task<void> connection<Stream, Timers, Handler, Frames>::send_held(peer_watch& w) {
+  bool went = false;
+  try {
+    went = co_await send({}, io::write);
+  } catch (...) {          // no frame for the send, or the stream threw
+    went = !held_.empty(); // still held: it leaves with the next answer
   }
-  co_await finished{call};
+  if (!went) {
+    w.held_cut = true;
+    w.dropped->request_cancel();
+  }
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>

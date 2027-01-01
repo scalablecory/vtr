@@ -17,7 +17,9 @@ namespace vtr::io {
 // Writes the whole active region of the lease, looping over partial writes. The lease is
 // returned with its region restored on success. The mode goes with every write, so it
 // takes effect with the last bytes (a partial write ignores it). An empty region is still
-// written once when the mode is not io::write, so a flush or shutdown with no data happens.
+// written once when the mode is not io::write, so a flush or shutdown with no data happens. One
+// with io::write writes nothing, and so releases nothing: what was given with io::more before it
+// still waits. A caller whose last piece may be empty gives the piece before it with io::write.
 template <byte_stream S, vtr::frame_allocator_source A>
 vtr::task<completion<std::size_t>> write_all(std::allocator_arg_t, A&, S& s, vtr::lease l,
                                              cancel_token t = {}, write_mode mode = io::write) {
