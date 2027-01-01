@@ -37,16 +37,17 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   server together to say that its timer service can let ready handlers share packets.
 - The connection tells its stream which writes more will follow (`io::more`), and that
   nothing does (`io::write`), so TLS and TCP can fill their records and segments
-  (decision 0293, step 4). A streamed answer costs 74 to 206 instructions more, and eight
-  at once 1,224 to 2,292, at most 1.4 %. A connection has 24 bytes more.
+  (decision 0293, step 4). A streamed answer costs 159 to 321 instructions more, and eight
+  at once 1,573 to 2,790, at most 1.6 %. A connection has 40 bytes more with a streaming
+  handler, and 8 without.
 - Streaming handlers that are ready again at once share packets: the connection lets the
   ready tasks run again, up to 16 times, before it sends what they wrote with `io::more`.
   Eight of them that write 50 bytes each time take 8 segments and not 21.
-- The documented size of a connection's state is 109,168 bytes now. The 108,392 and
+- The documented size of a connection's state is 109,184 bytes now. The 108,392 and
   108,456 given before left out the 752 bytes of its `connection`.
 - `connection::next_stream()` looks at the first of the streams that can send, not at
   every stream each time, and names the same one as before. With 64 requests at once a
-  small answer costs 940 instructions less. Alone it costs the connection 29 more, though
+  small answer costs 920 instructions less. Alone it costs the connection 29 more, though
   a served answer as a whole costs 85 less. A connection has 64 bytes more.
 - Added: rooms (`vtr/http/room.hpp`, decision 0294): `co_await out.send_room()` and
   `out.write(slice, level)` for a handler whose `stream` takes

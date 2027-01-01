@@ -319,7 +319,7 @@ Every limit is a template argument or a config value; the defaults:
   100 fields, and the last 116 streams we reset (the streams and `resets_owed_bound`:
   every stream the peer may still count as open has its frames in flight ignored, RFC 9113
   5.1; a view with fewer starts failed). A server's connection with it and its 100 stream
-  slots is 109,168 bytes, `server_connection`'s 108,416 and `connection`'s 752 (GCC 14, a
+  slots is 109,184 bytes, `server_connection`'s 108,432 and `connection`'s 752 (GCC 14, a
   streaming handler over io_uring's TCP stream), in
   the connection's coroutine frame. It looks only at the places up to the last one that a
   stream is in: with one request at a time that is one of the 100. That bound falls when
@@ -455,7 +455,7 @@ parent); the split costs nothing measurable:
 
 The same file has a small request and its answer of 100 bytes with `next_stream()` asked
 for each piece, in instructions for one request (linux-clang, `tools/perf/insn.py`,
-2026-12-31): 3,153 one at a time, 3,045 of 8 at once, 4,055 of 64 at once. Before the
+2026-12-31): 3,153 one at a time, 3,045 of 8 at once, 4,074 of 64 at once. Before the
 streams that can send stood in lines it was 3,124, 3,091 and 4,993.
 
 `benchmarks/http2_stream_bench.cpp`: small answers of a streaming handler, as text and in a
@@ -465,9 +465,9 @@ change:
 
 | An operation | as text | in a room |
 |---|---|---|
-| one row of 32 bytes | 26,956 | 27,603 |
-| ten rows, each a write | 30,053 | 30,727 |
-| eight such streams at once | 170,816 | 176,503 |
+| one row of 32 bytes | 27,157 | 27,774 |
+| ten rows, each a write | 30,254 | 30,898 |
+| eight such streams at once | 171,934 | 177,472 |
 
-So a room costs a small answer 650 to 710 instructions: it is for a program that makes its
+So a room costs a small answer 620 to 690 instructions: it is for a program that makes its
 bytes in place, not for one that has them already.

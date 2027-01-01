@@ -451,9 +451,19 @@ delays a lone answer isn't one.
         before the call returns, and what waits for nobody goes with `io::write`: answers
         that close, the HTTP/1.1 client's requests, memcached's and PostgreSQL's. The
         counts are in 0293's step list.
-  - [ ] Step 4's part of HTTP/2, written from
+  - [x] Step 4's part of HTTP/2, written from
         [its table](phase-16-http2-levels.md): what a handler wrote with `io::more` goes
-        when it waits, and the connection tells its stream whether more follows.
+        when it waits, the connection tells its stream whether more follows, and handlers
+        that are ready again at once share packets, over 16 rounds at most
+        (`http2_held_test`). After a stop a streamed response has one `write_timeout`
+        (`http2_last_words_test`).
+    - [ ] `ctx(id)` and `connection::slot(id)` look at every open stream. With 64 streams
+          at once a small answer costs 1,029 instructions more in `connection` than with
+          8 (4,074 and 3,045, `http2_bench`); how much of that is these two is not
+          counted.
+    - [ ] A head that goes after the stop prolongs the time of every streamed response of
+          its connection, so an end may take the streams then open times `write_timeout`.
+          A time for each stream would need 8 bytes each.
   - [ ] `http`'s pipelining client (`pipeline.hpp`) still sends each batch with
         `io::flush`, a system call for each connection on io_uring: its `flush()` and its
         batches share one send. No program in the tree uses it but a benchmark and tests.
