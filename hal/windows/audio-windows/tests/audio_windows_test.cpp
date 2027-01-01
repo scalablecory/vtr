@@ -85,6 +85,20 @@ TEST_CASE("audio-windows: accepts extensible float32 and rejects integer subform
   CHECK(!is_float32(format.Format));
 }
 
+TEST_CASE("audio-windows: default notifications watch only the opened console endpoint") {
+  HANDLE wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+  REQUIRE(wake != nullptr);
+  auto* listener = new endpoint_notifications(wake, L"opened-endpoint");
+  CHECK(listener->OnDefaultDeviceChanged(eRender, eCommunications, L"other-endpoint") == S_OK);
+  CHECK(!listener->lost());
+  CHECK(listener->OnDefaultDeviceChanged(eRender, eConsole, L"opened-endpoint") == S_OK);
+  CHECK(!listener->lost());
+  CHECK(listener->OnDefaultDeviceChanged(eRender, eConsole, L"other-endpoint") == S_OK);
+  CHECK(listener->lost());
+  listener->Release();
+  CloseHandle(wake);
+}
+
 TEST_CASE("audio-windows: endpoint model covers start failure, removal and callback join") {
   endpoint_model device;
   device.opened();

@@ -65,9 +65,9 @@ HRESULT STDMETHODCALLTYPE endpoint_notifications::OnDeviceRemoved(LPCWSTR id) no
     signal_loss();
   return S_OK;
 }
-HRESULT STDMETHODCALLTYPE endpoint_notifications::OnDefaultDeviceChanged(EDataFlow flow, ERole,
-                                                                         LPCWSTR) noexcept {
-  if (flow == eRender)
+HRESULT STDMETHODCALLTYPE endpoint_notifications::OnDefaultDeviceChanged(EDataFlow flow, ERole role,
+                                                                         LPCWSTR id) noexcept {
+  if (flow == eRender && role == eConsole && (id == nullptr || id_ != id))
     signal_loss();
   return S_OK;
 }
@@ -86,6 +86,10 @@ void check(HRESULT result, audio_output::error why) {
 struct wave_format {
   WAVEFORMATEX* value = nullptr;
   ~wave_format() { CoTaskMemFree(value); }
+};
+struct task_string {
+  LPWSTR value = nullptr;
+  ~task_string() { CoTaskMemFree(value); }
 };
 } // namespace
 
@@ -276,10 +280,9 @@ struct output::impl {
       check(client->GetBufferSize(&capacity), audio_output::error::device_open_failed);
       check(client->GetService(__uuidof(IAudioRenderClient), renderer.any()),
             audio_output::error::device_open_failed);
-      LPWSTR id = nullptr;
-      check(device->GetId(&id), audio_output::error::device_open_failed);
-      auto* listener = new endpoint_notifications(audio, id);
-      CoTaskMemFree(id);
+      task_string id;
+      check(device->GetId(&id.value), audio_output::error::device_open_failed);
+      auto* listener = new endpoint_notifications(audio, id.value);
       *notifications.out() = listener;
       check(enumerator->RegisterEndpointNotificationCallback(listener),
             audio_output::error::device_open_failed);
