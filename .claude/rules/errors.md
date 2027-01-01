@@ -28,6 +28,10 @@ comment:
 // request, so a throw would let it choose how often the server pays for one).
 ```
 
+Before a value gets a new cause, list who hears it and what each of them does to *others*:
+two causes with different remedies are two values (a full card holds back every sender, one
+unknown neighbor must not).
+
 A part of a library that images link separately has its own error domain: a domain's
 texts are linked whole, so one shared domain makes every image pay for every part's texts.
 
