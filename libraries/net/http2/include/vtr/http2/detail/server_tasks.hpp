@@ -190,9 +190,27 @@ void server_connection<Stream, Timers, Handler, Storage>::stop_handlers() noexce
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 void server_connection<Stream, Timers, Handler, Storage>::stop_streams() noexcept {
-  for (auto& c : ctx_)
-    if (c.run.task && !c.run.ended && streams_out(c))
+  const time::instant now = t_->now();
+  const bool due = told_.ends != time::instant{} && now >= told_.ends;
+  bool open = false;
+  for (auto& c : ctx_) {
+    if (c.id == 0 || !streams_out(c) || c.sent || c.run.orphaned)
+      continue;
+    if (c.run.task && !c.run.ended)
       c.run.stop->request_cancel();
+    if (due && c.body.head_sent) { // one that has not begun has its time when its head goes
+      ++stats_->stop_timeouts;
+      abandon(c.id, error_code::cancel);
+    } else {
+      open = true;
+    }
+  }
+  if (!open)
+    told_.ends = {};
+  else if (due || told_.ends == time::instant{})
+    told_.ends = now + cfg_->write_timeout;
+  if (open && (next_request_until_ == time::instant{} || told_.ends < next_request_until_))
+    next_request_until_ = told_.ends; // wakes the loop
 }
 
 } // namespace vtr::http2

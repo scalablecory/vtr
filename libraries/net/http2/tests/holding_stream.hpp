@@ -23,6 +23,10 @@ struct layer_log {
     vtr::time::instant at;
   };
   const vtr::sim::world* clock = nullptr;
+  // Set by a test: a write with io::more takes half of its bytes, and the one that is
+  // `refuses_at`-th of them (from 0) fails.
+  bool halves = false;
+  int refuses_at = -1;
   std::vector<one_write> writes;
   std::vector<std::byte> held; // written with io::more, and not passed on yet
   bool owed = false;           // the last write was io::more
@@ -66,7 +70,15 @@ public:
 
 private:
   vtr::task<done> pass(vtr::lease buffer, vtr::io::cancel_token token, vtr::io::write_mode mode) {
-    const std::span<const std::byte> bytes = buffer.bytes();
+    std::span<const std::byte> bytes = buffer.bytes();
+    if (mode.level() == vtr::io::more) {
+      if (log_->refuses_at >= 0 && log_->refuses_at-- == 0) {
+        log_->owed = false; // a stream that failed owes nobody a byte
+        co_return done{std::unexpected(vtr::io::error::connection_reset), std::move(buffer)};
+      }
+      if (log_->halves)
+        bytes = bytes.first((bytes.size() + 1) / 2);
+    }
     log_->writes.push_back({bytes.size(), mode.level(), log_->clock->now()});
     log_->held.insert(log_->held.end(), bytes.begin(), bytes.end());
     log_->owed = mode.level() == vtr::io::more;

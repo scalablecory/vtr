@@ -195,9 +195,10 @@ ends.
 | HTTP/1.1's other writes | their turn in the pass | the sum of what is in front, each bounded |
 | HTTP/2's loop, nothing written | a write, or what else it reads | as today |
 
-All end with the connection, and `send_room` with the stop token too. `flush()` and
-`finish()` don't hear the stop: what a handler wrote before it returned is sent whole, its
-last word after a stop included. **A wake is posted,** never run
+All end with the connection. None hears the stop in HTTP/2: what a handler wrote before it
+returned is sent whole, its last word after a stop included, and what is left of a
+response a `write_timeout` after the stop is reset. (`send_room` heard the stop until
+2026-12-31: a last word that needed a room was lost.) **A wake is posted,** never run
 inside the sender (`server_stream.hpp:7-10`). Nobody waits for memory. A connection holds
 at most what its streams hold, each four buffers and a room in hand: nothing bounds it
 further.

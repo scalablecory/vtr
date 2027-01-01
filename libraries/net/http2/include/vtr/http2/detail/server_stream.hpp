@@ -304,7 +304,7 @@ public:
     }
     for (;;) {
       const bool last = more_.size(http::response_more::part::body) == 0;
-      if (!co_await post(last, true))
+      if (!co_await post(last))
         co_return false;
       if (last)
         co_return true;
@@ -413,14 +413,14 @@ private:
     return true;
   }
   // Hands `pending_` (perhaps empty; `end`: the response's last) to the loop, and waits
-  // until it is taken, up to write_timeout. Who finds another writer's piece waiting stands in
-  // line behind it. finish()'s posts (`closing`) do not hear the stop: the handler has returned,
-  // and its answer goes; what else ends the stream or the connection refuses them (take_post,
-  // stop_handlers).
-  vtr::task<bool> post(bool end, bool closing = false) {
+  // until it is taken, up to write_timeout, anew with each piece of the response that is taken. Who
+  // finds another writer's piece waiting stands in line behind it. It does not hear the stop: what
+  // a handler writes before it returns is sent. What ends the stream or the connection refuses it
+  // (take_post, stop_handlers), and so does stop_streams, a write_timeout after the stop.
+  vtr::task<bool> post(bool end) {
     pulled_state& body = c_->body;
-    const io::cancel_token stop = closing ? io::cancel_token{} : stop_;
-    const time::instant until = s_->t_->now() + s_->cfg_->write_timeout;
+    std::uint32_t pieces = body.pieces;
+    time::instant until = s_->t_->now() + s_->cfg_->write_timeout;
     post_place place(body);
     bool posted = false;
     for (;;) {
@@ -442,12 +442,16 @@ private:
         s_->tell(*c_);
       }
       {
-        io::linked_cancel_source woken(stop);
-        place.waits = &woken.source();
+        io::cancel_source woken;
+        place.waits = &woken;
         co_await io::pause_until(*s_->t_, until, woken.token());
         place.waits = nullptr;
       }
-      if ((!posted || body.posting) && (stop.requested() || s_->t_->now() >= until)) {
+      if (pieces != body.pieces) {
+        pieces = body.pieces;
+        until = s_->t_->now() + s_->cfg_->write_timeout;
+      }
+      if ((!posted || body.posting) && s_->t_->now() >= until) {
         if (posted) {
           body.posting = false;
           body.posted.reset();

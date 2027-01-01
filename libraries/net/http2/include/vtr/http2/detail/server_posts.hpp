@@ -43,6 +43,7 @@ template <io::byte_stream Stream, io::timer_service Timers, class Handler, class
 void server_connection<Stream, Timers, Handler, Storage>::took(pulled_state& q,
                                                                bool refused) noexcept {
   q.posting = false;
+  ++q.pieces;
   q.refused = refused;
   q.posted.reset();
   post_place::call_first(q);
@@ -73,11 +74,10 @@ void server_connection<Stream, Timers, Handler, Storage>::shut_writer(stream_ctx
     if (!whole && !q.end_after)
       q.out->failed_ = true;
   }
-  if constexpr (roomy) {
+  if constexpr (roomy)
     q.rooms.close();
-    if (c.sent || c.run.orphaned)
-      c.resp.reset(); // the rest of a piece that a reset cut
-  }
+  if (c.sent || c.run.orphaned)
+    c.resp.reset(); // the rest of a piece that a reset cut: the slot may stay until the close
   if (q.posting)
     took(q, !whole);
 }
@@ -205,6 +205,8 @@ bool server_connection<Stream, Timers, Handler, Storage>::take_head(stream_ctx& 
     return false;
   }
   body.head_sent = true;
+  if (told_.ends != time::instant{}) [[unlikely]]
+    told_.ends = t_->now() + cfg_->write_timeout;
   if (end) {
     response_done(c);
     body.held = false;

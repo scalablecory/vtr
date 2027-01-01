@@ -191,6 +191,7 @@ void server_connection<Stream, Timers, Handler, Storage>::response_done(stream_c
       c.sent = wake_.outlived = true;
       c.request_done = true;
       c.resp.reset(); // sent: the slot may be held until the connection has closed
+      c.more.reset(); // its trailers (only a handler that has returned forwards a body)
       mark(c);
       return;
     }
@@ -257,7 +258,10 @@ void server_connection<Stream, Timers, Handler, Storage>::fill_output() noexcept
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 void server_connection<Stream, Timers, Handler, Storage>::look_behind(stream_ctx& c) noexcept {
   if constexpr (streamed) {
-    if (c.resp.size() != 0 || !(c.body.held || c.body.posting))
+    if (c.resp.size() != 0)
+      return;
+    c.resp.reset(); // a stream that waits for its next event holds no buffer
+    if (!c.body.held && !c.body.posting)
       return;
     mark(c);
     const stream_slot* s = c_->find(c.id);

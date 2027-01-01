@@ -4,13 +4,17 @@
 // clock, a raw client (pumped_peer.hpp) and a layer that holds what it may (holding_stream.hpp).
 // Random writers over random lines are in http2_rooms_random_test.cpp.
 #include "ending_fixture.hpp"
+#include <algorithm>
 #include <coroutine>
 #include <cstdint>
+#include <cstring>
 #include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <vector>
 #include <vtr/coro/when_all.hpp>
+#include <vtr/http/room.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace http2_twin;
@@ -95,6 +99,13 @@ struct held_site {
     } else if (path == "/left-line") { // the writer in the middle of the line is destroyed
       co_await when_all(lines(out, 'a', 1, 70'000), leaves(out), lines(out, 'c', 1, 70'000));
       caught_up = true;
+    } else if (path == "/left-first") { // the first, whose piece waits for the one before it
+      (void)co_await out.write(std::string(65'536, 'z'));
+      co_await when_all(leaves(out), lines(out, 'a', 1, 70'000), lines(out, 'c', 1, 70'000));
+      caught_up = true;
+    } else if (path == "/left-last") {
+      co_await when_all(lines(out, 'a', 1, 70'000), lines(out, 'c', 1, 70'000), leaves(out));
+      caught_up = true;
     } else if (path == "/behind") { // a byte behind what a window cuts at its end
       (void)co_await out.write(std::string(2000, 'x'));
       co_await pause(microseconds(10));
@@ -127,6 +138,30 @@ struct held_site {
                         http2::response& rs) noexcept {
     rs.status = 500;
     (void)rs.write("sorry");
+  }
+};
+
+// A slice in each round of the ready tasks, and a flush behind the tenth.
+struct busy_rooms {
+  exec::executor* ex = nullptr;
+  const layer_log* layer = nullptr;
+  std::size_t went_before = 0, went_at_flush = 0; // writes of responses
+  std::size_t at_start = 0;
+  task<void> stream(const http::request_head&, auto&, http::room_stream auto& out) {
+    at_start = layer->writes.size();
+    for (int i = 0; i < 20; ++i) {
+      auto buf = co_await out.send_room();
+      http::slice piece = buf.slice(0, 50);
+      std::memset(piece.bytes().data(), 'b', 50);
+      out.write(std::move(piece));
+      if (i == 9) {
+        went_before = layer->writes.size() - at_start;
+        (void)co_await out.flush();
+      }
+      co_await ex->yield();
+      if (i == 9)
+        went_at_flush = layer->writes.size() - at_start - went_before;
+    }
   }
 };
 
@@ -305,12 +340,31 @@ TEST_CASE("h2 held: two writers of text each stay whole but where a buffer is fu
 }
 
 TEST_CASE("h2 held: a writer destroyed in line leaves its place to the next") {
-  held_twin f(65535, milliseconds(1));
-  peer_stream& s = open(f.st, "GET", "/left-line", 0);
-  REQUIRE(f.until([&] { return s.ended; }, seconds(5))); // no write_timeout
-  CHECK(f.h.caught_up);
-  CHECK_EQ(f.h.written, 140'000u);
-  CHECK(!s.reset);
+  for (const char* const path : {"/left-line", "/left-first", "/left-last"}) {
+    held_twin f(65535, milliseconds(1));
+    peer_stream& s = open(f.st, "GET", path, 0);
+    REQUIRE(f.until([&] { return s.ended; }, seconds(5))); // no write_timeout
+    CHECK(f.h.caught_up);
+    CHECK_EQ(f.h.written, 140'000u);
+    CHECK(!s.reset);
+    CHECK_EQ(std::ranges::count(s.got, 'a'), 69'999);
+    CHECK_EQ(std::ranges::count(s.got, 'c'), 69'999);
+  }
+}
+
+TEST_CASE("h2 held: 100 streams at once are all heard, whichever of their places they have") {
+  stream_fixture<held_site, 16384, 100> f;
+  f.start();
+  std::vector<peer_stream*> asked;
+  for (int i = 0; i < 100; ++i)
+    asked.push_back(&open(f.st, "GET", "/slow", 0));
+  const auto all_have = [&](std::string_view text) {
+    return std::ranges::all_of(asked, [&](const peer_stream* each) { return each->got == text; });
+  };
+  REQUIRE(f.until([&] { return all_have("a"); }, milliseconds(5)));
+  CHECK_EQ(f.resp_pool.in_use(), 0u); // a stream that waits holds no buffer
+  REQUIRE(f.until([&] { return all_have("ab"); }, milliseconds(60)));
+  REQUIRE(f.until([&] { return all_have("abc"); }, milliseconds(60)));
 }
 
 TEST_CASE("h2 held: bytes behind a piece that ends with its window wait for the next, and no "
@@ -378,6 +432,18 @@ TEST_CASE("h2 held: a flush takes along what the loop holds for the next round")
   CHECK_EQ(f.h.went_at_flush, 1u);
   REQUIRE(sizes.size() == 3u);
   CHECK_EQ(sizes[1], 17 * piece_frame); // and the next ones wait for each other again
+}
+
+TEST_CASE("h2 held: a flush of slices takes along what the loop holds for the next round") {
+  stream_fixture<busy_rooms> f;
+  f.holds = true;
+  f.h.layer = &f.layer;
+  f.start();
+  peer_stream& s = open(f.st, "GET", "/", 0);
+  REQUIRE(f.until([&] { return s.ended; }));
+  CHECK_EQ(f.h.went_before, 0u); // nothing of the first ten had gone: the rounds were under way
+  CHECK_EQ(f.h.went_at_flush, 1u);
+  CHECK_EQ(s.got.size(), 20 * 50u);
 }
 
 TEST_CASE("h2 held: the answer to a PING does not wait for the next piece of a busy stream") {

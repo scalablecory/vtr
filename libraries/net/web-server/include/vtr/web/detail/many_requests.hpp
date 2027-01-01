@@ -221,6 +221,7 @@ public:
 
 private:
   static constexpr std::string_view protocols[] = {"h2", "http/1.1"}; // the first is preferred
+  static_assert(http2::gives_rounds<exec::executor>, "busy streamed answers share no packets");
 
   http2::server_config config_of(const serving& all) const noexcept {
     const http::server_config& from = all.config;

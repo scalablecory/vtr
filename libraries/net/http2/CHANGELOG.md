@@ -16,6 +16,23 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   waited behind another.
 - Changed: a streaming handler that returns at the server's stop has its response ended as
   a whole one. Before, the client saw a reset, for an event stream too.
+- Changed: no write, flush or `send_room()` of a streaming handler fails because of the
+  server's stop. What is left of the streamed responses `write_timeout` after it is reset,
+  counted in `server_stats::stop_timeouts`. Before, the first write that had to wait after
+  the stop reset its response, also for a handler that said a last word. A handler that
+  writes without an end and does not listen to its stop ends later than before.
+- Changed: from the stop on a response waits for window at most for `write_timeout`, when
+  `window_timeout` is zero. Before, a client that opened no window could hold an ending
+  server for ever.
+- Changed: GOAWAY goes at once at the stop. Before, it waited for the output to be empty,
+  which a handler that always writes never let happen.
+- Fixed: one of several tasks that write a response's text failed when it stood in line
+  for longer than `write_timeout`, though the client read. Its time starts anew with each
+  piece that goes.
+- Fixed: a stream that waits for its next event kept the response buffer of the last one,
+  and a stream that was reset could keep one until its connection closed.
+- Added: the concept `http2::gives_rounds` (`rounds.hpp`), for a program that puts a
+  server together to say that its timer service can let ready handlers share packets.
 - The connection tells its stream which writes more will follow (`io::more`), and that
   nothing does (`io::write`), so TLS and TCP can fill their records and segments
   (decision 0293, step 4). A streamed answer costs 74 to 206 instructions more, and eight

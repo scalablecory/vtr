@@ -30,8 +30,13 @@ connection's loop has the bytes.
 6. **Several writers of text** stand in line, each with its place in its own frame. A
    write that fits into the buffer stays whole. A longer one may have another's bytes
    between its parts.
-7. **The last post doesn't hear the stop.** `write_timeout` bounds it, and the loop's end
-   refuses all posts, also one made later.
+7. **No post hears the stop,** nor does `send_room()`. From the stop on, all that is left
+   of the streamed responses has one `write_timeout`, and then it is reset. One time
+   serves the connection; a head that goes after the stop starts it anew, so a response
+   has at least that long, and the streams that had not begun can prolong it once each.
+   The loop's end refuses all posts, also one made later. HTTP/1.1 has the same rule with
+   its `linger`, for its server stops a handler only after the last answers had their
+   time.
 
 ## States and events
 
@@ -57,8 +62,9 @@ without a body, in the same states without bytes. R: reset.
 | the handler throws, head gone | R | R | - | R | R |
 | the client resets | R, handler stopped | R | R, all in line refused | R | R |
 | `abort()`, refused memory | R (503 before the head) | same | same | R | R |
-| the server's stop, the handler goes on writing | goes | goes | a post in the middle hears it: R | goes | goes, or `window_timeout` |
-| the server's stop, the handler returns | the end goes | held and end go | - | the last post waits its turn | the same, `write_timeout`, then R |
+| the server's stop, the handler goes on writing | goes | goes | goes | goes | goes, or R when the window stays shut for `window_timeout` (`write_timeout` when that is zero) |
+| the server's stop, the handler returns | the end goes | held and end go | - | the last post waits its turn | the same |
+| a `write_timeout` after the stop | R, when the head has gone | R | R, all in line refused | R | R |
 | the loop ends (failed write, refused frame) | every handler stopped, every post refused at once, in line too and made later | same | same | same | same |
 
 With rooms (0294) the same states hold for the slices of the stream's list. The room that
@@ -71,7 +77,7 @@ text began goes back when the loop takes its bytes.
 | the loop's read | the client, or `wake()` | its own times | the first setting of the state, which is looked at before the next read |
 | the loop's write | the layer below | `write_timeout` | TLS and TCP complete an `io::more` themselves |
 | a handler in a post | the loop's turn with the piece before it sent | `write_timeout` | the loop taking it; the loop's end |
-| a handler in line | the post before it | the same, from its own start | the loop taking that; who leaves the line, destroyed too, calls the next |
+| a handler in line | the post before it | the same, anew with each piece that the loop takes | the loop taking that; who leaves the line, destroyed too, calls the next |
 | TLS's held bytes, and the loop's own | the loop's next write | 16 rounds | what is owed, before every other wait |
 | the loop, in a round | the tasks that are ready | one turn of each | the executor; it is in the same queue |
 

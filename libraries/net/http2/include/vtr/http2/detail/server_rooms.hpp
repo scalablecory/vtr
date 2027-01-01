@@ -10,13 +10,13 @@
 // the piece in `resp`.
 //
 // Who waits for what, each for write_timeout at most, and what else ends the wait:
-//   send_room()  a buffer that is sent (its time starts anew with each); the stop; the list's end
+//   send_room()  a buffer that is sent (its time starts anew with each); the list's end
 //   flush()      the loop's next turn with room for a head (take_slices); the list's end
 //   finish()     the same; then the list goes on without the handler's task, as text's last
 //                buffer does, and window_timeout alone bounds it
 // The list ends (close) with the stream, when nobody reads the body, and with the connection
-// (stop_handlers), so a flush and a finish need not hear the stop: what a stopped handler wrote
-// is still sent.
+// (stop_handlers). None of the three hears the stop: what a stopped handler writes is still sent,
+// until stop_streams closes the list, a write_timeout after the stop.
 #pragma once
 
 #include <vtr/http2/server.hpp> // IWYU pragma: keep
@@ -92,15 +92,15 @@ vtr::task<http::room>
 server_connection<Stream, Timers, Handler, Storage>::response_stream::wait_for_room() {
   {
     http::detail::room_waiter turn(rooms());
-    io::linked_cancel_source woken(stop_);
-    turn.source = &woken.source();
+    io::cancel_source woken;
+    turn.source = &woken;
     std::uint32_t before = 0;
     do {
       before = rooms().sent();
       co_await io::pause_until(*s_->t_, s_->t_->now() + s_->cfg_->write_timeout, woken.token());
-    } while (!turn.called() && !stop_.requested() && rooms().sent() != before); // others' turns
+    } while (!turn.called() && rooms().sent() != before); // others' turns
     turn.source = nullptr;
-    if (!turn.called()) { // time ran out, or the client or the server ends
+    if (!turn.called()) { // time ran out
       give_up();
       co_return http::room{};
     }

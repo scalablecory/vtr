@@ -158,6 +158,7 @@ TEST_CASE("h2 ending: a handler that writes without a pause is stopped at `endin
   // Each write waits for the client to read, and the handler has written again by then: the
   // server's output is never empty.
   f.stream_cfg.capacity = 1000;
+  f.scfg.write_timeout = milliseconds(50);
   f.connect_apart(wide);
   f.start();
   peer_stream& flood = open(f.st, "GET", "/s/flood", 0);
@@ -165,8 +166,9 @@ TEST_CASE("h2 ending: a handler that writes without a pause is stopped at `endin
   const int before = f.h.flooded;
   f.ending.request_cancel();
   REQUIRE(f.until([&] { return f.h.streams_ended == 1; }));
-  CHECK(f.h.flooded < before + 100);
+  CHECK(f.h.flooded > before); // what it writes is still sent, for a write_timeout in all
   CHECK(f.h.flooded < f.h.flood_pieces);
+  CHECK_EQ(f.sstats.stop_timeouts, 1u);
   REQUIRE(f.until([&] { return f.over; }));
   CHECK(flood.ended);
 }

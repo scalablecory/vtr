@@ -205,13 +205,16 @@ server_connection<Stream, Timers, Handler, Storage>::serve_until(io::cancel_toke
         break;
       if (next_request_until_ != time::instant{}) [[unlikely]]
         expire_requests(); // the deadlines passed, if any
+      // Here, not below where the output is empty: a handler that always writes keeps it full.
+      // At each turn, for a handler may be who requests the stop.
+      if (stop.requested() && !c.failed()) [[unlikely]] {
+        if (!std::exchange(stopping, true))
+          c.shutdown(); // GOAWAY of 2^31-1 and a PING; at its ACK the final one; open ones finish
+        if constexpr (streamed)
+          stop_streams();
+      }
       if constexpr (tasked) {
         wake_.woken = false;
-        // Here, not below where the output is empty: a handler that always writes keeps it full.
-        // At each turn, for a handler may be who requests `ending`.
-        if constexpr (streamed && Apart)
-          if (stop.requested())
-            stop_streams();
         if constexpr (streamed)
           take_posts(); // what does not fit waits for the flush below
         answer_ended();
@@ -234,11 +237,8 @@ server_connection<Stream, Timers, Handler, Storage>::serve_until(io::cancel_toke
         goaway = false; // already written
         break;
       }
-      if (stop.requested() && !stopping) {
-        stopping = true;
-        c.shutdown(); // GOAWAY of 2^31-1 and a PING; at its ACK the final one; open ones finish
-        continue;
-      }
+      if (stop.requested() && !stopping)
+        continue; // requested while the loop was writing
       if (c.going_away() && c.active_streams() == 0) {
         goaway = false;
         break;
@@ -260,8 +260,9 @@ server_connection<Stream, Timers, Handler, Storage>::serve_until(io::cancel_toke
       }
 
       // What is still to send waits for window: its deadline starts.
-      if (cfg_->window_timeout != time::duration{}) [[unlikely]]
-        arm_windows();
+      if (cfg_->window_timeout != time::duration{} || stopping) [[unlikely]]
+        arm_windows(cfg_->window_timeout != time::duration{} ? cfg_->window_timeout
+                                                             : cfg_->write_timeout);
 
       out_.reset(); // nothing to write: the buffer goes back to the pool while the read waits
       const read_result rr = co_await read_more(stop, stopping);

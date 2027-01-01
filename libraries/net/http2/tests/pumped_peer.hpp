@@ -51,6 +51,7 @@ struct pump_state {
   int ended = 0;
   std::vector<std::uint32_t> last_numbers; // of each GOAWAY that came: its last stream
   bool closed = false;
+  bool keeps_shut = false; // set by a test: no window opens again
   void wake() {
     if (poke != nullptr)
       poke->request_cancel();
@@ -149,7 +150,8 @@ inline void take_events(pump_state& st) {
       if (r.ev.kind == http2::event_kind::data) {
         ++s.frames;
         s.got.append(reinterpret_cast<const char*>(r.ev.data.data()), r.ev.data.size());
-        p.c.consume(s.id, r.ev.data.size());
+        if (!st.keeps_shut)
+          p.c.consume(s.id, r.ev.data.size());
       }
       if (r.ev.kind == http2::event_kind::reset || r.ev.kind == http2::event_kind::stream_error) {
         s.reset = true;
@@ -188,8 +190,8 @@ inline task<void> pump(pump_state& st, io::cancel_token stop) {
 
 // A served connection with the raw client on it (`st`, `p`), torn down before its members:
 // the pump and the server's tasks end in the destructor's body.
-template <class H, std::size_t ConnBuffer = 16384>
-struct stream_fixture : fixture_t<H, ConnBuffer> {
+template <class H, std::size_t ConnBuffer = 16384, std::size_t Responses = 6>
+struct stream_fixture : fixture_t<H, ConnBuffer, Responses> {
   stream_fixture() {
     this->h.ex = &this->ex;
     this->scfg.limits.max_body = 2 << 20;
