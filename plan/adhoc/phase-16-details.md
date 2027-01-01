@@ -1089,9 +1089,13 @@ rule in a batch of their own.
       (`http3_flush_lost_test`, `http3_flushed_test`); the end is bounded, and no client
       is taken after the stop (`http3_cut_test`, `http3_server_stop_test`). Over HTTP/2
       nothing follows a send that failed inside a frame (`http2_lost_test`).
-- [ ] The 100 ms of `last_words` don't bound a send that the socket never completes:
-      HTTP/3's driver waits for it, and the server's end with it. A full socket that says
-      so is bounded. Read in the code; no socket of ours does it.
+- [x] A request's body that nobody reads gives the client its stream back over HTTP/3,
+      however the request ends and whenever the body arrives (`http3_unread_body_test`,
+      `quic_streams_test`): four ways lost one of its eight streams for good. HTTP/2 gave
+      stream and window back already (`http2_unread_body_test`).
+- [x] The 100 ms of `last_words` bound HTTP/3's end also when its driver waits for a send
+      that the socket doesn't complete (`http3_cut_test`, with a socket made for it). By
+      the code ours on Linux waits so while its send buffer is full; that wasn't tried.
 - [ ] Over HTTP/3 a handler that throws after its first write, before QUIC has sent a
       packet with it, gives a reset without a head; HTTP/1.1 and HTTP/2 answer 500 or 503
       there. QUIC has the head by then and can't give it back. It would need a call that

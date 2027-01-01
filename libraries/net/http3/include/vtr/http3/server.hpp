@@ -206,8 +206,8 @@ struct server_config {
   // it.
   io::cancel_token cut{};
   // How long after drain_timeout or the cut serve returns at the latest, when a connection's
-  // CONNECTION_CLOSE can't be sent (no buffer, a socket that takes nothing). Else it returns when
-  // the last one has gone.
+  // CONNECTION_CLOSE can't be sent (no buffer, a socket that takes nothing or doesn't end a send,
+  // whose datagram is taken back). Else it returns when the last one has gone.
   static constexpr time::duration last_words = time::milliseconds(100);
 
   // Refuses a protocol config that is not valid, an empty write window, a timeout that is
@@ -451,6 +451,7 @@ private:
   static void stop_requested(io::cancel_registration* r) noexcept;
   static void cut_requested(io::cancel_registration* r) noexcept;
   void begin_drain() noexcept;
+  void bound_end() noexcept;
   [[nodiscard]] static bool open(const quic::connection& c) noexcept;
   [[nodiscard]] time::instant drain(session& s) noexcept;
   void end_drained(quic::connection& c) noexcept;
@@ -512,11 +513,12 @@ private:
   // The driver's stop and every handler's: requested when the drain ends (every connection closed
   // and told so, or last_words past), serve's stop having begun it.
   io::cancel_source drive_;
-  io::cancel_token stop_;        // drive_'s token, for the handlers
-  quic::endpoint* ep_ = nullptr; // serve's, while it runs
-  bool draining_ = false;        // serve's stop came: GOAWAY sent, new clients refused
-  time::instant drain_until_{};  // then: past it, every connection still open is closed
-  bool drain_over_ = false;      // it is past, and every connection was given a turn for it
+  std::optional<typename Timers::deadline> end_; // while draining: requests drive_ (bound_end)
+  io::cancel_token stop_;                        // drive_'s token, for the handlers
+  quic::endpoint* ep_ = nullptr;                 // serve's, while it runs
+  bool draining_ = false;       // serve's stop came: GOAWAY sent, new clients refused
+  time::instant drain_until_{}; // then: past it, every connection still open is closed
+  bool drain_over_ = false;     // it is past, and every connection was given a turn for it
   struct stop_alarm : io::cancel_registration { // on serve's stop: begin_drain
     server* self = nullptr;
   };

@@ -78,11 +78,8 @@ void server_connection::flush_all() noexcept {
 // record then). A pulled body not read to its end is refused then (STOP_SENDING
 // H3_NO_ERROR, 4.1.2).
 void server_connection::maybe_retire(stream_record& s) noexcept {
-  if (s.at == stream_record::phase::answered && !s.claimed && s.pulled && !s.fin_read &&
-      !s.stopped && !s.gone) {
-    (void)quic_->stop_sending(s.id, code(error_code::no_error));
-    s.stopped = true;
-  }
+  if (s.at == stream_record::phase::answered && !s.claimed && s.pulled && !s.gone)
+    refuse_rest(s, error_code::no_error);
   if (s.at == stream_record::phase::answered && !s.claimed && s.out.empty() &&
       (s.fin_read || s.stopped) && (!stall_watched_ || quic_->unacknowledged(s.id) == 0))
     remove(&s);
@@ -97,14 +94,12 @@ void server_connection::write_decoder_stream(std::span<const std::byte> bytes) n
 
 void server_connection::stream_error(stream_record& s, error_code e) noexcept {
   ++stats_.stream_errors;
-  if (!s.fin_read)
-    (void)quic_->stop_sending(s.id, code(e));
+  refuse_rest(s, e);
   (void)quic_->reset_stream(s.id, code(e));
   if (s.claimed) { // the caller's still: kept, gone, until release()
     abandon_reading(s);
     s.out.release();
     s.out_fin = false;
-    s.stopped = true;
     s.gone = true;
     s.at = stream_record::phase::answered;
     return;
@@ -126,10 +121,7 @@ bool server_connection::answer_here(stream_record& s, std::uint16_t status) noex
     stream_error(s, error_code::internal_error);
     return false;
   }
-  if (!s.fin_read && !s.stopped) {
-    (void)quic_->stop_sending(s.id, code(error_code::no_error));
-    s.stopped = true;
-  }
+  refuse_rest(s, error_code::no_error);
   const quic::stream_id id = s.id;
   maybe_retire(s);
   return find(id) != nullptr;
@@ -369,10 +361,6 @@ stall_sweep server_connection::expire_stalled(time::instant now, time::duration 
       s->stall_until = now + limit;
     } else if (now >= s->stall_until) {
       ++sweep.expired;
-      if (!s->fin_read && !s->stopped) {
-        (void)quic_->stop_sending(s->id, code(error_code::request_cancelled));
-        s->stopped = true;
-      }
       if (s->claimed) { // the caller's still: reset, kept until release()
         s->stalled = true;
         drop_claimed(*s);
@@ -450,9 +438,7 @@ void server_connection::reset(quic::stream_id stream, error_code e) noexcept {
   }
   if (!s->gone && !closed_) {
     // The client may be waiting to send more, and its stream would never end (RFC 9000 3.5).
-    if (!s->fin_read && !s->stopped)
-      (void)quic_->stop_sending(s->id, code(e));
-    s->stopped = true;
+    refuse_rest(*s, e);
     (void)quic_->reset_stream(s->id, code(e));
   }
   abandon_reading(*s); // kept for the caller, its input no longer read

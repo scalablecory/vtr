@@ -72,6 +72,26 @@ TEST_CASE("quic on demand: a ring is held while bytes wait for their ACK or for 
   CHECK_EQ(e.server_rings(), 0u);
 }
 
+TEST_CASE("quic on demand: stop_sending gives the ring of bytes that arrived whole back at once, "
+          "and nothing is readable then") {
+  lean_pair e;
+  e.quiet();
+  (void)e.h.events(e.h.server);
+  REQUIRE(e.h.client.write(0, pattern(3000, 1), io::flush | io::end).has_value());
+  e.quiet();
+  REQUIRE(e.server_rings() == 1u);
+  REQUIRE(e.h.server.stop_sending(0, 9).has_value());
+  CHECK_EQ(e.server_rings(), 0u); // its own side still open
+  for (const event& ev : e.h.events(e.h.server))
+    CHECK(ev.kind != event_kind::readable);
+  std::array<std::byte, 1000> some{};
+  bool fin = false;
+  const auto read = e.h.server.read(0, some, fin);
+  REQUIRE(read.has_value());
+  CHECK_EQ(*read, 0u);
+  CHECK(fin);
+}
+
 TEST_CASE("quic on demand: each new stream of a packet gets its own bytes, in any order") {
   lean_pair e;
   e.quiet();
