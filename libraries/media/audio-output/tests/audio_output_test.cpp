@@ -1,3 +1,4 @@
+#include <vtr/audio_output/detail/callback_gate.hpp>
 #include <vtr/audio_output/error.hpp>
 #include <vtr/audio_output/output.hpp>
 #include <vtr/audio_output/testing/simulated_output.hpp>
@@ -58,12 +59,24 @@ TEST_CASE("audio-output: every thrown code maps to one vtr kind and description"
 
 TEST_CASE("audio-output: open distinguishes absent and unsupported endpoints") {
   simulated_output absent({.available = false});
-  CHECK(absent.open({}).error() == audio_output::open_outcome::no_device);
+  const auto no_device = absent.open({});
+  REQUIRE(!no_device.has_value());
+  CHECK(no_device.error() == audio_output::open_outcome::no_device);
   CHECK(absent.stats().status == audio_output::state::closed);
 
   simulated_output unsupported({.supports_format = false});
   CHECK(unsupported.open({}).error() == audio_output::open_outcome::unsupported_format);
   CHECK(unsupported.stats().status == audio_output::state::closed);
+}
+
+TEST_CASE("audio-output: a stop between device readiness and callback admission blocks entry") {
+  audio_output::detail::callback_gate gate;
+  std::array<float, 2> block{};
+  callback_state state{};
+  // The worker has observed readiness; stop closes the gate before it enters the callback.
+  gate.request_stop();
+  CHECK(!gate.invoke(callback_of(state), block));
+  CHECK_EQ(state.calls, 0u);
 }
 
 TEST_CASE("audio-output: invalid request and wrong state throw mapped failures") {

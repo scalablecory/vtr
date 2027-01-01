@@ -21,7 +21,7 @@ void fill(void* context, std::span<float> block) noexcept {
 }
 } // namespace
 
-TEST_CASE("audio-linux: ALSA null endpoint negotiates and drains a real device path") {
+TEST_CASE("audio-linux: ALSA null endpoint negotiates and drains the configured path") {
   vtr::audio_linux::output endpoint;
   const auto opened =
       endpoint.open({.sample_rate = 48'000, .channels = 2, .preferred_frames_per_callback = 480});

@@ -1,4 +1,5 @@
 #include <vtr/audio_linux/output.hpp>
+#include <vtr/audio_output/detail/callback_gate.hpp>
 
 #include <alsa/asoundlib.h>
 
@@ -39,6 +40,7 @@ struct output::implementation {
   audio_output::callback render{};
   std::vector<float> block;
   std::thread worker;
+  audio_output::detail::callback_gate callback_gate;
   std::atomic<audio_output::state> status{audio_output::state::closed};
   std::atomic<bool> has_error{false};
   std::atomic<audio_output::error> last_error{audio_output::error::device_lost};
@@ -139,6 +141,8 @@ struct output::implementation {
     const std::uint64_t frames = actual.max_callback_frames;
     while (!stopping.load(std::memory_order_acquire)) {
       const int ready = wait_one_ms();
+      if (stopping.load(std::memory_order_acquire))
+        break;
       if (ready == 0)
         continue;
       if (ready < 0) {
@@ -157,7 +161,8 @@ struct output::implementation {
       if (static_cast<std::uint64_t>(available) < frames)
         continue;
       const auto began = clock::now();
-      render.render(render.context, block);
+      if (!callback_gate.invoke(render, block))
+        break;
       const auto elapsed = clock::now() - began;
       count(callback_calls);
       count(frames_rendered, frames);
@@ -315,6 +320,7 @@ void output::start(audio_output::callback render) {
   if (render.render == nullptr)
     vtr::raise<vtr::invalid_argument>(audio_output::error::invalid_request);
   impl_->render = render;
+  impl_->callback_gate.reset();
   impl_->stopping.store(false, std::memory_order_release);
   impl_->status.store(audio_output::state::running, std::memory_order_release);
   try {
@@ -352,6 +358,7 @@ audio_output::stop_result output::stop(audio_output::stop_mode mode, vtr::time::
   impl_->stop_deadline_ns.store(deadline_ns, std::memory_order_relaxed);
   impl_->stop_result.store(audio_output::stop_result::discarded, std::memory_order_relaxed);
   impl_->stopping.store(true, std::memory_order_release);
+  impl_->callback_gate.request_stop();
   if (impl_->worker.joinable())
     impl_->worker.join();
   const auto result = impl_->stop_result.load(std::memory_order_acquire);

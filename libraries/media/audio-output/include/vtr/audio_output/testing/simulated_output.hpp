@@ -1,6 +1,7 @@
 // A deterministic endpoint for contract tests and playback without a physical device.
 #pragma once
 
+#include <vtr/audio_output/detail/callback_gate.hpp>
 #include <vtr/audio_output/output.hpp>
 
 #include <limits>
@@ -51,6 +52,7 @@ public:
       vtr::raise<vtr::io_failure>(error::device_start_failed);
     }
     callback_ = render;
+    callback_gate_.reset();
     stats_.status = state::running;
   }
 
@@ -61,6 +63,7 @@ public:
       vtr::raise<vtr::invalid_argument>(error::invalid_request);
     if (stats_.status == state::closed)
       return stop_result::not_started;
+    callback_gate_.request_stop();
     const bool lost = stats_.status == state::device_lost;
     stats_.status = state::closed;
     callback_ = {};
@@ -81,8 +84,10 @@ public:
         block.size() / actual_.channels > actual_.max_callback_frames)
       vtr::raise<vtr::invalid_argument>(error::invalid_request);
     in_callback_ = true;
-    callback_.render(callback_.context, block);
+    const bool invoked = callback_gate_.invoke(callback_, block);
     in_callback_ = false;
+    if (!invoked)
+      vtr::raise<vtr::state_conflict>(error::invalid_state);
     if (stats_.callback_calls != std::numeric_limits<std::uint64_t>::max())
       ++stats_.callback_calls;
     const std::uint64_t frames = block.size() / actual_.channels;
@@ -106,6 +111,7 @@ private:
   simulated_options options_;
   format actual_{};
   callback callback_{};
+  audio_output::detail::callback_gate callback_gate_{};
   audio_output::stats stats_{};
   bool in_callback_ = false;
 };
