@@ -93,6 +93,11 @@ encoder 3,900 (1,300 of them gone), a field's text 1,600, QUIC's stream frames 1
 GHASH 1,100, the GCM tag 1,000, HTTP/3's response head 900, AES 800, `connection::send`
 800, the driver 750, Huffman decoding 700.
 
+- [ ] The claim on a request's record in `http3::server_connection` is a type, which gives it
+  back once and can't be used after. Today a comment says who may touch the record of a
+  request that is gone, and a reader found a use after free there. (HTTP/3's flush
+  self-review, 2027-01-01.)
+
 ## An answer beside an unread upload
 
 On the native TCP stack one direction of a connection stands still, for minutes, while the
