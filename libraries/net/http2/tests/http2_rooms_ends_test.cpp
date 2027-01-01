@@ -87,6 +87,10 @@ struct ends_site {
         flushed = co_await out.flush();
     } else if (path == "/throws") {
       throw std::runtime_error("no page");
+    } else if (path == "/stopped-throws") { // nothing said before its stream is stopped
+      ++turns;
+      (void)co_await ex->sleep_for(seconds(60), out.stop());
+      throw std::runtime_error("stopped");
     } else if (path == "/late-204" || path == "/late-204-flushed") { // the status comes too late
       co_await one(out, 300, io::more);
       out.status = 204;
@@ -375,6 +379,20 @@ TEST_CASE("rooms: a connection that breaks ends a flush and a finish that wait f
     CHECK_EQ(f.h.returned, 1);
     CHECK_EQ(f.resp_pool.in_use(), 0u);
   }
+}
+
+TEST_CASE("rooms: a handler that throws after its connection broke holds nothing with its answer") {
+  ends_twin<sorry_site> f;
+  f.scfg.write_timeout = seconds(30);
+  f.ask("/stopped-throws");
+  REQUIRE(f.until([&] { return f.h.turns == 1; }));
+  f.pump_stop.request_cancel();
+  f.pass(milliseconds(1));
+  f.client->close();
+  const instant gone = f.w.now();
+  REQUIRE(f.until([&] { return f.sstats.active == 0; }, seconds(60)));
+  CHECK(f.w.now() - gone < seconds(10)); // not write_timeout: the loop takes no answer now
+  CHECK_EQ(f.resp_pool.in_use(), 0u);
 }
 
 TEST_CASE("rooms: a finish that comes while the transport is full ends when the connection does") {

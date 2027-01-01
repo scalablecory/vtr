@@ -423,7 +423,7 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   (`http2_next_stream_test`).
 - Rooms (decision 0294): http's shared suite over simulated streams, the native TCP stack
   with loss (`http2_rooms_test`, 14 cases) and io_uring's sockets
-  (`http2_rooms_linux_test`); how the last bytes get out (`http2_rooms_ends_test`, 29
+  (`http2_rooms_linux_test`); how the last bytes get out (`http2_rooms_ends_test`, 30
   cases), and random writers, of text too, over several streams, lines and stops
   (`http2_rooms_random_test`).
 - Text written with a level, and who lets it go: 24 cases of `http2_held_test`, over a
