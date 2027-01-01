@@ -10,7 +10,8 @@
   - [x] What the system counts by itself, for a request (`tools/perf/kernel_side.py`,
     `test_perf_calls.py`): the processor time in the kernel, sleeps, forced switches, page
     faults and io_uring's operations on Linux; reads, writes, other calls for a device and
-    page faults on Windows.
+    page faults on Windows. Tried for some seconds on all three servers on Linux, with the
+    page's line for each; on Windows only on a small program.
   - [x] On Linux, by system call: how often for a request, how long each computes and
     waits, what is in no call, and what the watching cost (`tools/perf/calls.py`). At most
     64 events are open at once. The kernel keeps the events' numbers for who may read
