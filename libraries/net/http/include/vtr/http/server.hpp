@@ -500,6 +500,9 @@ private:
   void format_head(Put&& put, const response_fields& rs, body_kind kind, std::uint64_t length,
                    bool keep, std::string_view date) const noexcept;
   vtr::task<bool> send(vtr::lease l, io::write_mode o = io::write);
+  // send() of what is held alone. Out of line, so that no caller's frame or code has a copy of
+  // the send. Throws what its frame allocation throws; it stays held then.
+  [[gnu::noinline]] vtr::task<bool> send_held();
   vtr::task<bool> send_borrowed(std::span<const std::byte> data, io::write_mode o = io::write);
   vtr::task<bool> send_gather(vtr::lease g, io::write_mode o = io::write);
   static constexpr io::write_mode last_write(bool keep) noexcept {

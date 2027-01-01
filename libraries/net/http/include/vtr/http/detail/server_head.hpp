@@ -512,8 +512,8 @@ auto connection<Stream, Timers, Handler, Frames>::respond_awaited(vtr::lease& in
       if (!call.valid() || !call.done()) {
         // No exception may leave this block: `call` runs, and refers to this frame.
         try {
-          auto leaving = send({}, io::write); // named, so its frame isn't a part of this one
-          held_cut = true;                    // until it has gone
+          auto leaving = send_held();
+          held_cut = true; // until it has gone
           held_cut = !co_await std::move(leaving);
         } catch (...) { // no frame for the send: it stays held; or the send threw
         }
@@ -765,7 +765,7 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr:
     // client's next act, and which writes to the stream itself: two may not at once. (Without
     // memory for that send the connection ends, as for any other answer's.)
     if (!held_.empty()) [[unlikely]] {
-      auto leaving = send({}, io::write); // named, so its frame isn't a part of this one
+      auto leaving = send_held();
       const bool went = co_await std::move(leaving);
       if (!went)
         co_return false;

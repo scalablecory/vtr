@@ -465,7 +465,10 @@ delays a lone answer isn't one.
         (`http_held_test`; `web_server_units_test`, "a ready answer doesn't wait"). When
         there is no memory for the frame of that send, the handler is asked to stop, and
         the answer leaves when it ends, with a 503 in the place of the handler's.
-        `hello_web` on KVM, with two kinds of server, grew by 7,472 bytes of code.
+        `hello_web` on KVM, with two kinds of server, grew by 8,752 bytes of code: 3,011
+        in `respond_awaited`, 1,762 for `wait_for`, 1,686 for a send with a frame of its
+        own, 1,464 in `stream_request`. A server of buffered handlers alone has none of
+        these.
     - [ ] Over native TCP a pipelined request still gets 503 when the answer before it has
           the response pool's last buffer: the buffer comes back with the client's
           acknowledgment (`write_owned`), and the next request asks for one at once. By
@@ -478,8 +481,9 @@ delays a lone answer isn't one.
           then a handler that awaits something before it reads doesn't hear that its
           client has gone. By reading; to be counted with the plaintext rows.
     - [ ] Each pipelined request behind a held answer takes one frame more, also when its
-          handler never waits, unless its awaiter says so (`await_ready`). A route that
-          reads a body always counts as waiting. To be looked at with the plaintext rows.
+          handler never waits, unless the handler returns a `vtr::task` or its awaiter
+          says that it is ready (`await_ready`). A route that reads a body always counts
+          as waiting. To be looked at with the plaintext rows.
   - [ ] A TCP retransmission that never left, for want of a buffer or of room at the card,
         counts as one of the twelve tries after which the connection ends (`retries_`).
   - [ ] With jumbo frames (8,960 bytes) a send ring of 16 KiB has no room for four full

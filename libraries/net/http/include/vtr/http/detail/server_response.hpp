@@ -620,6 +620,11 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::send(vtr::lease l, 
   }
 }
 
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+vtr::task<bool> connection<Stream, Timers, Handler, Frames>::send_held() {
+  return send({}, io::write);
+}
+
 // Borrowed bytes: sent from the caller's memory, which must stay valid until this
 // returns (the stream copies them, or sends them before completing).
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
