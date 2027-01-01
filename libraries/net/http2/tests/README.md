@@ -54,10 +54,12 @@ What each test checks; the README's Verification is the summary.
   by a request, SETTINGS both ways, a window update and a GOAWAY; after all eight were
   full, and with an empty place used again before seven others, one stream has one place.
   The server: its slots in use, one after another, four at once, and behind empty ones.
-- `http2_places_random_test` (3 cases): the same against the plain way. Each seed's steps
-  are taken twice, by a connection as it is and by one made to look at every place before
-  each step; places, frames, answers and times must be equal, and nothing may stand behind
-  the places in use. The core as server and as client, 1,500 seeds; a server whose
+- `http2_places_random_test` (5 cases): the same against the plain way. The table that
+  finds a stream by its ID against a look at each slot, with IDs that share an entry of it
+  (300 seeds), and storage for more streams than it can count. Of connections each seed's
+  steps are taken twice, by a connection as it is and by one made to look at every place
+  before each step; places, frames, answers and times must be equal, and nothing may stand
+  behind the places in use. The core as server and as client, 1,500 seeds; a server whose
   handlers run on after a reset, and one whose handlers run on after their answer, 200
   seeds each.
 - `http2_next_stream_test` (1 case): `next_stream()` names the stream that a look at all
@@ -121,9 +123,10 @@ What each test checks; the README's Verification is the summary.
   was given up: answered when the handlers end within 100 ms, else refused, after one such
   wait and until there is room; after the server's stop refused at once. A head whose rest
   came while the server did something else for longer than `head_timeout`.
-- `http2_rooms_test` (9 cases): the rooms of a response (decision 0294). http's shared
+- `http2_rooms_test` (10 cases): the rooms of a response (decision 0294). http's shared
   suite (`vtr/http/testing/rooms.hpp`, asked through `tests/rooms_over.hpp`) over
-  simulated streams and over the native TCP stack; then what frames show: what a client
+  simulated streams and over the native TCP stack; there a flush whose bytes TCP keeps for
+  its turn's end, which sends them before it returns; then what frames show: what a client
   that reads nothing holds and for how long, writers in line, a request taken back, a
   buffer and a frame refused, trailers, and a refused status.
 - `http2_rooms_linux_test` (1 case): the same suite over io_uring's sockets.
@@ -147,6 +150,14 @@ What each test checks; the README's Verification is the summary.
   the stop; a client that opens no window, with the limits as they come; a writer that
   stands in line for longer than `write_timeout`; what a response that has gone gives
   back; what a stream that is alone costs.
+- `http2_flushed_test` (12 cases): flushed bytes arrive though those behind them are given
+  up in the middle of a write; over a layer that keeps what an `io::write` gave it, a
+  flush that says true has sent all, with no write more than it needs: with nothing left
+  to send, behind another flush, beside one under way, and when the write fails; text and
+  slices with a level of their own; a handler whose `body.read()` the stop ends and that
+  answers, says nothing, has written a part (an echo in text, in slices, in both), calls
+  `finish()`, or sets a status or a trailer; a whole answer whose request's body is unread
+  at the stop. Text, rooms and a pulling handler.
 - `http2_held_test` (24 cases): text written with `io::more` leaves when its handler
   waits; one frame and a length for a handler that doesn't wait; a write with `io::write`
   or `io::flush`; trailers; a graceful stop and a last word; HEAD, 204 and 304 of a page

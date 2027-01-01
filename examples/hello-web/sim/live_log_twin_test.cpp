@@ -105,19 +105,21 @@ TEST_CASE("hello-web events twin: the live log streams each record in order, as 
 namespace {
 
 // A stream's response as a client that stops reading sees it: writes collect into `text`;
-// a flush while `stalled` waits until release() (the client reads again) or the stop.
+// one that sends them waits while `stalled` until release() (the client reads again) or the stop.
 struct stalled_out {
   explicit stalled_out(exec::executor& ex) : resumed(ex) {}
   vtr::task<bool> write(std::string_view piece) {
     text.append(piece);
     co_return true;
   }
-  vtr::task<bool> flush() {
-    ++flushes;
+  vtr::task<bool> write(std::string_view piece, io::write_level) {
+    text.append(piece);
+    ++sends;
     if (stalled)
       (void)co_await resumed.wait(stop_source.token());
     co_return !stop_source.token().requested();
   }
+  vtr::task<bool> flush() { return write({}, io::flush); }
   [[nodiscard]] io::cancel_token stop() const noexcept {
     return const_cast<io::cancel_source&>(stop_source).token();
   }
@@ -127,7 +129,7 @@ struct stalled_out {
   }
   std::string text;
   bool stalled = true;
-  unsigned flushes = 0;
+  unsigned sends = 0;
   sync::event resumed;
   io::cancel_source stop_source;
 };
@@ -165,7 +167,7 @@ std::string line_event(unsigned n) {
 
 // What a stream from a client whose Last-Event-ID is `id` sends first, on a feed of
 // `records` lines holding lines 0 to `last`: the text once the stream has sent everything
-// it has (its first flush), and the feed's dropped count.
+// it has (its first send), and the feed's dropped count.
 struct resumed {
   std::string text;
   std::uint64_t dropped;
@@ -181,7 +183,7 @@ resumed resume_with(std::string_view id, std::uint32_t records, unsigned last) {
   out.stalled = false;
   http::field field;
   t.sim.ex.spawn(stream_to(out, view, with_last_id(field, id)));
-  (void)t.sim.run_until([&] { return out.flushes >= 1 && feed.streams() == 1; }, seconds(1));
+  (void)t.sim.run_until([&] { return out.sends >= 1 && feed.streams() == 1; }, seconds(1));
   (void)t.sim.run_until([] { return false; }, milliseconds(1));
   resumed got{out.text, feed.dropped()};
   out.stop_source.request_cancel();
@@ -226,7 +228,7 @@ TEST_CASE("hello-web events twin: the live log's sink writes an aside the consol
   stalled_out out(t.sim.ex);
   out.stalled = false;
   t.sim.ex.spawn(stream_to(out, view));
-  (void)t.sim.run_until([&] { return out.flushes >= 1 && feed.streams() == 1; }, seconds(1));
+  (void)t.sim.run_until([&] { return out.sends >= 1 && feed.streams() == 1; }, seconds(1));
   (void)t.sim.run_until([] { return false; }, milliseconds(1));
   const std::string text = out.text;
   out.stop_source.request_cancel();
@@ -255,7 +257,7 @@ TEST_CASE("hello-web events twin: the live log's sink writes a wait, and no line
   stalled_out out(t.sim.ex);
   out.stalled = false;
   t.sim.ex.spawn(stream_to(out, view));
-  (void)t.sim.run_until([&] { return out.flushes >= 1 && feed.streams() == 1; }, seconds(1));
+  (void)t.sim.run_until([&] { return out.sends >= 1 && feed.streams() == 1; }, seconds(1));
   (void)t.sim.run_until([] { return false; }, milliseconds(1));
   const std::string text = out.text;
   out.stop_source.request_cancel();
@@ -366,9 +368,9 @@ TEST_CASE("hello-web events twin: a stalled live-log reader gets dropped N while
   stalled_out out(t.sim.ex);
   log_line(feed, 0);
   t.sim.ex.spawn(stream_to(out, view));
-  // The stream sends line 0 and stalls in its flush; meanwhile the logger writes 20 more.
-  (void)t.sim.run_until([&] { return out.flushes == 1; }, seconds(1));
-  REQUIRE(out.flushes == 1u);
+  // The stream stalls as it sends line 0; meanwhile the logger writes 20 more.
+  (void)t.sim.run_until([&] { return out.sends == 1; }, seconds(1));
+  REQUIRE(out.sends == 1u);
   for (unsigned n = 1; n <= 20; ++n)
     log_line(feed, n); // never waits: the ring takes each over the oldest
   CHECK_EQ(feed.next(), 21u);
@@ -379,7 +381,7 @@ TEST_CASE("hello-web events twin: a stalled live-log reader gets dropped N while
   CHECK_EQ(out.text, line_event(0) + "event:dropped\ndata:16\n\n" + line_event(17) +
                          line_event(18) + line_event(19) + line_event(20));
   CHECK_EQ(feed.dropped(), 16u);
-  CHECK_EQ(out.flushes, 2u); // the dropped event and four lines in one flush
+  CHECK_EQ(out.sends, 2u); // the dropped event and four lines in one send
   CHECK_EQ(feed.streams(), 1u);
   out.stop_source.request_cancel();
   (void)t.sim.run_until([&] { return feed.streams() == 0; }, seconds(1));
@@ -470,10 +472,10 @@ TEST_CASE("hello-web events twin: a live-log reader stalled at the TCP level hol
   REQUIRE(site.sim.run(open_log(site.sim.hosts[3]->net, site.client_pool, &log), seconds(10)));
   REQUIRE(log.has_value());
   // The client does not read /log. Each request below logs a line the stream sends with a
-  // flush of its own: one response buffer each, ACKed later than the next comes. The
+  // write of its own: one response buffer each, ACKed later than the next comes. The
   // client's window (8 KiB) and the server's send ring (8 KiB) fill after about 180 lines
   // (about 90 bytes each); then the stream waits on the peer. A stream that kept each
-  // flush's buffer until its ACK took the twin's eight response buffers within a few
+  // write's buffer until its ACK took the twin's eight response buffers within a few
   // requests, and its next write failed, ending it.
   const time::instant start = site.sim.ex.now();
   CHECK_EQ(refused_of(site, 300), 0u);

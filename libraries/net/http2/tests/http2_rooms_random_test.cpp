@@ -7,6 +7,7 @@
 // must hold:
 //   - what was written arrives, whatever its level, though nothing follows it;
 //   - the server never waits while it owes the layer below the end of an io::more;
+//   - when a flush says true, what the layer below was given before it is on the wire;
 //   - every response arrives whole, whenever the stop came, but for those that are reset a
 //     write_timeout after the stop, each of them counted; none is ended short;
 //   - each writer's bytes arrive in its order, a HEAD gets one head and no body;
@@ -36,6 +37,7 @@ struct cells {
   int stop_in_tail = 0, stop_while_writing = 0, heads = 0, left = 0, broken = 0;
   int flush_behind_cut = 0;           // a flush with bytes still to go
   int two_flush = 0;                  // while another writer's flush waited
+  int tail_below = 0;                 // a flush when the layer may keep bytes
   int settled = 0;                    // looks at what the client has after a flush or a write
   int cut = 0, whole = 0, waited = 0; // cut: reset a write_timeout after the stop
   int promised = 0;                   // writes with io::more to a layer that held them
@@ -78,8 +80,9 @@ struct random_writers {
   std::vector<std::vector<act>> writers;
   std::array<std::size_t, 3> written{}, given{}; // begun, and taken
   peer_stream* client = nullptr;
-  std::size_t* of_all = nullptr; // the bytes that all streams wrote
-  const bool* gone = nullptr;    // the connection has ended
+  std::size_t* of_all = nullptr;    // the bytes that all streams wrote
+  const bool* gone = nullptr;       // the connection has ended
+  const layer_log* layer = nullptr; // counts nothing in the runs without that layer
   std::size_t window = 1;
   duration latency{};
   bool head = false, left = false, began = false, returned = false, told = false;
@@ -139,8 +142,13 @@ struct random_writers {
         seen->two_flush += flushing != 0;
         seen->flush_behind_cut += !head && client->got.size() < total();
         ++flushing;
+        const std::uint64_t before = layer->given;
+        seen->tail_below += !layer->on_the_wire();
         const bool flushed = co_await out.flush();
         --flushing;
+        bench->must(!flushed || layer->flushed >= before,
+                    "a flush says true, and of {} bytes given below before it {} are on the wire",
+                    before, layer->flushed);
         if (!flushed) {
           told = true;
           co_return;
@@ -369,6 +377,7 @@ void random_twin<Rooms>::ask(sim::trial& bench, cells& seen) {
     page.seen = &seen;
     page.of_all = &this->h.written;
     page.gone = &this->st.closed;
+    page.layer = &this->layer;
     page.window = window;
     page.latency = latency;
     draw(page, dice);
@@ -506,6 +515,7 @@ void check_cells(const cells& seen) {
   CHECK(seen.broken > 20);
   CHECK(seen.flush_behind_cut > 20);
   CHECK(seen.two_flush > 20);
+  CHECK(seen.tail_below > 20);
   CHECK(seen.settled > 20);
   CHECK(seen.cut > 20);
   CHECK(seen.several > 20);

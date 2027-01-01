@@ -48,9 +48,9 @@ public:
   quic_guest_over(const quic_guest_over&) = delete;
   quic_guest_over& operator=(const quic_guest_over&) = delete;
 
-  void ask() {
+  void ask(std::string_view path = "/porch") {
     http3::testing::exchange one;
-    one.path = "/porch";
+    one.path = path;
     one.authority = "localhost";
     app.requests.push_back(std::move(one));
     if (driver_ != nullptr)

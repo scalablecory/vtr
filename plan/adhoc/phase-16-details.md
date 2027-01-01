@@ -457,13 +457,32 @@ delays a lone answer isn't one.
         that are ready again at once share packets, over 16 rounds at most
         (`http2_held_test`). After a stop a streamed response has one `write_timeout`
         (`http2_last_words_test`).
-    - [ ] `ctx(id)` and `connection::slot(id)` look at every open stream. With 64 streams
-          at once a small answer costs 1,029 instructions more in `connection` than with
-          8 (4,074 and 3,045, `http2_bench`); how much of that is these two is not
-          counted.
-    - [ ] A head that goes after the stop prolongs the time of every streamed response of
-          its connection, so an end may take the streams then open times `write_timeout`.
-          A time for each stream would need 8 bytes each.
+    - [x] A streaming handler's `flush()` that says true has given its bytes to the wire.
+          It said so when the stream had them with `io::write`, which TCP may keep until
+          its turn ends (`http2_flushed_test`; over the native stack, `http2_rooms_test`).
+    - [x] A stream is found by its ID, and a free place for one, without a look at each
+          open stream, in `connection` and in the server's slots
+          (`http2_places_random_test`). A small answer costs `connection` 3,145
+          instructions alone (3,164 before), 2,895 with 100 at once (4,708) and 3,171
+          beside 99 that wait (6,842).
+    - [ ] The server's loop still goes over each open stream at every turn: for its window
+          (`arm_windows`), its buffers, its room and its deadline. 200 answers one by one
+          beside 99 streams that wait cost client and server 11,947,421 instructions.
+    - [x] Closed without the change (the lead, 2026-12-31): a time for each stream after
+          the stop. A head that goes after the stop prolongs the time of every streamed
+          response of its connection, so an end may take the streams then open times
+          `write_timeout`; 0294 names that bound. A time for each would need 8 bytes a
+          stream, 800 for each connection, 8 MB for 10,000. No client can bring the long
+          end about: it needs handlers that hear their stop and then begin their answers
+          one after the other.
+    - [x] A handler that returns at a read which the stop ended has its response given up
+          over HTTP/2 and HTTP/3, by 503 or a reset, whatever it wrote before: a part of
+          an echo ended as a whole 200. What it says after the failed read stands, and so
+          does `finish()` (`http2_flushed_test`, `http3_server_cut_test`).
+    - [ ] HTTP/3's awaited `flush()` says true before the driver had a turn, so a handler
+          that then computes for long holds its bytes back; over HTTP/1.1 and HTTP/2 they
+          have left. For 0293's step 8:
+          [what HTTP/3 lacks](phase-16-http2-levels.md#what-http3-lacks).
     - [ ] No test fails without the first half of `post_place::may_post()`
           (`stream->line == this`, `detail/server_posts.hpp`): a writer that is woken
           while it is not the first of its stream's line. Either a case in which that
@@ -472,10 +491,13 @@ delays a lone answer isn't one.
         `io::flush`, a system call for each connection on io_uring: its `flush()` and its
         batches share one send. No program in the tree uses it but a benchmark and tests.
         A DNS question over TCP goes with `io::flush` too, one for each lookup that needs
-        TCP. So do an event of an events route and its head (`web/events.hpp`,
-        `web/router.hpp`: `out.flush()`), which over HTTP/1.1 on io_uring is a system call
-        for each listener of a broadcast, and HTTP/3's answers (`http3/src/response.cpp`),
-        where QUIC does the same for `io::write` today. `io::write` serves each of them.
+        TCP. So do HTTP/3's answers (`http3/src/response.cpp`), where QUIC does the same
+        for `io::write` today. `io::write` serves each of them.
+  - [x] An event of an events route and its head go with `io::write`: one event to 100
+        listeners on io_uring is 4 system calls over HTTP/1.1, not 102; over HTTPS 1 and
+        not 100; over HTTP/2 4 and not 104 on 100 connections, 3 and not 5 on one
+        (`web_events_linux_test`; HTTPS counted by hand with curl). Alone it leaves in the
+        same moment as before (`web_server_units_test`).
   - [x] Step 4a: a finished pipelined answer over HTTP/1.1 goes as soon as the next
         request's handler waits, and before a streamed one's begins. It waited as long as
         that handler, for good when that one waited for the client's reaction
@@ -822,10 +844,9 @@ cancels that, as `http2` does (`server_tasks.hpp:72`).
   its call.
 - **A handler that computes for long after `write(slice, io::flush)`** keeps the core, and
   the slice waits for it. `co_await out.flush()` before the computing sends it, and the
-  guide says so: that one sends now. HTTP/2 is the same until 0293's step 7, whose row
-  names this case for both versions. To send inside every `write` would run the sender
-  inside the handler, and would cost the sketch its Content-Length and its one send; so
-  step 7 has to find a way for `io::flush` alone.
+  guide says so: that one sends now. HTTP/2 is the same, and stays so (0293, item 3 and
+  step 7, closed without the change). To send inside every `write` would run the sender
+  inside the handler, and would cost the sketch its Content-Length and its one send.
 - **The guide, for someone whose first slice comes last:** "The client reads your slices
   in the order in which you write them. If what comes first is ready last, keep the others
   in your hand and write them behind it; the example of a file does this in a few lines
@@ -1188,9 +1209,9 @@ names for each kind which answers are right.
 **What of 0294 this rests on or changes.** Rests on items 0 to 8 and the table of what can
 go wrong. Changes: the pass is the connection and not a second task; a slice written with
 `flush` goes at the handler's next suspension, and only the awaited `flush()` before that;
-a flush over HTTP/1.1 waits until the stream has the bytes, which is more than HTTP/2's;
-the stop cuts none of its sends at once, and gives them one `write_timeout` together, as
-over HTTP/2. The record says so for HTTP/2, and gets the sentence for both with the code.
+a flush over HTTP/1.1 waits until the stream has the bytes, as HTTP/2's does; the stop
+cuts none of its sends at once, and gives them one `write_timeout` together, as over
+HTTP/2. The record says so for HTTP/2, and gets the sentence for both with the code.
 
 **The order of the build.** After 0293's step 4 in `http2`. Step 4a is built. The repairs
 to what the server does at a stop come before build 3, and the fresh reader gets the code

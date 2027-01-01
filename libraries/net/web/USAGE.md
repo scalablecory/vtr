@@ -287,14 +287,21 @@ never stops; Ctrl-C ends it): the sleep ends with it, so a page that closes ends
 at once and not at the next change. A client that half-closes its side after the request
 is taken for gone.
 
-You needn't say when the bytes shall leave: each `send` ends with a flush, since somebody
-waits for the event, and a list of events given to one `send` shares one. A handler that
-streams a page or a file through the server's own `response_stream` needn't either: the
-server fills buffers and lets the rest go when the handler is done. Only for a reader who
-shall see it now does it say `out.flush()`, or `io::flush` beside the write ([more, write
-or flush](../../io/async-io/USAGE.md#say-whether-more-is-coming)). HTTP/1.1 then sends at
-once; HTTP/2 when the handler next waits for something, and HTTP/3 does so without being
-asked.
+You needn't say when the bytes shall leave. An event goes as soon as the other handlers
+that are ready have had their turn, which is at once when there are none. So when a
+hundred pages wait for one change, their events leave together. A handler that computes
+for long after a `send`, without waiting for anything, keeps the event back for that long:
+it says `co_await events.flush()` first, and what it has sent is on its way when that
+returns.
+
+A handler that streams a page or a file through the server's own `response_stream` needn't
+say it either: the server fills buffers and lets the rest go when the handler is done.
+There `out.flush()`, or `io::flush` beside the write, is for a reader who shall see it now
+([more, write or flush](../../io/async-io/USAGE.md#say-whether-more-is-coming)). Before a
+long computation, await `out.flush()`:
+`co_await out.write(row); co_await out.flush(); compute();`. Over HTTP/1.1 and HTTP/2 the
+bytes have left when a flush returns; HTTP/3 sends when the handler next waits for
+something.
 
 Each open stream holds one of `connections` for as long as it is open, so count the pages
 you expect against that limit. A client that vanishes without closing (a pulled cable) is

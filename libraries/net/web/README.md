@@ -255,7 +255,7 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
 - `include/vtr/web/event_format.hpp`: `server_event`, `format_event`, `format_comment`,
   `format_retry`: the event stream's lines for server-sent events (decision 0117 item 4).
 - `include/vtr/web/events.hpp`: `events` (a GET route streamed as server-sent events) and
-  `event_writer` (`send`, one event or several with one flush; `comment`, `retry`,
+  `event_writer` (`send`, one event or several as one piece; `flush`; `comment`, `retry`,
   `stop`), decision 0117 items 2, 3, 5 and 6, and decision 0116 amendment A2.
 - `include/vtr/web/negotiate.hpp`: Accept ranges and weights, media types.
 - `include/vtr/web/handler_task.hpp`: `handler_task`, its promise (the frame from the
@@ -517,8 +517,9 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   `web_predicates_test`); prepared heads, `created`, the wall clock and its page.
 - Coroutine handlers at the router (13 cases of `web_coro_test`) and through `http`'s
   connection (23 cases of `web_serve_test`); events routes (12 cases of
-  `web_events_test`); bodies pulled into the arena; one table over HTTP/2 (7 cases of
-  `web_h2_test`); error pages (39 cases of `web_error_test`); fetching by name.
+  `web_events_test`), and one event to 100 listeners in a few system calls (1 case of
+  `web_events_linux_test`); bodies pulled into the arena; one table over HTTP/2 (7 cases
+  of `web_h2_test`); error pages (39 cases of `web_error_test`); fetching by name.
 - An outcome's word, and refusals in the program's own form (4 cases of
   `web_refusals_test`, and `web-server`'s `web_server_refusals_test`).
 - Filters and `web::field` (26 cases of `web_filter_test`), and behind the servers of

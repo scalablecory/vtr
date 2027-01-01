@@ -35,16 +35,16 @@ void connection::line_up(stream_slot& s) noexcept {
 }
 
 void connection::enter_line(stream_slot& s) noexcept {
-  const auto place = static_cast<std::uint32_t>(&s - st_.streams.data()) + 1;
+  const auto place = static_cast<std::uint16_t>(&s - st_.streams.data() + 1);
   const unsigned line = line_of(s.prio);
-  std::uint32_t& first = line_first_[line];
+  std::uint16_t& first = line_first_[line];
   if (((lines_ >> line) & 1u) == 0) {
     lines_ = static_cast<std::uint16_t>(lines_ | (1u << line));
     first = s.after = s.before = place;
     return;
   }
-  const std::uint32_t last = at(first).before;
-  std::uint32_t before = last;
+  const std::uint16_t last = at(first).before;
+  std::uint16_t before = last;
   bool leads = false;
   while (goes_first(s, at(before))) {
     leads = before == first;
@@ -61,7 +61,7 @@ void connection::enter_line(stream_slot& s) noexcept {
 }
 
 void connection::leave_line(stream_slot& s) noexcept {
-  const auto place = static_cast<std::uint32_t>(&s - st_.streams.data()) + 1;
+  const auto place = static_cast<std::uint16_t>(&s - st_.streams.data() + 1);
   const unsigned line = line_of(s.prio);
   if (s.after == place) {
     lines_ = static_cast<std::uint16_t>(lines_ & ~(1u << line));

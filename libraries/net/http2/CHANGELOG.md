@@ -4,6 +4,19 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: `flush()` and a write of text with `io::flush` said true while TCP could still
+  keep the bytes until the end of its turn, so a handler that then computed for long held
+  them back. They say true now when all that the client's windows let go has been given to
+  the wire with `io::flush`. When nothing is left to send but the stream may keep what it
+  got before, that is an empty write. A connection with a streaming handler has 8 bytes
+  more, and a streamed answer that flushes nothing costs 21 instructions more.
+- Fixed: a handler whose `body.read()` the server's stop ended, and which then returned,
+  sent what it had written until then as a whole answer: a part of an echo, or an empty
+  200, so its client took the upload for arrived. It is answered with 503 now, or reset
+  when its head has gone. What it writes after the failed read stands, and so does its
+  `finish()`. A read that failed for another reason is treated alike, but that a
+  `finish()` without a word is answered with the failure's own status (408, 413).
+  Usage guide unchanged: none of its handlers reads a body piece by piece.
 - Changed: what a streaming handler writes with `io::more`, the default, goes when the
   handler waits for something. Before, it stayed until a buffer was full, a flush or the
   end, so an event stream without flushes stood still. Such a handler's head goes with the
@@ -43,8 +56,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Streaming handlers that are ready again at once share packets: the connection lets the
   ready tasks run again, up to 16 times, before it sends what they wrote with `io::more`.
   Eight of them that write 50 bytes each time take 8 segments and not 21.
-- The documented size of a connection's state is 109,184 bytes now. The 108,392 and
+- The documented size of a connection's state is 109,192 bytes now. The 108,392 and
   108,456 given before left out the 752 bytes of its `connection`.
+- A connection and its server find a stream by its ID, and a free place for one, without a
+  look at each open stream. Beside 99 streams that wait, a request and its small answer
+  cost `connection` 3,171 instructions and not 6,842; alone 3,145 and not 3,164. A
+  served connection has 240 bytes more, 109,432. It uses 65,534 places at most.
+  Usage guide unchanged: no call is another.
 - `connection::next_stream()` looks at the first of the streams that can send, not at
   every stream each time, and names the same one as before. With 64 requests at once a
   small answer costs 920 instructions less. Alone it costs the connection 29 more, though

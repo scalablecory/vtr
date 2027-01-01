@@ -43,7 +43,8 @@
 // reported (`too_large`); resets of unfinished streams past reset_budget, the peer's and
 // those its frames make a server send (CVE-2025-8671); owed PING and SETTINGS answers and
 // RST_STREAM frames past their bounds; control frames past control_frame_budget without
-// progress. Work per frame is linear in its length, plus the stream table for scheduling.
+// progress. Work per frame is linear in its length, plus the open streams for SETTINGS and
+// GOAWAY, and for a new stream after a PRIORITY that named one not open.
 #pragma once
 
 #include <array>
@@ -53,6 +54,7 @@
 #include <span>
 #include <string_view>
 #include <vtr/http/parser.hpp>
+#include <vtr/http2/detail/stream_places.hpp>
 #include <vtr/http2/frame.hpp>
 #include <vtr/http2/hpack.hpp>
 #include <vtr/http2/priority.hpp>
@@ -73,6 +75,7 @@ struct config {
   std::uint32_t max_header_list_size = 16384; // also the decode buffer's field bytes
   // Streams open at once. With `no_limit` the storage's places are the limit, and it is
   // announced; so it is when it has fewer places than this. A client's own streams count too.
+  // A connection uses 65,534 places at most.
   std::uint32_t max_concurrent_streams = no_limit;
   // The connection-level receive window, opened with a WINDOW_UPDATE at the start.
   std::uint32_t connection_window = 1u << 20;
@@ -132,11 +135,11 @@ struct stream_slot {
   priority prio{};            // changes only while the stream is in no line
   // The connection's own: its neighbors in the line of streams that can send (connection.cpp's
   // lines), each a place counted from 1; `after` is 0 in no line.
-  std::uint32_t after = 0;
+  std::uint16_t after = 0, before = 0;
   std::int64_t send_window = 0; // may go negative after a SETTINGS change (6.9.2)
   std::int64_t recv_window = 0;
   std::uint32_t recv_unacked = 0; // consumed and not yet returned by WINDOW_UPDATE
-  std::uint32_t before = 0;
+  std::uint16_t next = 0;         // the connection's own: detail/stream_places.hpp's chain
   std::uint64_t content_length = 0, data_received = 0;
   std::uint64_t pending = 0; // bytes the caller wants to send (scheduling)
   std::uint64_t served = 0;  // round-robin order among incremental streams
@@ -356,7 +359,7 @@ private:
   [[nodiscard]] std::span<stream_slot> places() const noexcept {
     return st_.streams.first(places_used_);
   }
-  stream_slot* slot(std::uint32_t id) noexcept;
+  stream_slot* slot(std::uint32_t id) noexcept { return ids_.find(st_.streams.data(), id); }
   stream_slot* new_slot(std::uint32_t id) noexcept;
   void close(stream_slot& s) noexcept;
   // Its place is free from here on. Whatever ends a stream goes through here.
@@ -470,7 +473,7 @@ private:
   // Two lines for each urgency, the streams that are not incremental and those that are: a bit
   // for each line that holds any, and its first place (from 1; stale without the bit).
   std::uint16_t lines_ = 0;
-  std::array<std::uint32_t, 16> line_first_{};
+  std::array<std::uint16_t, 16> line_first_{};
 
   // A frame taken in pieces (receive's in_full), set by start_piece and taken down by
   // take_piece: which kind of payload, the frame's header, its octets still to come and,
@@ -501,7 +504,9 @@ private:
   // ones, so the peer has read its RST_STREAM before it could open the stream that pushed
   // it out.
   std::uint32_t reset_next_ = 0, resets_owed_ = 0;
-  std::uint32_t places_used_ = 0; // of st_.streams (places); only new_slot changes it
+  std::uint32_t places_used_ = 0;      // of st_.streams (places); only new_slot changes it
+  std::uint32_t only_prioritized_ = 0; // places in state idle_prioritized
+  detail::stream_places ids_;          // of st_.streams; changed by new_slot and empty
   // receive() stopped for owed answers and the caller has not written since: the next
   // receive() takes the frame (control_due).
   bool held_ = false;

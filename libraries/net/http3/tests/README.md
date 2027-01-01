@@ -133,6 +133,12 @@ alone wakes it), the twin with no deadline open after ten seconds; a request who
   `finish`, by returning, with trailers, cut short, aborted or thrown out of; a head, a
   piece, a refusal and each end while the handler rests ten seconds more; credit for an
   upload of five windows, read a piece a second; a 408 and a 413; and a stop.
+- `http3_server_cut_test`: an upload of 100 bytes whose end never comes, cut by the
+  server's end or by `read_timeout`. A streaming and a pulling handler that say nothing
+  afterwards are answered 503, whatever they wrote, set or added before; behind the head
+  the stream is reset; text, a 204, a trailer and a `finish()` after the cut go out as
+  they are, but a `finish()` without a word behind the time's end is a 408 and says false;
+  an upload that arrived whole still has its empty 200 (6 cases).
 - `http3_server_stop_test`: serve's stop (RFC 9114 5.2). The GOAWAY at once, naming stream
   4 after one request; that request's handler not stopped (its whole second) and answered,
   serve returning when the client closes, not at `drain_timeout`; a request opened after

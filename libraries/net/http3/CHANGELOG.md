@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Fixed: a handler whose `body.read()` the server's end cut short, and which then
+  returned, sent what it had written until then as a whole answer: a part of an echo, or
+  an empty 200, so its client took the upload for arrived. It is answered with 503 now, or
+  reset when its head has gone, as over HTTP/2. What it writes after the failed read
+  stands, and so does its `finish()`; but one without a word behind a read that failed
+  otherwise is answered with that failure's status (408, 413, 503).
+  Usage guide unchanged: none of its handlers reads a body piece by piece.
 - A handler whose `stream` takes `http::room_stream auto& out` (`vtr/http/room.hpp`,
   decision 0294) needs a second one with `http::plain_stream auto& out` here: HTTP/3's
   responses give no rooms yet, and the server says so when it is compiled.

@@ -10,6 +10,7 @@
 #include <cstring>
 #include <optional>
 #include <string_view>
+#include <type_traits>
 #include <vtr/arena/arena.hpp>
 #include <vtr/bench/bench.hpp>
 #include <vtr/exec/executor.hpp>
@@ -46,11 +47,25 @@ struct in_a_room {
   }
 };
 
+// The requests of `/wait` are event streams that say nothing for a second, in which all the others
+// are answered with a row each.
+struct beside_events {
+  exec::executor* ex = nullptr;
+  task<void> stream(const http::request_head& head, auto&, auto& out) {
+    if (head.target == "/wait") {
+      (void)co_await out.flush();
+      (void)co_await ex->sleep_for(time::seconds(1));
+    } else {
+      (void)co_await out.write(row);
+    }
+  }
+};
+
 // `rounds` times `at_once` requests on one connection.
 template <class Client>
 task<void> ask(Client& client, std::uint64_t rounds, std::size_t at_once, std::size_t size,
                bool& done) {
-  constexpr std::size_t most = 8;
+  constexpr std::size_t most = 100;
   static std::array<std::array<std::byte, 1024>, most> bodies;
   static std::array<std::array<std::byte, 1024>, most> rooms;
   const http2::client_request one{.method = "GET", .authority = "h", .path = "/"};
@@ -73,6 +88,36 @@ task<void> ask(Client& client, std::uint64_t rounds, std::size_t at_once, std::s
   done = true;
 }
 
+// `rounds` times 200 requests one after the other, while the 99 before them are event streams: a
+// connection has a hundred places.
+constexpr std::size_t in_turn = 200;
+template <class Client>
+task<void> ask_beside_events(Client& client, std::uint64_t rounds, bool& done) {
+  constexpr std::size_t events = 99, all = events + in_turn;
+  static std::array<std::array<std::byte, 64>, all> bodies;
+  static std::array<std::array<std::byte, 256>, all> rooms;
+  std::array<http2::client_request, all> requests;
+  for (std::size_t k = 0; k < all; ++k)
+    requests[k] = {.method = "GET", .authority = "h", .path = k < events ? "/wait" : "/"};
+  for (std::uint64_t i = 0; i < rounds; ++i) {
+    std::array<http2::client_response, all> answers;
+    std::array<std::optional<alloc::arena>, all> arenas;
+    for (std::size_t k = 0; k < all; ++k) {
+      arenas[k].emplace(rooms[k]);
+      answers[k].body_storage = bodies[k];
+      answers[k].arena = &*arenas[k];
+    }
+    (void)co_await client.exchange(requests, answers);
+    for (std::size_t k = 0; k < all; ++k)
+      if (answers[k].result != http2::outcome::complete ||
+          answers[k].body_size != (k < events ? 0 : row.size()) ||
+          (k < events) != (answers[k].order > in_turn))
+        __builtin_trap();
+  }
+  co_await client.close();
+  done = true;
+}
+
 template <class Handler>
 void serve(std::uint64_t rounds, std::size_t at_once, std::size_t size) {
   sim::world world;
@@ -86,13 +131,22 @@ void serve(std::uint64_t rounds, std::size_t at_once, std::size_t size) {
   http2::client_stats client_stats;
   io::cancel_source stop;
   Handler handler;
+  constexpr bool events = std::is_same_v<Handler, beside_events>;
+  if constexpr (events) {
+    handler.ex = &ex;
+    config.window_timeout = time::seconds(30); // as web-server has it
+  }
   auto [near, far] = sim::legacy::make_stream_pair(network);
   ex.spawn(http2::serve_connection(std::move(far), ex, buffers, answers, handler, config, stats,
                                    stop.token()));
   bool done = false;
   {
-    http2::client client(near, ex, client_buffers, client_config, client_stats);
-    ex.spawn(ask(client, rounds, at_once, size, done));
+    http2::client<std::remove_cvref_t<decltype(near)>, exec::executor, http2::connection_storage<>>
+        client(near, ex, client_buffers, client_config, client_stats);
+    if constexpr (events)
+      ex.spawn(ask_beside_events(client, rounds, done));
+    else
+      ex.spawn(ask(client, rounds, at_once, size, done));
     while (!done || ex.stats().live_tasks != 0) {
       bool moved = ex.fire_timers() > 0;
       moved |= ex.run_ready(64) > 0;
@@ -117,6 +171,15 @@ BENCHMARK("http2: a streamed answer of ten rows, as text", n) {
 }
 BENCHMARK("http2: eight streams of ten rows at once, as text", n) {
   serve<as_text<10>>(n, 8, 10 * row.size());
+}
+BENCHMARK("http2: 64 streams of one row at once, as text", n) {
+  serve<as_text<1>>(n, 64, row.size());
+}
+BENCHMARK("http2: a hundred streams of one row at once, as text", n) {
+  serve<as_text<1>>(n, 100, row.size());
+}
+BENCHMARK("http2: 200 streams of one row in turn beside 99 that wait, as text", n) {
+  serve<beside_events>(n, 1, row.size());
 }
 BENCHMARK("http2: a streamed answer of one row, in a room", n) {
   serve<in_a_room<1>>(n, 1, row.size());

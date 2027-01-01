@@ -90,6 +90,85 @@ TEST_CASE("rooms: the shared suite passes over HTTP/2 on the native TCP stack, w
   }
 }
 
+namespace {
+
+// Writes four bytes, lets the ready tasks run `rounds` times, and then a task that is ready behind
+// all others flushes: as one does that an answer from elsewhere woke. So for some number the
+// connection has passed the bytes on in this turn of the core, and TCP keeps them for its end. It
+// counts the server's frames: who flushed may compute for long, and nothing leaves meanwhile.
+struct same_turn {
+  exec::executor* ex = nullptr;
+  const net::stack* stack = nullptr;
+  int rounds = 0;
+  std::uint64_t at_start = 0, flushed = 0, again = 0;
+  bool said = false;
+  duration took{};
+
+  std::uint64_t frames() const { return stack->stats().tx_frames; }
+  task<void> flush(auto& out, io::cancel_source& done) {
+    const instant before = ex->now();
+    said = co_await out.flush();
+    flushed = frames();
+    const bool twice = co_await out.flush();
+    said = said && twice;
+    again = frames();
+    took = ex->now() - before;
+    done.request_cancel();
+  }
+  task<void> stream(const http::request_head&, auto&, auto& out) {
+    (void)co_await ex->sleep_for(milliseconds(5)); // behind the acknowledgments of the request
+    at_start = frames();
+    (void)co_await out.write(std::string_view("tail"));
+    for (int i = 0; i < rounds; ++i)
+      co_await ex->yield();
+    io::cancel_source done;
+    ex->spawn(flush(out, done));
+    (void)co_await ex->sleep_for(seconds(1), done.token());
+  }
+};
+
+task<void> ask_once(native* net, same_turn* site) {
+  auto [near, far] = co_await net->connect();
+  fixed_buffer_pool<32768, 4> buffers;
+  fixed_buffer_pool<4096, 4> answers;
+  http2::server_config cfg;
+  http2::server_stats stats;
+  io::cancel_source stop;
+  const auto ask = [](auto& stream, native& on, buffer_pool& pool) -> task<void> {
+    http2::client_stats counts;
+    const http2::client_config asks; // the client keeps a reference
+    http2::client client(stream, on.timers(), pool, asks, counts);
+    const http2::client_request request{.authority = "h", .path = "/"};
+    std::vector<std::byte> body(100), room(alloc::arena::header_bytes + 4096);
+    alloc::arena arena(room);
+    http2::client_response response;
+    response.body_storage = body;
+    response.arena = &arena;
+    (void)co_await client.exchange({&request, 1}, {&response, 1});
+    CHECK(response.result == http2::outcome::complete);
+    CHECK_EQ(response.body_size, 4u);
+    co_await client.close();
+  };
+  co_await when_all(http2::serve_connection(std::move(far), net->timers(), buffers, answers, *site,
+                                            cfg, stats, stop.token()),
+                    ask(near, *net, buffers));
+}
+
+} // namespace
+
+TEST_CASE("h2 streaming: on the native TCP stack a flush sends the tail that waits for the turn's "
+          "end, before it returns") {
+  for (int rounds = 0; rounds < 24; ++rounds) {
+    native net(5);
+    same_turn site{.ex = &net.network.ex, .stack = &net.network.hosts[1]->net, .rounds = rounds};
+    REQUIRE(net.network.run(ask_once(&net, &site)));
+    CHECK(site.said);
+    CHECK_EQ(site.flushed - site.at_start, 1u);
+    CHECK_EQ(site.again - site.at_start, 1u);
+    CHECK_EQ(site.took, duration{});
+  }
+}
+
 // --- what only frames show ------------------------------------------------------------------
 
 namespace {

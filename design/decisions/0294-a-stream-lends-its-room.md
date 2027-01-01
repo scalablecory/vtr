@@ -199,7 +199,10 @@ All end with the connection. None hears the stop in HTTP/2: what a handler wrote
 returned is sent whole, its last word after a stop included, and what is left of a
 response a `write_timeout` after the stop is reset. A head that goes after the stop starts
 that time anew for the connection: the bound is the streams open at the stop times
-`write_timeout`, 50 minutes for 100 streams and 30 s. (`send_room` heard the stop until
+`write_timeout`, 50 minutes for 100 streams and 30 s. It stays so (the lead's decision,
+2026-12-31): a time for each stream would cost 800 bytes a connection, and no client can
+bring the long end about, only handlers that hear their stop and then begin their answers
+one after the other. (`send_room` heard the stop until
 2026-12-31: a last word that needed a room was lost.) **A wake is posted,** never run
 inside the sender (`server_stream.hpp:7-10`). Nobody waits for memory. A connection holds
 at most what its streams hold, each four buffers and a room in hand: nothing bounds it
@@ -214,8 +217,9 @@ over the list) isn't offered: it would hold a whole answer in memory.
 - **HTTP/2.** The connection's loop is who sends. It puts a stream's pieces into its
   output with today's `write_data`, a frame for each piece, by the priority it uses today.
   No slice is under a write of the stream below, so a reset frees all at once. Windows are
-  debited at the frame. `flush` wakes the loop, as `flush()` does; that it goes out inline
-  is 0293's step 7.
+  debited at the frame. `flush` wakes the loop, as `flush()` does, and the slice goes at
+  the handler's next wait; before a long computation the handler awaits `flush()` (0293,
+  item 3).
 - **HTTP/1.1.** Today nobody sends there but the handler. For a handler with rooms **the
   connection sends**, as HTTP/2's loop does: it starts the handler, has control again when
   the handler first suspends, sends what is written, and waits for a write or the end. (A

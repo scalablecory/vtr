@@ -228,7 +228,11 @@ bool server_connection<Stream, Timers, Handler, Storage>::refuse_in_words(
     return false;
   response rs(page, resp_pool_, sc.arena.memory());
   rs.status = status;
-  handler_of(sc).refusal_response(sc.taken ? nullptr : sc.head, detail::why_refused(status), rs);
+  std::string_view why = detail::why_refused(status);
+  if constexpr (pulled)
+    if (status == 503 && sc.body.failed && sc.body.error == io::error::canceled)
+      why = "the server is stopping";
+  handler_of(sc).refusal_response(sc.taken ? nullptr : sc.head, why, rs);
   if (rs.take_forwarded() || !http::detail::refuses(rs.status)) // neither is this answer's to send
     rs.status = status;
   answer(sc.id, rs.status, &sc, sc.head_request, &rs, &page);

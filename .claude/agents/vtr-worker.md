@@ -767,6 +767,12 @@ On the Windows PC (`uname -r` says `microsoft`):
 
 ## Quality
 
+- **A repair's test runs on the old code first,** before the repair is written, and is red
+  there. For something lost or late it is a sweep (sizes, delays, when the peer reads):
+  the value that fails is kept, with its neighbors. One number guessed from the repair's
+  reason was green on the old code three times of four.
+- **Who changes what a client gets** at an error greps the tests of the components above
+  for the old answer, silence included.
 - Every behaviour you add or fix has a named test that fails without it, shown with
   `tools/mutate.py` and kept in the component's `tests/mutations.json`
   (`.claude/rules/tests.md`, "Proving a test", which also says how to rerun specs after
@@ -790,7 +796,8 @@ On the Windows PC (`uname -r` says `microsoft`):
 - An http connection change that adds a coroutine or changes the body or peer-watch
   frames runs `http_frames` and `http_frames_awaited` on linux-gcc and linux-clang, and
   `hello_web_memory` on linux-clang, whose connection-frame counts are
-  compiler-specific.
+  compiler-specific. A frame added or taken away on a path where a test refuses memory,
+  in any version of HTTP, also runs the users' `*_memory_test`s there.
 - A small old defect in a file you touch (an overlong line, an unclosed file, a stale
   comment) is fixed in its own commit, or in yours when it shares a hunk, named in the
   message. When the brief asks you to keep the change confined, it wins: leave the defect
