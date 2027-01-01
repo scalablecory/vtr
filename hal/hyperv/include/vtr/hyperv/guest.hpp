@@ -111,8 +111,11 @@ public:
   // --- the machine as an io::blocking_event_source, for who has the loop ----------------
   // Its interrupts, the bus, and then its devices.
   bool poll() noexcept;
+  // Every sleep of the core goes through it, else the network's packets wake nobody. It returns at
+  // once when one came since the last poll().
   void wait(time::instant deadline) noexcept {
-    wait_events(std::min(deadline, bus_->next_deadline()));
+    if (interrupts_->before_sleep())
+      wait_events(std::min(deadline, bus_->next_deadline()));
   }
 
 protected:

@@ -21,6 +21,8 @@ elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
     DEPS hyperv-board network TIMEOUT 60)
   vtr_test(NAME hyperv_board_lanes_test SOURCES tests/hyperv_board_lanes_test.cpp
     DEPS hyperv-board network TIMEOUT 60)
+  vtr_test(NAME hyperv_board_sleep_test SOURCES tests/hyperv_board_sleep_test.cpp
+    DEPS hyperv-board network TIMEOUT 60)
   # The same with a thread for each core. ThreadSanitizer (linux-tsan) is its judge of races.
   vtr_test(NAME hyperv_board_threads_test SOURCES tests/hyperv_board_threads_test.cpp
     DEPS hyperv-board network TIMEOUT 60)

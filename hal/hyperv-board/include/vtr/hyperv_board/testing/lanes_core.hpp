@@ -33,6 +33,7 @@ public:
     processor_.on_interrupt = ring_;
     host_->processors[vp()] = &processor_;
     interrupts_.enable_source(vmbus_source, 0x40);
+    channels_.asks_before_sleep();
   }
   ~lanes_core_part() { host_->processors.erase(vp()); }
   lanes_core_part(const lanes_core_part&) = delete;
@@ -44,6 +45,8 @@ public:
     const bool any = channels_.poll();
     return lane().poll() || any;
   }
+  // As hv::lanes_core asks: with_cores calls it before each sleep.
+  [[nodiscard]] bool before_sleep() noexcept { return channels_.before_sleep(); }
 
 private:
   [[nodiscard]] std::uint32_t vp() const noexcept { return static_cast<std::uint32_t>(core_); }

@@ -305,6 +305,25 @@ TEST_CASE("a host waiting for room in its ring is told when a read makes it") {
   CHECK(refused > 1);
 }
 
+TEST_CASE("a host waiting for room is told by a wait to read, after a user that took one packet") {
+  open_channel f;
+  const std::vector<std::byte> small(2000), large(10'500);
+  int large_sent = 0;
+  f.echo.on_space = [&](model::vmbus_host& host, model::host_channel& channel) {
+    large_sent += host.send(channel, 6, 0, 0, {}, large) ? 1 : 0;
+  };
+  CHECK(f.host.send(f.peer(), 6, 0, 0, {}, small));
+  CHECK(!f.host.send(f.peer(), 6, 0, 0, {}, large)); // it waits until the first one is read
+  std::vector<std::byte> into(12'000);
+  CHECK(f.channel.try_receive(into).has_value());
+  CHECK_EQ(large_sent, 0); // too little was read to be given back at once
+  wait_outcome how{};
+  f.run(wait_readable(f, time::seconds(1), {}, how));
+  CHECK(how == wait_outcome::ready);
+  CHECK_EQ(large_sent, 1);
+  CHECK(f.channel.try_receive(into).has_value());
+}
+
 TEST_CASE("a descriptor goes with its packet both ways") {
   open_channel f;
   std::vector<std::byte> descriptor(24, std::byte{0x5a}), seen;
