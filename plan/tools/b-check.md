@@ -149,6 +149,12 @@
 - [ ] **B89.** `check.py done` adds up the parts that passed at the same commit, so that a run
   its budget stopped goes on instead of starting again. (Write levels 3 self-review,
   2026-12-31.)
+- [ ] **B-new.** A result in the shared store gets the fingerprint of its own checkout's
+  inputs. `History.resolve()` (`tools/ci/history/history.py`) fills in every open row,
+  also another worktree's, by the input lists of the tree that calls it. So a second
+  `done` chose 47 tests again that had passed at the same commit: another worktree had run
+  `done` in between, and its tree gives 40 of the 51 fingerprints that stand there.
+  Perhaps the cause of B89 too. (Tools H83 to B94 self-review, 2026-12-31.)
 - [ ] **B90.** `commit_checks.py` runs the release step of each component whose public headers
   the commit changes, 3 to 4 s for each: a sentence in the worker's file did not bring it
   forward twice. (The same.)
