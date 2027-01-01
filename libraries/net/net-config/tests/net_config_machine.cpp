@@ -495,32 +495,36 @@ task<ending> after_the_card_broke(machine_type& net) {
   net.card().fail();
   co_return co_await try_name(net, "lab.example");
 }
+
+// `queue`: how many frames the card takes.
+task<void> asks_a_full_card(machine_type& on, std::uint32_t& queue) {
+  while (!on.own_address())
+    (void)co_await on.loop().sleep_for(100_ms);
+  auto socket = on.bind({{}, 5000});
+  CHECK(socket.room_to_send());
+  std::array<std::byte, 1> room{};
+  (void)co_await socket.send_to(got_again(room, 1), lab); // it learns where that is
+  (void)co_await on.loop().sleep_for(100_ms);
+  const std::uint32_t places = std::exchange(queue, 0);
+  CHECK(!socket.room_to_send());
+  const auto refused = co_await socket.send_to(got_again(room, 1), lab);
+  CHECK(!refused.status && refused.status.error() == io::error::no_buffer_space);
+  // In three frames that never reach the card, nor ask it.
+  std::vector<std::byte> much_more(4000);
+  const io::ipv6_endpoint itself{io::ipv6_address::loopback(), 5000};
+  const auto round = co_await socket.send_to(got_again(much_more, much_more.size()), itself);
+  CHECK(round.status.has_value());
+  on.card().unplug(); // what is sent is lost there, and needs no place
+  (void)co_await on.loop().sleep_for(1_s);
+  CHECK(socket.room_to_send());
+  queue = places;
+}
 } // namespace
 
 TEST_CASE("machine: a socket says that a full card has no room, and that a cable that is out has") {
   office_with_lab in;
-  net::run(in.net, [&](auto& on) -> task<void> {
-    while (!on.own_address())
-      (void)co_await on.loop().sleep_for(100_ms);
-    auto socket = on.bind({{}, 5000});
-    CHECK(socket.room_to_send());
-    std::array<std::byte, 1> room{};
-    (void)co_await socket.send_to(got_again(room, 1), lab); // it learns where that is
-    (void)co_await on.loop().sleep_for(100_ms);
-    const std::uint32_t places = std::exchange(in.office.network.seg.config().tx_queue, 0);
-    CHECK(!socket.room_to_send());
-    const auto refused = co_await socket.send_to(got_again(room, 1), lab);
-    CHECK(!refused.status && refused.status.error() == io::error::no_buffer_space);
-    // In three frames that never reach the card, nor ask it.
-    std::vector<std::byte> long_one(4000);
-    const io::ipv6_endpoint itself{io::ipv6_address::loopback(), 5000};
-    const auto round = co_await socket.send_to(got_again(long_one, long_one.size()), itself);
-    CHECK(round.status.has_value());
-    on.card().unplug(); // what is sent is lost there, and needs no place
-    (void)co_await on.loop().sleep_for(1_s);
-    CHECK(socket.room_to_send());
-    in.office.network.seg.config().tx_queue = places;
-  });
+  net::run(in.net,
+           [&](auto& on) { return asks_a_full_card(on, in.office.network.seg.config().tx_queue); });
 }
 
 TEST_CASE("machine: a card that breaks is a cable that is out") {
