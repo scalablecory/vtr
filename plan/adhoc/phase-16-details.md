@@ -457,6 +457,9 @@ delays a lone answer isn't one.
         that are ready again at once share packets, over 16 rounds at most
         (`http2_held_test`). After a stop a streamed response has one `write_timeout`
         (`http2_last_words_test`).
+    - [x] A streaming handler's `flush()` that says true has given its bytes to the wire.
+          It said so when the stream had them with `io::write`, which TCP may keep until
+          its turn ends (`http2_flushed_test`; over the native stack, `http2_rooms_test`).
     - [ ] `ctx(id)` and `connection::slot(id)` look at every open stream. With 64 streams
           at once a small answer costs 1,029 instructions more in `connection` than with
           8 (4,074 and 3,045, `http2_bench`); how much of that is these two is not
@@ -473,9 +476,10 @@ delays a lone answer isn't one.
         batches share one send. No program in the tree uses it but a benchmark and tests.
         A DNS question over TCP goes with `io::flush` too, one for each lookup that needs
         TCP. So do an event of an events route and its head (`web/events.hpp`,
-        `web/router.hpp`: `out.flush()`), which over HTTP/1.1 on io_uring is a system call
-        for each listener of a broadcast, and HTTP/3's answers (`http3/src/response.cpp`),
-        where QUIC does the same for `io::write` today. `io::write` serves each of them.
+        `web/router.hpp`: `out.flush()`), which over HTTP/1.1 and HTTP/2 on io_uring is a
+        system call for each listener of a broadcast, and HTTP/3's answers
+        (`http3/src/response.cpp`), where QUIC does the same for `io::write` today.
+        `io::write` serves each of them.
   - [x] Step 4a: a finished pipelined answer over HTTP/1.1 goes as soon as the next
         request's handler waits, and before a streamed one's begins. It waited as long as
         that handler, for good when that one waited for the client's reaction
@@ -999,7 +1003,7 @@ answer behind each. Text is the slow and plain way here, and it exists already.
 **What of 0294 this rests on or changes.** Rests on items 0 to 8 and the table of what can
 go wrong. Changes: the pass is the connection and not a second task; a slice written with
 `flush` goes at the handler's next suspension, and only the awaited `flush()` before that;
-a flush over HTTP/1.1 waits until the stream has the bytes, which is more than HTTP/2's;
+a flush over HTTP/1.1 waits until the stream has the bytes, as HTTP/2's does;
 the stop doesn't cut its sends at once, and gives them `linger` together. The record says
 so, but for that `linger`, which comes with the code.
 

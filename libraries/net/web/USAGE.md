@@ -292,9 +292,9 @@ waits for the event, and a list of events given to one `send` shares one. A hand
 streams a page or a file through the server's own `response_stream` needn't either: the
 server fills buffers and lets the rest go when the handler is done. Only for a reader who
 shall see it now does it say `out.flush()`, or `io::flush` beside the write ([more, write
-or flush](../../io/async-io/USAGE.md#say-whether-more-is-coming)). HTTP/1.1 then sends at
-once; HTTP/2 when the handler next waits for something, and HTTP/3 does so without being
-asked.
+or flush](../../io/async-io/USAGE.md#say-whether-more-is-coming)). Over HTTP/1.1 and
+HTTP/2 the bytes have left when that returns; HTTP/3 sends when the handler next waits for
+something, without being asked.
 
 Each open stream holds one of `connections` for as long as it is open, so count the pages
 you expect against that limit. A client that vanishes without closing (a pulled cable) is

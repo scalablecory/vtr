@@ -784,6 +784,27 @@ private:
     if constexpr (streamed)
       told_.hurry = true;
   }
+  // A flush of a streaming handler (detail/server_posts.hpp). What the loop has taken is on the
+  // wire: nothing of it is in out_, and the last write to the stream was a completed io::flush.
+  [[nodiscard]] bool on_the_wire() const noexcept {
+    return out_.size() == 0 && told_.below == told_slots::place::on_the_wire;
+  }
+  // The next write that isn't io::more is io::flush.
+  void to_the_wire() noexcept {
+    told_.wire = true;
+    hurry();
+  }
+  // Waits until it is so, up to write_timeout: the loop makes an empty write when nothing else is
+  // to go. False when it did not happen: the connection has ended, or its stream takes nothing.
+  vtr::task<bool> reach_the_wire();
+  // Whether the loop has to write before it waits for anything: bytes, or what it owes for those
+  // that went before (the end of an io::more, the io::flush that somebody waits for).
+  [[nodiscard]] bool must_write() const noexcept {
+    if constexpr (streamed)
+      if (told_.wire && told_.below != told_slots::place::on_the_wire)
+        return true;
+    return out_.size() != 0 || owes_;
+  }
   // Whether what was received ends inside something that is to come in one go.
   [[nodiscard]] bool amid_head() const noexcept;
   vtr::task<read_result> read_more(io::cancel_token stop, bool stopping);
@@ -813,6 +834,7 @@ private:
   // loop waits for anything else. `left_`: something that could go now found no room in out_, or
   // stands behind a piece that just went, so the next write is io::more; cleared by each write.
   bool owes_ = false, left_ = false;
+  struct wire_wait; // a place among told_.flushers, in the frame of reach_the_wire()
   // What streaming handlers wrote and the loop has not sent.
   struct told_slots {
     std::uint64_t bits[(slots::count + 63) / 64]{}; // the slots that take_posts looks at next
@@ -820,6 +842,12 @@ private:
     // since the last round; something that may not wait was written; the rounds waited.
     bool gathers = false, hurry = false;
     std::uint8_t rounds = 0;
+    // `wire`: somebody flushes, so the next write that isn't io::more is io::flush; cleared by it.
+    // `below`: where what the stream was given is. It may keep the bytes of an io::write until its
+    // turn ends, so only after an io::flush that has completed they are on the wire.
+    bool wire = false;
+    enum class place : std::uint8_t { on_the_wire, kept, flushing } below = place::on_the_wire;
+    wire_wait* flushers = nullptr; // who waits for a write with io::flush to complete
     // From the stop on: when what is left of the streamed responses is reset. Counted anew when
     // the head of one goes. Zero: no stop, or none is open.
     time::instant ends{};

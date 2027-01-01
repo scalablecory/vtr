@@ -1,10 +1,11 @@
 // A layer below the server that holds each byte written with io::more until a write without it, as
 // long as io/concepts.hpp permits: what the server forgets to redeem never arrives. It notes each
-// write, and each read that began while a promise was open.
+// write, and each read that began while a promise was open, and tells io::write from io::flush.
 #pragma once
 
 #include <coroutine>
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <utility>
 #include <vector>
@@ -29,6 +30,8 @@ struct layer_log {
   bool halves = false;
   int refuses_at = -1;
   bool broken = false; // set by a test: every write fails from now on
+  // Set by a test: every write with io::flush fails, at once or after the three rounds of `slow`.
+  bool fails_flush = false, fails_late = false;
   // Set by a test: a write without io::more takes three rounds of this executor's ready tasks.
   vtr::exec::executor* slow = nullptr;
   bool slow_more = false; // one with io::more too, once it has the bytes
@@ -38,6 +41,11 @@ struct layer_log {
   bool owed = false;           // the last write was io::more
   int waits_while_owed = 0;    // reads that began then: the server waits for its client
   int ends_while_owed = 0;
+  // All bytes that were given so far, and how many of them had to be on the wire: those up to the
+  // last write with io::flush that has ended. TCP may keep the others until its turn ends, which a
+  // task that computes puts off.
+  std::uint64_t given = 0, flushed = 0;
+  [[nodiscard]] bool on_the_wire() const noexcept { return flushed == given; }
 };
 
 class holding_stream {
@@ -76,7 +84,7 @@ public:
 
 private:
   vtr::task<done> pass(vtr::lease buffer, vtr::io::cancel_token token, vtr::io::write_mode mode) {
-    if (log_->broken) {
+    if (log_->broken || (log_->fails_flush && mode.level() == vtr::io::flush)) {
       log_->owed = false;
       co_return done{std::unexpected(vtr::io::error::connection_reset), std::move(buffer)};
     }
@@ -93,6 +101,7 @@ private:
     log_->held.insert(log_->held.end(), bytes.begin(), bytes.end());
     log_->owed = mode.level() == vtr::io::more;
     const std::size_t size = bytes.size();
+    log_->given += size;
     if (log_->owed && !log_->slow_more)
       co_return done{size, std::move(buffer)};
     if (log_->slow != nullptr) {
@@ -101,6 +110,8 @@ private:
         co_await log_->slow->yield();
       log_->writing = false;
     }
+    if (log_->fails_late && mode.level() == vtr::io::flush)
+      co_return done{std::unexpected(vtr::io::error::connection_reset), std::move(buffer)};
     if (log_->owed)
       co_return done{size, std::move(buffer)};
     std::vector<std::byte> all = std::exchange(log_->held, {});
@@ -109,6 +120,8 @@ private:
     auto sent = co_await vtr::io::write_all(below_, std::move(together), token, mode);
     if (!sent.status)
       co_return done{std::unexpected(sent.status.error()), std::move(buffer)};
+    if (mode.level() == vtr::io::flush)
+      log_->flushed = log_->given; // one write at a time: nothing was given meanwhile
     co_return done{size, std::move(buffer)};
   }
 

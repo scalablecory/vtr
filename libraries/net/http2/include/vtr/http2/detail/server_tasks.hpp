@@ -179,6 +179,9 @@ void server_connection<Stream, Timers, Handler, Storage>::answer_ended() noexcep
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 void server_connection<Stream, Timers, Handler, Storage>::stop_handlers() noexcept {
   wake_.over = true;
+  if constexpr (streamed)
+    for (wire_wait* each = told_.flushers; each != nullptr; each = each->next)
+      each->waits.request_cancel(); // and not reached: each leaves the list by itself
   for (auto& c : ctx_) {
     if constexpr (roomy)
       c.body.rooms.abandon();

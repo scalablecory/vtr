@@ -3,9 +3,10 @@
 The table that the code was written from
 (`libraries/net/http2/include/vtr/http2/detail/server_posts.hpp` and the files beside it),
 accepted by the lead on 2026-12-31 after a fresh reader's eight findings. The decision is
-[0293](../../design/decisions/0293-more-write-and-flush.md), items 1, 2, 12, 13, 14 and
-17. A true `flush` (items 3 and 4) is step 7: here a handler's `flush` says that the
-connection's loop has the bytes.
+[0293](../../design/decisions/0293-more-write-and-flush.md), items 1, 2, 12, 13, 14
+and 17. Since then a handler's `flush` that says true has sent the bytes ("A flush doesn't
+lie" below). It still goes through the connection's loop: a flush that is no wait (items 3
+and 4) is step 7.
 
 ## The design
 
@@ -71,6 +72,23 @@ without a body, in the same states without bytes. R: reset.
 With rooms (0294) the same states hold for the slices of the stream's list. The room that
 text began goes back when the loop takes its bytes.
 
+## A flush doesn't lie
+
+The loop's `io::write` gives the bytes to the layer below, which may keep them until its
+turn ends; the handler can go on in the same turn and compute for long. On the native
+stack this is so for one that runs behind the loop in the same row of ready tasks
+(`http2_rooms_test`, "on the native TCP stack a flush"). So the connection notes where the
+bytes below are:
+
+| | On the wire | Kept | Flushing: a write with `io::flush` is under way |
+|---|---|---|---|
+| a write with `io::more` or `io::write` begins | Kept | Kept | can't be: one write at a time |
+| a write with `io::flush` begins | Flushing | Flushing | can't be |
+| it completes | | | On the wire; all who wait go on |
+| a flush, its bytes not taken | the write that has them is `io::flush`; it waits for that | the same | the next write is; the same |
+| a flush, nothing of its own left | true at once | an empty `io::flush`; it waits for that | waits for the one under way |
+| the loop ends | false | false | false, all who wait too |
+
 ## Who waits for whom
 
 | Waits | For | At most | What wakes it |
@@ -78,6 +96,7 @@ text began goes back when the loop takes its bytes.
 | the loop's read | the client, or `wake()` | its own times | the first setting of the state, which is looked at before the next read |
 | the loop's write | the layer below | `write_timeout` | TLS and TCP complete an `io::more` themselves |
 | a handler in a post | the loop's turn with the piece before it sent | `write_timeout` | the loop taking it; the loop's end |
+| a handler in a flush, its bytes taken | a write with `io::flush` to complete | `write_timeout` | that write; the loop's end |
 | a handler in line | the post before it | the same, anew with each piece that the loop takes | the loop taking that; who leaves the line, destroyed too, calls the next |
 | TLS's held bytes, and the loop's own | the loop's next write | 16 rounds | what is owed, before every other wait |
 | the loop, in a round | the tasks that are ready | one turn of each | the executor; it is in the same queue |

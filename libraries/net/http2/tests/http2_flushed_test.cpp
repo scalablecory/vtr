@@ -25,6 +25,10 @@ struct pages {
   bool gave_up_in_write = false; // while a write with io::more was under way
   duration flush_took{};
   std::size_t writes_by_flush = 0; // of the layer, while the flush waited
+  // When the flush had said true: the layer had sent all that it was given before the flush, and
+  // something more if the response had written more; and all that it was given by then.
+  bool covered = false, on_the_wire = false;
+  int flushes = 0; // that have returned
 
   // `size` bytes with io::more.
   template <class Out>
@@ -44,17 +48,42 @@ struct pages {
       size -= n;
     }
   }
-  task<void> flushed(auto& out) {
+  // `wrote`: the connection has not given the layer all that the response wrote.
+  task<void> flushed(auto& out, bool wrote) {
     const instant before = ex->now();
     const std::size_t writes = layer->writes.size();
+    const std::uint64_t given = layer->given + (wrote ? 1 : 0);
     said = co_await out.flush();
+    ++flushes;
+    covered = layer->flushed >= given;
+    on_the_wire = layer->on_the_wire();
     flush_took = ex->now() - before;
     writes_by_flush = layer->writes.size() - writes;
   }
   task<void> first(auto& out) { // four bytes and a flush
     co_await put(out, 4, 'm');
-    co_await flushed(out);
+    co_await flushed(out, true);
   }
+  task<void> flush_first(auto& out) { first_reached = co_await out.flush(); }
+  task<void> join(auto& out) {
+    for (int i = 0; i < 20 && !(layer->writing && layer->writes.back().level == io::flush); ++i)
+      co_await ex->yield();
+    passed_on = layer->writing;
+    co_await flushed(out, false);
+  }
+  // Until the layer has had a write of this level since there were `before`, and is done with it.
+  // The clock stands still meanwhile.
+  task<void> until_passed(io::write_level level, std::size_t before) {
+    for (int i = 0; i < 50; ++i) {
+      if (layer->writes.size() > before && layer->writes.back().level == level && !layer->writing)
+        co_return;
+      co_await ex->yield();
+    }
+    passed_on = false;
+  }
+  bool passed_on = true;
+  bool tail_was_held = false, first_reached = false; // /gone
+  std::size_t first_writes = 0;
   // 60,000 bytes, which are given up while the first of them go below.
   task<void> gives_up(auto& out) {
     co_await put(out, 60'000, 'x');
@@ -76,17 +105,41 @@ struct pages {
     } else if (path == "/behind") { // 30,000 bytes behind the flushed ones, kept
       co_await when_all(first(out), put(out, 30'000, 'x'));
       (void)co_await ex->sleep_for(seconds(5));
-    } else if (path == "/gone") { // flushes when all has gone
+    } else if (path == "/gone") { // flushes when all has gone below, in the same turn, and again
+      const std::size_t before = layer->writes.size();
       co_await put(out, 4, 'm');
-      (void)co_await ex->sleep_for(milliseconds(1));
-      co_await flushed(out);
+      co_await until_passed(io::write, before);
+      tail_was_held = !layer->on_the_wire();
+      co_await flushed(out, false);
+      first_writes = writes_by_flush;
+      first_reached = said && on_the_wire;
+      co_await flushed(out, false);
       (void)co_await ex->sleep_for(seconds(5));
+    } else if (path == "/joins") { // a flush while the connection makes the write of another
+      co_await put(out, 4, 'm');
+      co_await when_all(flush_first(out), join(out));
+      if (said) // and then a write that nobody flushes
+        (void)co_await out.write(std::string_view("nnnn"), io::write);
+      (void)co_await ex->sleep_for(seconds(5));
+    } else if (path == "/with-write" || path == "/with-flush") { // text with a level of its own
+      said = co_await out.write(std::string_view("mmmm"),
+                                path == "/with-flush" ? io::flush : io::write);
+      on_the_wire = layer->given != 0 && layer->on_the_wire();
+      (void)co_await ex->sleep_for(seconds(5));
+    } else if (path == "/slice-write" || path == "/slice-flush") { // and a slice
+      if constexpr (Rooms) {
+        auto buf = co_await out.send_room();
+        http::slice piece = buf.slice(0, 4);
+        std::memset(piece.bytes().data(), 'm', 4);
+        said = out.write(std::move(piece), path == "/slice-flush" ? io::flush : io::write);
+        (void)co_await ex->sleep_for(seconds(5));
+      }
     } else if (path == "/going") { // flushes when the loop has all, and the layer a part with more
       co_await put(out, 40'000, 'm');
       for (int i = 0; i < 20 && !(layer->writing && layer->owed); ++i)
         co_await ex->yield();
       gave_up_in_write = layer->writing && layer->owed;
-      co_await flushed(out);
+      co_await flushed(out, true);
       (void)co_await ex->sleep_for(seconds(5));
     } else if (path == "/reads") { // until the body ends or cannot go on, and then says so
       for (;;) {
@@ -178,6 +231,7 @@ void others_give_up() {
     peer_stream& other = open(f.st, "GET", "/gives-up", 0);
     f.pass(milliseconds(5));
     CHECK(f.h.said);
+    CHECK(f.h.covered);
     CHECK(f.h.gave_up_in_write);
     CHECK_EQ(first.got, "mmmm");
     CHECK(!first.ended);
@@ -200,6 +254,7 @@ void others_give_up() {
     peer_stream& s = open(f.st, "GET", "/behind", 0);
     f.pass(milliseconds(5));
     CHECK(f.h.said);
+    CHECK(f.h.covered);
     CHECK_EQ(s.got.size(), 1000u);
     CHECK_EQ(s.got.substr(0, 4), "mmmm");
     CHECK(!f.owes());
@@ -212,9 +267,14 @@ void nothing_left() {
     flushed_twin<Site> f;
     peer_stream& s = open(f.st, "GET", "/gone", 0);
     f.pass(milliseconds(5));
+    REQUIRE(f.h.passed_on);
+    REQUIRE(f.h.tail_was_held); // what TCP may keep until its turn ends
+    CHECK(f.h.first_reached);
+    CHECK_EQ(f.h.first_writes, 1u);
     CHECK(f.h.said);
+    CHECK(f.h.on_the_wire);
     CHECK_EQ(f.h.flush_took, duration{});
-    CHECK_EQ(f.h.writes_by_flush, 0u);
+    CHECK_EQ(f.h.writes_by_flush, 0u); // a flush behind a flush
     CHECK_EQ(s.got, "mmmm");
     CHECK(!f.owes());
   }
@@ -226,9 +286,77 @@ void nothing_left() {
     f.pass(milliseconds(5));
     CHECK(f.h.said);
     CHECK(f.h.gave_up_in_write);
+    CHECK(f.h.covered);
+    CHECK(two || f.h.on_the_wire);
     CHECK_EQ(s.got, std::string(40'000, 'm'));
     CHECK(!s.ended);
     CHECK(!f.owes());
+  }
+}
+
+template <class Site>
+void one_write_each() {
+  {
+    flushed_twin<Site> f;
+    peer_stream& s = open(f.st, "GET", "/first", 0);
+    f.pass(milliseconds(5));
+    CHECK(f.h.said);
+    CHECK(f.h.on_the_wire);
+    CHECK_EQ(f.h.writes_by_flush, 1u); // with its bytes, and no empty one behind it
+    CHECK_EQ(s.got, "mmmm");
+  }
+  {
+    flushed_twin<Site> f;
+    peer_stream& s = open(f.st, "GET", "/joins", 0);
+    f.pass(milliseconds(5));
+    REQUIRE(f.h.passed_on);
+    CHECK(f.h.first_reached);
+    CHECK(f.h.said);
+    CHECK(f.h.on_the_wire);
+    CHECK_EQ(f.h.writes_by_flush, 0u); // it waited for the one under way
+    CHECK_EQ(s.got, "mmmmnnnn");
+    CHECK(f.layer.writes.back().level == io::write); // the flushes have had theirs
+  }
+}
+
+// Bytes written with a level: io::flush goes down to the wire, io::write to the next layer.
+template <class Site>
+void levels(const char* with_write, const char* with_flush) {
+  for (const char* const path : {with_write, with_flush}) {
+    flushed_twin<Site> f;
+    peer_stream& s = open(f.st, "GET", path, 0);
+    f.pass(milliseconds(5));
+    CHECK(f.h.said);
+    CHECK_EQ(s.got, "mmmm");
+    CHECK(f.layer.writes.back().level == (path == with_flush ? io::flush : io::write));
+    if (path == std::string_view("/with-flush"))
+      CHECK(f.h.on_the_wire);
+  }
+}
+
+// The layer below fails in the write that a flush waits for.
+template <class Site>
+void breaks() {
+  {
+    flushed_twin<Site> f; // between the two: the loop has taken the bytes, and its write has failed
+    (void)open(f.st, "GET", "/first", 0);
+    f.layer.fails_flush = true;
+    const instant asked = f.ex.now();
+    REQUIRE(f.until([&] { return f.h.flushes == 1; }));
+    CHECK(!f.h.said);
+    CHECK(f.ex.now() - asked < milliseconds(5));
+  }
+  for (const bool late : {false, true}) { // before the flush waits for the wire, and while it does
+    flushed_twin<Site> f;
+    (void)open(f.st, "GET", "/joins", 0);
+    f.layer.fails_flush = !late;
+    f.layer.fails_late = late;
+    const instant asked = f.ex.now();
+    REQUIRE(f.until([&] { return f.h.flushes == 1; }));
+    CHECK_EQ(f.h.passed_on, late);
+    CHECK(!f.h.first_reached);
+    CHECK(!f.h.said);
+    CHECK(f.ex.now() - asked < milliseconds(5));
   }
 }
 
@@ -287,10 +415,26 @@ TEST_CASE("h2 flushed: what a flush said has gone arrives, though the bytes that
   others_give_up<in_rooms>();
 }
 
-TEST_CASE("h2 flushed: a flush with nothing left to send says so at once, and nothing stays in the "
-          "layer below") {
+TEST_CASE("h2 flushed: a flush that says true has passed what went below before it too, once") {
   nothing_left<as_text>();
   nothing_left<in_rooms>();
+}
+
+TEST_CASE("h2 flushed: a flush is in the write that has its bytes, and a second one joins it") {
+  one_write_each<as_text>();
+  one_write_each<in_rooms>();
+}
+
+TEST_CASE("h2 flushed: bytes written with io::flush go to the wire, with io::write to the next "
+          "layer") {
+  levels<as_text>("/with-write", "/with-flush");
+  levels<in_rooms>("/with-write", "/with-flush");
+  levels<in_rooms>("/slice-write", "/slice-flush");
+}
+
+TEST_CASE("h2 flushed: a flush whose write fails says no at once") {
+  breaks<as_text>();
+  breaks<in_rooms>();
 }
 
 TEST_CASE("h2 flushed: a handler whose read the stop ends is heard out") {

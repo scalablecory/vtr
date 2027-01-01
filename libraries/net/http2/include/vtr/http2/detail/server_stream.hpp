@@ -210,21 +210,23 @@ public:
     co_return !failed_;
   }
   // Any of the writes with a level of its own (the others are io::more: more of this response
-  // comes). io::write and io::flush do what flush() does. The end is finish(): `| io::end`
-  // does not compile. Mirrored in http's detail/server_response.hpp and http3's
-  // detail/server_stream.hpp: change all three.
+  // comes). io::write hands all that is written to the connection, which passes it to the layer
+  // below; io::flush does what flush() does. The end is finish(): `| io::end` does not compile.
+  // Mirrored in http's detail/server_response.hpp and http3's detail/server_stream.hpp: change all
+  // three.
   template <class Bytes>
   vtr::task<bool> write(Bytes bytes, io::write_level level) {
     if (!co_await write(std::move(bytes)))
       co_return false;
     if (level == io::more)
       co_return true;
-    if constexpr (roomy) { // it is in the list, behind which nobody need wait
-      text_ = {};
-      ask_to_send();
-      co_return true;
-    }
-    co_return co_await flush();
+    if constexpr (roomy)
+      if (level == io::write) { // it is in the list, behind which nobody need wait
+        text_ = {};
+        ask_to_send();
+        co_return true;
+      }
+    co_return co_await pass_on(level);
   }
   // For http::room_stream: whether this response gives rooms. Who asks without having said that
   // the handler takes them would hear "no" in silence, so the question doesn't compile then.
@@ -259,25 +261,11 @@ public:
     co_return co_await write(data);
   }
   // Hands what is buffered (and the head, the first time) to the connection. With rooms, any
-  // number of tasks may flush at the same time. For before finish(), whose own answer says
-  // whether the response went: a flush after it may say false though all arrived.
-  vtr::task<bool> flush() {
-    if (failed_)
-      co_return false;
-    s_->hurry(); // also for what the loop has taken and not sent
-    if constexpr (roomy) {
-      text_ = {};
-      // `resp` may hold a slice that nobody has asked for yet: behind one that was cut. A closed
-      // list is empty too, whatever was in it.
-      if (c_->body.head_sent && rooms().empty() && c_->resp.size() == 0 && !rooms().closed())
-        co_return true;
-      co_return co_await hand_over();
-    } else {
-      if (c_->body.head_sent && pending_.size() == 0 && !c_->body.posting)
-        co_return true;
-      co_return co_await post(false);
-    }
-  }
+  // number of tasks may flush at the same time. True: all that the client's windows let go is on
+  // the wire, what went before the flush too, so the handler may compute for long now. For before
+  // finish(), whose own answer says whether the response went: a flush after it may say false
+  // though all arrived.
+  vtr::task<bool> flush() { return pass_on(io::flush); }
   // Ends the response (END_STREAM). A declared length not met resets the stream instead,
   // as abort().
   vtr::task<bool> finish() {
@@ -420,6 +408,33 @@ private:
     }
     accepted_ += n;
     return true;
+  }
+  // Waits until the loop has taken all that is written, and with io::flush until it is on the wire.
+  vtr::task<bool> pass_on(io::write_level level) {
+    if (failed_)
+      co_return false;
+    bool taken = c_->body.head_sent;
+    if constexpr (roomy) {
+      text_ = {};
+      taken = taken && rooms().empty();
+    } else {
+      taken = taken && pending_.size() == 0 && !c_->body.posting;
+    }
+    s_->hurry(); // also for what the loop has taken and not sent
+    if (!taken) {
+      if (level == io::flush)
+        s_->to_the_wire(); // the write that has these bytes
+      if constexpr (roomy)
+        taken = co_await hand_over();
+      else
+        taken = co_await post(false);
+      if (!taken)
+        co_return false;
+    }
+    if (level != io::flush || s_->on_the_wire())
+      co_return true;
+    const bool reached = co_await s_->reach_the_wire();
+    co_return reached && !failed_;
   }
   // Hands `pending_` (perhaps empty; `end`: the response's last) to the loop, and waits
   // until it is taken, up to write_timeout, anew with each piece of the response that is taken. Who

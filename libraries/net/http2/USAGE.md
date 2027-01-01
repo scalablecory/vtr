@@ -193,7 +193,7 @@ versions on one port chooses by TLS's ALPN, as `platforms/web-host` does.
 What a handler writes goes to the client when the handler next waits for something, a
 timer or a database: it needs no flush. So an event stream is a loop that waits for an
 event and writes it. A long computation right after a write comes before the bytes; for
-that there is `out.write(piece, io::flush)`, which waits until the connection has them.
+that there is `out.write(piece, io::flush)`, which waits until they have left.
 
 With the first bytes the response has begun. From there on its status stands, a throw
 resets the stream instead of giving the client a 500, and the client was told no length
@@ -239,7 +239,9 @@ vtr::task<void> sketch(http::room_stream auto& out) {
 ```
 
 `io::more`, the default, says that more comes: the bytes may wait for it, at most until
-the handler next waits for something. `io::flush` sends what is written now. `consume`
+the handler next waits for something. `io::flush` lets them go then even if others are
+ready with more. Before a long computation say `co_await out.flush()`, which waits until
+all that is written has left. `consume`
 says that these bytes are done with, and the next slice begins behind them. Without it a
 second `buf.slice(0, 6)` ends the program at that line, the first time it runs: it would
 write over the page's own text.

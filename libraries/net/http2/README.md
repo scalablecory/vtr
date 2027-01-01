@@ -259,8 +259,14 @@ the server's stop fails a read that waits (`canceled`). What the handler then sa
 out. One that says nothing (no byte, no trailer, a status still 200) is answered with 503,
 or reset when its head has gone, so no client takes a cut upload for one that arrived. A
 streaming response is copied into `resp_pool` buffers, one in flight at a time: a write
-that fills a buffer returns once the connection has taken it, and one with `io::write` or
-`io::flush` once the connection has all that was written. What was written with
+that fills a buffer returns once the connection has taken it, and one with `io::write`
+once the connection has all that was written; it gives them to the layer below, which may
+keep them until its own turn ends (TCP does, for a fuller packet). One with `io::flush`,
+and `flush()`, says true once all that was written has been given to the wire, also what
+left the connection before: then the handler may compute for long. Only what the client's
+windows hold back stays. A flush with nothing below costs nothing, and else, when no byte
+is left to send, an empty write to the stream. A slice's `write` doesn't wait, so one with
+`io::flush` goes to the wire when the handler next waits. What was written with
 `io::more`, the default, goes in the connection's next turn, when the handler waits for
 something, and needs no flush. While handlers that are ready to run bring more with each
 turn, their bytes go together, those of 17 turns at most, so that packets are full; an
@@ -323,7 +329,7 @@ Every limit is a template argument or a config value; the defaults:
   100 fields, and the last 116 streams we reset (the streams and `resets_owed_bound`:
   every stream the peer may still count as open has its frames in flight ignored, RFC 9113
   5.1; a view with fewer starts failed). A server's connection with it and its 100 stream
-  slots is 109,184 bytes, `server_connection`'s 108,432 and `connection`'s 752 (GCC 14, a
+  slots is 109,192 bytes, `server_connection`'s 108,440 and `connection`'s 752 (GCC 14, a
   streaming handler over io_uring's TCP stream), in
   the connection's coroutine frame. It looks only at the places up to the last one that a
   stream is in: with one request at a time that is one of the 100. That bound falls when
@@ -426,14 +432,14 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   `http2_places_random_test`); which stream sends next, against a look at all of them
   (`http2_next_stream_test`).
 - Rooms (decision 0294): http's shared suite over simulated streams, the native TCP stack
-  with loss (`http2_rooms_test`, 14 cases) and io_uring's sockets
+  with loss (`http2_rooms_test`, 15 cases) and io_uring's sockets
   (`http2_rooms_linux_test`); how the last bytes get out (`http2_rooms_ends_test`, 30
   cases), and random writers, of text too, over several streams, lines and stops
   (`http2_rooms_random_test`).
 - Text written with a level, and who lets it go: 24 cases of `http2_held_test`, over a
   layer that holds what it may; what a stopped server still sends, and until when: 11
-  cases of `http2_last_words_test`; what arrives after a flush that said true, and after a
-  stop that cut the request's body: 7 cases of `http2_flushed_test`.
+  cases of `http2_last_words_test`; what is on the wire after a flush that said true, and
+  what arrives after a stop that cut the request's body: 10 cases of `http2_flushed_test`.
 - h2spec 2.6.0 (146 of 146) and curl with nghttp2 on io_uring sockets (`http2_interop`,
   `http2_stream_interop`).
 - Fuzz targets `http2_connection_fuzz` and `http2_hpack_fuzz`; the usage guide's examples

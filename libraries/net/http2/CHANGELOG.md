@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: `flush()` and a write of text with `io::flush` said true while TCP could still
+  keep the bytes until the end of its turn, so a handler that then computed for long held
+  them back. They say true now when all that the client's windows let go has been given to
+  the wire with `io::flush`. When nothing is left to send but the stream may keep what it
+  got before, that is an empty write. A connection with a streaming handler has 8 bytes
+  more, and a streamed answer that flushes nothing costs 21 instructions more.
 - Fixed: a handler whose `body.read()` the server's stop ended, and which then wrote
   nothing, sent an empty 200, so its client took the upload for arrived. It is answered
   with 503 now, or reset when its head has gone; so is a body that failed for another
@@ -48,7 +54,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Streaming handlers that are ready again at once share packets: the connection lets the
   ready tasks run again, up to 16 times, before it sends what they wrote with `io::more`.
   Eight of them that write 50 bytes each time take 8 segments and not 21.
-- The documented size of a connection's state is 109,184 bytes now. The 108,392 and
+- The documented size of a connection's state is 109,192 bytes now. The 108,392 and
   108,456 given before left out the 752 bytes of its `connection`.
 - `connection::next_stream()` looks at the first of the streams that can send, not at
   every stream each time, and names the same one as before. With 64 requests at once a

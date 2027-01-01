@@ -220,7 +220,7 @@ server_connection<Stream, Timers, Handler, Storage>::serve_until(io::cancel_toke
         answer_ended();
       }
       fill_output();
-      if (out_.size() > 0 || owes_) { // before every other wait: what is owed can't be forgotten
+      if (must_write()) { // before every other wait: what is owed can't be forgotten
         const bool again = another_round();
         if ((!again || out_.size() >= passed_on) &&
             !co_await flush(again || left_ ? io::more : io::write))
@@ -340,17 +340,23 @@ bool server_connection<Stream, Timers, Handler, Storage>::amid_head() const noex
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 vtr::task<bool> server_connection<Stream, Timers, Handler, Storage>::flush(io::write_level level) {
-  std::uint32_t left = out_.size();
-  if (left == 0 && !owes_)
+  if (!must_write())
     co_return true;
+  std::uint32_t left = out_.size();
   left_ = false;
   if (left == 0)
-    level = io::write; // no bytes of its own: it is for those that were promised more
-  if constexpr (streamed)
+    level = io::write; // no bytes of its own: it is for those that went before
+  if constexpr (streamed) {
+    told_.below = told_slots::place::kept;
     if (level != io::more) { // before the write: a flush during it hurries the next one
+      if (std::exchange(told_.wire, false)) {
+        level = io::flush;
+        told_.below = told_slots::place::flushing;
+      }
       told_.gathers = told_.hurry = false;
       told_.rounds = 0;
     }
+  }
   io::cancel_source src;
   typename Timers::deadline dl(*t_, src, t_->now() + cfg_->write_timeout);
   bool sent = true;
@@ -365,6 +371,11 @@ vtr::task<bool> server_connection<Stream, Timers, Handler, Storage>::flush(io::w
   } while (left != 0);
   out_.clear();
   owes_ = sent && level == io::more;
+  if constexpr (streamed)
+    if (sent && level == io::flush) {
+      told_.below = told_slots::place::on_the_wire;
+      wire_wait::call(told_);
+    }
   if constexpr (tells_streams) {
     if (sent)
       told_written();

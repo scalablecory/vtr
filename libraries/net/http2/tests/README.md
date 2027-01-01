@@ -121,12 +121,13 @@ What each test checks; the README's Verification is the summary.
   was given up: answered when the handlers end within 100 ms, else refused, after one such
   wait and until there is room; after the server's stop refused at once. A head whose rest
   came while the server did something else for longer than `head_timeout`.
-- `http2_rooms_test` (14 cases): the rooms of a response (decision 0294). http's shared
-  suite (`vtr/http/testing/rooms.hpp`, asked through `tests/rooms_over.hpp`) over simulated
-  streams and over the native TCP stack; then what frames show: what a client that reads
-  nothing holds and for how long, writers in line, a request taken back, a buffer, a block
-  and a frame refused, a slow client, trailers, a refused status, `io::more`, and a quiet
-  stream.
+- `http2_rooms_test` (15 cases): the rooms of a response (decision 0294). http's shared
+  suite (`vtr/http/testing/rooms.hpp`, asked through `tests/rooms_over.hpp`) over
+  simulated streams and over the native TCP stack; there a flush whose bytes TCP keeps for
+  its turn's end, which sends them before it returns; then what frames show: what a client
+  that reads nothing holds and for how long, writers in line, a request taken back, a
+  buffer, a block and a frame refused, a slow client, trailers, a refused status,
+  `io::more`, and a quiet stream.
 - `http2_rooms_linux_test` (1 case): the same suite over io_uring's sockets.
 - `http2_rooms_ends_test` (30 cases): how a response with rooms gets its last bytes out: a
   flush after a window that cut a slice, two at once; a stop, `ending`, `cut`, a slow
@@ -145,8 +146,11 @@ What each test checks; the README's Verification is the summary.
   the stop; a client that opens no window, with the limits as they come; a writer that
   stands in line for longer than `write_timeout`; what a response that has gone gives
   back; what a stream that is alone costs.
-- `http2_flushed_test` (7 cases): flushed bytes arrive though those behind them are given
-  up in the middle of a write; a flush with nothing left to send; a handler whose
+- `http2_flushed_test` (10 cases): flushed bytes arrive though those behind them are given
+  up in the middle of a write; over a layer that keeps what an `io::write` gave it, a
+  flush that says true has sent all, with no write more than it needs: with nothing left
+  to send, behind another flush, beside one under way, and when the write fails; text and
+  slices with a level of their own; a handler whose
   `body.read()` the stop ends and that answers, says nothing, or sets a status or a
   trailer; a whole answer whose request's body is unread at the stop. Text, rooms and a
   pulling handler.
