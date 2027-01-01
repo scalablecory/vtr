@@ -847,7 +847,7 @@ list and the wait there is no suspension, so no wake is lost.
 | Handler throws | 500, or `failure_response` | the same if no head has gone, else the connection is cut | the send ends first, then as left | |
 | `abort()` | list dropped, connection cut | the same | the send ends first | |
 | A send fails | | | list closed: writes say false, flushes false, rooms empty; then the handler's end is waited for | connection ends |
-| The server's stop | the handler has `out.stop()` | what is left has `linger`, below | the same: the send under way ends with it | the same |
+| The server's stop | the handler has `out.stop()` | what is left has one `write_timeout`, below | the same; the send under way goes on | the same |
 | The connection's frame is destroyed | can't be | the handler's frame first, then the list | the same; the slices under the send stay, below | the list |
 
 - **A send has at most a buffer's worth of the body,** and `io::more` when the rest of the
@@ -855,12 +855,9 @@ list and the wait there is no suspension, so no wake is lost.
   HTTP/2's suite asks, and not once for four of them. Else it has `io::flush` if a flush
   was asked, or `io::write`. For this `room_list::due_` becomes the level that was asked
   (`more`: not due), one state instead of a second flag; HTTP/2 asks the same question.
-- **The stop.** Today each send hears the server's stop, so a slow client's text is cut by
-  it. With rooms it cuts none at once: 0294 promises that a handler's last word arrives.
-  But a server's end has a time of its own: `web-server` gives `http` as its stop the
-  token that it asks for when `last_answers` (5 s) is over. So from the stop on, all that
-  is left of the response together has the config's `linger` (1 s), not a `write_timeout`
-  for each buffer. Text stays as it is.
+- **The stop** has HTTP/2's rule, with the same time: "The stop, one rule" below. Text in
+  a handler without rooms stays as it is: each of its sends hears the stop, so a slow
+  client's text is cut by it.
 - **A send whose frame is destroyed** must not free the slices that the system still
   reads. A gather's lease holds only its table, so here that lease has a release function
   that lets go of the slices in it, as `phase-16-copies.md` has it for HTTP/2.
@@ -869,17 +866,83 @@ list and the wait there is no suspension, so no wake is lost.
 
 | Who | For whom, and what ends it | How long | Next in line | No memory |
 |---|---|---|---|---|
-| `send_room` | a buffer sent; the list's end; the stop | bounded by the sends in front, each `write_timeout` | one is called for each buffer | the wait's frame: the response fails, 503 or cut |
+| `send_room` | a buffer sent; the list's end. Not the stop | bounded by the sends in front, each `write_timeout` | one is called for each buffer | the wait's frame: the response fails, 503 or cut |
 | `flush()` | the send that takes its last byte; the list's end | the same | any number, each at its own count | the same |
 | `finish()` called by the handler | the last send; the list's end | the same | one only | the same |
 | `body.read()` that owes `100 Continue` | that send; the list's end | one `write_timeout` | one reader | as today |
 | The connection, idle | a write, a flush, the handler's end; each posts | as long as the handler takes | | its sleep needs none |
 | The connection, a send | the stream | `write_timeout` | | an output buffer: drops the list first, then 503 from the input's buffer, as `send_error` does today; after the head, cut |
-| A server's end, with a limit of its own | the sends that are left; `linger` from the stop on, all together | `last_answers` and one `linger`, in `web-server`. A second stop is the same token and changes nothing | | arming the deadline needs none |
+| A server's end | the handler, and the sends that are left | one `write_timeout` after the stop, or after the head when that goes later; then the handler's own end. A caller with a shorter time ends the stream's writes, as `web-server` does for HTTP/2 | | noting the time needs none |
 
 No other wait has a time of its own beside the send's, so there is one place that says
 that a client is too slow. Every wait for the list has a send under way or a connection
 that is about to send: a flush, a full list and the handler's end each make it due.
+
+**The stop, one rule.** An earlier form of this design gave what is left the config's
+`linger` (1 s). HTTP/2 gives it `write_timeout`, and so does this, for three reasons:
+
+- `linger` is the time in which unread input is drained before a close. It may be 0, and
+  then a handler's last word would be lost by a setting that speaks of something else.
+- One handler is to behave alike over every version, its last word too.
+- The reason for the shorter time was wrong. It said that `web-server` stops a handler
+  only when `last_answers` (5 s) is over. That is so for buffered answers; a request that
+  streams is told at once (`visit::ends`, `visit::streams`), as over HTTP/2.
+
+| When | What happens |
+|---|---|
+| The stop | The handler's `out.stop()` says it, and no write, flush, `finish()` or `send_room()` does. The connection notes the time in the token's callback and has itself woken |
+| A send under way | goes on. Its own `write_timeout` began before the stop, so it ends in time without being armed again |
+| Each later send | has `write_timeout`, but ends at the noted time plus one `write_timeout` at the latest |
+| The head hasn't gone at the stop | the time begins with the head |
+| The time is over, something is left or the handler still writes | the list ends: writes and flushes false, rooms empty. The connection is cut, which the client sees, and the handler's end is awaited. So a writer without an end ends, also one that never looks at its stop |
+| The handler only waits, deaf to its stop | as today: it holds the connection's end. The list has ended, so nothing that it says later goes |
+| The handler has returned in time and all has gone | the orderly close, with its `linger` for unread input |
+| Requests behind it | aren't begun after the stop, as today |
+| `body.read()` after the stop | `canceled`, as today; no `100 Continue` is sent for it |
+
+**What `send_room()` does at the stop:** nothing else than before it. It gives a room, and
+waits while four buffers are on their way, so a last word that needs a room has one. It is
+empty only when the list has ended: after the time above, or when the client has gone.
+
+**The price:** a server on `http` itself can take a `write_timeout` (30 s by default) to
+end, when a client reads slowly and the handler has rooms. Text was changed once to end at
+the stop for just that reason. Who wants a shorter end has two ways: a shorter
+`write_timeout`, or a stream whose writes end at a second token. `web-server` has such a
+stream for HTTP/2 (`cut_stream`: `last_answers` after its end began). HTTP/1.1 gets it
+there with step 3, when `web-server` offers rooms; it has to end `write_owned` and
+`write_gather` too, which HTTP/2 doesn't use.
+
+**A waiting stream holds no buffer.** While a handler waits for an event and all that it
+wrote has gone, the response holds none of the pool's buffers:
+
+| Buffer | When it goes back |
+|---|---|
+| A room's | with its last slice's send, when the program keeps neither the room nor a slice |
+| The room that text was gathered in | when the connection takes its bytes, which is at the handler's next suspension, also for text written with `more` |
+| The front's (head, size line, short slices) | it is taken for a send and given away with it. Over native TCP it lies in the send ring until the client's acknowledgment |
+| An earlier request's held answer | it went in front of the first send |
+| The layer below | nothing waits there either: the last send of what there is never has `io::more` |
+
+The connection keeps its one receive buffer, as every HTTP/1.1 connection does, an idle
+one too. The test: a stream that wrote text, a slice and a flush, and then waits; the
+response pool has all its buffers, on the simulated stream at once and on the native stack
+after the acknowledgment.
+
+**No rounds.** HTTP/2 lets the ready tasks run up to 16 times before an `io::write`, since
+many handlers share its connection and each brings a few bytes. Here one handler has the
+connection, and the loop sends when that one suspends:
+
+- A handler that suspends to wait for something real (an event, a disk, a database) has
+  nothing to add, so a round would only run others' tasks first.
+- Several tasks of one handler, that write at the same time: the first write posts the
+  wake, and those that were ready before it write before the connection runs. So what is
+  ready together goes together, without a round.
+- **What is given up:** a handler that writes a few bytes with `more`, yields, and goes
+  on. Each piece is a send with a chunk line of its own, and a record over TLS. Over
+  HTTP/2 such streams share packets. That handler yields without a need: `send_room` waits
+  by itself when four buffers are on their way. The guide says to write on without an
+  await. Build 3 counts its sends, so that the number is known; the loop has one place
+  where a round could be added.
 
 **2. The ends.** "Short": the handler ended without suspending, so all is known. "Long":
 the connection has had control before.
@@ -996,8 +1059,8 @@ answer behind each. Text is the slow and plain way here, and it exists already.
 go wrong. Changes: the pass is the connection and not a second task; a slice written with
 `flush` goes at the handler's next suspension, and only the awaited `flush()` before that;
 a flush over HTTP/1.1 waits until the stream has the bytes, which is more than HTTP/2's;
-the stop doesn't cut its sends at once, and gives them `linger` together. The record says
-so, but for that `linger`, which comes with the code.
+the stop cuts none of its sends at once, and gives them one `write_timeout` together, as
+over HTTP/2. The record says so for HTTP/2, and gets the sentence for both with the code.
 
 **The order of the build.** After 0293's step 4 in `http2`. Step 4a is built. **A fresh
 reader gets this design before build 3,** since the loop is the new mechanism, and the
