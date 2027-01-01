@@ -4,6 +4,31 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `stack::has_room(frames)` and `udp_socket::room_to_send()`: whether the network card
+  takes another frame, asked before a packet is made. `attach` has an optional last argument
+  for it, `card_calls` (`transmitter.hpp`), which `attach_device` gives for an
+  `io::bounded_packet_device`; a card without it counts as having room.
+- Fixed: a UDP datagram of several fragments went out in part when the card, or the queue
+  for a neighbor whose address isn't known yet, had room for some of them. It goes whole
+  or is `no_buffer_space`, if the card can say so beforehand. When the frame pool runs
+  empty in the middle, a part still goes, and the send is `no_buffer_space`.
+- **Fixed: a UDP send whose frame the network card refused said that it was sent.** It is
+  `no_buffer_space` now, at once, with the buffer given back, over IPv4 and IPv6, and so
+  is a `ping`, which waited for an answer that could not come. A program that sends in a
+  loop without looking at the answer loses the same datagrams as before; one that looks
+  waits a moment and sends again. What a card that is broken gets is lost, as before, and
+  called sent.
+Usage guide unchanged: its programs send one datagram at a time.
+- Fixed: IPv4 datagrams for a neighbor that never answers took every place in which one
+  waits for an address (`stack_limits::arp_pending`), and what went to another neighbor
+  was lost. The rule is IPv6's now: a neighbor's newest takes the place of its oldest, and
+  the neighbor with the most gives way to another. Who sends to more neighbors at once
+  than can be asked for hears `host_unreachable`, for both versions; it was called sent.
+Usage guide unchanged: for the same reason.
+- Fixed: a TCP connection behind a shut window, or an idle one with keep-alive, whose
+  network card is broken for good never ended. Its probes count now as if they were lost
+  on their way; those that a full card refuses still do not.
+Usage guide unchanged: no call changed.
 - Fixed: a write on a TCP stream whose token was requested before it began is `canceled`
   and sends nothing, as on every other stream. It was sent when the send buffer had room,
   so code that worked here lost its last words over io_uring and on Windows. What must go

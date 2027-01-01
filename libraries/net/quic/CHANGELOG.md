@@ -24,6 +24,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   timeout has no answer sends the stream's first missing bytes too, not only those of its
   oldest packet.
   Usage guide unchanged: nothing of it is a caller's.
+- Fixed: the driver made datagrams for a network card that had no place for them, and the
+  connection took them for sent. It asks a socket that can say so (`room_to_send()`) before it
+  makes one; without room the connection keeps its turn.
+- Fixed: a client's driver that found no buffer, or no room, for a datagram waited for its
+  connection's next timer, which knows nothing of it. It tries again after 1 ms, doubling to
+  16, as the server's does.
+Usage guide unchanged: both are the driver's, and no call of it changes.
 - Added: `connection::share_packets()`, `holds()` and `release_held()`, for a server that
   writes for all streams of a connection: what they wrote with `io::more` goes in packets
   that they fill together. A server handler's `gathers(connection&)` lets the tasks that

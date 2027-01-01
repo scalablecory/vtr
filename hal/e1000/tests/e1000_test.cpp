@@ -395,6 +395,11 @@ void contract_failed() {
 BOTH_CHIPS("contract: an empty or oversized frame throws invalid_argument, its lease back",
            contract_refuses)
 BOTH_CHIPS("contract: an 802.1Q-tagged frame of the MTU is sent whole", contract_tagged)
+template <class Chip>
+void contract_room() {
+  CHECK(contract_case<Chip>("room_is_kept"));
+}
+BOTH_CHIPS("contract: as many frames are taken as it says it has room for", contract_room)
 BOTH_CHIPS("contract: a removed device throws io_failure from receive and transmit",
            contract_failed)
 
@@ -572,14 +577,19 @@ void transmit_ring_full() {
   fixture<Chip> f;
   REQUIRE(f.ok);
   f.dev.tx_paused = true;
-  for (unsigned k = 0; k < 31; ++k)
+  for (unsigned k = 0; k < 31; ++k) {
+    CHECK(f.drv.has_room(31 - k) && !f.drv.has_room(32 - k));
     REQUIRE(f.send(60, static_cast<std::uint8_t>(k)));
+  }
   const auto before = f.pool.available();
+  CHECK(!f.drv.has_room(1));
   CHECK(!f.send(60, 99)); // the lease is released, not kept
   CHECK_EQ(f.pool.available(), before);
   CHECK_EQ(f.drv.stats().tx_full, 1u);
   f.dev.run_tx();
   CHECK_EQ(f.dev.sent.size(), 31u);
+  CHECK(f.drv.has_room(31)); // it looks for itself
+  CHECK(!f.drv.has_room(32));
   CHECK(f.send(60, 100)); // reclaimed by the send itself
   CHECK_EQ(f.drv.tx_in_flight(), 1u);
   const io::testing::caught refused{io::testing::thrown::invalid_argument,

@@ -423,7 +423,7 @@ page that asks for the password takes another 5,344 from the pool while it is an
   descriptors, on one core and on three.
 - `web_server_front_page_test` (8 cases): what `/` answers for tables with and without a
   front page, a page, groups, filters, parameters, streams.
-- `web_server_end_test` (15 cases): the end with idle, half-sent, running, pipelined and
+- `web_server_end_test` (17 cases): the end with idle, half-sent, running, pipelined and
   streaming requests, with a handler that takes no notice, while a finished answer has its
   time before a reset, by both ways at once, and by a Ctrl-C as soon as the server says
   that it serves.
@@ -460,7 +460,8 @@ page that asks for the password takes another 5,344 from the pool while it is an
   where the program or the system says no; refusals, a password, the limits on requests
   and on connections of all versions together, and what is told of them; the end with a
   slow page, one that is too slow, an event stream and a quiet client; a UDP port that is
-  taken.
+  taken. `web_server_dead_neighbor_test` (1 case): a download over HTTP/3 beside
+  connections to addresses where nobody is.
   `web_server_h3_cores_test` (13 cases): each core has its part of the clients; one limit,
   also when all cores take the last places at once, where who is refused had nothing done,
   and beside forged datagrams at one core; a client whose port changes, whose connection

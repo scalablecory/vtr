@@ -203,6 +203,11 @@ public:
     return (f_.max_segment + mps - 1) / mps * mps + mps;
   }
   [[nodiscard]] std::size_t tx_in_flight() const noexcept { return busy_slots_; }
+  // io::bounded_packet_device, for frames of one transfer each. One whose length is a multiple of
+  // the endpoint's packets takes two, and can be refused.
+  [[nodiscard]] bool has_room(std::size_t frames) const noexcept {
+    return !ready_ || gone_ || busy_slots_ + frames <= Slots;
+  }
 
   // Link state as of the last notification (connected until one says otherwise).
   [[nodiscard]] bool link_up() const noexcept { return link_up_; }

@@ -115,6 +115,8 @@ struct failing_socket {
   std::optional<io::error> sending = io::error::network_unreachable;
   unsigned receives = 0;
   held_sends sends{};
+  bool room = true; // on its network card
+  [[nodiscard]] bool room_to_send() const noexcept { return room; }
 
   auto receive_from(vtr::lease buffer, io::cancel_token stop = {}) {
     ++receives;

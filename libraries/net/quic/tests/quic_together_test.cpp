@@ -215,6 +215,30 @@ TEST_CASE("quic together: who finds no buffer takes the one that a send gives ba
   CHECK_EQ(h.stats.no_buffer, 0u);
 }
 
+TEST_CASE("quic together: with datagrams on their way a card without room is asked again after a "
+          "while, though none of them ends, and what comes is read meanwhile") {
+  four_of_one h(2);
+  connection& second = h.guests[1]->server;
+  h.log.turns.clear();
+  h.server_socket->room = false;
+  hall::write_to(*h.guests[1]);
+  h.serving->wake(second);
+  h.run(a_moment);
+  CHECK_EQ(h.log.of(second), 1u);
+  CHECK_EQ(h.stats.no_buffer, 1u);
+  CHECK_EQ(h.sends.held.size(), of_four); // none was made, and none waited for
+  const std::uint64_t heard = h.stats.datagrams_in;
+  h.say(*h.guests[0]);
+  h.run(a_moment);
+  CHECK_EQ(h.stats.datagrams_in, heard + 1);
+  h.server_socket->room = true;
+  h.run(time::milliseconds(2)); // what came had it asked once more, so the pause has doubled
+  CHECK_EQ(h.sends.held.size(), of_four + 1);
+  while (!h.sends.held.empty())
+    h.sends.end(0);
+  CHECK(h.ep->consistent(true));
+}
+
 TEST_CASE("quic together: what comes while no buffer is left but those of the sends is read when "
           "one has ended, and not thrown away") {
   hall h(6);

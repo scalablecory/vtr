@@ -430,8 +430,10 @@ public:
   // The segment `o`, the last one next_output returned, never left the host (the device
   // refused it): the connection takes it back, so the next next_output produces it again
   // instead of leaving it to the retransmission timer. A refusal is local, not a loss:
-  // congestion state is unchanged.
-  void not_sent(const outgoing& o) noexcept;
+  // congestion state is unchanged. A keep-alive or window probe goes again at once too, and is
+  // not counted against the peer; with `probes_count`, for a device that is broken, it is as one
+  // that was lost on its way, so that a connection on a device which never works again ends.
+  void not_sent(const outgoing& o, bool probes_count = false) noexcept;
 
   // Application side.
   std::size_t read(std::span<std::byte> out) noexcept;

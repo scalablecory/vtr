@@ -48,14 +48,17 @@ public:
   lent_room(source memory, vtr::lease& in) noexcept : from_(memory), in_(&in) {}
   lent_room(const lent_room&) = delete;
   lent_room& operator=(const lent_room&) = delete;
-  ~lent_room() {
-    if (owner_ == nullptr)
+  ~lent_room() { leave(); }
+  // No read gets the room any more. `in` is empty after it when a read still has the room.
+  void leave() noexcept {
+    owner* const gone = std::exchange(owner_, nullptr);
+    if (gone == nullptr)
       return;
-    if (owner_->lent) {
-      owner_->buffer = std::move(*in_);
-      owner_->alone = true;
+    if (gone->lent) {
+      gone->buffer = std::move(*in_);
+      gone->alone = true;
     } else {
-      owner_->release();
+      gone->release();
     }
   }
 

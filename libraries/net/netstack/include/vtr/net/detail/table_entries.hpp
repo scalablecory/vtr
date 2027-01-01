@@ -24,6 +24,7 @@ struct reasm_slot {
 struct pending_frame {
   vtr::lease frame; // complete Ethernet frame missing only the destination MAC
   io::ipv4_address next_hop{};
+  std::uint32_t seq = 0; // queued order: the oldest gives way (internal::wait_for)
 };
 
 // What the path to `dst` takes (RFC 1191).

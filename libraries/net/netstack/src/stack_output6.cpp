@@ -57,13 +57,13 @@ std::uint32_t stack::flow_label6(const io::ipv6_address& src, const io::ipv6_add
   return 1;
 }
 
-bool stack::send_icmp6(std::span<const std::byte> msg, const io::ipv6_address& src,
+void stack::send_icmp6(std::span<const std::byte> msg, const io::ipv6_address& src,
                        const io::ipv6_address& dst, std::uint8_t hop_limit, bool router_alert,
                        const io::mac_address* direct) noexcept {
   const std::size_t extra = router_alert ? ip::v6::router_alert_header_size : 0;
   vtr::lease f = begin_ipv6(extra + msg.size());
   if (f.empty())
-    return true;
+    return;
   if (router_alert)
     ip::v6::write_router_alert_header(f.append(static_cast<std::uint32_t>(extra)),
                                       ip::v6::next::icmp6);
@@ -73,7 +73,7 @@ bool stack::send_icmp6(std::span<const std::byte> msg, const io::ipv6_address& s
   icmp6::seal(src, dst, out);
   finish_ipv6(f, router_alert ? ip::v6::next::hop_by_hop : ip::v6::next::icmp6, src, dst,
               hop_limit);
-  return send_ipv6(std::move(f), dst, direct);
+  send_ipv6(std::move(f), dst, direct);
 }
 
 namespace {
@@ -235,6 +235,9 @@ bool stack::send_ipv6_fragments(std::uint8_t next_header, const io::ipv6_address
   // Each fragment's data a multiple of 8 bytes but the last's.
   const std::size_t per =
       (std::size_t{mtu} - ip::v6::header_size - ip::v6::fragment_header_size) & ~std::size_t{7};
+  const std::size_t pieces = (total + per - 1) / per;
+  if (!has_room(pieces, &dst))
+    return false;
   // To a next hop not yet resolved, each fragment waits in the queue as a packet of its own
   // (RFC 4861 7.2.2), where a newer one would push out an older: the datagram goes only if
   // every fragment finds a free place (a part of it could never be reassembled). Else
@@ -246,7 +249,7 @@ bool stack::send_ipv6_fragments(std::uint8_t next_header, const io::ipv6_address
       std::size_t free = 0;
       for (const auto& p : v.pending)
         free += p.frame.empty() ? 1 : 0;
-      if ((total + per - 1) / per > free) {
+      if (pieces > free) {
         ++v.s->st.fragments_unqueued;
         if (!e) {
           v6_start_resolution(hop, clock_.now());
@@ -281,7 +284,7 @@ bool stack::send_ipv6_fragments(std::uint8_t next_header, const io::ipv6_address
     }
     finish_ipv6(f, ip::v6::next::fragment, src, dst, hop_limit, 0, flow_label);
     ++v.s->st.fragments_sent;
-    if (!send_ipv6(std::move(f), dst)) {
+    if (told_no(send_ipv6(std::move(f), dst))) {
       ++v.s->st.fragmentation_failures;
       return false;
     }
@@ -298,8 +301,8 @@ void stack::v6_start_resolution(const io::ipv6_address& hop, time::instant now) 
   note_deadline(e.timer);
 }
 
-bool stack::send_ipv6(vtr::lease f, const io::ipv6_address& dst, const io::mac_address* direct,
-                      std::uint32_t segment_size) noexcept {
+handover stack::send_ipv6(vtr::lease f, const io::ipv6_address& dst, const io::mac_address* direct,
+                          std::uint32_t segment_size) noexcept {
   auto v = v6v();
   auto eth = f.prepend(ethernet::header_size);
   ethernet::header h{{}, cfg_.mac, ethernet::type_ipv6};
@@ -312,7 +315,7 @@ bool stack::send_ipv6(vtr::lease f, const io::ipv6_address& dst, const io::mac_a
   const io::ipv6_address hop = v6_next_hop(dst);
   if (hop.is_any()) {
     ++v.s->st.no_route;
-    return true;
+    return handover::taken;
   }
   const time::instant now = clock_.now();
   v6::neighbor* e = v6_neighbor(hop);
@@ -328,7 +331,7 @@ bool stack::send_ipv6(vtr::lease f, const io::ipv6_address& dst, const io::mac_a
     return send_frame(std::move(f), segment_size);
   }
   if (segment_size != 0) // too large to wait in the queue: the sender takes it back
-    return false;
+    return handover::full;
   // Resolve: park the frame and solicit (7.2.2).
   // The entry first: making it may evict a resolving neighbor, freeing its frames. The
   // queue has a place per entry, so the frame always finds one.
@@ -336,16 +339,11 @@ bool stack::send_ipv6(vtr::lease f, const io::ipv6_address& dst, const io::mac_a
   const bool solicit = !e;
   if (!e)
     v6_start_resolution(hop, now);
-  if (v6::pending_frame* slot = v6_pending_slot(hop)) {
-    slot->frame = std::move(f);
-    slot->next_hop = hop;
-    slot->seq = v.s->pending_seq++;
-  } else {
-    ++v.s->st.pending_dropped;
-  }
+  const bool waits =
+      wait_for(v.pending, hop, std::move(f), v.s->pending_seq, v.s->st.pending_dropped);
   if (solicit) // after queueing: the solicitation takes the frame's source (v6_solicit_source)
     send_ns(hop, io::ipv6_address::solicited_node(hop), false);
-  return true;
+  return waits ? handover::taken : handover::unresolved;
 }
 
 } // namespace vtr::net

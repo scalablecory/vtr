@@ -102,44 +102,6 @@ void stack::send_ns(const io::ipv6_address& target, const io::ipv6_address& dst,
   (void)send_icmp6(std::span(m, n), src, dst, 255);
 }
 
-// A queue slot for a frame waiting on `hop` (RFC 4861 7.2.2): a free one; else the oldest
-// frame of `hop` itself gives way (the newest replaces the oldest); else the oldest frame of
-// the neighbor holding the most, if it holds more than one, so each neighbor resolving keeps
-// at least one. Null when every frame belongs to a different neighbor, one each.
-v6::pending_frame* stack::v6_pending_slot(const io::ipv6_address& hop) noexcept {
-  auto v = v6v();
-  v6::pending_frame* oldest_own = nullptr;
-  for (auto& p : v.pending) {
-    if (p.frame.empty())
-      return &p;
-    if (p.next_hop == hop && (!oldest_own || p.seq - oldest_own->seq > 0x80000000u))
-      oldest_own = &p;
-  }
-  v6::pending_frame* victim = oldest_own;
-  if (!victim) {
-    std::size_t most = 1;
-    for (auto& p : v.pending) {
-      std::size_t n = 0;
-      v6::pending_frame* oldest = nullptr;
-      for (auto& q : v.pending)
-        if (q.next_hop == p.next_hop) {
-          ++n;
-          if (!oldest || q.seq - oldest->seq > 0x80000000u)
-            oldest = &q;
-        }
-      if (n > most) {
-        most = n;
-        victim = oldest;
-      }
-    }
-  }
-  if (victim) {
-    victim->frame.reset();
-    ++v.s->st.pending_dropped;
-  }
-  return victim;
-}
-
 io::ipv6_address stack::v6_solicit_source(const io::ipv6_address& hop) noexcept {
   for (const auto& p : v6v().pending) {
     if (p.frame.empty() || p.next_hop != hop)

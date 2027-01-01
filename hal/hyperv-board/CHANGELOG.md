@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- `network_adapter::has_room(frames)`, its `kept_adapter`'s: a server over QUIC makes no
+  datagram for which the adapter has no place.
+Usage guide unchanged: the network asks, and a program does not.
 - The simulated boards' sleep ends at once when an interrupt has come since the last poll,
   as the real ones' does.
 Usage guide unchanged: a program sees no difference.

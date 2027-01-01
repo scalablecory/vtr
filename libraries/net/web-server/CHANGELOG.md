@@ -9,6 +9,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   (`io::whole_datagram_socket`: Linux and Windows). `web::h3_in_small_datagrams`, in its
   place, keeps all at 1,200 and links nothing of the search.
 Usage guide unchanged: nobody has to choose, and nothing else of `web::h3` changes.
+- The server's end also closes a connection at once whose read for the next request began
+  beside the handler of the last one, as `http`'s do now.
+Usage guide unchanged: "The end" there says so of every connection that waits.
 - Fixed: with `web::https` the pages of a connection went back at once, though the system
   might still write into them after a handler had given up a read of the body. They go back
   when that read has ended.

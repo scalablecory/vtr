@@ -78,6 +78,8 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
   `echo_reply`, what the stack reports as plain values, and `ipv6_events`, whom it tells
   of its IPv6 addresses and of routers' name servers (`stack.hpp` includes it).
 - `include/vtr/net/stack_stats.hpp`: `stack_stats`, the stack's counters.
+- `include/vtr/net/transmitter.hpp`: `transmit_fn` and `card_calls`, what a stack asks of
+  its network card, and `transmitter`, one card's; `stack.hpp` includes it.
 - `include/vtr/net/device.hpp`: `attach_device` and the receive loops that connect a
   `packet_device` to a stack (`steered_receive_loop` for per-core stacks,
   `sorting_receive_loop` for a stack that does not get every frame); `attach_device<Edit>`
@@ -119,8 +121,8 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
   retry take from.
 - `include/vtr/net/detail/slot_chunks_impl.hpp`: `slot_chunks`' taking, giving back and
   trim.
-- `include/vtr/net/detail/stack_internal.hpp`: constants shared by the stack's source
-  files.
+- `include/vtr/net/detail/stack_internal.hpp`: constants and functions shared by the
+  stack's source files, such as the rule of who waits for a neighbor's address.
 - `include/vtr/net/detail/stack_waits.hpp`: `wait_node` (a suspended socket operation),
   the slots' `handle_id` and the stack's fixed delays and queue sizes.
 - `include/vtr/net/detail/stack_awaiters.hpp`: the awaiters of `tcp_connect`,
@@ -292,26 +294,28 @@ The TCP handles and UDP sockets are converted to decision 0096 (`io::byte_stream
   either family; `out_of_space` (`no_space`) when every UDP slot of `stack_limits` is
   taken; `udp6_bind` throws `invalid_argument` (`unsupported`) on a stack without IPv6.
 - `receive_from`, `send_to`: the values are `io::is_datagram_outcome`'s: `canceled`,
-  `no_buffer_space` (no frame for the datagram or one of its fragments: answered at
-  once), `network_unreachable` (no route) and `connection_refused`. A connected socket
-  (`udp_connect`) whose peer answered a datagram with port or protocol unreachable reports
-  `connection_refused` once, on its next receive or send (that send sends nothing and
-  hands its lease back), as a connected Linux socket does; an unconnected socket hears of
-  ICMP errors only through `take_error()`, so a forged error cannot end a server's loop.
-  They throw `state_conflict` (`closed`) on a closed socket (a receive pending at the
-  close included), `invalid_argument` (`message_too_long`) for a datagram over UDP's limit
-  or, with `set_dont_fragment(true)`, over the path MTU, and for IPv6
-  (`address_unavailable`, `invalid_argument`) with no source address for the destination
-  (before DAD passes) or an unspecified destination or port 0. The lease goes back to its
-  pool as the exception leaves the awaiter; nothing was sent.
+  `no_buffer_space` (no frame for the datagram or one of its fragments, too few places for
+  the fragments to wait in, or the card did not take it: answered at once),
+  `host_unreachable` (so many neighbors are being asked for that this one can't be; a
+  datagram to another may go), `network_unreachable` (no route) and `connection_refused`.
+  A connected socket (`udp_connect`) whose peer answered a datagram with port or protocol
+  unreachable reports `connection_refused` once, on its next receive or send (that send
+  sends nothing and hands its lease back), as a connected Linux socket does; an
+  unconnected socket hears of ICMP errors only through `take_error()`, so a forged error
+  cannot end a server's loop. They throw `state_conflict` (`closed`) on a closed socket (a
+  receive pending at the close included), `invalid_argument` (`message_too_long`) for a
+  datagram over UDP's limit or, with `set_dont_fragment(true)`, over the path MTU, and for
+  IPv6 (`address_unavailable`, `invalid_argument`) with no source address for the
+  destination (before DAD passes) or an unspecified destination or port 0. The lease goes
+  back to its pool as the exception leaves the awaiter; nothing was sent.
 - `send_from`: `send_to`'s values and throws, and `invalid_argument` (`invalid_argument`)
   for a source that is neither the interface's address nor 0.0.0.0 to the limited
   broadcast, sending nothing.
 - `ping`: a value always (`io::completion<echo_reply>`): `unsupported`,
   `address_unavailable`, `network_unreachable`, `message_too_long` and `no_buffer_space`
-  before sending; `host_unreachable` (or `network_unreachable`) when the address
-  resolution fails or an ICMP error quoting the request arrives; else no reply ends only
-  with the token (`canceled`).
+  when nothing was sent; `host_unreachable` (or `network_unreachable`) when the address
+  resolution can't begin or fails, or an ICMP error quoting the request arrives; else no
+  reply ends only with the token (`canceled`).
 
 Callers not yet converted (http, dhcp, dhcp6, dns, mdns, ntp, the compositions, until
 13j's E9) use `vtr/net/legacy.hpp`: `net::legacy::tcp_stream`, `net::legacy::udp_socket`
@@ -658,21 +662,22 @@ prefixes, and form an address for each autonomous /64 (SLAAC, with RFC 4862 5.5.
 two-hour rule; addresses, duplicates included, deprecate and expire with their lifetimes;
 the connections on a removed address are aborted).
 
-Neighbor discovery follows RFC 4861 7: resolution parks a frame per neighbor entry (the
-newest of a neighbor replacing its oldest; a fragmented datagram whose fragments do not
-all fit is refused whole with `no_buffer_space`, counted in `fragments_unqueued`), then
-three multicast solicitations, and a failure reports address unreachable to each parked
-packet's sender; routers not known reachable take turns; reachability runs reachable,
-stale, delay (5 s), probe (three unicast solicitations), and TCP's forward progress
-confirms a neighbor (RFC 4861 7.3.1); the override flag guards a known address; redirects
-from the current first hop apply, and go with the router that sent them or the target NUD
-deletes. The stack defends its addresses, answers solicitations and echo requests (to its
-addresses and to groups it is in), and reports its groups with MLDv2 (RFC 3810: two
-unsolicited reports per change, current-state answers to general, group and
-source-specific queries, queries without Router Alert dropped, MLDv1 compatibility for the
-Older Version Querier Present Timeout with RFC 2710's report suppression, a change of mode
-cancelling pending reports). Packets from `::` or `::1` reach no socket (RFC 4291 2.5.2,
-2.5.3).
+Neighbor discovery follows RFC 4861 7: resolution parks frames, by the rule that IPv4's
+has too (when every place is taken, the newest of a neighbor replaces its oldest, and a
+neighbor with more than one gives one up for another's; a fragmented datagram whose
+fragments do not all fit is refused whole with `no_buffer_space`, counted in
+`fragments_unqueued`), then three multicast solicitations, and a failure reports address
+unreachable to each parked packet's sender; routers not known reachable take turns;
+reachability runs reachable, stale, delay (5 s), probe (three unicast solicitations), and
+TCP's forward progress confirms a neighbor (RFC 4861 7.3.1); the override flag guards a
+known address; redirects from the current first hop apply, and go with the router that
+sent them or the target NUD deletes. The stack defends its addresses, answers
+solicitations and echo requests (to its addresses and to groups it is in), and reports its
+groups with MLDv2 (RFC 3810: two unsolicited reports per change, current-state answers to
+general, group and source-specific queries, queries without Router Alert dropped, MLDv1
+compatibility for the Older Version Querier Present Timeout with RFC 2710's report
+suppression, a change of mode cancelling pending reports). Packets from `::` or `::1`
+reach no socket (RFC 4291 2.5.2, 2.5.3).
 
 `add_ipv6_address`, `ipv6_addresses`, `ipv6_link_local`, `ipv6_source_for` (RFC 6724 for
 one interface; no link-local source for a destination beyond the link, so a send there
@@ -781,19 +786,20 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
 ## Verification
 
 - `netstack_test` (86 cases), `netstack_levels_test` (21: which bytes `io::more`,
-  `io::write` and `io::flush` hold), `netstack_orphan_test` (2), `netstack_unpinged_test`
-  (6), `netstack_ipv4_test`, `netstack_ipv6_test` (with their `_minimal_cubic` builds, the
-  TCP features off), `netstack_udp_memory_test` (2: full UDP sockets leave memory to a
-  connection and to the card), `netstack_tso_test`, `netstack_known_frame_test` (5, each
-  frame held against what the stack then does with it), `netstack_receive_spread_test`
-  (14: Microsoft's published hashes, any key and input against the plain way, and how
-  even a drawn key is), `netstack_connect_from_test` (4: a connection's port by the core
-  that opens it) and `netstack_steering_test`:
-  simulated hosts on a shared segment (`simulation`'s `vtr/net/testing/sim_network.hpp`)
-  and hosts driven from a raw peer, with loss, duplication, jitter and corruption; the
-  stream and datagram contract suites; ARP, ICMP, IGMP, IPv6, reassembly, path MTU,
-  address defense, the tables and connection chunks, buffers leased and refused, owned
-  writes, send marks, per-core steering.
+  `io::write` and `io::flush` hold), `netstack_full_card_test` (13: what a UDP socket and
+  a ping say when the card refuses, what TCP keeps, and who waits for an IPv4 neighbor),
+  `netstack_orphan_test` (2), `netstack_unpinged_test` (6), `netstack_ipv4_test`,
+  `netstack_ipv6_test` (with their `_minimal_cubic` builds, the TCP features off),
+  `netstack_udp_memory_test` (2: full UDP sockets leave memory to a connection and to the
+  card), `netstack_tso_test`, `netstack_known_frame_test` (5, each frame held against what
+  the stack then does with it), `netstack_receive_spread_test` (14: Microsoft's published
+  hashes, any key and input against the plain way, and how even a drawn key is),
+  `netstack_connect_from_test` (4: a connection's port by the core that opens it) and
+  `netstack_steering_test`: simulated hosts on a shared segment (`simulation`'s
+  `vtr/net/testing/sim_network.hpp`) and hosts driven from a raw peer, with loss,
+  duplication, jitter and corruption; the stream and datagram contract suites; ARP, ICMP,
+  IGMP, IPv6, reassembly, path MTU, address defense, the tables and connection chunks,
+  buffers leased and refused, owned writes, send marks, per-core steering.
 - The examples' outputs (`netstack_first_runs`, `netstack_sensor_runs`,
   `netstack_trouble_runs`, `netstack_example_runs`) and the footprint gates above.
 - Fuzz targets: `netstack_input_fuzz`, `netstack_input6_fuzz`,

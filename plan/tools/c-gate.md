@@ -22,6 +22,11 @@
 - [ ] **C84.** `footprint.py diff --renamed OLD=NEW` pairs symbols whose names differ only
   by a template's or a class's new name, and lists what is left: 110 names differed in one
   diff, nearly all by the name alone. (Hyper-V lanes 5 and 6 self-review, 2026-12-31.)
+- [ ] **C85.** One memory of clang-tidy's verdicts, by the inputs of each unit, for `gate`,
+  `precheck` and `done`: after 508 files in 583 s, `precheck` tidied 43 of them again in
+  206 s with no code changed, and `done` twice didn't end for it. And `done` prices
+  `precheck` before it starts it, and says at once when it can't fit. (Room on the card
+  self-review, 2027-01-01.)
 - [ ] **C22.** `check.py gate A,B,C` runs tidy once over the named components' units: six
   gates in a row tidied the same translation units about ten times over (over 15 min).
   (12g async log, 2026-12-24.)

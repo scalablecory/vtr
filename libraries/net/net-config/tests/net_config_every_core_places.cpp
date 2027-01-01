@@ -363,6 +363,39 @@ TEST_CASE("every core: a UDP port is one core's or all cores', whoever came firs
   CHECK_EQ(had.load(), 1);
 }
 
+TEST_CASE("every core: a core with a socket at a UDP port of all has its own room on the way out, "
+          "however much another core sends at the same moment") {
+  shop at(3);
+  std::atomic<std::size_t> first_burst = 0, other_burst = 0;
+  net::run_on_every_core(
+      at.board, {.hostname = "shop"},
+      [](auto& net, std::atomic<std::size_t>& ones,
+         std::atomic<std::size_t>& others) -> task<void> {
+        auto listener = net.listen(at_443);
+        auto socket = net.bind_beside(listener);
+        const time::instant from = net.loop().now();
+        const io::ipv6_endpoint guest(io::ipv4_endpoint(addr(20), 9));
+        std::array<std::byte, 8> out{};
+        (void)co_await net.loop().sleep_until(from + 10_s);
+        (void)co_await socket.send_to(written(out, 1), guest); // who asks for the guest's address
+        (void)co_await net.loop().sleep_until(from + 11_s);
+        if (net.core().first())
+          co_return;
+        std::size_t went = 0;
+        while (socket.room_to_send() && went < 4096) {
+          const auto sent = co_await socket.send_to(written(out, 1), guest);
+          if (!sent.status)
+            break;
+          ++went;
+        }
+        (net.core().index() == 1 ? ones : others) = went;
+      },
+      first_burst, other_burst);
+  CHECK(first_burst.load() >= net::detail::crew_wide);
+  CHECK(other_burst.load() >= net::detail::crew_wide);
+  std::printf("bursts of %zu and %zu\n", first_burst.load(), other_burst.load());
+}
+
 TEST_CASE("every core: a UDP port of all cores from 49152 on is refused, but on one core") {
   for (const std::size_t cores : {1U, 4U}) {
     shop at(cores);

@@ -56,6 +56,9 @@ public:
   io::outcome<void> try_transmit(lease frame) { return adapter_->try_transmit(std::move(frame)); }
   [[nodiscard]] std::size_t tx_places() const noexcept { return adapter_->tx_places(); }
   [[nodiscard]] std::size_t tx_in_flight() const noexcept { return adapter_->tx_in_flight(); }
+  [[nodiscard]] bool has_room(std::size_t frames) const noexcept {
+    return adapter_->has_room(frames);
+  }
   [[nodiscard]] io::mac_address mac() const noexcept { return adapter_->mac(); }
   [[nodiscard]] io::packet_capabilities capabilities() const noexcept {
     return adapter_->capabilities();
@@ -101,6 +104,6 @@ class network_adapter : public adapter_handle<kept_adapter> {
 public:
   using adapter_handle::adapter_handle;
 };
-static_assert(io::packet_device<network_adapter> && io::link_device<network_adapter>);
+static_assert(io::bounded_packet_device<network_adapter> && io::link_device<network_adapter>);
 
 } // namespace vtr::hyperv

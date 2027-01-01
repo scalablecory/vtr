@@ -199,6 +199,9 @@ which nothing reads any more and which can be deleted.
   checks, HTTP/2 and HTTP/3 included, once (`serve`) or beside the events (`events`), where
   too many failures or too long a silence fail the run. Tests:
   `tools/tests/test_hv_relay.py`.
+- `hv_signals.py FOLDER`: counts in two minutes how often `web_app_hyperv_test` signals
+  the host for a frame that it sends, for short answers, longer ones and a stream. Tests:
+  `tools/tests/test_hv_signals.py`.
 - `relay.py`: the VM's address in a network namespace of WSL, for Linux clients; it builds
   `relay.cpp` with Clang 20 and the headers of Visual Studio's Build Tools.
 - `relay.cpp`: the Windows program that `relay.py` starts, unelevated, for each

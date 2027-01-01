@@ -87,6 +87,8 @@ public:
       io::raise_packet_failure(*failed);
     return {};
   }
+  // For frames that are not cut: each piece of a segmented one takes a place.
+  [[nodiscard]] bool has_room(std::size_t frames) const noexcept { return p_->has_room(frames); }
   [[nodiscard]] io::mac_address mac() const noexcept { return p_->mac(); }
   [[nodiscard]] io::packet_capabilities capabilities() const noexcept {
     auto c = p_->capabilities();
@@ -105,7 +107,8 @@ private:
   std::byte scratch_[2048]{};
   fixed_buffer_pool<2048, 4> pieces_;
 };
-static_assert(io::segmenting_packet_device<offload_port>);
+static_assert(io::segmenting_packet_device<offload_port> &&
+              io::bounded_packet_device<offload_port>);
 
 // IPv6 among a stack's protocols, with TCP and IPv4 reassembly: the IPv6 tests' hosts.
 inline constexpr stack_protocols with_ipv6{.ipv6 = true};

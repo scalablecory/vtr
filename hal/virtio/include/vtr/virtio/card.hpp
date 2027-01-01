@@ -158,6 +158,8 @@ public:
   io::outcome<void> try_transmit_segmented(vtr::lease frame, std::uint32_t segment_size) {
     return device_.try_transmit_segmented(std::move(frame), segment_size);
   }
+  // io::bounded_packet_device.
+  [[nodiscard]] bool has_room(std::size_t frames) noexcept { return device_.has_room(frames); }
   [[nodiscard]] io::mac_address mac() const noexcept { return device_.mac(); }
   [[nodiscard]] io::packet_capabilities capabilities() const noexcept {
     return device_.capabilities();

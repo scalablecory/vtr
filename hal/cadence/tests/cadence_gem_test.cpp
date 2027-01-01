@@ -347,6 +347,9 @@ TEST_CASE("contract: an empty or oversized frame throws invalid_argument, its le
 TEST_CASE("contract: an 802.1Q-tagged frame of the MTU is sent whole") {
   CHECK(contract_case("tagged_frame"));
 }
+TEST_CASE("contract: as many frames are taken as it says it has room for") {
+  CHECK(contract_case("room_is_kept"));
+}
 TEST_CASE("contract: a transmitter that does not stop fails receive and transmit with io_failure") {
   CHECK(contract_case("failed_device_throws"));
 }
@@ -480,14 +483,18 @@ TEST_CASE("a full transmit ring refuses sends until the device completes them") 
   o.tx_paused = true;
   fixture f(o);
   REQUIRE(f.ok);
-  for (unsigned k = 0; k < 15; ++k)
+  for (unsigned k = 0; k < 15; ++k) {
+    CHECK(f.drv.has_room(15 - k) && !f.drv.has_room(16 - k));
     REQUIRE(f.send(64, static_cast<std::uint8_t>(k)));
+  }
+  CHECK(!f.drv.has_room(1));
   CHECK(!f.send(64, 15));
   CHECK_EQ(f.drv.stats().tx_full, 1u);
   CHECK_EQ(f.drv.tx_in_flight(), 15u);
   f.dev.run_tx();
   CHECK_EQ(f.dev.sent.size(), 15u);
-  CHECK(f.drv.poll());
+  CHECK(f.drv.has_room(15)); // it looks for itself
+  (void)f.drv.poll();
   CHECK_EQ(f.drv.tx_in_flight(), 0u);
   CHECK_EQ(f.pool.available(), 64u);
   for (unsigned k = 0; k < 15; ++k)

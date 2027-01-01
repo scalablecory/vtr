@@ -166,6 +166,20 @@ TEST_CASE("tcp: a keep-alive probe the device refuses is not counted") {
   CHECK(!h.c[0].finished());
 }
 
+TEST_CASE("tcp: an idle connection with keep-alive whose device is broken for good ends") {
+  harness h(probing_config(), full_config());
+  h.connect();
+  unsigned expiries = 0;
+  for (; !h.c[0].finished() && expiries < 20; ++expiries) {
+    h.now = std::max(h.now, h.c[0].next_deadline());
+    h.c[0].on_timer(h.now);
+    if (const auto o = h.c[0].next_output(h.now))
+      h.c[0].not_sent(*o, true);
+  }
+  CHECK_EQ(expiries, probing_config().keepalive_probes + 1); // as if each was lost on its way
+  CHECK(h.c[0].error() == io::error::timed_out);
+}
+
 TEST_CASE("tcp: data written after an unanswered probe has its retransmissions") {
   harness h(probing_config(), full_config());
   h.connect();

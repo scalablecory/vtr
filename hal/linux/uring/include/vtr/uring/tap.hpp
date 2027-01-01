@@ -67,6 +67,10 @@ public:
   // io::frame_fits refuses at the MTU; `io_failure` once the device has failed (a read or
   // write found the interface gone).
   io::outcome<void> try_transmit(vtr::lease frame);
+  // io::bounded_packet_device: whether so many more may be in flight.
+  [[nodiscard]] bool has_room(std::size_t frames) const noexcept {
+    return shared_->failed || shared_->in_flight + frames <= tx_queue_;
+  }
   [[nodiscard]] io::mac_address mac() const noexcept { return mac_; }
   // The interface's MTU as it was at open (it was always reported as 1500), at most 1500:
   // frame buffers are sized for that. No offloads: the TAP is opened without
@@ -99,7 +103,7 @@ public:
   tap_device& operator=(tap_device&& o) noexcept;
   ~tap_device();
 };
-static_assert(io::packet_device<tap_device>);
+static_assert(io::bounded_packet_device<tap_device>);
 
 // A TAP opened with IFF_VNET_HDR: every frame, both ways, follows a 12-byte virtio_net_hdr
 // (TUNSETVNETHDRSZ), so frames go to the kernel with checksum and segmentation offload,
@@ -171,6 +175,8 @@ public:
       vtr::raise<vtr::invalid_argument>(io::error::invalid_argument);
     return send(std::move(frame), segment_size);
   }
+  // As tap_device's.
+  [[nodiscard]] bool has_room(std::size_t frames) const noexcept;
   [[nodiscard]] io::mac_address mac() const noexcept { return mac_; }
   [[nodiscard]] io::packet_capabilities capabilities() const noexcept {
     return {.mtu = mtu_, .tx_checksum_offload = true, .tso_max_frame = max_segmented_frame};
@@ -190,6 +196,7 @@ public:
   segmenting_tap_device& operator=(segmenting_tap_device&& o) noexcept;
   ~segmenting_tap_device();
 };
-static_assert(io::segmenting_packet_device<segmenting_tap_device>);
+static_assert(io::segmenting_packet_device<segmenting_tap_device> &&
+              io::bounded_packet_device<segmenting_tap_device>);
 
 } // namespace vtr::uring

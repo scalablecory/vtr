@@ -3,18 +3,14 @@
 // awaiter abandons the operation"). So the connection's buffer goes back to its pool only then,
 // in each of the ways in which a connection reads. Over a stream that keeps an abandoned read's
 // lease until the test gives it back.
-#include "http_fixture.hpp"
+#include "one_connection.hpp"
+#include <algorithm>
 #include <cstring>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <vtr/io/testing/keeping_stream.hpp>
-#include <vtr/testing/testing.hpp>
 
 namespace {
-
-using io::testing::keeping_stream;
-using io::testing::keeping_wire;
 
 struct plain_h {
   void operator()(const http::request&, http::response& rs) { (void)rs.write("plain"); }
@@ -63,55 +59,6 @@ constexpr std::string_view get = "GET / HTTP/1.1\r\nHost: a\r\n\r\n";
 constexpr std::string_view half = "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 9\r\n\r\nabcd";
 constexpr std::string_view last = "GET / HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n";
 
-// One connection over a keeping stream, and all that it takes its memory from.
-template <class Handler>
-struct one_connection {
-  simulated_world world;
-  fixed_buffer_pool<16384, 1> conn_pool;
-  fixed_buffer_pool<4096, 1> resp_pool;
-  http::server_config cfg;
-  http::server_stats stats;
-  alloc::arena_memory memory;
-  Handler handler;
-  frame_set frames;
-  io::cancel_source stop;
-  keeping_wire on;
-  std::optional<task<void>> serving;
-
-  explicit one_connection(std::string_view request) {
-    on.comes = request;
-    if constexpr (requires { handler.ex; })
-      handler.ex = &world.ex;
-  }
-  void begin() {
-    serving.emplace(http::serve_connection(keeping_stream(on), world.ex, conn_pool, resp_pool,
-                                           handler, cfg, stats, stop.token(), frames, memory));
-    serving->handle().resume();
-  }
-  [[nodiscard]] bool ended() const { return serving->handle().done(); }
-  void run_for(duration limit) {
-    const instant end = world.w.now() + limit;
-    while (!ended() && world.w.now() < end) {
-      (void)world.run_until([&] { return ended() || on.poll(); }, milliseconds(1));
-      world.w.wait(std::min(end, world.w.now() + milliseconds(1)));
-    }
-  }
-  // The task has gone with a read under way, whose memory the system writes on.
-  void check_kept() {
-    REQUIRE(!on.kept.empty());
-    CHECK(conn_pool.try_acquire().empty()); // no other connection's, while the system has it
-    const auto room = on.kept.spare();
-    std::memset(room.data(), 0xee, room.size()); // on linux-asan: it is memory still
-    on.kept.reset();
-    check_all_back();
-  }
-  void check_all_back() {
-    CHECK(!conn_pool.try_acquire().empty());
-    CHECK(!resp_pool.try_acquire().empty());
-    CHECK_EQ(frames.in_use(), 0u);
-  }
-};
-
 // The connection reads behind `request`, its task is destroyed, and the system writes on.
 template <class Handler>
 void check_kept(std::string_view request) {
@@ -124,10 +71,11 @@ void check_kept(std::string_view request) {
 }
 
 // The same with each block that the connection asks for refused in its turn, the one for the read's
-// owner among them. Returns how many of the refusals left a read to the system.
+// owner among them. A connection that ends by that gives up no read: a stream may not allow it.
+// Returns how many such ends canceled one that waited.
 template <class Handler>
 unsigned each_refused(std::string_view request) {
-  unsigned left = 0;
+  unsigned ended = 0;
   for (std::size_t nth = 0;; ++nth) {
     REQUIRE(nth < 100);
     one_connection<Handler> one(request);
@@ -143,13 +91,15 @@ unsigned each_refused(std::string_view request) {
     const bool refused = one.frames.refused != 0;
     const bool by_refusal = refused && one.serving && one.ended();
     one.serving.reset();
-    left += by_refusal && !one.on.kept.empty() ? 1 : 0;
+    ended += by_refusal && one.on.cancels != 0 ? 1 : 0;
+    if (by_refusal)
+      CHECK(one.on.kept.empty());
     if (one.on.kept.empty())
       one.check_all_back();
     else
       one.check_kept();
     if (!refused)
-      return left;
+      return ended;
   }
 }
 
@@ -257,8 +207,8 @@ TEST_CASE("http abandoned read: a body's reader keeps the buffer") {
 TEST_CASE("http abandoned read: the linger behind a last answer keeps the buffer") {
   check_kept<plain_h>(last);
 }
-TEST_CASE("http abandoned read: a connection that a refused block ends, the owner's too, keeps the "
-          "buffer for its read") {
+TEST_CASE("http abandoned read: a connection that a refused block ends, the owner's too, ends its "
+          "read first") {
   // The frame that ends the watch is refused, and the watch still reads. Clang has none there.
   const unsigned waiting = each_refused<waiting_h>(get), mixed = each_refused<mixed_h>(get);
   if (!vtr::testing::elides_awaited_frames) {
@@ -288,6 +238,28 @@ TEST_CASE("http abandoned read: a body's read that is given up while the watch s
   one.run_for(milliseconds(5));
   REQUIRE(one.on.reading); // the next read, for the rest
   CHECK(!one.handler.got.has_value());
+  one.serving.reset();
+  one.check_kept();
+}
+TEST_CASE("http abandoned read: the linger behind a body's read that was given up reads into "
+          "another buffer") {
+  one_connection<abandoning_h<false>> one(half);
+  one.cfg.linger = seconds(1);
+  one.begin();
+  one.run_for(milliseconds(5));
+  REQUIRE(!one.ended());
+  REQUIRE(one.on.reading); // the linger
+  REQUIRE(!one.on.kept.empty());
+  const auto room = one.on.kept.spare();
+  std::memset(room.data(), 0xee, room.size());
+  const std::string rest(1000, 'x'); // longer than what lies in front of that room
+  REQUIRE(rest.size() > half.size());
+  one.on.comes = rest;
+  one.run_for(milliseconds(5));
+  CHECK(one.on.comes.empty());
+  CHECK(std::ranges::all_of(room, [](std::byte b) { return b == std::byte{0xee}; }));
+  one.run_for(seconds(2));
+  CHECK(one.ended());
   one.serving.reset();
   one.check_kept();
 }

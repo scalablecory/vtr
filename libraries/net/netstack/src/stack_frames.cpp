@@ -36,19 +36,19 @@ vtr::lease stack::new_tcp_frame(bool segmentable, std::size_t headers,
   return new_frame();
 }
 
-bool stack::send_frame(vtr::lease f, std::uint32_t segment_size) noexcept {
-  if (!transmit_) {
+handover stack::send_frame(vtr::lease f, std::uint32_t segment_size) noexcept {
+  if (!card_.fn) {
     ++stats_.tx_dropped;
-    return true; // no device: nothing to wait for
+    return handover::taken; // no device: nothing to wait for
   }
   ++stats_.tx_frames;
   if (segment_size != 0)
     ++stats_.tso_frames;
-  if (!transmit_(transmit_ctx_, std::move(f), segment_size)) {
-    ++stats_.tx_dropped;
-    return false;
-  }
-  return true;
+  const io::result<void> sent = card_.fn(card_.ctx, std::move(f), segment_size);
+  if (sent)
+    return handover::taken;
+  ++stats_.tx_dropped;
+  return sent.error() == io::error::no_buffer_space ? handover::full : handover::broken;
 }
 
 vtr::lease stack::begin_ipv4(std::size_t payload) noexcept {
@@ -85,6 +85,22 @@ bool stack::send_ipv4_fragments(std::uint8_t proto, io::ipv4_address dst, std::u
   // Each fragment's data a multiple of 8 bytes but the last (the MTU is at most a frame's,
   // attach()).
   const std::size_t per = (std::size_t{mtu} - ip::header_size) & ~std::size_t{7};
+  const std::size_t pieces = (total + per - 1) / per;
+  if (!has_room(pieces)) // a part of it would be of no use to anybody
+    return false;
+  // To a next hop not yet resolved each fragment waits as a frame of its own: all find a place, or
+  // none goes, and the address is asked for, for the next try (as in send_ipv6_fragments).
+  const io::ipv4_address hop = next_hop(dst); // the address itself for a broadcast and a group
+  const time::instant now = clock_.now();
+  if (!hop.is_any() && !is_broadcast(dst) && !dst.is_multicast() && !arp_.lookup(hop, now)) {
+    std::size_t free = 0;
+    for (const auto& p : pending_)
+      free += p.frame.empty() ? 1 : 0;
+    if (pieces > free) {
+      request_address(hop, now);
+      return false;
+    }
+  }
   const std::uint16_t id = ip_id_++;
   ++stats_.datagrams_fragmented;
   for (std::size_t off = 0; off < total;) {
@@ -114,7 +130,7 @@ bool stack::send_ipv4_fragments(std::uint8_t proto, io::ipv4_address dst, std::u
     h.destination = dst;
     ip::write(f.prepend(ip::header_size), h);
     ++stats_.fragments_sent;
-    if (!send_ipv4(std::move(f), dst)) {
+    if (told_no(send_ipv4(std::move(f), dst))) {
       ++stats_.fragmentation_failures;
       return false;
     }
@@ -123,51 +139,19 @@ bool stack::send_ipv4_fragments(std::uint8_t proto, io::ipv4_address dst, std::u
   return true;
 }
 
-bool stack::send_ipv4(vtr::lease f, io::ipv4_address dst, std::uint32_t segment_size) noexcept {
-  auto eth = f.prepend(ethernet::header_size);
-  ethernet::header h{{}, cfg_.mac, ethernet::type_ipv4};
-  const time::instant now = clock_.now();
-  if (dst.is_broadcast() || (cfg_.ip.configured() && dst == cfg_.ip.subnet_broadcast())) {
-    h.destination = io::mac_address::broadcast();
-  } else if (dst.is_multicast()) {
-    h.destination = io::mac_address::for_ipv4_multicast(dst);
-  } else {
-    const io::ipv4_address hop = next_hop(dst);
-    if (hop.is_any()) {
-      ++stats_.tx_dropped;
-      return true;
-    }
-    if (auto mac = arp_.lookup(hop, now)) {
-      h.destination = *mac;
-      note_deadline(arp_.next_deadline()); // a stale entry resolves again
-    } else {
-      if (segment_size != 0) // too large to wait in the queue: the sender takes it back
-        return false;
-      // Park the frame until resolution completes.
-      ethernet::write(eth, h);
-      pending_frame* slot = nullptr;
-      for (auto& p : pending_)
-        if (p.frame.empty()) {
-          slot = &p;
-          break;
-        }
-      if (!slot) {
-        ++stats_.arp_pending_dropped;
-      } else {
-        slot->frame = std::move(f);
-        slot->next_hop = hop;
-      }
-      if (arp_.want_request(hop, now)) {
-        ++stats_.arp_requests;
-        send_arp(ethernet::arp_op::request, io::mac_address::broadcast(), cfg_.ip.address, {}, hop);
-      }
-      drop_orphaned_pending(); // want_request may have evicted another resolution
-      note_deadline(arp_.next_deadline());
-      return true;
-    }
+bool stack::is_broadcast(io::ipv4_address dst) const noexcept {
+  return dst.is_broadcast() || (cfg_.ip.configured() && dst == cfg_.ip.subnet_broadcast());
+}
+
+// Asks for the hardware address of `hop`, unless that is done already. It may end another
+// address's resolution, and the frames that waited for that one are dropped.
+void stack::request_address(io::ipv4_address hop, time::instant now) noexcept {
+  if (arp_.want_request(hop, now)) {
+    ++stats_.arp_requests;
+    send_arp(ethernet::arp_op::request, io::mac_address::broadcast(), cfg_.ip.address, {}, hop);
   }
-  ethernet::write(eth, h);
-  return send_frame(std::move(f), segment_size);
+  drop_orphaned_pending();
+  note_deadline(arp_.next_deadline());
 }
 
 void stack::drop_orphaned_pending() noexcept {
@@ -176,6 +160,44 @@ void stack::drop_orphaned_pending() noexcept {
       ++stats_.arp_pending_dropped;
       p.frame.reset();
     }
+}
+
+handover stack::send_ipv4(vtr::lease f, io::ipv4_address dst, std::uint32_t segment_size) noexcept {
+  auto eth = f.prepend(ethernet::header_size);
+  ethernet::header h{{}, cfg_.mac, ethernet::type_ipv4};
+  const time::instant now = clock_.now();
+  if (is_broadcast(dst)) {
+    h.destination = io::mac_address::broadcast();
+  } else if (dst.is_multicast()) {
+    h.destination = io::mac_address::for_ipv4_multicast(dst);
+  } else {
+    const io::ipv4_address hop = next_hop(dst);
+    if (hop.is_any()) {
+      ++stats_.tx_dropped;
+      return handover::taken;
+    }
+    if (auto mac = arp_.lookup(hop, now)) {
+      h.destination = *mac;
+      note_deadline(arp_.next_deadline()); // a stale entry resolves again
+    } else {
+      if (segment_size != 0) // too large to wait in the queue: the sender takes it back
+        return handover::full;
+      // Park the frame until resolution completes. The cache's entry first: making it may end
+      // another address's resolution, whose frames go. Without one nobody would be asked.
+      if (!arp_.begin(hop, now)) {
+        ++stats_.arp_pending_dropped;
+        return handover::unresolved;
+      }
+      drop_orphaned_pending();
+      ethernet::write(eth, h);
+      const bool waits =
+          wait_for(pending_, hop, std::move(f), pending_seq_, stats_.arp_pending_dropped);
+      request_address(hop, now);
+      return waits ? handover::taken : handover::unresolved;
+    }
+  }
+  ethernet::write(eth, h);
+  return send_frame(std::move(f), segment_size);
 }
 
 void stack::flush_pending(io::ipv4_address hop, std::optional<io::mac_address> mac) noexcept {

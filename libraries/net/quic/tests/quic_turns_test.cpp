@@ -429,7 +429,8 @@ TEST_CASE("quic turns: the connection of a datagram has the next turn, however m
 }
 
 TEST_CASE("quic turns: clients that nothing can be sent to hold up no other") {
-  for (const io::error why : {io::error::network_unreachable, io::error::connection_refused})
+  for (const io::error why :
+       {io::error::network_unreachable, io::error::host_unreachable, io::error::connection_refused})
     for (const std::size_t lost : {3u, 10u, 100u}) {
       hall h(lost + 1, false, lost);
       h.server_socket->sending = why;
@@ -489,6 +490,65 @@ TEST_CASE("quic turns: a socket without room for a datagram gets no second one i
   const std::uint64_t sent = h.stats.datagrams_out;
   h.run(time::milliseconds(2)); // the next try
   CHECK(h.stats.datagrams_out >= sent + 6);
+}
+
+TEST_CASE(
+    "quic turns: a socket that says it has no room has nothing made for it, and gets all later") {
+  hall h(1, true);
+  h.begin();
+  connection& c = h.guests[0]->server;
+  const auto id = c.open_stream(stream_kind::bidi);
+  REQUIRE(id);
+  const std::vector<std::byte> data(8000);
+  REQUIRE(c.write(*id, data, io::flush));
+  const auto made = [&] { return c.statistics().datagrams_sent; };
+  const std::uint64_t before = made(), tries = h.stats.no_buffer;
+  h.server_socket->room = false;
+  h.serving->wake(c);
+  h.run(time::milliseconds(200));
+  CHECK_EQ(made(), before);
+  // After 1, 2, 4 and 8 ms, and then each 16.
+  CHECK(h.stats.no_buffer - tries >= 12);
+  CHECK(h.stats.no_buffer - tries <= 17);
+  // What comes meanwhile is heard.
+  const std::uint64_t heard = h.stats.datagrams_in;
+  h.say(*h.guests[0]);
+  h.run(time::milliseconds(1));
+  CHECK_EQ(h.stats.datagrams_in, heard + 1);
+  CHECK_EQ(made(), before);
+  h.server_socket->room = true;
+  h.run(driver_t::longest_hold);
+  CHECK(made() >= before + 6);
+}
+
+TEST_CASE("quic turns: a client whose socket has no room tries again within 16 ms") {
+  hall h(1);
+  connection& c = h.guests[0]->client;
+  failing_socket socket{.real = std::move(*h.client_socket)};
+  socket.sends.passing = &h.client_pool;
+  driver_stats stats;
+  driver_t driving(socket, h.ex, h.client_pool, stats, h.frames);
+  turn_log log;
+  io::cancel_source stop;
+  const auto run = [](driver_t& by, connection& its, turn_log& with,
+                      io::cancel_token until) -> task<void> { co_await by.run(its, with, until); };
+  REQUIRE(h.ex.spawn(run(driving, c, log, stop.token())));
+  h.run(time::milliseconds(1));
+  const auto id = c.open_stream(stream_kind::uni);
+  REQUIRE(id);
+  REQUIRE(c.write(*id, std::array{std::byte{1}}, io::flush));
+  const std::uint64_t before = stats.datagrams_out;
+  socket.room = false;
+  driving.wake();
+  h.run(time::milliseconds(200));
+  CHECK_EQ(stats.datagrams_out, before);
+  CHECK(stats.no_buffer <= 17);
+  REQUIRE(c.next_timeout() > h.world.now() + time::seconds(10)); // no timer knows of it
+  socket.room = true;
+  h.run(driver_t::longest_hold);
+  CHECK_EQ(stats.datagrams_out, before + 1);
+  stop.request_cancel();
+  h.run(time::milliseconds(1));
 }
 
 TEST_CASE("quic turns: failed receives stop neither turns nor sending, and are no spin") {

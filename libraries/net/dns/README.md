@@ -234,8 +234,12 @@ resolver.
   next, with three questions of its own; one that is gone is asked no more, and what it
   said does not count; with none it goes on with those that it has. Nine questions are the
   most.
-- No socket or no buffer, at any step, ends the lookup at once with `no_resources`, and no
-  further server is asked (decision 0124 item 3); counted as `no_socket` and `no_buffer`.
+- No socket or no buffer ends the lookup at once with `no_resources`, and no further
+  server is asked (decision 0124 item 3); counted as `no_socket` and `no_buffer`. But a
+  question that the socket refuses for want of room (a full network card) is sent again
+  within the server's time, after 1 ms and then twice as long each time, up to 64 ms; each
+  refusal counts as `no_buffer`. `host_unreachable` is tried again for some 60 ms only: a
+  stack also says it while it asks for too many other neighbors.
 - CNAME chains in the answer are followed (up to 16 links), and the TTL is the least of
   the chain and the addresses. An answer with a loop or a longer chain is a failure of
   that server, at once: the next one is asked. TTLs with the top bit set count as 0 (RFC
@@ -443,19 +447,19 @@ Count other than one.
 `dns_test` runs scripted servers over a simulated segment: caching, CNAME chains, negative
 caching, failover, timeouts, forged answers, the TCP retry, addresses as hosts, the source
 contracts, the parser's limits, `named_pool`, and a watched lookup's waits.
-`dns_exhaustion_test` (12 cases) takes the buffers and sockets away at each step of a
+`dns_exhaustion_test` (16 cases) takes the buffers and sockets away at each step of a
 lookup, and makes resolvers without naming their types. `dns_failures_test` (20 cases)
 checks what is remembered of a failure, and of a "no" that is not sure, and for how long,
 and the config's ranges. `dns_sweep_test` (9 cases) stops a lookup, or changes its
 servers, at every 5 ms; destroys its task at every 10; refuses each frame; floods it with
 forgeries; asks for a year; and cuts an answer that comes late. `dns_late_test` (4 cases)
-has a slow server and a silent one: late answers, and the waits. `dns_order_test` (35
+has a slow server and a silent one: late answers, and the waits. `dns_order_test` (37
 cases) lets servers die, come back and change under `silent_last`, `dns_rule_test` (3
 cases) compares what a lookup says with a plain model over 52,871 cases of what two and
 three servers do, how their list changes and who else asks. `dns_shared_ports_test` (1
 case) runs crowds of lookups over shared ports and, in the same world, over a port for
 each: every one ends alike and at the same nanosecond. `dns_pace_test` (4 cases) compares
-when questions leave with the rule, `dns_crowd_test` (32 cases) lets one of many fail: its
+when questions leave with the rule, `dns_crowd_test` (33 cases) lets one of many fail: its
 port, its ID, its connection, the lookup that began a question for others. It also sends
 requests with little patience after one another for one name (`dns_crowd_memory_test`, 1
 case, refuses each frame while such lookups begin), and counts, over

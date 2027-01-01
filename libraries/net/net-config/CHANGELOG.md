@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `bind_beside` takes 0.4 MB on each core but the first, where it took 1.6: QUIC asks for
+  room before it makes a datagram, so a short ring to the first core loses none.
+Usage guide unchanged: a program binds as before.
+- `machine::socket_type::room_to_send()`: whether the card has a place for a datagram,
+  asked before one is made. On several cores it is this core's part of the card, its own
+  queue of it, or its way to the first core. With the cable out there is room: what is
+  sent is lost there. The lane of a `spreading_card` has `has_room()` for it.
+Usage guide unchanged: a program sends, and looks at the answer.
 - `run_on_every_core` on a card with a queue for each core: each core receives and sends
   its connections' frames on its own queue, and core 0 gets the rest. The card is taken
   back after the last program and before the last core leaves. Other cards are used as

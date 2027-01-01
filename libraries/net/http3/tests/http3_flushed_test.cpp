@@ -99,7 +99,9 @@ public:
     return {*this, std::move(datagram), to, token};
   }
   auto local_endpoint() const noexcept { return below_.local_endpoint(); }
+  [[nodiscard]] bool room_to_send() const noexcept { return room; }
 
+  bool room = true;                     // on the network card, as it says before a datagram is made
   std::size_t datagrams = 0, bytes = 0; // that it took
   std::size_t refuses = 0;              // so many of the next ones, with `why`
   std::size_t but = 0;                  // of those the one that it takes, counted from 1
@@ -498,6 +500,58 @@ TEST_CASE("http3 flush: without a buffer for the datagram it waits until there i
   REQUIRE(at.heard(time::milliseconds(20)));
   CHECK(handler.answers[0].said == true);
   CHECK_EQ(handler.answers[0].datagrams, 1u);
+}
+
+TEST_CASE(
+    "http3 flush: without room on the card it waits until there is some, and nothing counts as "
+    "sent before") {
+  teller handler{.stays = time::seconds(1)};
+  quiet at(handler);
+  at.sc.ss.room = false;
+  const std::size_t before = at.sc.ss.datagrams;
+  CHECK(!at.heard(time::milliseconds(300)));
+  CHECK_EQ(at.sc.ss.datagrams, before);
+  CHECK(handler.ours->unsent(0) > handler.size);
+  at.sc.ss.room = true;
+  REQUIRE(at.heard(time::milliseconds(20)));
+  CHECK(handler.answers[0].said == true);
+  CHECK_EQ(handler.answers[0].datagrams, 1u);
+  CHECK(at.arrived());
+}
+
+TEST_CASE("http3 flush: on a card that never has room it says false after write_timeout") {
+  teller handler{};
+  h3::server_config cfg;
+  cfg.write_timeout = time::milliseconds(500);
+  quiet at(handler, cfg);
+  at.sc.ss.room = false;
+  REQUIRE(at.heard());
+  CHECK(handler.answers[0].said == false);
+  CHECK(handler.answers[0].took() >= cfg.write_timeout);
+  CHECK(handler.answers[0].took() < cfg.write_timeout * 2);
+  CHECK_EQ(at.sc.stats.write_timeouts, 1u);
+}
+
+TEST_CASE("http3 flush: a server that is stopped on a card without room ends, and with room again "
+          "before that the last word goes") {
+  for (const bool comes_back : {true, false}) {
+    teller handler{.way = how::last_word};
+    h3::server_config cfg;
+    cfg.drain_timeout = time::seconds(2);
+    cfg.write_timeout = time::seconds(60);
+    quiet at(handler, cfg);
+    at.sc.ss.room = false;
+    const time::instant stopped = at.sc.fx.ex.now();
+    at.sc.stop_server();
+    at.pass(time::seconds(1));
+    CHECK(!at.sc.served);
+    at.sc.ss.room = comes_back;
+    REQUIRE(at.sc.fx.run_until([&] { return at.sc.served; }, time::seconds(10)));
+    CHECK(at.sc.fx.ex.now() - stopped <= cfg.drain_timeout + cfg.last_words);
+    CHECK(handler.answers[0].said == comes_back);
+    if (comes_back)
+      CHECK_EQ(at.sc.app.requests[0].response_body.size(), handler.size);
+  }
 }
 
 TEST_CASE("http3 flush: a client that resets its stream, or goes, ends the wait with false") {

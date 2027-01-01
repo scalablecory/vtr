@@ -149,7 +149,7 @@ to 4). This file is how tests are written here.
   answer late, answer twice, never answer. Before choosing how a peer behaves in an
   end-to-end test, list the mutants the test must kill and check that the order of
   events leaves each one visible.
-- For every resource, a case with it exhausted (pool of zero, full queue) and with the
+- For every resource but memory (decision 0295), a case with it full and with the
   operation failing every time; the test bounds the steps taken, so a spin fails instead
   of hanging.
 - A new deadline, cancellation or refusal is tested with everything on the connection that

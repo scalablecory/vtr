@@ -18,6 +18,8 @@ vtr_test(NAME netstack_orphan_test SOURCES tests/netstack_orphan_test.cpp
   DEPS netstack executor simulation)
 vtr_test(NAME netstack_levels_test SOURCES tests/netstack_levels_test.cpp
   DEPS netstack executor simulation)
+vtr_test(NAME netstack_full_card_test SOURCES tests/netstack_full_card_test.cpp
+  DEPS netstack executor simulation)
 vtr_test(NAME netstack_unpinged_test SOURCES tests/netstack_unpinged_test.cpp
   tests/netstack_unpinged6_test.cpp DEPS netstack executor simulation)
 set(netstack_ipv4_test_sources tests/ipv4_test_udp.cpp tests/ipv4_test_icmp.cpp

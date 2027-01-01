@@ -13,6 +13,7 @@
 #include <vtr/dns/testing/server.hpp>
 #include <vtr/net/host_adapters.hpp>
 #include <vtr/net/legacy.hpp>
+#include <vtr/net/testing/full_card.hpp>
 #include <vtr/net/testing/sim_network.hpp>
 #include <vtr/net/testing/stop_sweep.hpp>
 #include <vtr/testing/testing.hpp>
@@ -328,6 +329,35 @@ TEST_CASE("dns order: a lookup that is given up after half a server's time tells
     CHECK(t.resolve("c.test", limit).code ==
           (long_enough ? dns::status::ok : dns::status::timed_out));
   }
+}
+
+TEST_CASE("dns order: a server is not silent for the time in which the network card was full") {
+  office t;
+  CHECK_EQ(t.say("d.test"), "found, 0 s"); // where the server is, is known
+  t.scripts[0].mode = reply::silent;
+  net::testing::full_card card(t.client);
+  for (const char* name : {"a.test", "b.test"}) {
+    card.places = 0;
+    t.sim.w.at(t.sim.ex.now() + milliseconds(900), [&] { card.places = 100; });
+    const auto asked = t.scripts[0].queries;
+    CHECK(t.resolve(name, milliseconds(1000)).code == dns::status::timed_out);
+    CHECK_EQ(t.scripts[0].queries, asked + 1); // it did get the question, 100 ms before the end
+  }
+  CHECK(t.resolve("c.test", milliseconds(1000)).code == dns::status::timed_out);
+}
+
+TEST_CASE("dns order: a lookup whose questions left just before its end leaves no failure behind") {
+  office t(1);
+  CHECK_EQ(t.say("d.test"), "found, 0 s"); // where the server is, is known
+  t.scripts[0].mode = reply::silent;       // for it has no time to answer
+  net::testing::full_card card(t.client);
+  for (const int ends : {2000, 6000, 10000}) // a lookup's three askings
+    t.sim.w.at(t.sim.ex.now() + milliseconds(ends - 100), [&] { card.places = 1; });
+  CHECK(t.resolve("a.test").code == dns::status::timed_out);
+  CHECK_EQ(card.taken, 3u);
+  card.places = 100;
+  t.scripts[0].mode = reply::answer;
+  CHECK_EQ(t.say("a.test"), "found, 0 s");
 }
 
 TEST_CASE("dns order: a lookup under way when the servers change asks none that is not there, and "

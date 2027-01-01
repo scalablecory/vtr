@@ -231,6 +231,8 @@ public:
   // The segment's tx_queue as of now, and how many of its places are taken.
   [[nodiscard]] std::size_t tx_places() const noexcept;
   [[nodiscard]] std::size_t tx_in_flight() const noexcept;
+  // io::bounded_packet_device: whether so many more may be in flight.
+  [[nodiscard]] bool has_room(std::size_t frames) const noexcept;
   [[nodiscard]] io::mac_address mac() const noexcept { return mac_; }
   [[nodiscard]] io::packet_capabilities capabilities() const noexcept { return {}; }
   // The port fails as a NIC that went away does: pending receives end with io_failure, and
@@ -288,7 +290,7 @@ public:
 static_assert(io::datagram_socket<datagram_socket>);
 static_assert(io::datagram_socket<legacy::datagram_socket>);
 static_assert(io::waiting_datagram_socket<datagram_socket>);
-static_assert(io::packet_device<packet_port>);
+static_assert(io::bounded_packet_device<packet_port>);
 static_assert(io::blocking_event_source<world>);
 
 } // namespace vtr::sim

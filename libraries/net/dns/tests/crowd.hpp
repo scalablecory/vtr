@@ -45,6 +45,7 @@ struct sockets_script {
   bool always_reports = false; // each receive ends at once with connection_refused
   unsigned reports = 0;        // so many did
   int sends_that_fail = 0;     // so many sends, from the next one on
+  bool full = false;           // while it is, no send finds room on the network card
   std::size_t sends = 0;       // calls of send_to: net::stack sends in the call, not in the await
   bool two_readers = false;    // more than one receive waited on one socket
 };
@@ -112,13 +113,14 @@ struct scripted_sockets {
     };
     struct writing {
       sending write;
-      bool fails;
+      bool fails, full;
       bool await_ready() noexcept { return write.await_ready(); }
       auto await_suspend(std::coroutine_handle<> who) noexcept { return write.await_suspend(who); }
       auto await_resume() {
         auto sent = write.await_resume();
-        if (fails)
-          sent.status = std::unexpected(io::error::network_unreachable);
+        if (fails || full)
+          sent.status =
+              std::unexpected(full ? io::error::no_buffer_space : io::error::network_unreachable);
         return sent;
       }
     };
@@ -128,11 +130,11 @@ struct scripted_sockets {
     writing send_to(vtr::lease buffer, io::ipv4_endpoint to, io::cancel_token stop = {}) {
       ++of_->sends;
       const bool fails = of_->sends_that_fail > 0;
-      if (fails) { // what nobody has bound
+      if (fails)
         --of_->sends_that_fail;
+      if (fails || of_->full) // what nobody has bound
         to = {io::ipv4_address::from_octets(10, 0, 9, 9), 9};
-      }
-      return {socket_.send_to(std::move(buffer), to, stop), fails};
+      return {socket_.send_to(std::move(buffer), to, stop), fails, of_->full};
     }
     [[nodiscard]] io::ipv4_endpoint local_endpoint() const { return socket_.local_endpoint(); }
 

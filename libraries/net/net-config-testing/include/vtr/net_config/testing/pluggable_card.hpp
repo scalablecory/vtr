@@ -52,6 +52,8 @@ public:
   // Its places, for a machine with several cores (net::many_core_board).
   [[nodiscard]] std::size_t tx_places() const noexcept { return port_->tx_places(); }
   [[nodiscard]] std::size_t tx_in_flight() const noexcept { return port_->tx_in_flight(); }
+  // With the cable out too: a card's queue stays full then.
+  [[nodiscard]] bool has_room(std::size_t frames) const noexcept { return port_->has_room(frames); }
   [[nodiscard]] io::mac_address mac() const noexcept { return port_->mac(); }
   [[nodiscard]] io::packet_capabilities capabilities() const noexcept {
     return port_->capabilities();
@@ -96,6 +98,6 @@ private:
   bool seen_ = true;    // the cable's state at the last look
   bool failed_ = false; // fail() was called
 };
-static_assert(io::packet_device<pluggable_card> && io::link_device<pluggable_card>);
+static_assert(io::bounded_packet_device<pluggable_card> && io::link_device<pluggable_card>);
 
 } // namespace vtr::net::testing

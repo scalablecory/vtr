@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Added: `has_room(frames)` (`io::bounded_packet_device`): whether the next sends find a free
+  slot each, asked before a packet is made. A frame of whole USB packets takes two slots, and
+  can still be refused.
+Usage guide unchanged: the network asks, and a program does not.
 - Fixed: a coroutine destroyed while it waited in a `receive()` left the controller with
   the address of freed memory. It panics now, and so does a device destroyed before
   `idle()`.

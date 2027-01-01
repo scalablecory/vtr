@@ -181,5 +181,6 @@
  {"file": "hal/e1000/include/vtr/e1000/detail/card_impl.hpp", "from": "    dev_.around_.end_dma(); // it was reset", "to": "    (void)0; // it was reset", "test": "e1000_card_test", "why": "a card that somebody else has reset loses the bus before its memory is given back"},
  {"file": "hal/e1000/include/vtr/e1000/detail/card_impl.hpp", "from": "|| dev_.waiter_->canceled_))", "to": "|| false))", "test": "e1000_card_test", "why": "a canceled receive ends at once"},
  {"file": "hal/e1000/include/vtr/e1000/nic.hpp", "from": "    if (ready_)\n      reclaim_tx();\n    return tx_in_flight();", "to": "    return tx_in_flight();", "test": "e1000_card_test", "why": "what the card has sent still counts"},
- {"file": "hal/e1000/include/vtr/e1000/card.hpp", "from": "dev_.tx_ring_size() - 1u", "to": "dev_.tx_ring_size() - 0u", "test": "e1000_card_test", "why": "the card says that it has a place more than it has"}
+ {"file": "hal/e1000/include/vtr/e1000/card.hpp", "from": "dev_.tx_ring_size() - 1u", "to": "dev_.tx_ring_size() - 0u", "test": "e1000_card_test", "why": "the card says that it has a place more than it has"},
+ {"file": "hal/e1000/include/vtr/e1000/nic.hpp", "from": " || look_in_flight() + frames < txn_;", "to": ";", "test": "e1000_test", "why": "what was sent meanwhile is not seen, and a card that is empty has no room"}
 ]

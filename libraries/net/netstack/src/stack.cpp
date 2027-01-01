@@ -53,9 +53,9 @@ stack::~stack() {
   destroy_tables(); // their run goes back after this (protocol_stack)
 }
 
-void stack::attach(transmit_fn fn, void* ctx, io::packet_capabilities caps) noexcept {
-  transmit_ = fn;
-  transmit_ctx_ = ctx;
+void stack::attach(transmit_fn fn, void* ctx, io::packet_capabilities caps,
+                   const card_calls* calls) noexcept {
+  card_ = {fn, ctx, calls};
   caps_ = caps;
   if (caps_.mtu < 576)
     caps_.mtu = 576;
