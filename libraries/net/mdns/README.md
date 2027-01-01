@@ -87,13 +87,12 @@ and then checks and announces the name as the first time. Nothing but the corout
 is allocated.
 
 `run()` takes one lease for its receives when it starts and holds it until it ends,
-reusing it after each message, so the receive loop never finds the pool dry (decision
-0124). A receive failure that the socket throws gives the lease back as it unwinds; after
-the failure's pause the next receive takes one again. Each send takes one lease, which the
-socket operation owns until it completes. An answer that finds no buffer is not sent (mDNS
-tolerates loss). A probe or announcement that does not go out is not counted and is sent
-again at the next interval, so the name is never claimed without its probes having been
-sent.
+reusing it after each message (decision 0124). A receive failure that the socket throws
+gives the lease back as it unwinds; after the failure's pause the next receive takes one
+again. Each send takes one lease, which the socket operation owns until it completes. An
+answer that the network card refuses is lost (mDNS tolerates loss). A probe or
+announcement that does not go out is not counted and is sent again at the next interval,
+so the name is never claimed without its probes having been sent.
 
 ### The name
 
@@ -274,13 +273,12 @@ back to probing after.
 ### Errors
 
 No message, conflict or lost address ends `run`; `responder_stats` counts them. Values:
-`run()` returns at once for a hostname that `valid_hostname` refuses, and when the pool
-has no buffer at its start (`no_buffer`); a message that did not go out is counted in
-`send_failures`, a failed receive in `receive_errors`, and each waits out its interval, so
-none becomes a loop. A refused coroutine frame leaves `run` as `out_of_space`
-(`no_space`), without goodbyes. So does a socket that refuses the TTL of 255, at the
-start, with what it throws, or with its code as an exception if it returns one. The
-constructor and `set_services` do not throw.
+`run()` returns at once for a hostname that `valid_hostname` refuses; a message that did
+not go out is counted in `send_failures`, a failed receive in `receive_errors`, and each
+waits out its interval, so none becomes a loop. A refused coroutine frame leaves `run` as
+`out_of_space` (`no_space`), without goodbyes. So does a socket that refuses the TTL of
+255, at the start, with what it throws, or with its code as an exception if it returns
+one. The constructor and `set_services` do not throw.
 
 ## Limits and frames
 
@@ -331,9 +329,9 @@ constructor and `set_services` do not throw.
 ## Verification
 
 - `mdns_test`: a simulated three-host segment: probing, announcing, every query kind,
-  rate limits, known answers, conflicts and renames, goodbyes, a dry pool, a second run,
+  rate limits, known answers, conflicts and renames, goodbyes, a second run,
   askers from off the subnet; the codec's limits (`tests/mdns_codec_test.cpp`); stops
-  and events at each 50 ms, floods and rivals (`tests/mdns_sweep_test.cpp`, 7 cases).
+  and events at each 50 ms, floods and rivals (`tests/mdns_sweep_test.cpp`, 6 cases).
 - `mdns_frames`: the coroutine frames against `tests/frames.json`.
 - `mdns6_test`: a dual-stack responder on the native stack, both families' records,
   conflicts, tie-break, goodbyes, unicast sources, and what an observer is told of probes

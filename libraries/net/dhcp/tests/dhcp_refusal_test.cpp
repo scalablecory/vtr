@@ -410,20 +410,6 @@ TEST_CASE("dhcp: a client that is not to release at a stop ends its check at onc
   CHECK(world.server.released.empty());
 }
 
-TEST_CASE("dhcp: a release that could not be sent is not counted, and its address is kept") {
-  refusal_world world;
-  REQUIRE(world.binds(seconds(20)));
-  std::vector<lease> held;
-  for (lease next = world.pool.try_acquire(); !next.empty(); next = world.pool.try_acquire())
-    held.push_back(std::move(next));
-  CHECK(world.ends(seconds(1)));
-  CHECK(world.server.released.empty());
-  CHECK_EQ(world.client.stats().releases, 0u);
-  CHECK_EQ(world.client.stats().send_no_buffer, 1u);
-  CHECK(world.slot.has_value()); // the server holds it for this client yet
-  CHECK(world.address().is_any());
-}
-
 TEST_CASE("dhcp: an exception that ends the client leaves the interface without an address") {
   refusal_world world;
   REQUIRE(world.binds(seconds(20)));

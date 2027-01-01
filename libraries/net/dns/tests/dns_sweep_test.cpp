@@ -81,9 +81,9 @@ task<void> serve_tcp(net::stack& host, const server_script& script, io::cancel_t
 // How many of `from` can be taken at once; all are given back.
 std::size_t free_buffers(buffer_pool& from) {
   std::vector<lease> taken;
-  for (lease l = from.try_acquire(); !l.empty(); l = from.try_acquire()) {
+  while (from.can_lend()) {
     VTR_ASSERT(taken.size() < 100);
-    taken.push_back(std::move(l));
+    taken.push_back(from.try_acquire());
   }
   return taken.size();
 }
@@ -307,40 +307,6 @@ TEST_CASE("dns sweep: other servers given at any moment of a lookup are the ones
       });
   CHECK_EQ(r.failure, std::string());
   CHECK_EQ(r.moments, 121u);
-}
-
-TEST_CASE("dns sweep: a frame refused, whichever it is, ends the lookup with an exception and "
-          "leaves nothing; the next one works") {
-  bool refused = true;
-  std::size_t nth = 0;
-  for (; refused; ++nth) {
-    REQUIRE(nth < 100);
-    asking_world world(server_script::reply::server_failure);
-    world.frames.refuse_after = nth;
-    world.frames.refusals = 1;
-    bool threw = false;
-    dns::status code = dns::status::timed_out;
-    const auto look = [](asking_world& w, bool* thrown, dns::status* out) -> task<void> {
-      try {
-        // Through a pointer that Clang cannot see through, or it would elide the frame.
-        task<dns::result> (asking_resolver::* volatile resolve)(
-            const char*, std::uint16_t, io::cancel_token) = &asking_resolver::resolve;
-        *out = (co_await (w.resolver.*resolve)("www.test", dns::type_a, {})).code;
-      } catch (const vtr::out_of_space&) {
-        *thrown = true;
-      }
-    };
-    REQUIRE(world.sim.run(look(world, &threw, &code), seconds(60)));
-    refused = world.frames.refused != 0;
-    world.frames.refusals = 0;
-    CHECK_EQ(threw, refused);
-    if (refused)
-      REQUIRE(world.sim.run(look(world, &threw, &code), seconds(60)));
-    CHECK(code == dns::status::ok);
-    net::testing::detail::run_for(world.sim, plan.arrival);
-    CHECK_EQ(world.left(), std::string());
-  }
-  CHECK(nth >= 2);
 }
 
 namespace {

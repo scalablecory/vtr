@@ -28,9 +28,8 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
 
 ## dns_exhaustion_test
 
-`tests/dns_exhaustion_test.cpp`: the buffers or the sockets are gone at each step of a
-lookup (from the start, once the query has left, at the second server, at the TCP retry's
-connect, write and read), or the stack itself ends a receive with `no_buffer_space`. Each
+`tests/dns_exhaustion_test.cpp`: there is no socket, or the stack ends a receive or a
+step of the TCP retry (connect, write, read) with `no_buffer_space`. Each
 ends with `no_resources` at the simulated time it began, asks no further server and is
 counted. A question that the stack refuses for want of room leaves when there is some,
 also on `netstack` with a full card; it can be canceled meanwhile, and a card that stays
@@ -42,10 +41,10 @@ resolvers without naming their types, which is what GCC 14 refused.
 `tests/dns_sweep_test.cpp`: a program that looks a name up again and again, 20 ms from its
 servers, the first silent and the second answering over TCP alone. It is stopped at each 5
 ms of a lookup (121 moments), and must end within a millisecond with every buffer, socket,
-connection and frame back; the next lookups work. The same moments with `set_servers`. Each
-frame refused; 1,000 forged answers a second; servers that fail for ever; servers at
-addresses that none can have; three servers over a hundred rounds; a lookup an hour for a
-year. Left out: a link that goes and comes back, of which the resolver keeps no state.
+connection and frame back; the next lookups work. The same moments with `set_servers`.
+1,000 forged answers a second; servers that fail for ever; servers at addresses that none
+can have; three servers over a hundred rounds; a lookup an hour for a year. Left out: a
+link that goes and comes back, of which the resolver keeps no state.
 
 ## dns_order_test, dns_words_test and dns_hosts_test
 

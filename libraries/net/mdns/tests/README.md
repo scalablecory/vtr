@@ -17,11 +17,11 @@ the hostnames that are refused, and a socket that refuses its TTL.
 an address that goes before the stop or comes back.
 
 `tests/mdns_sweep_test.cpp`: at each 50 ms of a responder's life, alone and beside a host
-with its name, a stop and a second run, another address, a link's return, or three seconds
-without a buffer. A model of a neighbor's cache says what others believe after it. Also each
-frame refused, 1,000 queries a second (one answer a second), and a rival for every name (a
-name a second at most). Left out: a year of simulated time. The responder looks at its
-addresses each second, 31 million steps, and has no other timer that comes again.
+with its name, a stop and a second run, another address or a link's return. A model of a
+neighbor's cache says what others believe after it. Also each frame refused, 1,000 queries
+a second (one answer a second), and a rival for every name (a name a second at most). Left
+out: a year of simulated time. The responder looks at its addresses each second, 31
+million steps, and has no other timer that comes again.
 
 `mdns_frames` (ctest) holds the coroutine frames to `tests/frames.json`.
 
@@ -34,7 +34,7 @@ rate limits, AAAA and A conflicts in both states, types we do not own, the sorte
 tie-break, goodbyes for a lost family (through the other family only) and at a stop
 (through both), a changed set without a goodbye, and unicast
 sources over both families (link-local answered, off-link ignored). An observer's
-`probe_sent` is told of each probe sent, and not of one whose send found no buffer.
+`probe_sent` is told of each probe sent, and not of one that the network card refused.
 
 ## mdns_sd_test
 

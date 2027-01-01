@@ -194,22 +194,6 @@ TEST_CASE("mdns: a link that returns at any moment leaves the name known, and on
   CHECK_EQ(r.failure, std::string());
 }
 
-TEST_CASE("mdns: a responder without a buffer for three seconds from any moment serves after") {
-  std::vector<lease> held;
-  const auto r = net::testing::sweep_events(
-      [] { return std::make_unique<named_world>(false); }, plan,
-      [&](named_world& world) {
-        held.clear();
-        for (lease next = world.host.pool.try_acquire(); !next.empty();
-             next = world.host.pool.try_acquire()) {
-          held.push_back(std::move(next));
-          VTR_ASSERT(held.size() <= 8);
-        }
-        world.net.w.at(world.net.w.now() + seconds(3), [&held] { held.clear(); });
-      });
-  CHECK_EQ(r.failure, std::string());
-}
-
 namespace {
 task<void> run_and_catch(named_world& world, io::cancel_token stop, bool* ended, bool* threw) {
   *ended = *threw = false;

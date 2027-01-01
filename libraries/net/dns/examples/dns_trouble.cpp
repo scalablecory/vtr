@@ -115,17 +115,6 @@ bool two_servers(const char* what, manner how) {
          t.net.run(look("  and the next name:", t.resolver, t, {}, "mail.example.com"));
 }
 
-bool no_buffer(const char* what) {
-  test_network t;
-  t.loop.spawn(name_server(*t.servers[0], manner::honest, t.stop.token(), t.loop));
-  vtr::fixed_buffer_pool<2048, 1> one;
-  const vtr::lease taken = one.try_acquire();
-  test_network::resolver_type starved(t.sockets, t.loop, one, {.seed = vtr::random::key{1, 2}});
-  const io::ipv4_endpoint server{vtr::net::testing::addr(2), dns::server_port};
-  starved.set_servers(std::span(&server, 1));
-  return t.net.run(look(what, starved, t));
-}
-
 bool given_up(const char* what) {
   test_network t;
   io::cancel_source stop;
@@ -149,7 +138,6 @@ int main() {
   ran &= two_servers("the first fails:", manner::failing);
   ran &= two_servers("the first forges:", manner::forging);
   std::puts("on your side");
-  ran &= no_buffer("no buffer is free:");
   ran &= given_up("you cancel after 1.5 s:");
   return ran ? 0 : 1;
 }

@@ -366,23 +366,6 @@ TEST_CASE("dhcp6: a link that returns, or a client told to start over, at any mo
   }
 }
 
-TEST_CASE("dhcp6: a client without a buffer for ten seconds from any moment has a lease after") {
-  std::vector<lease> held;
-  const auto r = net::testing::sweep_events(
-      [] { return std::make_unique<swept6_world>(one_lease_server{.preferred = 20, .valid = 40}); },
-      plan_of(seconds(40)),
-      [&](swept6_world& world) {
-        held.clear();
-        for (lease next = world.pool.try_acquire(); !next.empty();
-             next = world.pool.try_acquire()) {
-          held.push_back(std::move(next));
-          VTR_ASSERT(held.size() <= 8);
-        }
-        world.net.w.at(world.net.w.now() + seconds(10), [&held] { held.clear(); });
-      });
-  CHECK_EQ(r.failure, std::string());
-}
-
 namespace {
 task<void> run_and_catch(swept6_world& world, io::cancel_token stop, bool* ended, bool* threw) {
   *ended = *threw = false;

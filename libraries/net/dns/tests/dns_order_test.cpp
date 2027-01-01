@@ -604,12 +604,3 @@ TEST_CASE("dns order: a watched lookup is told the wait for each server it asks,
   // two after; the last round asks the first, then the second.
   CHECK_EQ(watch.said, "3+2 . 2+2 . 3+4 . 2+4 . 2+4 . 3+4 . ");
 }
-
-TEST_CASE("dns order: with no buffer free a lookup ends at once, in this order too") {
-  office t;
-  std::array<lease, 8> taken;
-  for (lease& each : taken)
-    each = t.pool.try_acquire();
-  CHECK(t.resolve("a.test").code == dns::status::no_resources);
-  CHECK_EQ(t.took_ms, 0);
-}

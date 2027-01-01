@@ -213,7 +213,5 @@ them and is not built: it would be a limit to know of.
 - `libraries/net/dns/tests/dns_crowd_test.cpp`: rows of requests for one name against a
   name each, with a first packet lost; the end of a question at every quarter of a
   millisecond, canceled and destroyed; every moment of joining beside a dead server.
-- `libraries/net/dns/tests/dns_crowd_memory_test.cpp`: each frame refused in turn, by its
-  size, while five lookups of one name begin.
 - `libraries/net/dns/tests/dns_pace_test.cpp`, and
   `libraries/net/net-config/tests/net_config_machine_crowd.cpp`.

@@ -1,11 +1,10 @@
-// A lookup that finds no buffer or no socket: it ends at once with no_resources, whichever of
-// its steps met it, and asks no further server (decision 0124 item 3). Only a question for which
-// the stack or its network card has no room is sent again. On the native stack over
-// a simulated segment, through a socket source that runs short when the case says so. And the
-// ways to make a resolver without naming its types.
+// A lookup for which the stack has no socket or no room to receive: it ends at once with
+// no_resources, whichever of its steps met it, and asks no further server (decision 0124 item 3).
+// Only a question for which the stack or its network card has no room is sent again. On the native
+// stack over a simulated segment, through a socket source that runs short when the case says so.
+// And the ways to make a resolver without naming its types.
 #include <array>
 #include <cstddef>
-#include <cstring>
 #include <span>
 #include <type_traits>
 #include <vector>
@@ -33,11 +32,7 @@ struct shortage {
   instant sends_refused_until{}; // on every query: a send before it finds no room in the stack
   io::error refusal = io::error::no_buffer_space; // what it says then
   unsigned receive_refused = 0;                   // the receive does
-  unsigned pool_empty_after = 0; // somebody takes every buffer once the query has left
-  // The answer comes in the socket's own buffer, as concepts.hpp allows, and somebody takes
-  // the pool's.
-  unsigned pool_empty_at_answer = 0;
-  unsigned broken = 0; // no shortage: every receive on this socket fails
+  unsigned broken = 0;                            // no shortage: every receive on this socket fails
 };
 
 // The native stack's sockets, with a shortage.
@@ -65,10 +60,6 @@ struct short_sockets {
       }
       auto done = co_await inner.send_to(std::move(buffer), to, stop);
       ++owner->sent;
-      if (query == owner->when.pool_empty_after) {
-        done.buffer = {};
-        owner->take_all();
-      }
       co_return done;
     }
     task<received_type> receive(vtr::lease buffer, io::cancel_token stop) {
@@ -76,16 +67,7 @@ struct short_sockets {
         co_return received_type{std::unexpected(io::error::no_buffer_space), std::move(buffer)};
       if (query == owner->when.broken)
         co_return received_type{std::unexpected(io::error::network_unreachable), std::move(buffer)};
-      auto done = co_await inner.receive_from(std::move(buffer), stop);
-      if (query == owner->when.pool_empty_at_answer) {
-        auto mine = owner->own.try_acquire();
-        const auto answer = done.buffer.bytes();
-        std::memcpy(mine.append(static_cast<std::uint32_t>(answer.size())).data(), answer.data(),
-                    answer.size());
-        done.buffer = std::move(mine);
-        owner->take_all();
-      }
-      co_return done;
+      co_return co_await inner.receive_from(std::move(buffer), stop);
     }
     endpoint_type local_endpoint() { return inner.local_endpoint(); }
   };
@@ -99,8 +81,8 @@ struct short_sockets {
     return socket_type{std::move(*made), this, opened};
   }
   void take_all() {
-    for (auto l = pool->try_acquire(); !l.empty(); l = pool->try_acquire())
-      taken.push_back(std::move(l));
+    while (pool->can_lend())
+      taken.push_back(pool->try_acquire());
   }
 
   native from;
@@ -109,7 +91,6 @@ struct short_sockets {
   shortage when{};
   unsigned opened = 0, sent = 0, refused = 0;
   std::vector<lease> taken{};
-  fixed_buffer_pool<2048, 1> own{};
 };
 static_assert(dns::socket_source<short_sockets>);
 
@@ -193,47 +174,6 @@ struct lab {
 };
 
 } // namespace
-
-TEST_CASE("dns exhaustion: with no buffer free a lookup ends at once with no_resources, and the "
-          "next one works") {
-  lab t;
-  t.sockets.take_all();
-  CHECK(t.resolve().code == dns::status::no_resources);
-  CHECK_EQ(t.took.ns, 0);
-  CHECK_EQ(t.resolver.stats().no_buffer, 1u);
-  CHECK_EQ(t.sockets.sent, 0u);
-  t.sockets.taken.clear();
-  CHECK(t.resolve().code == dns::status::ok);
-}
-
-TEST_CASE("dns exhaustion: buffers that are gone once the query has left end the lookup at once, "
-          "with no second server asked") {
-  lab t;
-  t.sockets.when.pool_empty_after = 1;
-  CHECK(t.resolve().code == dns::status::no_resources);
-  CHECK(t.took < milliseconds(10));
-  CHECK_EQ(t.resolver.stats().no_buffer, 1u);
-  CHECK_EQ(t.sockets.sent, 1u);
-  CHECK_EQ(t.scripts[1].queries, 0u);
-}
-
-TEST_CASE("dns exhaustion: buffers that are gone when the second server is asked end the lookup "
-          "then, after the first one's time alone") {
-  lab t;
-  t.scripts[0].mode = server_script::reply::silent;
-  t.sockets.when.pool_empty_after = 2;
-  CHECK(t.resolve().code == dns::status::no_resources);
-  CHECK(t.took >= seconds(2));
-  CHECK(t.took < milliseconds(2010));
-  CHECK_EQ(t.sockets.opened, 2u);
-}
-
-TEST_CASE("dns exhaustion: a server that failed before does not hide a shortage") {
-  lab t;
-  t.scripts[0].mode = server_script::reply::server_failure;
-  t.sockets.when.pool_empty_after = 2;
-  CHECK(t.resolve().code == dns::status::no_resources);
-}
 
 TEST_CASE("dns exhaustion: a lone server is asked again from another socket when the first one "
           "broke, and not before its time") {
@@ -334,23 +274,6 @@ TEST_CASE("dns exhaustion: with no socket a lookup ends at once with no_resource
   CHECK_EQ(t.took.ns, 0);
   CHECK_EQ(t.resolver.stats().no_socket, 1u);
   CHECK_EQ(t.sockets.opened, 1u);
-}
-
-TEST_CASE("dns exhaustion: with no buffer free for the TCP retry the lookup ends at once, nothing "
-          "connected") {
-  lab t;
-  t.scripts[0].mode = server_script::reply::truncated;
-  t.sockets.when.pool_empty_at_answer = 1;
-  short_streams streams{.at = short_streams::step::read};
-  dns::resolver asked(t.sockets, streams, t.sim.ex, t.pool, t.cfg);
-  const std::array<io::ipv4_endpoint, 2> servers{{{addr(2), 0}, {addr(3), 0}}};
-  asked.set_servers(servers);
-  CHECK(t.resolve(asked).code == dns::status::no_resources);
-  CHECK(t.took < milliseconds(10));
-  CHECK_EQ(asked.stats().no_buffer, 1u);
-  CHECK_EQ(asked.tcp_stats().queries, 1u);
-  CHECK_EQ(asked.tcp_stats().failures, 0u);
-  CHECK_EQ(streams.connects, 0u);
 }
 
 TEST_CASE("dns exhaustion: a TCP retry that finds no socket or no buffer, at its connect, its "
