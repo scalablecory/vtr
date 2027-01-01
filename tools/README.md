@@ -251,6 +251,10 @@ Components:
   clean-up as one line, whose names nm keeps apart, and before the lines what all bodies,
   starts, clean-ups, other functions and data take (`by_function.py`; tests
   `tools/tests/test_footprint_by_function.py`, mutations in the same file).
+  `diff --symbols ... --by-component` adds a line for each component whose symbols changed,
+  their bytes summed, by the namespace of each symbol's own name; components that share a
+  namespace (`vtr::tls`) have one line with all their names (`by_component.py`; tests
+  `tools/tests/test_footprint_by_component.py`, mutations in the same file).
   `diff --symbols ... --disasm REGEX [--lines N]` also says what changed inside the
   functions REGEX matches (`full_client::handle`: template arguments may be left out; a
   function whose parameters changed is paired with its old self): its calls, what is

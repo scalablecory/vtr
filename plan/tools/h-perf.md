@@ -178,8 +178,9 @@
   text at once; and show the program's standard error. Names in `rio_bench` cannot be
   chosen without a space, so a copy with other names was built. (Windows PC's batch 13b,
   2026-12-24.)
-- [ ] **H82.** `footprint.py diff --by-component`: the difference summed for each component,
-  beside `--symbols`. (Write levels 3 self-review, 2026-12-31.)
+- [x] **H82.** `footprint.py diff --symbols --by-component`: the difference summed for
+  each component, below the symbols; those that share a namespace have one line. (Write
+  levels 3 self-review, 2026-12-31.)
 - [x] **H83.** `benchmarks/suite/count_runs.py`: what a machine on Hyper-V does for one
   request, by its own counts and by the hypervisor's (0292, "What stops the machine" and
   "Step 9 on the same host" rest on it). When `suite_check.py` refuses to run, or nothing
