@@ -525,9 +525,10 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   sends and until when (28 cases of `http_stop_test`; 5 of `http_ending_test`, without a
   connection), how a response with rooms gets its last bytes out (29 cases of
   `http_rooms_ends_test`, the suite that `http2` runs too) and what it puts on the wire
-  (16 cases of `http_rooms_test`; 2 of `http_rooms_random_test`, over random connections),
-  arenas and budgets, handler failures and refused
-  frames.
+  (17 cases of `http_rooms_test`; 2 of `http_rooms_random_test`, over random connections),
+  the same with a short pool, refused frames and a body that fails (10 cases of
+  `http_rooms_short_test`) and over real streams (2 cases of `http_rooms_streams_test`, 1
+  of `http_rooms_linux_test`), arenas and budgets, handler failures and refused frames.
 - The client and `pipelined_client` over scripted streams and the simulator.
 - Coroutine frames against `tests/frames.json` and `tests/frames_awaited.json`.
 - Real peers: curl, Python and raw pipelining (`http_interop`), nginx and Python's

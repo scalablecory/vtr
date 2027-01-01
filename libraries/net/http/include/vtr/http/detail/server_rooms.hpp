@@ -59,9 +59,10 @@ public:
   vtr::task<bool> write(Bytes bytes, io::write_level level) {
     if (!co_await write(std::move(bytes)))
       co_return false;
-    if (level != io::more) {
+    if (level != io::more) { // (with no bytes, the head)
       text_ = {};
       rooms_.ask();
+      wake();
     }
     if (level == io::flush)
       ask_flush();
@@ -134,14 +135,14 @@ private:
   }
   // A body that nobody reads gets no room behind what was asked to go: its head goes first.
   [[nodiscard]] bool nobody_reads() const noexcept { return dropped() && rooms_.due(); }
-  // Whether a room now would take the pool's last buffer while one of this response is on its way:
-  // the send of that one needs a buffer for its front.
+  // Whether who asks for a room waits for a send first, since the pool has one buffer at most. The
+  // head needs one, so it goes before the response takes its second. Behind it a send can do
+  // without, and gives back what it has: then this is so while anything is on its way.
   [[nodiscard]] bool tight() const noexcept {
-    if (rooms_.held() == 0)
+    if (rooms_.held() == 0 && !sending_ && (head_gone_ || !rooms_.lends()))
       return false;
     const vtr::lease one = this->resp_pool().try_acquire();
-    return one.empty() ||
-           (this->resp_pool().stats().cached_bytes == 0 && this->resp_pool().try_acquire().empty());
+    return this->resp_pool().stats().cached_bytes == 0 && this->resp_pool().try_acquire().empty();
   }
   // A room now; empty when the response takes no more or its memory refused (it then failed).
   [[nodiscard]] http::room next_room() noexcept;
@@ -221,7 +222,13 @@ private:
   void gather_pieces(send_plan& next) noexcept;
   // The bytes of the send: head, size line, slices, the chunk's end, the body's end.
   bool put_together(send_plan& next) noexcept;
-  void note_sent(const send_plan& went) noexcept;
+  // The same behind the head when the pool has no buffer for them: one slice, or a part of it.
+  // False when that can't be: trailers need a buffer.
+  bool without_front(send_plan& next) noexcept;
+  // The plan's next write, and what came of it: false when the stream takes nothing more.
+  bool next_write(send_plan& next) noexcept;
+  static bool took(send_plan& next, io::completion<std::size_t>& write) noexcept;
+  void note_sent(send_plan& went) noexcept;
   // No send is to follow a handler that threw.
   void drop_list() noexcept {
     text_ = {};
@@ -234,7 +241,8 @@ private:
   http::detail::room_list rooms_;
   http::room text_; // the room that text goes into, while it gathers
   vtr::lease rest_; // the list's oldest slice, when a send had no place for all of it
-  // The handler's stop, and its body reader's, which has it. Set before the handler starts.
+  // The handler's stop, and its body reader's, which has it. Set with the reader's `out_`, through
+  // which a body that fails reaches this response, whether its handler ever starts or not.
   io::linked_cancel_source* quit_ = nullptr;
   io::cancel_source* idle_ = nullptr; // ends the connection's wait, while it waits
   // Counts of the body's bytes: `put_` in all, `written_` (the base's) in a send that was begun.
@@ -244,6 +252,8 @@ private:
   std::uint64_t flush_from_ = 0, flush_to_ = 0; // the first and last count asked for since
   bool news_ = false;          // something was written, flushed or ended since the last look
   bool owes_continue_ = false; // a reader waits for `100 Continue`
+  bool sending_ = false;       // a send is under way, which has a buffer of the pool or a slice
+  bool head_gone_ = false;     // the head's send has ended
   bool over_ = false;          // the answer's last byte has gone
   trouble trouble_ = trouble::none;
 };
@@ -295,10 +305,12 @@ http::room connection<Stream, Timers, Handler, Frames>::room_response::next_room
 }
 
 // Four buffers are on their way, or the pool is short: waits until one is sent. All that they hold
-// is written, so the connection sends it. Nobody reads the body: waits until the head has gone.
+// is written, so the connection sends it. Nobody reads the body, or the pool has one buffer left:
+// waits until the head has gone.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 vtr::task<http::room> connection<Stream, Timers, Handler, Frames>::room_response::wait_for_room() {
   http::detail::room_waiter turn(rooms_);
+  wake(); // for a head with nothing behind it yet
   {
     io::cancel_source woken;
     turn.source = &woken;
@@ -318,7 +330,8 @@ bool connection<Stream, Timers, Handler, Frames>::room_response::put(
   const std::size_t size = piece.size();
   if (!rooms_.claim(piece))
     return false;
-  if (dropped()) {
+  // (A status without content doesn't drop it yet: the handler may still set another.)
+  if (this->head_only_) {
     rooms_.pass_over(std::move(piece), level, put_ + size);
   } else if (!rooms_.add(std::move(piece), level)) {
     fail_all(trouble::memory);

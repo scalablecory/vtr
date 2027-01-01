@@ -8,8 +8,13 @@
 //   | table | the slices' leases | room for the head | size line | short slices ... | chunk's end |
 //
 // At most a buffer's worth goes at once, so a slow client has write_timeout for each.
+//
+// Nothing of a send is refused behind the head: the writes are this coroutine's own, without a
+// frame for each, and when the pool has no buffer for a front, a slice goes without one, its size
+// line from static text. So an answer that has begun needs no memory beside what its handler has.
 #pragma once
 
+#include <bit>
 #include <vtr/http/server.hpp> // IWYU pragma: keep
 // Its class first.
 #include <vtr/http/detail/server_rooms.hpp>
@@ -39,7 +44,7 @@ struct connection<Stream, Timers, Handler, Frames>::room_response::gathered {
 // One send, while it is made and until it has gone.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 struct connection<Stream, Timers, Handler, Frames>::room_response::send_plan {
-  vtr::lease bytes; // the front; the table's lease when `table`
+  vtr::lease bytes; // the front; the table's lease when `table`; the slice when there is no front
   io::write_mode mode = io::write;
   bool sends = false; // false: nothing has to go for what was asked
   bool table = false;
@@ -57,6 +62,27 @@ struct connection<Stream, Timers, Handler, Frames>::room_response::send_plan {
   std::uint32_t count = 0;
   io::gather_range ranges[io::gather::max_ranges];
   bool open = false;
+  // While it goes. `by_range`: the ranges go in a write each, one without an address being the
+  // first `size` bytes of `bytes`, a slice of which `left` more stay for the next send.
+  enum class way : std::uint8_t { bytes, slice, owned, table };
+  vtr::lease now; // what the stream has next, or has left of it
+  io::write_mode now_mode = io::more;
+  way how = way::bytes;
+  bool by_range = false;
+  bool begun = false; // past a held answer to an earlier request
+  std::uint32_t at_range = 0;
+  std::uint32_t left = 0;
+
+  // Memory that is only read, as a stream's write takes it.
+  static vtr::lease borrowed(const std::byte* data, std::size_t size) noexcept {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+    vtr::lease of = vtr::lease::borrow({const_cast<std::byte*>(data), size});
+    of.commit(size);
+    return of;
+  }
+  void add(std::string_view text) noexcept {
+    ranges[count++] = {reinterpret_cast<const std::byte*>(text.data()), text.size()};
+  }
 };
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
@@ -73,9 +99,6 @@ connection<Stream, Timers, Handler, Frames>::run_with_rooms(const request_head& 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 vtr::task<void> connection<Stream, Timers, Handler, Frames>::serve_rooms(
     const request_head& head, body_reader& body, room_response& out) noexcept {
-  // The handler's stop is also the failure of a send, which the handler doesn't see: its reads and
-  // its waits end then.
-  out.quit_ = body.own_stop();
   try {
     return out.send_all(run_with_rooms(head, body, out));
   } catch (...) {
@@ -164,31 +187,39 @@ connection<Stream, Timers, Handler, Frames>::room_response::send_all(vtr::task<v
     send_plan next;
     if (!plan(next))
       continue;
-    // A held answer to an earlier request goes in front: send() puts it there, and a table can't.
-    for (bool held = next.table && !c_->held_.empty(); next.sends; held = false) {
-      vtr::task<bool> sending;
+    sending_ = next.sends;
+    if (next.sends) {
+      send_limit limit(*c_, next.mode);
+      const under_way now(*c_);
+      bool went = true;
       try {
-        sending = held         ? c_->send_held(io::more)
-                  : next.table ? c_->send_gather(std::move(next.bytes), next.mode)
-                               : c_->send(std::move(next.bytes), next.mode);
-      } catch (...) { // no frame for it, so nothing of this has gone
-        if (next.head)
-          head_sent_ = false;
-        fail_all(trouble::memory);
-        break;
+        while (went && next_write(next)) {
+          if constexpr (io::gather_write_stream<Stream>) {
+            if (next.how == send_plan::way::table) {
+              auto c =
+                  co_await c_->s_->write_gather(std::move(next.now), limit.token(), next.now_mode);
+              went = took(next, c);
+              continue;
+            }
+          }
+          if constexpr (io::owned_write_stream<Stream>) {
+            if (next.how == send_plan::way::owned) {
+              auto c =
+                  co_await c_->s_->write_owned(std::move(next.now), limit.token(), next.now_mode);
+              went = took(next, c);
+              continue;
+            }
+          }
+          auto c = co_await c_->s_->write(std::move(next.now), limit.token(), next.now_mode);
+          went = took(next, c);
+        }
+      } catch (...) { // the stream's failure
+        went = false;
       }
-      bool went = false;
-      try {
-        went = co_await std::move(sending);
-      } catch (...) { // the stream's failure, or no memory in the middle of the send
-      }
-      if (!went) {
+      if (!went)
         fail_all(trouble::lost);
-        break;
-      }
-      if (!held)
-        break;
     }
+    sending_ = false;
     if (!failed_)
       note_sent(next);
   }
@@ -199,18 +230,93 @@ connection<Stream, Timers, Handler, Frames>::room_response::send_all(vtr::task<v
   }
 }
 
+// The writes of a send, in order: an answer to an earlier request that was held for this one, and
+// then the front, the table, or each range. What a write left is written first.
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+bool connection<Stream, Timers, Handler, Frames>::room_response::next_write(
+    send_plan& next) noexcept {
+  using way = typename send_plan::way;
+  if (next.now.size() != 0)
+    return true;
+  next.now_mode = io::more;
+  if (!c_->held_.empty()) {
+    vtr::lease& held = c_->held_;
+    if (next.table || next.by_range || held.tailroom() < next.bytes.size()) {
+      next.now = std::move(held);
+      next.how = way::bytes;
+      return true;
+    }
+    if (next.bytes.size() != 0)
+      std::memcpy(held.append(next.bytes.size()).data(), next.bytes.bytes().data(),
+                  next.bytes.size());
+    next.bytes = std::move(held);
+  }
+  if (next.by_range) {
+    const auto skip = [&] { // the front's own range is empty when it holds nothing
+      while (next.at_range < next.count && next.ranges[next.at_range].size == 0)
+        ++next.at_range;
+    };
+    skip();
+    if (next.at_range == next.count)
+      return false;
+    const io::gather_range& range = next.ranges[next.at_range++];
+    next.how = range.data == nullptr ? way::slice : way::bytes;
+    if (next.how == way::slice) {
+      next.now = std::move(next.bytes);
+      next.now.trim_back(next.left);
+    } else {
+      next.now = send_plan::borrowed(range.data, range.size);
+    }
+    skip();
+    if (next.at_range == next.count)
+      next.now_mode = next.mode;
+    return true;
+  }
+  if (next.begun)
+    return false;
+  next.begun = true;
+  next.now = std::move(next.bytes);
+  next.now_mode = next.mode;
+  next.how = next.table ? way::table : way::owned;
+  return true;
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+bool connection<Stream, Timers, Handler, Frames>::room_response::took(
+    send_plan& next, io::completion<std::size_t>& write) noexcept {
+  using way = typename send_plan::way;
+  if (!write.status.has_value())
+    return false;
+  const std::size_t size = *write.status;
+  vtr::lease now = std::move(write.buffer);
+  if (io::owned_write_stream<Stream> && next.how == way::owned)
+    return true;
+  if (now.size() == 0) // a mode alone
+    return true;
+  if (size == 0)
+    return false;
+  if (next.how == way::table) {
+    io::gather::advance(now, size);
+    if (io::gather::remaining(now) != 0)
+      next.now = std::move(now);
+    return true;
+  }
+  now.trim_front(size);
+  if (now.size() != 0) {
+    next.now = std::move(now);
+  } else if (next.how == way::slice) {
+    now.set_region(now.offset(), next.left);
+    next.bytes = std::move(now);
+  }
+  return true;
+}
+
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 bool connection<Stream, Timers, Handler, Frames>::room_response::plan(send_plan& next) noexcept {
   next.continues = owes_continue_;
   if (owes_continue_ && !head_sent_) {
-    static constexpr std::string_view line = "HTTP/1.1 100 Continue\r\n\r\n";
-    next.bytes = this->resp_pool().try_acquire();
-    if (next.bytes.tailroom() < line.size()) {
-      fail_all(trouble::memory);
-      return false;
-    }
-    std::memcpy(next.bytes.append(line.size()).data(), line.data(), line.size());
-    return next.sends = true;
+    next.add("HTTP/1.1 100 Continue\r\n\r\n");
+    return next.by_range = next.sends = true;
   }
   if (owes_continue_) // never behind the head: the reader waits for the body
     return true;
@@ -235,16 +341,17 @@ bool connection<Stream, Timers, Handler, Frames>::room_response::plan(send_plan&
   next.last_chunk = ending && this->kind_ == body_kind::chunked && !this->head_only_;
   if (!head_sent_ || !rest_.empty() || !rooms_.empty() || next.last_chunk) {
     next.bytes = this->resp_pool().try_acquire();
-    if (next.bytes.empty()) {
+    if (!next.bytes.empty()) {
+      gather_pieces(next);
+      if (!put_together(next))
+        return false;
+    } else if (!head_sent_ || !without_front(next)) {
       fail_all(trouble::memory);
       return false;
     }
-    gather_pieces(next);
-    if (!put_together(next))
-      return false;
     next.sends = true;
   }
-  const bool left = !rest_.empty() || !rooms_.empty();
+  const bool left = next.left != 0 || !rest_.empty() || !rooms_.empty();
   if (!left && ending && !next.last_chunk)
     next.ends = true;
   const bool asked = flush_to_ > flushed_ && 1 + this->written_ >= flush_from_;
@@ -269,8 +376,10 @@ void connection<Stream, Timers, Handler, Frames>::room_response::gather_pieces(
   static constexpr std::uint32_t table_room =
       io::gather::header_size + alignof(gathered) + static_cast<std::uint32_t>(sizeof(gathered));
   static_assert(table_room + response::header_room + response_stream::chunk_head < least_gathering);
-  next.body_at = next.at = (gathers ? table_room : 0) + (head_sent_ ? 0 : response::header_room) +
-                           response_stream::chunk_head;
+  const bool any = !rest_.empty() || !rooms_.empty(); // else trailers may have the whole buffer
+  next.body_at = next.at = (gathers && any ? table_room : 0) +
+                           (head_sent_ ? 0 : response::header_room) +
+                           (any ? response_stream::chunk_head : 0);
   next.count = 1;
   next.open = true;
   const std::uint32_t end = most - response_stream::chunk_tail;
@@ -380,20 +489,58 @@ bool connection<Stream, Timers, Handler, Frames>::room_response::put_together(
   (void)io::gather::begin(front);
   for (std::uint32_t i = 0; i < next.count; ++i)
     (void)io::gather::add_borrowed(front, {next.ranges[i].data, next.ranges[i].size});
-  front.commit(next.at - front.size()); // the bytes stored behind the table
+  front.commit(next.at - front.size());             // the bytes stored behind the table
+  next.by_range = !io::gather_write_stream<Stream>; // the lease keeps what the ranges name
   return next.table = true;
+}
+
+// A chunk's size line is one hex digit and zeros, both static text: the slice's first bytes, as
+// many as the digit at the front of its size says, are a chunk, and the next send has the rest.
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+bool connection<Stream, Timers, Handler, Frames>::room_response::without_front(
+    send_plan& next) noexcept {
+  static constexpr std::string_view digits = "0123456789abcdef", zeros = "0000000\r\n";
+  next.by_range = true;
+  if (rest_.empty() && !rooms_.empty())
+    rest_ = rooms_.take();
+  if (rest_.empty()) { // the last chunk
+    if (!this->trailers().empty())
+      return false;
+    next.add("0\r\n\r\n");
+    return next.ends = true;
+  }
+  const std::uint32_t all = rest_.size();
+  next.size = all;
+  const bool chunked = this->kind_ == body_kind::chunked;
+  if (chunked) {
+    const int behind = (std::bit_width(all) - 1) / 4; // digits behind the first
+    const std::uint32_t digit = all >> 4 * behind;
+    next.size = digit << 4 * behind;
+    next.add(digits.substr(digit, 1));
+    next.add(zeros.substr(static_cast<std::size_t>(7 - behind)));
+  }
+  next.ranges[next.count++] = {nullptr, next.size};
+  if (chunked)
+    next.add("\r\n");
+  next.left = all - next.size;
+  next.bytes = std::move(rest_);
+  this->written_ += next.size;
+  return true;
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 void connection<Stream, Timers, Handler, Frames>::room_response::note_sent(
-    const send_plan& went) noexcept {
+    send_plan& went) noexcept {
   if (went.continues) {
     owes_continue_ = false;
-    rooms_.going();
+    rooms_.look_again(); // what is written stays as due as it was
     return;
   }
   if (!head_sent_)
     return; // a held answer alone
+  head_gone_ = true;
+  if (went.left != 0)
+    rest_ = std::move(went.bytes);
   const std::uint64_t all = 1 + this->written_;
   if (went.mode.level() == io::flush || went.mode.ends()) {
     flushed_ = all;
@@ -412,6 +559,8 @@ void connection<Stream, Timers, Handler, Frames>::room_response::note_sent(
   if (this->head_only_)
     rooms_.close();
   rooms_.going();
+  if (rooms_.held() == 0) // who waited for the head has no buffer to wait for
+    rooms_.call_next();
 }
 
 } // namespace vtr::http

@@ -518,6 +518,14 @@ private:
   // failure_response's answer, or the bare 500 (the header comment).
   void stream_failed(const request_head& head, const std::exception* what,
                      response_stream& out) noexcept;
+  // One of the two, as the handler is.
+  void stream_threw(const request_head& head, const std::exception* what,
+                    response_stream& out) noexcept {
+    if constexpr (answers_failures)
+      stream_failed(head, what, out);
+    else
+      handler_failed(head, what);
+  }
 
   // The response (detail/server_response.hpp).
   bool write_head(vtr::lease& out, const response_fields& rs, body_kind kind, std::uint64_t length,

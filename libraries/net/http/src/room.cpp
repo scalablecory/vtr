@@ -234,8 +234,7 @@ void room_list::pass_over(slice s, io::write_level level, std::uint64_t written)
     due_ = true;
 }
 
-void room_list::going() noexcept {
-  due_ = false;
+void room_list::look_again() noexcept {
   while (for_going_ != nullptr)
     call_first(for_going_);
 }

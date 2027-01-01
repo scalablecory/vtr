@@ -139,7 +139,8 @@ struct wire_site {
       throw std::runtime_error("midway");
     } else if (path == "/brimful") { // two long slices fill a send to its last byte
       const std::size_t half = pool->buffer_size() / 2;
-      auto first = co_await out.send_room(), second = co_await out.send_room();
+      auto first = co_await out.send_room();
+      auto second = co_await out.send_room();
       put(out, first, std::string(half, 'x'), io::more);
       put(out, second, std::string(half, 'y'), io::more);
       second.consume(1); // a gap: neighbors become one slice

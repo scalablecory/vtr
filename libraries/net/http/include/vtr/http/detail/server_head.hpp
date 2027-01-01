@@ -780,7 +780,9 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr:
   // `head`, and what the handler allocates from body.arena(), are in arena_ until this
   // request ends.
   streamed_response out(this, to_head_, head.version_minor == 0);
-  body.out_ = &out; // a failed body gives the response up (body_reader::fail)
+  body.out_ = &out;    // a failed body gives the response up (body_reader::fail)
+  if constexpr (roomy) // also the failure of a send, which the handler sees in this stop alone
+    out.quit_ = body.own_stop();
   out.keep_ = head.keep_alive && !last_;
   // The one place the handler is awaited, so the one catch (decision 0096 item 19). The
   // catch only records: the 500 or the reset comes after it.
@@ -796,16 +798,10 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr:
     }
   } catch (const std::exception& e) {
     threw = true;
-    if constexpr (answers_failures)
-      stream_failed(head, &e, out);
-    else
-      handler_failed(head, &e);
+    stream_threw(head, &e, out);
   } catch (...) {
     threw = true;
-    if constexpr (answers_failures)
-      stream_failed(head, nullptr, out);
-    else
-      handler_failed(head, nullptr);
+    stream_threw(head, nullptr, out);
   }
   if constexpr (mixed) {
     watch_.peer.start_on_read = false;
@@ -831,9 +827,10 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr:
       co_return false;
     }
     // Then drained and kept by the usual rules, as below; a handler's failure_response
-    // already made `out` its answer (stream_failed).
+    // already made `out` its answer (stream_failed). A body that fails then doesn't give that up.
     if constexpr (!answers_failures)
       out.replace_with_error();
+    body.out_ = nullptr;
   } else if (!out.finished_ &&
              body.nothing_since_stop(out.accepted_,
                                      out.head_sent_ ? body.told_status_ : out.status)) {
@@ -891,18 +888,19 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr:
       keep &= co_await out.response_stream::finish(); // (with rooms: an answer to a throw)
     keep &= out.keep();
     if (keep) {
-      body.compact(); // only the pipelined rest remains behind the head and trailers
-      const std::size_t used = body.raw_;
-      const std::size_t rest = in.size() - used;
-      if (rest)
-        std::memmove(in.bytes().data(), in.bytes().data() + used, rest);
-      in.trim_back(static_cast<std::uint32_t>(used));
+      body.leave_rest();
       co_return true;
     }
     // Where only the close ends the body, the client takes one that was given up for a whole one,
     // unless a reset comes in its place; but not when it got nothing.
     if (!out.head_sent_)
       ending_.whole();
+    if constexpr (mixed && roomy) { // an answer given up before its first send took nothing along
+      if (!held_.empty()) {
+        auto leaving = send_held(last_write(false));
+        (void)co_await std::move(leaving);
+      }
+    }
     co_return false;
   }
   ending_.whole(); // nothing of the handler's answer has gone, and the other one has a length

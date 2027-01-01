@@ -343,6 +343,14 @@ private:
     in_->trim_back(static_cast<std::uint32_t>(in_->size() - (dst + rest)));
     raw_ = dst;
   }
+  // The request is over: only the pipelined rest behind its head, body and trailers stays.
+  void leave_rest() noexcept {
+    compact();
+    const std::size_t rest = in_->size() - raw_;
+    if (rest)
+      std::memmove(in_->bytes().data(), in_->bytes().data() + raw_, rest);
+    in_->trim_back(static_cast<std::uint32_t>(raw_));
+  }
 
 public:
   [[nodiscard]] decltype(auto) coroutine_frame_allocator() const noexcept {

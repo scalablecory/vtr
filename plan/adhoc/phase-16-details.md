@@ -1102,7 +1102,8 @@ the connection has had control before.
 | Body not read to its end | what is due goes first and chunked, since reading the rest can take `body_timeout`; what isn't due waits for it, and then has its length | the list goes first, with the last chunk and the trailers, and only then is the rest read: a client that waits for the end doesn't stall until `body_timeout` | `body unread` |
 | `Expect: 100-continue`, body read | | the connection sends `100 Continue` before anything else, and never once the final head has gone; the reader then waits for the body, `body_timeout` at most | `expect`, `expect after a slice` |
 | `Expect`, body never read | no `100`; the answer closes | the same | `expect unread` |
-| Refused buffer, entry or frame | 503 | cut | `refused at any place` |
+| Refused buffer, entry or frame | 503; 500 for a frame of the handler's own, as with text | an entry or a frame: cut. A buffer: cut when the handler asks for one and nothing of its own is on its way; a send goes on without (trailers need one) | `when any frame is refused`, `ends whole without another buffer` |
+| Refused frame of the connection itself (its reads, a request's own) | connection ends without an answer, as with text | | `http_failure_test` |
 | `finish()` by the handler | needs one wake, since its answer is the truth about the send; still one send with its length | the same | `finish asks` |
 
 "Cut" is what the table "What a cut is" says: a client must not take what it has for the

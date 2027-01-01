@@ -30,6 +30,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   that its handler had ended with `finish()` is no longer reset when the rest of the
   request's body doesn't come.
   Usage guide unchanged: no program does anything for it.
+- Fixed: a streaming handler that threw before its head went out was not answered with its
+  500 when the rest of the request's body then didn't come or couldn't be read: the client
+  got a reset.
 - Fixed: a response that fails or is given up with `abort()` after its head, over HTTP/1.0
   without a length, ends with a reset: the client took what it had for the whole.
 - Fixed: after a send whose frame was refused, what a handler wrote long after the stop

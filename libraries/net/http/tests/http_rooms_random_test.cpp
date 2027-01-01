@@ -12,13 +12,18 @@
 //     is cut, and what came of it is the beginning of what each writer wrote;
 //   - what was written arrives while its handler waits, whatever its level (text: what was written
 //     or flushed without io::more);
+//   - with rooms, an answer that misses for a refused frame or a body that failed is one that says
+//     so or has a head, never nothing; but for a frame of the connection itself, which ends it
+//     (server_stats::frame_refusals);
+//   - finish() is true when the client has the whole answer, and false for one of the reasons;
 //   - handler and connection end, and all buffers go back.
 // The reasons: the handler threw, gave up, or heard of the stop from its body's read and then said
-// nothing; a refused frame; a pool with fewer buffers than
-// `enough()`; a write_timeout after the stop; a client that left or takes nothing.
+// nothing; a refused frame, from the first request's arrival on; a body that doesn't come, or later
+// than body_timeout; a pool with fewer buffers than `enough()`; a write_timeout after the stop; a
+// client that left or takes nothing.
 // Left out: who is told what (http_rooms_ends_test.cpp), the bytes' framing in detail
-// (http_rooms_test.cpp), reads into slices, and refused memory of the connection itself, before its
-// first handler begins (http_frames_refused_test.cpp).
+// (http_rooms_test.cpp), reads into slices, and what a client has when a frame of the connection
+// itself is refused (http_failure_test.cpp).
 #include "rooms_twin.hpp"
 #include <array>
 #include <cstdint>
@@ -45,6 +50,10 @@ struct cells {
   int two_flush = 0;          // a flush while another writer's waited
   int waited = 0;             // for a room
   int refused = 0;            // runs with a refused frame
+  int refused_page = 0;       // answers that say so, or were cut, for it
+  int refused_outside = 0;    // runs in which it was the connection's own
+  int flipped = 0;            // whole answers whose status changed between the writes
+  int no_body = 0;            // answers to a request whose body failed
   int refused_whole = 0;      // whole answers in them
   std::array<int, 7> pools{}; // whole answers with a pool of so many buffers
 };
@@ -55,6 +64,7 @@ struct act {
   std::size_t size = 0;
   io::write_level level = io::more;
   bool new_room = false;
+  bool flips = false; // a slice written while the status is one without content, for that moment
   duration time{};
 };
 enum class ending : std::uint8_t { returns, finishes, throws, gives_up };
@@ -87,10 +97,12 @@ struct page {
   reading reads = reading::none;
   std::size_t body = 0;
   bool head = false, old = false, trailer = false, declares = false, expects = false;
+  bool comes = true; // the request's body
   // What came of it.
   std::array<std::size_t, 3> written{}, due{}; // begun, and promised to arrive
   bool began = false, over = false;
-  bool silent = false; // heard of the stop from its body, and said no word after it
+  bool silent = false;        // heard of the stop from its body, and said no word after it
+  std::optional<bool> said{}; // finish()'s answer
   int flushing = 0;
 
   bool plain() const { return writers.empty(); }
@@ -150,7 +162,11 @@ struct random_handler {
             me.written[nth] += size;
             of->all_written += size;
             left -= size;
-            if (!out.write(std::move(piece), left == 0 ? next.level : io::more))
+            if (next.flips)
+              out.status = size % 2 == 0 ? 204 : 304;
+            const bool taken = out.write(std::move(piece), left == 0 ? next.level : io::more);
+            out.status = 200;
+            if (!taken)
               co_return;
           }
           wrote();
@@ -230,7 +246,7 @@ struct random_handler {
       me.silent = me.silent && me.total() == before;
     me.silent = me.silent && me.ends == ending::returns;
     if (me.ends == ending::finishes)
-      (void)co_await out.finish();
+      me.said = co_await out.finish();
     else if (me.ends == ending::gives_up)
       out.abort();
     else if (me.ends == ending::throws)
@@ -292,6 +308,7 @@ act random_act(sim::rng& dice, std::size_t largest, bool rooms) {
   }
   made.kind = rooms && kind < 4 ? act_kind::slice : act_kind::text;
   made.new_room = dice.below(2) == 0;
+  made.flips = dice.below(4) == 0;
   made.size = 1 + static_cast<std::size_t>(dice.below(largest));
   if (const std::uint64_t level = dice.below(6); level < 2)
     made.level = level == 0 ? io::write : io::flush;
@@ -313,6 +330,7 @@ page random_page(sim::rng& dice, std::size_t largest, std::size_t body, bool roo
     made.body = 1 + static_cast<std::size_t>(dice.below(body));
     made.reads = dice.below(3) == 0 ? reading::first : static_cast<reading>(1 + dice.below(3));
     made.expects = last && !made.old && dice.below(4) != 0;
+    made.comes = !last || dice.below(5) != 0;
   }
   made.writers.resize(rooms ? 1 + dice.below(3) : 1); // text of several tasks is for rooms alone
   for (auto& each : made.writers)
@@ -335,14 +353,15 @@ struct random_run {
   bool left = false, stalled = false;
   instant stopped_at = instant::max(), ended_at = instant::max();
   std::uint64_t refuse_at = 0;
+  bool arrives = false; // counted from the first request's arrival, not its handler's start
   std::optional<refused_frames::refuse_nth> refusal;
   std::optional<twin> site;
   wire_answer* client = nullptr;
 
   random_run(sim::trial& t, cells& c) : bench(t), seen(c), dice(t.dice()) {}
 
-  // The buffers with which no answer fails for want of one: a room for each writer, the text's, a
-  // send's front, and a held answer.
+  // The buffers with which no answer fails for want of one: a room for each writer, the text's or
+  // the head's, and a held answer.
   std::uint32_t enough() const {
     std::size_t writers = 1;
     bool plain = false;
@@ -350,7 +369,11 @@ struct random_run {
       writers = std::max(writers, each.writers.size());
       plain = plain || each.plain();
     }
-    return static_cast<std::uint32_t>(writers) + 2 + plain;
+    return static_cast<std::uint32_t>(writers) + (Rooms ? 1 : 2) + plain;
+  }
+  // Whether the request's body may fail.
+  bool no_body(const page& of) const {
+    return of.body != 0 && (!of.comes || site->cfg.body_timeout < seconds(5000));
   }
   bool excused() const {
     return left || stalled || (refusal && refusal->refused() != 0) || buffers < enough();
@@ -445,7 +468,10 @@ void random_run<Rooms, Mixed, Size>::draw() {
   common.takes = takes[dice.below(takes.size())];
   common.latency = microseconds(latencies[dice.below(latencies.size())]);
   site.emplace(ends::options{.takes = common.takes, .latency = common.latency});
-  site->cfg.body_timeout = seconds(5000); // a handler that looks may read its body long after
+  // A handler that looks may read its body long after.
+  const bool short_wait = dice.below(8) == 0;
+  site->cfg.body_timeout =
+      short_wait ? milliseconds(1 + static_cast<std::int64_t>(dice.below(200))) : seconds(5000);
   site->pipe.holds_more = dice.below(2) == 0;
   site->pipe.partial_write = dice.below(4) == 0 ? 0.3 : 0.0;
   site->pipe.max_chunk = dice.below(4) == 0 ? 700 : 0;
@@ -455,16 +481,19 @@ void random_run<Rooms, Mixed, Size>::draw() {
   for (std::size_t i = 0; i < count; ++i)
     common.pages.push_back(random_page(dice, largest, common.takes < 1000 ? 2000 : 40'000, Rooms,
                                        Mixed, i + 1 == count));
+  if (!common.pages.back().comes && !short_wait)
+    site->cfg.body_timeout = seconds(1);
   common.ex = &site->ex;
   common.bench = &bench;
   common.seen = &seen;
   common.answer = [this](std::size_t nth) { return answer(nth); };
   common.excused = [this] { return excused() || client->closed; };
-  if (dice.below(4) == 0)
-    refuse_at = 1 + dice.below(dice.below(2) == 0 ? 8 : 40); // (Clang takes fewer frames)
+  arrives = dice.below(2) == 0;
+  if (dice.below(4) == 0) // (Clang takes fewer frames; the connection's own come first)
+    refuse_at = 1 + dice.below(dice.below(2) == 0 ? (arrives ? 3 : 8) : 40);
   refused_frames::set_refusal = nullptr; // a run that broke a rule stays as it is, with its own
   common.begins = [this] {
-    if (refuse_at != 0)
+    if (refuse_at != 0 && !arrives)
       refusal.emplace(refuse_at);
   };
   site->h.own.of = &common;
@@ -483,6 +512,7 @@ void random_run<Rooms, Mixed, Size>::draw() {
 // body whose head said `Expect` waits for its answer, at most a second.
 template <bool Rooms, bool Mixed, std::size_t Size>
 task<void> random_run<Rooms, Mixed, Size>::asks() {
+  (void)co_await site->ex.sleep_for(microseconds(1)); // behind disturb(), which takes a frame
   for (std::size_t nth = 0; nth < common.pages.size(); ++nth) {
     const page& of = common.pages[nth];
     std::string text = request_head(nth);
@@ -502,9 +532,11 @@ task<void> random_run<Rooms, Mixed, Size>::asks() {
         }
         at += size;
       }
+      if (nth == 0 && part == 0 && arrives && refuse_at != 0)
+        refusal.emplace(refuse_at); // (the server hears of these bytes `latency` later)
       if (part == 0 && of.body == 0)
         break;
-      text = std::string(of.body, '#');
+      text = std::string(of.comes ? of.body : of.body / 2, '#');
       for (int i = 0; part == 0 && of.expects && i < 1000; ++i) {
         const answer_bytes now = answer(nth);
         if (now.continues != 0 || now.ended)
@@ -543,9 +575,21 @@ void random_run<Rooms, Mixed, Size>::judge(std::size_t nth, bool& open) {
   const bool late = ended_at != instant::max() && stopped_at != instant::max() &&
                     ended_at - stopped_at >= site->cfg.write_timeout;
   const bool gives_up = of.ends == ending::throws || of.ends == ending::gives_up;
-  const bool free = excused() || late || of.silent;
+  const bool refused = refusal && refusal->refused() != 0;
+  const bool outside = site->stats.frame_refusals != 0;
+  const bool gone = left || stalled || late;
+  const bool free = excused() || late || of.silent || no_body(of);
+  // What is refused inside of an answer with rooms is said, or cuts a head's answer.
+  const bool says = Rooms && of.began && !outside && !gone && !of.silent &&
+                    of.ends != ending::gives_up && (refused || no_body(of)) &&
+                    stopped_at == instant::max();
+  if (of.said && !gone && !outside)
+    bench.must(*of.said ? got.status == 200 && got.ended && !got.reset : free || gives_up,
+               "page {}: finish() said {}, status {}, reset {}", nth, *of.said, got.status,
+               got.reset);
   if (got.raw.empty() && (!open || !of.began)) { // (a request that the stop found unread)
     bench.must(!open || free || stopped_at != instant::max(), "page {} has no answer", nth);
+    bench.must(!open || !says, "page {} got no byte of an answer", nth);
     open = false;
     ++seen.absent;
     return;
@@ -589,16 +633,26 @@ void random_run<Rooms, Mixed, Size>::judge(std::size_t nth, bool& open) {
     seen.expected += of.expects;
     seen.continued += got.continues;
     seen.finished += of.ends == ending::finishes;
-    seen.refused_whole += refusal && refusal->refused() != 0;
-    if (gives_up || (of.expects && of.reads == reading::never))
-      open = false;
+    seen.refused_whole += refused;
+    for (const auto& each : of.writers)
+      for (const act& one : each)
+        if (one.flips && one.kind == act_kind::slice) {
+          ++seen.flipped;
+          break;
+        }
+    if (gives_up || (of.expects && of.reads == reading::never) || no_body(of))
+      open = false; // (a whole answer, and then the connection ends)
     return;
   }
   open = false;
   bench.must(free || gives_up, "page {} is not whole: status {}, {} of {} bytes, broken {}", nth,
              got.status, got.got.size(), of.planned(), got.broken);
+  bench.must(!says || got.status != 0, "page {} is cut before its head", nth);
+  seen.refused_page += refused && !outside && got.status != 0;
+  seen.no_body += no_body(of);
   if (got.ended && !got.reset) {
-    bench.must(got.status == 500 || got.status == 503, "status {}", got.status);
+    bench.must(got.status == 500 || got.status == 503 || (no_body(of) && got.status == 408),
+               "status {}", got.status);
     bench.must(!got.broken || nth + 1 != common.pages.size(), "no reset behind an error page");
     ++seen.error_page;
   } else {
@@ -620,6 +674,7 @@ void random_run<Rooms, Mixed, Size>::go() {
   bench.must(ends_in(seconds(3000)), "the answers and their handlers end");
   const bool refused = refusal && refusal->refused() != 0;
   seen.refused += refused;
+  seen.refused_outside += refused && site->stats.frame_refusals != 0;
   bool open = true;
   for (std::size_t nth = 0; nth < common.pages.size(); ++nth)
     judge(nth, open);
@@ -682,7 +737,13 @@ void check_cells(const cells& seen, bool rooms) {
   CHECK(seen.settled > 20);
   CHECK(seen.refused > 20);
   CHECK(seen.refused_whole > 20);
+  CHECK(seen.refused_page > 20);
+#ifndef __clang__ // (which takes none of these once a request has come)
+  CHECK(seen.refused_outside > 20);
+#endif
+  CHECK(seen.no_body > 20);
   if (rooms) {
+    CHECK(seen.flipped > 20);
     CHECK(seen.two_flush > 20);
     CHECK(seen.waited > 20);
   }
