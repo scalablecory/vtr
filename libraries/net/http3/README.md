@@ -126,9 +126,10 @@ the request's arena at its first read, reads QUIC no further than that buffer, a
 for input at most `read_timeout` (408); a body past `max_body` is 413. The server's end
 fails a read that waits (`canceled`): a handler that streams and has an object for each
 request (`for_one`) at the stop, any other one of these at `serve`'s `cut`. What the
-handler then says goes out. One that says nothing (no byte, no trailer, a status
-still 200) is answered with 503, or reset when its head has gone, so no client takes a cut
-upload for one that arrived. A mixed handler's request it does not stream is gathered
+handler says after that goes out: a byte, a trailer, another status, or `finish()`. One
+that returns without a word is answered with 503, or reset when its head has gone,
+whatever it wrote before: an echo that the end cut has written a part, which no client may
+take for the whole. A mixed handler's request it does not stream is gathered
 first. A peer's reset or the connection's end cancels the request's stop token. `serve`'s
 stop sends each connection a GOAWAY (RFC 9114 5.2: a request opened later is refused with
 H3_REQUEST_REJECTED, one taken goes on), closes a connection whose handshake ends after it

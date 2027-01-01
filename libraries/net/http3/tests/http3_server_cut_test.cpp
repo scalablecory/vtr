@@ -1,10 +1,11 @@
 // http3::server and a handler whose request's body never ends: the server's end, or the read's
 // time, ends the handler's read, and what the handler then says, or does not say, is what the
-// client hears. An upload that was cut is never answered with a 200 that nobody said.
+// client hears. What it wrote before is a part: it is never taken for the whole answer.
 #include "http3_server_scenario.hpp"
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -15,8 +16,10 @@ namespace {
 constexpr std::size_t sent = 100; // of the body, whose end never comes
 
 // Each request reads until its body ends or cannot go on. Then it does what its path says, which
-// is nothing for "silent". /s/ streams its answer, which the server's end stops at once; the
-// others have a buffered one, and are stopped at the cut.
+// is nothing for "silent", nor for "early", which has set a status and a trailer before it reads.
+// "echo" writes each piece that it reads, and nothing more unless the path says so. /s/ streams
+// its answer, which the server's end stops at once; the others have a buffered one, and are
+// stopped at the cut.
 struct archive {
   struct for_one {
     explicit for_one(archive& all) noexcept : of(&all) {}
@@ -26,10 +29,18 @@ struct archive {
     }
     vtr::task<void> operator()(const http::request& rq, http::response& rs) {
       const std::string path(rq.target());
-      co_await of->reads(*rq.streamed_body());
+      if (path == "/early")
+        rs.status = 204;
+      for (;;) {
+        const auto piece = co_await of->next(*rq.streamed_body());
+        if (piece.empty())
+          break;
+        if (path.starts_with("/echo"))
+          (void)rs.write(std::string(piece.size(), 'b'));
+      }
       if (path == "/204")
         rs.status = 204;
-      if (path == "/text")
+      if (path == "/text" || path == "/echo-text")
         (void)rs.write("cut");
     }
     template <class Body, class Out>
@@ -37,15 +48,27 @@ struct archive {
       const std::string path(head.target);
       if (path.starts_with("/s/head"))
         CHECK(co_await out.flush());
-      co_await of->reads(body);
-      if (path == "/s/finish")
+      if (path == "/s/early") {
+        out.status = 204;
+        (void)out.add_trailer("x-state", "whole");
+      }
+      for (;;) {
+        const auto piece = co_await of->next(body);
+        if (piece.empty())
+          break;
+        if (path.starts_with("/s/echo"))
+          CHECK(co_await out.write(piece));
+      }
+      if (path.ends_with("finish"))
         of->finished = co_await out.finish();
       if (path == "/s/204")
         out.status = 204;
       if (path.ends_with("trailer"))
         (void)out.add_trailer("x-state", "cut");
-      if (path == "/s/text")
+      if (path.ends_with("text")) {
         (void)co_await out.write(std::string_view("cut"));
+        CHECK(!co_await body.read()); // which takes nothing back of what was said
+      }
     }
     void refusal_response(const http::request_head*, std::string_view reason,
                           http::response& rs) noexcept {
@@ -55,16 +78,16 @@ struct archive {
     }
     archive* of;
   };
+  // The next piece; nothing when the body has ended or cannot go on.
   template <class Body>
-  vtr::task<void> reads(Body& body) {
-    for (;;) {
-      const auto piece = co_await body.read();
-      if (!piece)
-        why = piece.error();
-      if (!piece || piece->empty())
-        break;
-      got += piece->size();
+  vtr::task<std::span<const std::byte>> next(Body& body) {
+    const auto piece = co_await body.read();
+    if (!piece) {
+      why = piece.error();
+      co_return std::span<const std::byte>{};
     }
+    got += piece->size();
+    co_return *piece;
   }
   std::size_t got = 0;
   std::optional<io::error> why;
@@ -105,7 +128,7 @@ h3::testing::exchange ended(std::string path) {
 
 TEST_CASE("http3 server: who says nothing of a body that the server's end cut is answered for, "
           "with 503") {
-  for (const char* const path : {"/silent", "/s/silent", "/s/finish"}) {
+  for (const char* const path : {"/silent", "/early", "/s/silent", "/s/early"}) {
     const h3::testing::exchange got = ended(path);
     CHECK_EQ(got.status, 503u);
     CHECK_EQ(got.response_body, "no: the server is stopping");
@@ -113,27 +136,46 @@ TEST_CASE("http3 server: who says nothing of a body that the server's end cut is
   }
 }
 
-TEST_CASE("http3 server: a finish() that says nothing of a cut body says false, and is answered "
-          "for once") {
-  archive handler;
-  CHECK_EQ(upload(handler, "/s/finish", cut_by::the_end).status, 503u);
-  REQUIRE(handler.finished.has_value());
-  CHECK(!*handler.finished);
-  CHECK_EQ(handler.refusals, 1);
+TEST_CASE("http3 server: who says nothing of a cut body behind its head has its stream reset, "
+          "whatever it wrote before") {
+  for (const char* const path : {"/s/head", "/s/echo"}) {
+    archive handler;
+    const h3::testing::exchange got = upload(handler, path, cut_by::the_end);
+    CHECK(got.reset);
+    CHECK(got.reset_code == std::uint64_t(h3::error_code::internal_error));
+    CHECK_EQ(handler.refusals, 0); // asked for no page, which could not go
+  }
+  // A buffered answer of which a part is written is replaced: nothing of it has gone.
+  const h3::testing::exchange got = ended("/echo");
+  CHECK_EQ(got.status, 503u);
+  CHECK_EQ(got.response_body, "no: the server is stopping");
 }
 
-TEST_CASE("http3 server: who says nothing of a cut body behind its head has its stream reset") {
-  archive handler;
-  const h3::testing::exchange got = upload(handler, "/s/head", cut_by::the_end);
-  CHECK(got.reset);
-  CHECK(got.reset_code == std::uint64_t(h3::error_code::internal_error));
-  CHECK_EQ(handler.refusals, 0); // asked for no page, which could not go
+TEST_CASE("http3 server: what is written after the server's end cut the body, or a finish(), "
+          "stands") {
+  const std::string part(sent, 'b');
+  for (const char* const path : {"/echo-text", "/s/echo-text"}) {
+    const h3::testing::exchange got = ended(path);
+    CHECK_EQ(got.status, 200u);
+    CHECK_EQ(got.response_body, part + "cut");
+    CHECK(!got.reset);
+  }
+  for (const char* const path : {"/s/finish", "/s/echo-finish"}) {
+    archive handler;
+    const h3::testing::exchange got = upload(handler, path, cut_by::the_end);
+    CHECK_EQ(got.status, 200u);
+    CHECK_EQ(got.response_body, std::string_view(path) == "/s/finish" ? std::string() : part);
+    CHECK(!got.reset);
+    CHECK(handler.finished == true);
+    CHECK_EQ(handler.refusals, 0);
+  }
 }
 
 TEST_CASE("http3 server: a finish() behind a read that ran out of time is answered 408, once") {
   archive handler;
   const h3::testing::exchange got = upload(handler, "/s/finish", cut_by::the_time);
   CHECK(handler.why == io::error::timed_out);
+  CHECK(handler.finished == false);
   CHECK_EQ(got.status, 408u);
   CHECK_EQ(got.response_body, "no: request body timeout");
   CHECK_EQ(handler.refusals, 1);

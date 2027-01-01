@@ -29,7 +29,7 @@ public:
       if (finished_)
         co_return std::span<const std::byte>{};
       if (failed_)
-        co_return std::unexpected(error_);
+        co_return tell();
       if (chunk_ == nullptr)
         chunk_ = static_cast<std::byte*>(arena_->allocate(chunk_bytes, 1));
       if (chunk_ == nullptr) {
@@ -99,16 +99,39 @@ public:
 
 private:
   friend class server;
-  // `stop` is the handler's (its stream's reset, the connection's end, the server's stop).
-  body_reader(server& self, run& r, alloc::arena& arena, io::cancel_token stop) noexcept
-      : self_(&self), r_(&r), arena_(&arena), stop_(stop) {}
+  // `stop` is the handler's (its stream's reset, the connection's end, the server's stop). The
+  // response is the handler's, of its kind, and outlives the reader's use.
+  body_reader(server& self, run& r, alloc::arena& arena, io::cancel_token stop,
+              const response_stream* out, const response* rs) noexcept
+      : self_(&self), r_(&r), arena_(&arena), stop_(stop), out_(out), rs_(rs) {}
+  // How much of its response a handler has said. Mirrored in http2's detail/server_stream.hpp:
+  // change both.
+  struct words {
+    std::uint64_t bytes = 0;
+    std::uint32_t trailers = 0;
+    std::uint16_t status = 0;
+    bool operator==(const words&) const = default;
+  };
+  [[nodiscard]] words said() const noexcept {
+    if constexpr (streamed)
+      if (out_ != nullptr)
+        return {out_->written_, out_->trailer_count_, out_->status};
+    return {rs_->body_size(), 0, rs_->status};
+  }
+  // The failure, for the handler: what it has said so far, it said without knowing.
+  [[nodiscard]] std::unexpected<io::error> tell() noexcept {
+    if (!std::exchange(told_, true))
+      before_ = said();
+    return std::unexpected(error_);
+  }
+  // For the handler's return: it was told that the body failed, and has said nothing since.
+  [[nodiscard]] bool left_silent() const noexcept { return told_ && said() == before_; }
   // The body fails with `error`, answered `status` (0: not answered) unless a response has
   // begun.
   void fail(io::error error, std::uint16_t status) noexcept {
     failed_ = true;
     error_ = error;
     r_->pull.failed_status = status;
-    r_->pull.failed = true;
     r_->pull.stopped = error == io::error::canceled;
   }
   void finish() noexcept {
@@ -127,7 +150,11 @@ private:
   alloc::arena* take_into_ = nullptr; // where take_arena asked the blocks to go at the end
   std::byte* chunk_ = nullptr;        // the pieces' buffer, in the request's arena
   std::uint64_t received_ = 0;
+  const response_stream* out_; // the response of a streaming handler
+  const response* rs_;         // of a pulling one
+  words before_{};             // what it had said when a read first told it of the failure
   io::error error_{};
+  bool told_ = false; // one has
   bool finished_ = false;
   bool failed_ = false;
 };
@@ -265,6 +292,9 @@ private:
     failed_ = true;
     return false;
   }
+  [[nodiscard]] bool said_nothing() const noexcept {
+    return written_ == 0 && status == 200 && trailer_count_ == 0;
+  }
   // A status outside 200 to 599 before the head: a bare 500 instead (invalid_status), as
   // http's and http2's servers answer it; the response is over, its writes refused.
   bool refuse_status() noexcept {
@@ -274,8 +304,8 @@ private:
     self_->refuse(*r_->owner, r_->stream, 500);
     return false;
   }
-  // The end of a response that says nothing of a body that was cut (silent_on_cut): the failure's
-  // status, 503 for the server's end, or a reset when the head has gone.
+  // The end of a response that says nothing of a body that was cut: the failure's status, 503 for
+  // the server's end, or a reset when the head has gone.
   bool answer_for() noexcept {
     if (head_sent_) {
       abort();
@@ -302,8 +332,10 @@ private:
   }
   // finish(): the end, or the head with it when nothing went. A declared length stands, met or
   // not: it is right for a response without content, which its head ends (a HEAD's is its GET's,
-  // RFC 9110 8.6), and any other was cut short.
-  bool end() noexcept {
+  // RFC 9110 8.6), and any other was cut short. `silent`: the handler left without a word behind a
+  // body that could not be read to its end, so what it wrote before is a part. One that called
+  // finish() is answered for only if it has said nothing at all and the failure has a status.
+  bool end(bool silent = false) noexcept {
     if (finished_)
       return !failed_;
     if (failed_ || r_->gone)
@@ -315,7 +347,7 @@ private:
     }
     if (!head_sent_ && !valid_status())
       return refuse_status();
-    if (trailer_count_ == 0 && silent_on_cut(*r_, *this, written_))
+    if (silent || (r_->pull.failed_status != 0 && said_nothing()))
       return answer_for();
     const bool unmet = content_length != unknown_length && written_ != content_length;
     finished_ = true;
@@ -361,8 +393,8 @@ detail::request_run<Frames> server<Socket, Timers, Handler, Frames>::run_streame
   io::linked_cancel_source handler_stop(stop);
   r.stop = &handler_stop.source();
   (void)body; // pulled (body_reader)
-  body_reader reader(self, r, arena, handler_stop.token());
   response_stream out(self, r, handler_stop.token());
+  body_reader reader(self, r, arena, handler_stop.token(), &out, nullptr);
   // The one place the handler is awaited, so the one catch (decision 0096 item 19).
   bool ended = false;
   try {
@@ -376,7 +408,7 @@ detail::request_run<Frames> server<Socket, Timers, Handler, Frames>::run_streame
   if (ended && !out.finished_) {
     const std::uint16_t refused = r.pull.failed_status; // a pulled body's failure
     if (refused == 0) {
-      (void)out.end(); // a handler that returned without finish()
+      (void)out.end(reader.left_silent()); // a handler that returned without finish()
     } else if (!out.started() && !r.gone) {
       out.finished_ = true;
       out.failed_ = true;
