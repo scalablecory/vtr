@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: a stream could stand still for good when many packets were lost and those sent
+  again had another size than the first ones. The receiver remembers 7 gaps now and keeps
+  its eighth range for bytes in order, which it dropped before; and a sender whose probe
+  timeout has no answer sends the stream's first missing bytes too, not only those of its
+  oldest packet.
+  Usage guide unchanged: nothing of it is a caller's.
 - Added: `connection::share_packets()`, `holds()` and `release_held()`, for a server that
   writes for all streams of a connection: what they wrote with `io::more` goes in packets
   that they fill together. A server handler's `gathers(connection&)` lets the tasks that

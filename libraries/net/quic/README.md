@@ -213,9 +213,11 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
 - `max_frames_per_packet` (10) retransmittable frames recorded per packet;
   `max_local_cids` (8) and `max_peer_cids` (8) connection IDs; `received_ranges` (16)
   packet number ranges per space (the lowest is forgotten, and older packets count as
-  duplicates); `buffer_ranges` (8) byte ranges per stream direction: an out-of-order
-  fragment past that is dropped and the packet that carried it is not acknowledged, so the
-  peer declares it lost and sends it again.
+  duplicates); `buffer_ranges` (8) byte ranges per stream direction, the last of them for
+  bytes that come in order: an out-of-order fragment past the other 7 is dropped and the
+  packet that carried it is not acknowledged, so the peer declares it lost and sends it
+  again. For a peer that drops some in this way, each probe timeout after the first also
+  sends the stream's first missing bytes.
 - `max_pending_retires` (16) of the peer's connection IDs retired and not yet
   acknowledged (RFC 9000 5.1.2 asks for twice `active_connection_id_limit`); a peer
   that makes us retire more is CONNECTION_ID_LIMIT_ERROR, a lost retirement never is.
@@ -351,7 +353,7 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
   (`quic_codec_test`); RFC 9002's arithmetic (`quic_recovery_test`).
 - `quic_connection_test` (43 cases): handshakes, transfers, twelve lossy and corrupting
   link seeds, flow control, key updates, migration, Retry, closing.
-  `quic_misbehaviour_test` (42): each nameable peer misbehaviour closes with RFC 9000's
+  `quic_misbehaviour_test` (43): each nameable peer misbehaviour closes with RFC 9000's
   error. `quic_endpoint_test` (25): routing, slots, stateless reset, Retry tokens,
   CONNECTION_REFUSED. `quic_endpoint_slots_test` (16): slots added and taken back from
   inside the `tls_factory`, who gives way, closed or not, before its address is proven,
@@ -376,7 +378,7 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
   acknowledged), `quic_handshake_test` (22, keys per level, Retry, Version Negotiation,
   key updates, resets, the anti-deadlock probe, no 1-RTT PTO before confirmation),
   `quic_paths_test` (37, validation, migration, an address that comes back,
-  NO_VIABLE_PATH), `quic_timing_test` (17, ACK timing, RTT samples (an ACK-only largest's
+  NO_VIABLE_PATH), `quic_timing_test` (19, ACK timing, RTT samples (an ACK-only largest's
   too), losses, the PTO, idle and keep-alive, closing, a close's period from the driver's
   next turn) on the virtual clock.
 - The simulated twin (`quic_adapter_test`), QUIC over the TLS library (`quic_tls_test`),

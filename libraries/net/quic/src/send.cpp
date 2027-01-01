@@ -944,7 +944,8 @@ void connection::on_loss_timer(instant now) noexcept {
     for (std::size_t i = 0; i < s.count; ++i) {
       const auto& rec = s.ring[(s.head + i) % s.ring.size()];
       if (rec.live && rec.ack_eliciting) {
-        requeue(static_cast<level>(ps), rec);
+        // Unanswered, it may lie behind more gaps than the peer remembers (buffer_ranges).
+        requeue(static_cast<level>(ps), rec, pto_count_ != 0);
         break;
       }
     }

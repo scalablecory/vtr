@@ -466,6 +466,53 @@ TEST_CASE("quic recovery: the PTO doubles while unanswered and starts again afte
   CHECK_EQ((after[1] - after[0]).ns, again.ns);
 }
 
+TEST_CASE("quic recovery: the second PTO in a row sends a stream's first bytes that are missing, "
+          "which a peer always has room for") {
+  established<> peers;
+  timeline t(peers);
+  auto& h = peers.h;
+  // Of a flight only the second packet arrives, and nothing after it. So the first one is found
+  // lost and sent again, and is younger than the third, whose bytes lie behind a gap: a peer that
+  // can remember no more gaps drops those each time (buffer_ranges).
+  std::size_t flight = 0;
+  t.lose = [&](const timeline::entry& x) { return x.way == dir::to_server && ++flight != 2; };
+  const auto id = *h.client.open_stream(stream_kind::uni);
+  REQUIRE(h.client.write(id, pattern(6'000), io::flush).has_value());
+  const auto before = h.client.statistics().pto_count;
+  const auto first_offset = [&](std::uint64_t timeouts) {
+    REQUIRE(h.run_until([&] { return h.client.statistics().pto_count == before + timeouts; },
+                        time::seconds(5)));
+    const std::size_t from = t.all.size();
+    REQUIRE(h.flush());
+    for (const auto& f : t.all.at(from).packets.at(0).frames())
+      if (f.type == frame_type::stream)
+        return f.offset;
+    return ~std::uint64_t{0};
+  };
+  const std::uint64_t oldest = first_offset(1);
+  CHECK(oldest > 2'000u); // the third packet's
+  CHECK(oldest < 6'000u);
+  CHECK_EQ(first_offset(2), 0u);
+  CHECK_EQ(first_offset(3), 0u);
+}
+
+TEST_CASE("quic recovery: of a stream's first bytes only those go again that have been sent") {
+  std::array<std::byte, 64> ring{};
+  quic::detail::send_buffer bytes;
+  bytes.reset(ring.data(), ring.size());
+  REQUIRE(bytes.write(pattern(40)) == 40u);
+  std::uint64_t offset = 0;
+  std::size_t length = 0;
+  bool again = false;
+  REQUIRE(bytes.next_range(64, 20, offset, length, again));
+  bytes.sent(offset, length, again);
+  bytes.first_again(30);
+  REQUIRE(bytes.next_range(64, 64, offset, length, again));
+  CHECK(again);
+  CHECK_EQ(offset, 0u);
+  CHECK_EQ(length, 20u);
+}
+
 TEST_CASE("quic idle: the timer restarts on a packet received and on the first ack-eliciting "
           "send after one, not on later sends (10.1)") {
   established<> peers({}, idle_one_second);

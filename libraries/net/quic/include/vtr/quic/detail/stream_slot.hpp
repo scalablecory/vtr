@@ -41,6 +41,11 @@ struct send_buffer {
   // Returns false when the acknowledgement could not be recorded (sent again instead).
   bool on_ack(std::uint64_t lo, std::uint64_t hi) noexcept;
   void on_lost(std::uint64_t lo, std::uint64_t hi) noexcept;
+  // Up to `len` of the first bytes without an acknowledgement go again. A peer that remembers no
+  // more gaps, and so drops what lies behind another one, can take these (recv_buffer::insert).
+  void first_again(std::size_t len) noexcept {
+    on_lost(base, base + len < next ? base + len : next);
+  }
   void copy_out(std::uint64_t off, std::span<std::byte> dst) const noexcept;
   [[nodiscard]] bool has_lost() const noexcept { return !lost.empty(); }
   // Goes on in the larger ring `m`; the bytes kept move there.

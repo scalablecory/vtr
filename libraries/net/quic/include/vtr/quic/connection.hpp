@@ -794,8 +794,8 @@ private:
   // The frames of an acknowledged packet are done; of a lost one, sent again (requeue).
   void on_packet_acked(level l, detail::sent_packet& p) noexcept;
   void on_packet_lost(level l, detail::sent_packet& p) noexcept;
-  // Marks the frames of `p` to be sent again.
-  void requeue(level l, const detail::sent_packet& p) noexcept;
+  // Marks the frames of `p` to be sent again, and with `first_too` its streams' first bytes.
+  void requeue(level l, const detail::sent_packet& p, bool first_too = false) noexcept;
   // Packet and time threshold loss detection over level `l`'s records (RFC 9002 6.1).
   void detect_lost(level l, instant now) noexcept;
   // Arms loss_timer_: the earliest loss time, else the PTO (RFC 9002 6.2).
