@@ -131,7 +131,9 @@ public:
                                                   io::write_mode o = io::write) noexcept {
     return {h_.owner(), std::move(l), params(o), t};
   }
-  // shutdown(SHUT_WR) now, synchronously; later writes throw state_conflict (closed).
+  // shutdown(SHUT_WR) now, synchronously; later writes throw state_conflict (closed). A write
+  // that has not ended may still be on the ring, and then fails: await it first, or end with
+  // io::end.
   // Throws: state_conflict (closed) on a closed stream; what shutdown(2)'s errno maps to
   // (state_conflict (not_connected) for a socket the peer already reset).
   void shutdown_write();

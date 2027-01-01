@@ -407,11 +407,12 @@ void ring::close_fd(int fd) noexcept {
   if (fd < 0)
     return;
   table_type::slot* s = static_cast<std::uint32_t>(fd) < fds_size_ ? fds_[fd].head : nullptr;
+  [[maybe_unused]] const because closing(enter_reason::close);
   if (s == nullptr) {
+    flush(); // an operation that is not tracked (a TAP's transmit) can be on the ring
     close_now(fd);
     return;
   }
-  [[maybe_unused]] const because closing(enter_reason::close);
   fds_[fd].close_pending = true;
   for (; s != nullptr; s = s->payload.fd_next) {
     s->payload.fd_closed = true;

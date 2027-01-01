@@ -22,7 +22,7 @@ qemu-user).
   number of operations that it took, also when the time ran out or a signal came; no wait
   when it took fewer than it was told of; a wait ended by what completes as it is
   submitted.
-- `uring_counts_test` (11 cases), with a `ring.cpp` of its own that counts: a flush, the
+- `uring_counts_test` (12 cases), with a `ring.cpp` of its own that counts: a flush, the
   loop's pass, a sleep, a full queue, a close and a pass for completions alone are told
   apart, each with the operations it gave the kernel, also where they wrap round the
   queue's end; the sums are `ring::stats()`'s. After a sleep, one pass leaves what is new
@@ -30,7 +30,8 @@ qemu-user).
   each poll; a `wait` that finds completions or whose time is over leaves nothing for a
   second pass; a pass that enters for completions takes along what is new; a sleep that
   the kernel has no room to submit for is short; one whose call took some gives the rest
-  first; a write behind two hundred ready tasks goes after one pass more.
+  first; a write behind two hundred ready tasks goes after one pass more; what the loop's
+  last pass left goes with the stream's close.
 - `uring_descriptor_test` (8 cases): a stream closed with operations in flight keeps its
   descriptor until their terminal completions, the next socket never shut down by a stale
   linked shutdown; several receives on one socket each ended by close; at once with none;
@@ -49,9 +50,9 @@ qemu-user).
   port taken in both families, IPv4 still through them with `net.ipv6.bindv6only` set.
 - `uring_reuse_port_test` (4 cases): two UDP sockets on one port only when both have
   `reuse_port`, and each sender's datagrams at one of them, over IPv4 and dual-stack.
-- `uring_tap_netns` (`tap_test.cpp`, 24 cases): the packet contract on a TAP in a
-  namespace, the interface deleted under the device, the packet and segmentation contracts
-  on the segmenting TAP.
+- `uring_tap_netns` (`tap_test.cpp`, 25 cases): the packet contract on a TAP in a
+  namespace, the interface deleted under the device, a last frame that goes before its
+  device is closed, the packet and segmentation contracts on the segmenting TAP.
 - `uring_block_test` (`block_file_test.cpp`, 6 cases): the block contract on a file,
   buffered and with `O_DIRECT` at 4096 bytes, a skip where the file system refuses it;
   writes at the right offset; a file shrunk under it giving a short read, and

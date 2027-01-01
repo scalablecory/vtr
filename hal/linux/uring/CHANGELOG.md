@@ -6,9 +6,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - Changed: `wait()` submits what is queued in the system call that it sleeps in, and the
   first `poll()` after a `wait()` leaves new operations for that; the next `poll()`
-  submits them. A program whose loop calls `poll()` and `wait()` changes nothing. One that
-  polls a ring by hand, once after a `wait()`, and then does something else for long calls
-  `flush()`. `ring_counts` has one reason fewer (`before`).
+  submits them. A program whose loop calls `poll()` and `wait()` changes nothing. What is
+  left when a loop ends goes when its descriptor is closed or the ring ends. `ring_counts`
+  has one reason fewer (`before`).
+- Fix: a TAP that was destroyed right after a transmit lost the frame: its descriptor was
+  closed before the ring had submitted the write. `close_fd` submits first.
 - A write of no bytes on a `tcp_stream` that doesn't end the output completes in the call,
   without a system call: what went before it is with the kernel already.
   Usage guide unchanged: none of its programs writes nothing.

@@ -156,9 +156,10 @@ all connections in one entry. One with `io::flush` calls `flush()` itself: eight
 connections that flush in one turn are eight entries, and eight that write are one
 (`uring_levels_test`).
 
-A loop that ends right after a `poll()` can leave a write on the ring that nobody awaits:
-`exec::drain` runs until the tasks have ended, and `ring::flush()` hands over what is left
-before the thread does something else for long.
+A loop that ends right after a `poll()` can leave a write on the ring that nobody awaits.
+It is not lost: closing a descriptor and the ring's own end submit what is left first. A
+program that keeps both open and does something else for long after its loop can send it
+sooner with `ring::flush()`.
 
 ### Failures of the ring
 

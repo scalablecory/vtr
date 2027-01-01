@@ -379,6 +379,32 @@ TEST_CASE("uring counts: a write behind two hundred ready tasks goes after one p
   CHECK(all.before_it_came <= 2 * budget);
 }
 
+namespace {
+// Its last act is a write that it doesn't wait for.
+task<void> leaves_a_write(exec::executor& loop, line& on, buffer_pool& pool, int* ended) {
+  co_await io::pause_until(loop, loop.now() + time::milliseconds(2), {}); // the ring slept
+  start_detached(say(on.ours, pool, io::write, ended));
+}
+} // namespace
+
+TEST_CASE("uring counts: what the loop's last pass left goes with the stream's close") {
+  uring::ring r;
+  REQUIRE(r.init().has_value());
+  fixed_buffer_pool<2048, 1> pool;
+  line one(r);
+  uring::monotonic_clock clock;
+  exec::executor loop{time::clock_ref(clock)};
+  int ended = 0;
+  exec::run(loop, leaves_a_write(loop, one, pool, &ended), r);
+  exec::drain(loop, r);
+  CHECK_EQ(one.came(), 0); // it is on the ring
+  one.ours.close();
+  CHECK_EQ(one.came(), 1);
+  for (int i = 0; i < 500 && pool.available() == 0; ++i)
+    r.wait(soon());
+  CHECK_EQ(ended, 1);
+}
+
 TEST_CASE("uring counts: a full queue is a reason of its own, and its operations wrap round the "
           "queue's end") {
   uring::ring r;

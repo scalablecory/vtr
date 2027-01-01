@@ -559,6 +559,44 @@ TEST_CASE("uring: destroying a TAP device waits for its transmits in flight") {
   CHECK_EQ(pool.available(), pool.count());
 }
 
+namespace {
+// Whether a last frame is on the link when its device is gone: sent after `waits` sleeps of the
+// ring and looked at by `polls` passes more, as a loop's end leaves it.
+template <class Fixture>
+bool last_frame_goes(int waits, int polls) {
+  Fixture f;
+  for (int i = 0; i < waits; ++i)
+    f.r.wait(uring::monotonic_clock{}.now() + time::milliseconds(1));
+  REQUIRE(f.dev.try_transmit(frame(f.pool, f.dev, 77)).has_value());
+  for (int i = 0; i < polls; ++i)
+    f.r.poll();
+  const io::mac_address sender = f.dev.mac();
+  f.dev = typename Fixture::device_type{};
+  CHECK_EQ(f.pool.available(), f.pool.count());
+  ::pollfd p{f.raw, POLLIN, 0};
+  while (::poll(&p, 1, 100) > 0) {
+    std::array<std::byte, 2048> buf{};
+    ::sockaddr_ll from{};
+    if (tap_fixture::receive_retagged(f.raw, buf, from) >= 77 &&
+        from.sll_pkttype != PACKET_OUTGOING &&
+        std::memcmp(buf.data() + 6, sender.bytes.data(), 6) == 0)
+      return true;
+  }
+  return false;
+}
+} // namespace
+
+TEST_CASE("uring: a frame that the last pass left on the ring goes before its TAP is closed") {
+  int plain = 0, segmenting = 0; // a bit for each frame that went: waits * 3 + polls
+  for (int waits : {0, 1})
+    for (int polls : {0, 1, 2}) {
+      plain |= int{last_frame_goes<tap_fixture>(waits, polls)} << (waits * 3 + polls);
+      segmenting |= int{last_frame_goes<segmenting_fixture>(waits, polls)} << (waits * 3 + polls);
+    }
+  CHECK_EQ(plain, 0b111'111);
+  CHECK_EQ(segmenting, 0b111'111);
+}
+
 TEST_CASE("uring: a moved TAP device keeps its transmits, counters and receive path") {
   uring::ring r;
   REQUIRE(r.init().has_value());

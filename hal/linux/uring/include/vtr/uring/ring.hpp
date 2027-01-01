@@ -135,9 +135,9 @@ public:
   // that finds something new leaves it, so that the next wait() submits it in the system call
   // that it sleeps in; a poll() in its place submits it. So with a loop that sleeps here,
   // nothing queued waits for more than one pass, and a ring that is only ever polled (another
-  // source sleeps) submits in each poll(). Who polls once after a wait() and then never comes
-  // back calls flush(). wait() with nothing in flight and no deadline blocks until a signal:
-  // nothing else can end it, and returning would make the caller's loop spin.
+  // source sleeps) submits in each poll(). What is left when the loop ends goes when its
+  // descriptor is closed or the ring ends. wait() with nothing in flight and no deadline blocks
+  // until a signal: nothing else can end it, and returning would make the caller's loop spin.
   bool poll() noexcept;
   void wait(time::instant deadline) noexcept;
 
