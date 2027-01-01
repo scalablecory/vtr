@@ -102,17 +102,19 @@ apart there.
 
 **On real Hyper-V** 0292 has counted ("What stops the machine"): 0.78 signals for a frame
 on a quiet machine and 0.19 on a busy one; an answer of 12 frames takes 2.1, 1.5 or 0.8.
-So that host is nearer to the slow one. What was never counted is a stream or a large
-answer. The lead runs this once, some two minutes, on any computer with the machine
-`vtr-test`; the script is a scratch file whose path is in the hand-over:
+So that host is nearer to the slow one. A stream was not counted there. So the lead ran
+`tools/hyperv/hv_signals.py` once (main at 8995bef52, 2027-01-01, on a computer in use):
 
-```
-tools/check.py build -p kvm-x86_64 web_app_hyperv_test
-hyperv_signals.py CHECKOUT NEW-FOLDER
-```
+| | Frames a second | Signals a second | Signals for a frame |
+|---|---|---|---|
+| an answer of one frame | 4,836 | | 1.000 |
+| an answer of three frames | 15,133 | 10,088 | 0.667 |
+| a stream (chargen) | 147,278 | 13,492 | 0.090 |
 
-It prints hypercalls for a frame, for answers of one frame, of three, and a stream. Near
-0.1 or below for the stream: nothing to gain. Near 1: step 1 is for Hyper-V too.
+The border was set before the run: near 0.1 or below for the stream there is nothing to
+gain. An answer of three frames would save one signal of two, which this page puts at 1 to
+2 of some 200 microseconds. So the lead decided: NetVSC stays without the call, and the
+part of step 4 for lanes is dropped.
 
 **A frame that is refused.** One UDP socket, 600 datagrams in one turn, each card with its
 usual ring: 256 places on virtio, 255 on the e1000e and the GEM.
@@ -150,7 +152,7 @@ they don't know a card that batches, so they say only that nothing else broke.
 | 1. The card told once a pass, TCP and UDP | e1000e, GEM: 16 answers from 16 to 1, 1 MiB from 769 to 66. virtio: a full fence for each frame, and the same where the device is quick. QEMU's virtio, and Hyper-V by 0292: next to nothing | the trial: 400 to 420 bytes of its 544 (e1000e) and 560 (virtio). I expect some 600 with the flush and the full ring |
 | 2. Room is asked for first | of 600 datagrams 344 that are thrown away and called "sent"; the rings between cores small again | 200 to 400, guessed |
 | 3. One frame for a turn's bytes | 4,000 bytes: 2 to 1; 20 short writes: 7 to 1; 1 MiB: 194 to 132. In shipped images nothing, until one uses TSO | the trial: 136, which the e1000e image paid too, without any use |
-| 4. Several cores | lanes: 32 to 4 with a quick host. Others: what step 1 saves, for core 0 | 50 to 100, guessed |
+| 4. Several cores | what step 1 saves, for core 0. Lanes: dropped, by the counts on Hyper-V above | 50 to 100, guessed |
 
 Steps 1 and 2 first. Step 3 goes together with the decision to ship TSO (12k's item 4a),
 and not before. Bytes are measured again at each first build.
@@ -259,24 +261,23 @@ why not.
 ### 4. Several cores
 
 Core 0 tells when it has let out the others' frames of a go, and for its own at the end of
-its `poll()`: two calls at most. A lane's core tells its own lane. No level travels
-through the ring to core 0: what lies there is let out in core 0's next pass anyway. A
-flush from another core is 0293's step 10.
+its `poll()`: two calls at most. A lane is a NetVSC, which has no such call. No level
+travels through the ring to core 0: what lies there is let out in core 0's next pass
+anyway. A flush from another core is 0293's step 10.
 
 | While another core's frames are on their way | What happens |
 |---|---|
 | core 0 sleeps | rung, as now, for the first frame only |
 | core 0 lets out 64 and more wait | told, then the next go |
 | the card is full in the middle of a go | told; the rest stays in the ring, looked at again after 1 ms |
-| a lane opens, closes or is broken with untold frames | told before it changes hands; a broken one gives its frames back, as now |
 | core 0 computes for long | the others' frames wait, as now. A lane is free of that |
 
 ## Not worth building
 
 - **A batch for Hyper-V's sake.** By 0292's counts the host is told rarely when it
-  matters, and one signal for an answer of 12 frames would save 1.8 of 138 microseconds.
-  NetVSC gets the call with step 4 if the script's stream shows more than some tenth of a
-  signal for a frame. Else it stays without it.
+  matters, and one signal for an answer of 12 frames would save 1.8 of 138 microseconds. A
+  stream takes 0.09 signals for a frame (above). So NetVSC has no such call, on one
+  channel or on lanes.
 - **Interrupts for sent frames** on virtio or the Intel cards. None come today. They would
   give places back sooner, which matters for core 0 asleep behind a full card, an item of
   its own ("A sent frame wakes core 0").
@@ -291,7 +292,6 @@ flush from another core is 0293's step 10.
 
 | Question | What would show it |
 |---|---|
-| Signals for a frame of a stream on real Hyper-V | the script above, one run |
 | What a register write less is worth on the e1000e, in requests a second | the suite's `plaintext` and a large answer, in QEMU, before and after step 1 |
 | Whether any cloud's virtio is a quick device, which would gain as the e1000e does | `notifications` beside `tx_frames` in the image's counters there |
 | Whether 16 is better than 64 for a lone large answer: the card begins sooner | its time to the first byte, both ways |
