@@ -7,7 +7,8 @@
            computer, which the page says. Or, of a machine of several processors alone, that nobody
            was full (suite_page.NOBODY_FULL): an open question, which the page says too. Or that the
            load tool was the limit (suite_page.TOOL_LIMIT), of a machine whose check was told how
-           many threads the tool has. Without that a busy tool is a fault.
+           many threads the tool has: one of them was full (THREAD_FULL). Else a busy tool is a
+           fault.
   open     its share moves so far from one second to the next that the runs say nothing, whether
            they hit or missed. So asking again until one hits makes no "ok" of it.
   a fault  the reason alone: the share missed by more than its movement explains, or anything else
@@ -32,12 +33,10 @@ WORD = re.compile(r'(open|\d+ of \d+): ')
 # always says how many are open and how far each server's share moved.
 MOST_OPEN = 5
 TOOL_WAITED = 'the tool stood in line'  # Windows does not say it of any program
-TOOL_BUSY = 'the tool was busy'  # too_little() of load/shares.cpp, as are the words of WHY_BUSY
-WHY_BUSY = re.compile(
-    r'^load: the server does not stay at (\d+) %\. The most was ([\d.]+ % of [\d,]+ processors?)\b'
-    r".* The tool's own threads were busy for (\d+ % of the time(?:, and one of them for \d+ %)?):",
-    re.M)
-ANSWERED = re.compile(r'^  as many requests as are answered, ([\d,]+) a second', re.M)
+TOOL_BUSY = 'the tool was busy'  # too_little() of load/shares.cpp
+# From this part of the time on, a thread of the load tool is the limit (the PC lead, 2026-12-31).
+# The tool calls itself busy from less on.
+THREAD_FULL = 0.9
 MOVES = (
     'HOW FAR A SHARE MOVES by itself from one second to the next, in points of 100 (a standard',
     'deviation), where one was looked for again. Much more by one server than by the others is a',
@@ -115,20 +114,23 @@ def open_text(loads):
                '. To tell, it would take {:,} s'.format(needed) if needed > ran else '')
 
 
-def name_the_tool(loads, threads, said):
-    """Makes a result of each share that was not reached since the load tool was busy: with so many
-    threads, how busy they were and the rate that they got to, by what the tool `said`. One of
-    which it did not say that stays a fault."""
-    whys = {int(found[1]): found for found in WHY_BUSY.finditer(said)}
-    rates = [int(rate.replace(',', '')) for rate in ANSWERED.findall(said)]
+def name_the_tool(loads, threads, processors):
+    """Makes a result of each share of a server with `processors` that was not reached since a
+    thread of the load tool was full: with so many threads, how busy they were and the rate that
+    they got to. One whose threads had time left stays a fault."""
     for load in loads:
-        why = whys.get(load['asked'].get('server_cpu'))
-        if load['missing'] == TOOL_BUSY and why and rates:
-            load['missing'] = '%s%s with %d thread%s, busy for %s, at %s requests a second; the ' \
-                              'server was at %s at most' % (
-                                  suite_page.NOT_REACHED, suite_page.TOOL_LIMIT, threads,
-                                  '' if threads == 1 else 's', why[3],
-                                  '{:,}'.format(max(rates)), why[2])
+        its = load.get('tool_was_busy')
+        if not its or its['busiest_thread'] < THREAD_FULL:
+            continue
+        load['missing'] = '%s%s with %d thread%s, busy for %.0f %% of the time%s, at %s requests ' \
+                          'a second; the server was at %s of %d processor%s at most' % (
+                              suite_page.NOT_REACHED, suite_page.TOOL_LIMIT, threads,
+                              '' if threads == 1 else 's', 100 * its['threads'],
+                              '' if threads == 1 else
+                              ', and one of them for %.0f %%' % (100 * its['busiest_thread']),
+                              '{:,}'.format(int(its['rate'])),
+                              compare.share_text(its['server_share']), processors,
+                              '' if processors == 1 else 's')
 
 
 def limits_text(loads):

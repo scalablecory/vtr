@@ -7,6 +7,29 @@
 - [ ] **H66.** `suite_trace.py` divides the kernel's line (by system call, or by what the
   kernel names without rights): it was 60 to 86 % of the time in the first traces. Before
   the first optimization that rests on a trace. (12r TechEmpower self-review, 2026-12-29.)
+  - [x] What the system counts by itself, for a request (`tools/perf/kernel_side.py`,
+    `test_perf_calls.py`): the processor time in the kernel, sleeps, forced switches, page
+    faults and io_uring's operations on Linux; reads, writes, other calls for a device and
+    page faults on Windows. Tried for some seconds on all three servers on Linux, with the
+    page's line for each; on Windows only on a small program.
+  - [x] On Linux, by system call: how often for a request, how long each computes and
+    waits, what is in no call, and what the watching cost (`tools/perf/calls.py`). At most
+    64 events are open at once. The kernel keeps the events' numbers for who may read
+    `/sys/kernel/tracing`; nobody guesses them, and without them the page says how to get
+    them (`plan/briefs/linux-baseline.md` has the command).
+  - [ ] No real system call was watched by it yet: the numbers are not here, so the tests
+    use page faults in their place. The first trace with them says whether the parts add
+    up to the kernel's line, what the watching costs at a server's rate, and how many
+    threads .NET shows. The lead asks the owner whether they may be read once in WSL.
+  - [ ] vtr's ring is not divided by operation: io_uring tells how many there were, and
+    only a counter in the server could say which.
+  - [ ] On Windows the kernel's line is not divided. What would do it is Windows' own
+    kernel tracing with samples, which names the functions of `tcpip.sys`, `afd.sys` and
+    the kernel inside a call. It needs a runner that the owner installs once, as
+    `tools/perf/counters/runner.ps1`: it would record samples of the whole computer for
+    some seconds and give out the lines of the one program asked for. And it needs
+    Microsoft's symbols of these files, downloaded from its symbol server. The lead asks
+    the owner when the analysis is there.
 - [ ] **H67.** `conformance.py --cores 1,4` asks one server after another, and the race
   finder of `/cached-queries` (`race.py`, a scratch script) stands in the suite. (12r shop
   everywhere self-review, 2026-12-29.)
@@ -50,9 +73,10 @@
 - [ ] **H78.** A row of `suite_check.py`, run only when asked for by name, that holds one
   rate for 20 short runs and prints the cost of a request in each: it tells a server whose
   work moves from a search for the rate that does. (The same.)
-- [ ] **H79.** `suite_check.py --list` says how many cells a run with these options will
-  ask; and half of `test_a_part_gives_the_tool_the_processors_of_databases_that_are_elsewhere`
-  tries `--hyperv` without databases elsewhere, which can't happen any more: `--machine`
+- [x] **H79.** `suite_check.py --list` says how many cells a run with these options will
+  ask, and how many cannot be asked; it needs no folder. And half of
+  `test_a_part_gives_the_tool_the_processors_of_databases_that_are_elsewhere` tried
+  `--hyperv` without databases elsewhere, which can't happen any more: it has `--machine`
   there. (12r one-way-to-databases self-review, 2026-12-30.)
 - [x] **H80.** `load_machine_share_test` takes 9 s, and `load_server_cpu_test` 20 s on a
   quiet computer (44 and 52 s before). The one Python process was not what made the
@@ -67,11 +91,13 @@
   - [ ] At such a load `load_server_cpu_test` judges little: four of its five cases were
     skipped in the last of the 12 runs. A server that computes for a set time of its own
     processor is needed for these, so only a quiet computer gives their verdict.
-- [ ] **H81.** `load`'s result file has how busy the tool's threads were and the rate it got
-  to, for a share that was not reached, and `share_cell.name_the_tool()` reads these: today
-  it reads the printed sentences, and a changed word in `load/shares.cpp` makes a fault of a
-  result. The page calls the tool the limit only from 90 % of one thread on. (12r
-  tool-threads self-review, 2026-12-31; the 90 % is the lead's.)
+- [x] **H81.** `load`'s result file has how busy the tool's threads were and the rate it
+  got to, for a share that was not reached because of them (`tool_was_busy`), and
+  `share_cell.name_the_tool()` reads these. It read the printed sentences before, and a
+  changed word in `load/shares.cpp` made a fault of a result. A file of an older `load`
+  lacks the field, so its share stays a fault, as one that nobody explained. The page
+  calls the tool the limit only from 90 % of one thread on. (12r tool-threads self-review,
+  2026-12-31; the 90 % is the lead's.)
 - [ ] **H2.** `insn.py --target NAME -p PRESET`: builds the target, a GCC `-O2` binary
   where the preset is Debug, finds its binary. (From the io-prototype step 4 second
   self-review, 2026-12-16; also tools batch 5, 2026-12-15: linux-gcc is Debug, so the
@@ -153,8 +179,9 @@
   text at once; and show the program's standard error. Names in `rio_bench` cannot be
   chosen without a space, so a copy with other names was built. (Windows PC's batch 13b,
   2026-12-24.)
-- [ ] **H82.** `footprint.py diff --by-component`: the difference summed for each component,
-  beside `--symbols`. (Write levels 3 self-review, 2026-12-31.)
+- [x] **H82.** `footprint.py diff --symbols --by-component`: the difference summed for
+  each component, below the symbols; those that share a namespace have one line. (Write
+  levels 3 self-review, 2026-12-31.)
 - [x] **H83.** `benchmarks/suite/count_runs.py`: what a machine on Hyper-V does for one
   request, by its own counts and by the hypervisor's (0292, "What stops the machine" and
   "Step 9 on the same host" rest on it). When `suite_check.py` refuses to run, or nothing

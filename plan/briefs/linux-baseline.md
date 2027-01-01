@@ -186,6 +186,27 @@ python3 -u benchmarks/suite/suite_long.py build/res/long --division 1/2/4 \
 - **The result** is `build/res/long/page.txt`, a sentence or more for each server at its
   top. "IN BOTH RUNS" is a finding; "once in two runs" may be chance.
 
+## A trace
+
+This is not part of the command either. It shows where one server spends its time:
+
+```sh
+python3 benchmarks/suite/suite_trace.py vtr --division 1/2/4
+```
+
+`tokio` and `aspnet` take the place of `vtr`. Most of the time was the kernel's in the
+first traces, and the page divides that by system call when it has the numbers of the
+kernel's events. Those are not for everybody. So the owner gives this once, in the folder
+of the repository, and again after an update of the kernel; it changes nothing on the
+computer:
+
+```sh
+sudo sh -c 'uname -rv; grep -H . /sys/kernel/tracing/events/syscalls/sys_*/id' > build/syscall-events.txt
+```
+
+Without the file the page says so and has the rest. While the calls are watched, each
+program on the computer pays about 0.05 µs more for each of its own.
+
 ## How to read the page
 
 `build/res/baseline/measure/page.txt`, from the top:
