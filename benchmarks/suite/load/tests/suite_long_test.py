@@ -380,11 +380,12 @@ class WatchTest(unittest.TestCase):
 
     def test_databases_whose_machine_is_gone_do_not_hide_the_run(self):
         its, said = self.watch(), [[5, 6, 7]]
-        its.takes = lambda: said.pop(0)
+        its.takes, its.every = lambda: said.pop(0), 1000  # the thread looks at nothing meanwhile
         its.start(1000)
+        its.look()
         kept = its.stop()
         self.assertEqual([[look[place] for place in consumed.PLACES] for look in kept['looks']],
-                         [[5, 6, 7], [5, 6, 7]])
+                         [[5, 6, 7]] * 3)
         its.looks.clear()
         with self.assertRaises(IndexError):  # they never said anything
             its.look()

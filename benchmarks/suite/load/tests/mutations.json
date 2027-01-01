@@ -1943,5 +1943,6 @@
  {"file": "benchmarks/suite/suite_check.py", "from": "    if not said.folder and not said.list:", "to": "    if False:", "test": "suite_check_test", "why": "a command without a folder ends with a fault of Python", "preset": "linux-gcc"},
  {"file": "benchmarks/suite/suite_check.py", "from": "            every.count(''), len(every) - every.count('')", "to": "            len(every), 0", "test": "suite_check_test", "why": "the list counts cells that no run asks", "preset": "linux-gcc"},
  {"file": "benchmarks/suite/share_cell.py", "from": "100 * its['threads'],", "to": "100 * its['busiest_thread'],", "test": "share_cell_test", "why": "all threads are said to be as busy as the busiest", "preset": "linux-gcc"},
- {"file": "benchmarks/suite/suite_check.py", "from": "threads, file['server']['processors'])", "to": "threads, 1)", "test": "suite_check_test", "why": "the share of eight processors is told as one of a single processor", "preset": "linux-gcc"}
+ {"file": "benchmarks/suite/suite_check.py", "from": "threads, file['server']['processors'])", "to": "threads, 1)", "test": "suite_check_test", "why": "the share of eight processors is told as one of a single processor", "preset": "linux-gcc"},
+ {"file": "benchmarks/suite/consumed.py", "from": "            now = {**self.looks[-1], **now}", "to": "            now = {**now}", "test": "suite_long_test", "why": "a look at databases that are gone has no sizes, and the page ends with it", "preset": "linux-gcc"}
 ]

@@ -324,9 +324,9 @@ class Start(Fake):
         self.assertEqual((more, settings, cold), (database.TECHEMPOWER, [], database.COLD))
         more, settings, _, cold = self.started('tokio', '--seconds', '60', '--warm-up', '10')
         self.assertEqual((more, settings), ({}, ['--connections', '20']))
-        # 60,000 a second for 10 + 30 + 75 s and 104 s for the system calls, and each twentieth
+        # 60,000 a second for 10 + 30 + 75 s and 105 s for the system calls, and each twentieth
         # takes a session of its own.
-        self.assertEqual(cold, 657_000)
+        self.assertEqual(cold, 660_000)
 
     def test_net_writes_the_names_of_what_it_compiles(self):
         self.assertEqual(self.started('aspnet')[2].get('DOTNET_PerfMapEnabled'), '1')

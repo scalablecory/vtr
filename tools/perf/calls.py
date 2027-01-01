@@ -36,12 +36,14 @@ KINDS = ('read', 'write', 'readv', 'writev', 'recvfrom', 'sendto', 'recvmsg', 's
          'recvmmsg', 'sendmmsg', 'accept4', 'connect', 'socket', 'shutdown', 'close',
          'setsockopt', 'getsockopt', 'epoll_wait', 'epoll_pwait', 'epoll_pwait2', 'epoll_ctl',
          'io_uring_enter', 'poll', 'ppoll', 'futex', 'sched_yield', 'nanosleep',
-         'clock_nanosleep', 'madvise', 'mmap', 'munmap', 'mprotect')
+         'clock_nanosleep', 'madvise', 'mmap', 'munmap', 'mprotect', 'ioctl', 'membarrier',
+         'getrandom')
 MATTER = 10
 # Each open event makes each switch of its thread dearer, by 0.1 us in a small trial.
 MOST_EVENTS = 64
 MOST_THREADS = 16
 PLAIN = 5  # seconds without any event
+PIECES = 5  # of PLAIN: how much they differ is what a cost can't be told from
 COUNT = 1  # seconds for each group of kinds that are counted
 CLOSING = 0.1  # seconds for each event of a call, at most, in a small trial
 LOOK = 0.05  # seconds between two looks at the rings
@@ -238,10 +240,13 @@ def added(all_took):
 
 def watch(pid, seconds, known, over=lambda: None):
     """`over` is called when nothing more is collected."""
-    threads = kernel_times(pid)
+    threads, plain = kernel_times(pid), []
     then = kernel_side.now(pid)
-    time.sleep(PLAIN)
-    plain = kernel_side.between(then, kernel_side.now(pid))
+    for _ in range(PIECES):
+        time.sleep(PLAIN / PIECES)
+        later = kernel_side.now(pid)
+        plain.append(kernel_side.between(then, later))
+        then = later
     threads, part = busiest(threads, kernel_times(pid))
     kinds = [kind for kind in KINDS if (ENTER, kind) in known and (EXIT, kind) in known]
     often, counting = collections.Counter(), []
@@ -262,10 +267,11 @@ def watch(pid, seconds, known, over=lambda: None):
         into = collections.defaultdict(lambda: [0, 0, 0])
         for data, names in records:
             lost += spent(data, names, into)
-        for kind, (calls, computed, waited) in into.items():
-            times[kind] = {'calls': calls / lasted, 'computed': computed / 1e9 / lasted,
+        for kind, (calls, busy, waited) in into.items():
+            times[kind] = {'calls': calls / lasted, 'computed': busy / 1e9 / lasted,
                            'waited': waited / 1e9 / lasted}
-    return {'plain': added([plain]), 'counting': added(counting), 'timing': added(timing),
+    return {'plain': added(plain), 'counting': added(counting), 'timing': added(timing),
+            'each second before': [computed(took) for took in plain],
             'threads': len(threads), "part of the kernel's time": part, 'lost': lost,
             'calls a second': dict(often.most_common()), 'times a second': times,
             'rounds': len(counting) + len(parts),
@@ -285,13 +291,20 @@ def cost(found, name):
 def lines(found, rate, held):
     """`rate` is the requests a second that were answered meanwhile. `held`: somebody set it, so
     it was the same with and without the watching."""
-    plain = found['plain']
-    whole, kernel = computed(plain), plain['kernel'] / plain['seconds']
-    if not whole or not rate:
+    plain, timing = found['plain'], found['timing']
+    if not computed(plain) or not rate:
         return ['it did not compute, or answered nothing, so no call is told']
+    if not timing['seconds']:
+        return ['it made no system call that is known here']
+    # The calls' times have what the watching adds to them, so they are parts of the time in which
+    # they were watched and not of the time before.
+    whole, kernel = computed(timing), timing['kernel'] / timing['seconds']
     each = kernel_side.each
-    out = ['', 'by system call, in a load of its own. Before any call was watched, the kernel had '
-           '%.1f %% of the processor time:' % (100 * kernel / whole), '',
+    out = ['', 'by system call, in a load of its own. While they were watched, the kernel had '
+           '%.1f %% of the processor time (%.1f %% before, by a clock that looks at it a few '
+           'hundred times a second):' % (100 * kernel / whole,
+                                         100 * plain['kernel'] / plain['seconds']
+                                         / computed(plain)), '',
            '   share  for a request  us for each  waits, us  call']
     times = sorted(found['times a second'].items(), key=lambda its: -its[1]['computed'])
     for kind, its in times:
@@ -299,8 +312,8 @@ def lines(found, rate, held):
             100 * its['computed'] / whole, each(its['calls'], rate),
             1e6 * its['computed'] / its['calls'], 1e6 * its['waited'] / its['calls'], kind))
     rest = kernel - sum(its['computed'] for _, its in times)
-    out.append('%6.1f %%  %13s  %11s  %9s  in no call above: page faults, interrupts, the way in '
-               'and out' % (100 * rest / whole, '', '', ''))
+    out.append('%6.1f %%  %13s  %11s  %9s  in no call above: page faults, interrupts, switches '
+               'to others, the way in and out' % (100 * rest / whole, '', '', ''))
     fewer = ['%s %s' % (kind, each(count, rate)) for kind, count in found['calls a second'].items()
              if count and kind not in found['times a second']]
     if fewer:
@@ -325,6 +338,9 @@ def lines(found, rate, held):
         out.append('the watching cost the server %+.0f %% of processor time while it counted, and '
                    '%+.0f %% while it took times' % (100 * cost(found, 'counting'),
                                                      100 * cost(found, 'timing')))
+        before = found['each second before']
+        out.append('without it, one second differed from another by up to %.0f %%'
+                   % (100 * (max(before) - min(before)) / computed(plain)))
         if cost(found, 'timing') > TOO_DEAR:
             out.append('that is much: the calls that are made most often look dearer than they are')
     else:

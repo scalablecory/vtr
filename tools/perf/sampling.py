@@ -41,9 +41,10 @@ def opened(kind, config, tid, period=0, has=0, flags=0):
     """A file for one event of one thread, without what the kernel does for it. `has` is what a
     sample has."""
     # struct perf_event_attr up to its field `config2`: type, size, config, period, what a sample
-    # has, no format, flags, a wake-up that nobody waits for.
+    # has, no format, flags, no wake-up for each record: nobody waits for one, and each is an
+    # interrupt.
     about = struct.pack('=IIQQQQQII', kind, 72, config, period, has, 0,
-                        NO_KERNEL | NO_HYPERVISOR | flags, 1, 0).ljust(72, b'\0')
+                        NO_KERNEL | NO_HYPERVISOR | flags, 0, 0).ljust(72, b'\0')
     call = ctypes.CDLL(None, use_errno=True).syscall
     call.restype = ctypes.c_long
     file = call(NUMBERS[os.uname().machine], about, tid, -1, -1, 1 << 3)
