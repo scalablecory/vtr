@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Fixed: a write that waited for room could fail for want of a frame after it had taken
+  bytes, with the stream still usable and no word of how many. The wait needs no memory
+  now.
+- Fixed: a stream whose pump gets no memory also ends the transport's output. Bytes that
+  the transport held for an `io::more` stayed there until `close()`.
+Usage guide unchanged: no call changed.
+
 - Fixed: a write of no bytes whose lease has no memory copied from a null pointer.
 Usage guide unchanged: none of its programs writes nothing.
 

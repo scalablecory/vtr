@@ -23,6 +23,8 @@
 //   tcp_test_packets.cpp      whole packets of both families; the first numbers; the
 //                             connection that ends by itself
 //   tcp_test_held.cpp         what a writer promised to follow with more
+//   tcp_test_shut_window.cpp  the other direction while one is shut: what number an
+//                             acknowledgment carries past a probe, and which are taken
 // `tools/check.py list "tcp: <words>"` finds a case by name.
 #pragma once
 

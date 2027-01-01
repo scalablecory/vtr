@@ -342,12 +342,14 @@ policies, challenge ACKs, urgent data, keep-alive and path MTU changes. Its "pee
 play the peer of every exchange the connection starts: a peer that accepts, refuses,
 answers late, twice or never. `tests/tcp_test_packets.cpp` has the whole packets, the
 first numbers and `limited_connection`, and `tests/tcp_test_held.cpp` what a writer
-promised to follow with more. `tcp_differential_netns` sends the same segments
-to Linux's TCP over TAP and to this stack and compares the answers. `tcp_web_runs` has
-`curl` visit the guide's server through a TUN device, where the machine gives an
-unprivileged namespace and one, and is skipped elsewhere. SYN flood eviction is tested in
-`netstack_ipv4_test`; the fuzz targets are named under "Untrusted input". Per-test
-evidence is in `tests/README.md`.
+promised to follow with more. `tests/tcp_test_shut_window.cpp` has one direction's
+acknowledgments and resets while the other's window is shut. `tcp_differential_netns`
+sends the same segments to Linux's TCP over TAP and to this stack and compares the
+answers; in `tcp_with_linux_netns` the two are each other's peer, with either window shut.
+`tcp_web_runs` has `curl` visit the guide's server through a TUN device, where the machine
+gives an unprivileged namespace and one, and is skipped elsewhere. SYN flood eviction is
+tested in `netstack_ipv4_test`; the fuzz targets are named under "Untrusted input".
+Per-test evidence is in `tests/README.md`.
 
 ## Benchmarks
 

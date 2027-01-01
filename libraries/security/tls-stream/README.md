@@ -76,10 +76,13 @@ output ends; a failed handshake waiting for its alert to go out ends the wait an
 the failure. So a peer that floods KeyUpdate requests and never reads holds a connection
 only until the caller's timeout.
 
-Frames: the state's coroutines take their frames from `Frames` (decision 0040, the
-default pool by default); each pump start also takes a starter frame from the default
-pool. When a frame is refused (memory is out), the stream is broken and its operations
-throw `out_of_space` (`no_space`): what was queued is never sent.
+Frames: the state's coroutines take their frames from `Frames` (decision 0040, the default
+pool by default); each pump start also takes a starter frame from the default pool. When a
+frame of the pump is refused (memory is out), the stream is broken and its operations
+throw `out_of_space` (`no_space`): what was queued is never sent, and the transport's
+output ends. A read or write that is refused a frame of its own throws the same and took
+nothing, and the stream goes on. Waiting for the pump takes no frame. Whoever gives up
+then after an `io::more` calls `abort()`, not `close()`.
 
 ### Errors
 
