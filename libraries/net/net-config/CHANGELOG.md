@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `bind_beside` takes 0.4 MB on each core but the first, where it took 1.6: QUIC asks for
+  room before it makes a datagram, so a short ring to the first core loses none.
+Usage guide unchanged: a program binds as before.
 - `machine::socket_type::room_to_send()`: whether the card has a place for a datagram, asked
   before one is made. On several cores it is this core's part of the card, or its way to the
   first core. With the cable out there is room: what is sent is lost there.

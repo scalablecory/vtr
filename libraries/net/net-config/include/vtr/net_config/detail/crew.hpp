@@ -115,10 +115,10 @@ struct passed_frame {
 };
 inline constexpr std::size_t crew_ring = 256; // frames, to each core, and to the cable from all
 using frame_ring = sync::mpsc_ring<passed_frame, crew_ring>;
-// Frames on their way out of one core that has a socket at a UDP port of all (crew::widen): the
-// cores answer faster than one core sends, and who sends over UDP is not told of a loss. What it
-// has to hold was counted, with 2,000 clients who call four cores at once.
-inline constexpr std::size_t crew_wide = 1024;
+// Frames on their way out of one core that has a socket at a UDP port of all (crew::widen). It is
+// that core's alone: in a ring of all, another core can take the place that has_room() has just
+// said yes to, and the datagram made for it is lost.
+inline constexpr std::size_t crew_wide = 256;
 using wide_ring = sync::mpsc_ring<passed_frame, crew_wide>;
 
 // What core 0 knows of the network, for the others.

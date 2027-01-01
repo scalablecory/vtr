@@ -229,11 +229,11 @@ no room, or is refused all the same, says `no_buffer_space` and no longer "sent"
 | the cable is out | room: the frame is dropped there, as now |
 | core 0 never empties the ring | other cores never have room. Their clients time out; today they lose the same frames and call them sent |
 
-Done when 2,000 clients lose nothing over HTTP/3 with 256 places for all, as the item "A
-datagram that the card refuses" in [the
-details](phase-16-details.md#a-datagram-that-the-card-refuses) has it. Who finds `send_to`
-in its loop now hears a "no" that it never heard: DHCP, DNS, mDNS and NTP are read for it
-first.
+2,000 clients lose nothing over HTTP/3 with 256 places for each core. With 256 for all,
+which this page asked for, they lose 105 to 138, by the row "another protocol took the
+last place", where the other is another core. The counts are in [the
+details](phase-16-details.md#a-datagram-that-the-card-refuses). Who finds `send_to` in its
+loop now hears a "no" that it never heard: DHCP, DNS, mDNS and NTP are read for it first.
 
 ### 3. One frame for a turn's bytes, where the card cuts them
 

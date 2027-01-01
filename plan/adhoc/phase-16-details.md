@@ -249,11 +249,11 @@ Left: a larger socket buffer where the system allows it, and GRO.
 
 ## A datagram that the card refuses
 
-When a card has no room for a frame, TCP hears of it and tries again a millisecond later
-(`stack_tcp.cpp:445`, `stack_tcp6.cpp:409`). UDP does not: `stack_udp.cpp:116` and
-`stack_udp6.cpp:163` tell the sender "sent", on one core as well. QUIC finds out by its
-timers. On several cores of an image without an operating system the rings to core 0,
-which has the card, refuse frames as a card does.
+When a card has no room for a frame, TCP hears of it and tries again a millisecond later.
+UDP says `no_buffer_space`, and `room_to_send()` before. Until 2027-01-01 it told the
+sender "sent", on one core as well, and QUIC found out by its timers. On several cores of
+an image without an operating system the rings to core 0, which has the card, refuse
+frames as a card does.
 
 Frames lost there, all of them answers, with 2,000 clients who call the shop's image on 4
 cores at once over HTTP/3 (`/plaintext`, 3 s, KVM, QEMU's Intel card; a computer in use,
@@ -267,16 +267,24 @@ cores at once over HTTP/3 (`/plaintext`, 3 s, KVM, QEMU's Intel card; a computer
 | 1,024 for all | in turns | 2 or more | 3,055 to 4,788 | not noted |
 | 2,048 for all | in turns | 3 | 0 | 0.75 to 0.77 s |
 | 512 for each other core | in turns, core 0 first at a full card | 3 | 130 to 569 | 0.64 to 0.89 s |
-| 1,024 for each other core (what is built) | the same | 3 | 0 | 0.48 to 0.64 s |
+| 1,024 for each other core (built until 2027-01-01) | the same | 3 | 0 | 0.48 to 0.64 s |
 
 With `browse` in place of `/plaintext` it was 550 with 2,048 for all (1 run), 0 and 771
 with 512 for each, and 0 twice with 1,024 for each.
 
-So room is what helps, and to tell the sender does not: QUIC's driver hears the "no" only
-after `connection::send` has made the datagram and noted it as sent. It then holds back,
-but any datagram that comes ends the hold (read in `adapter_impl.hpp`, not counted). The
-item: it asks for room first, and makes nothing while there is none. Then the rings can be
-small again, and one core gains too. Done when the same crowd loses nothing with 256.
+So room is what helps, and to tell the sender does not: QUIC's driver heard the "no" only
+after `connection::send` had made the datagram and noted it as sent. Now it asks for room
+first, and makes nothing while there is none. The same crowd then (2027-01-01, a computer
+in use; the tool's threads had too few processors, so the times say nothing):
+
+| Room on the way out, frames | Runs | Lost |
+|---|---|---|
+| 1,024 for each other core | 1 | 0 |
+| 256 for each other core (what is built) | 4 | 0 |
+| 256 for all | 3 | 105 to 138 |
+
+In one ring for all, another core can take the place between the question and the send. So
+each core keeps a ring of its own, of 0.4 MB and not 1.6.
 
 ## Core 0 of an image on several cores
 

@@ -174,11 +174,12 @@ sender stays with the core that its address and port give. While that core has n
 there, the next one that has gets its datagrams, and no other sender moves. A datagram in
 fragments to such a port is lost, and its fragments count among those lost.
 
-With its first `bind_beside` each core but core 0 takes 1.6 MB until the program ends, a
-ring of 1,024 frames of its own to core 0: who sends over UDP does not hear of a loss
-there. Of the answers to 2,000 clients who called four cores at once over HTTP/3 (QEMU, an
-emulated Intel card) none was lost in five runs; with 512 frames for each it was 130 to
-771 in four of five.
+With its first `bind_beside` each core but core 0 takes 0.4 MB until the program ends, a
+ring of 256 frames of its own to core 0. `room_to_send()` of its sockets is then true only
+when the next datagram does find a place. Of the answers to 2,000 clients who called four
+cores at once over HTTP/3 (QEMU, an emulated Intel card) none was lost in four runs; with
+one ring of 256 for all cores, where another core can be faster, it was 105 to 138 in each
+of three.
 
 With a `watched_board` the program asks for a core's `busy` and `elapsed` time since its
 clock began, up to the moment of the question, from any core. Busy is all but the time in
