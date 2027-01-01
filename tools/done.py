@@ -212,7 +212,7 @@ class Choice:
         """The tests of `h` that read the change and did not pass at these inputs."""
         out, read, state = [], set(), h.state.of(h.preset)
         tests = h.load(('ctest',))
-        results = at_inputs(h.db)  # after load, which fills in what inputs a result had
+        results = at_inputs(h.db)
         for it in tests:
             got = state.inputs(it.name)
             if got is None or not got[0] & self.code:
