@@ -44,9 +44,8 @@ What each test covers, the evidence behind the README's Verification.
 - `web_time_page_test`: the time in RFC 3339 form (before 1970, leap days) with its
   quality, the status page's system lines, columns (a source's own poll and kisses
   among them), replacements and counters, every source and replacement at their widest
-  within `time_page_max`, a page cut at a line, the handler in the arena, a full arena
-  thrown as `out_of_space`, "synchronized" from the clock once a step set it, the RTC's
-  time and past the holdover (11 cases).
+  within `time_page_max`, a page cut at a line, the handler in the arena, "synchronized"
+  from the clock once a step set it, the RTC's time and past the holdover (10 cases).
 - `web_created_test`: `web::created`'s 201 with Location (absolute, relative, escaped,
   every delimiter), none for an empty location, a 500 for each kind of byte no
   URI-reference holds (CR LF, space, control, raw non-ASCII, a cut or non-hex escape, '"',

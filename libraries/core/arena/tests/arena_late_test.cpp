@@ -26,7 +26,7 @@ constexpr unsigned char after = 0x5a; // what was written
 #endif
 
 // A piece of `count` bytes, each 0x5a.
-alloc::arena_array<unsigned char> written(arena& a, std::size_t count) {
+std::span<unsigned char> written(arena& a, std::size_t count) {
   auto piece = a.make_array<unsigned char>(count);
   std::ranges::fill(piece, static_cast<unsigned char>(0x5a));
   return piece;

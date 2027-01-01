@@ -526,7 +526,6 @@ asked pool::put(line& on, const question& what) {
 error pool::why_no_use(const question& what, error why) noexcept {
   return undone(what) || only_reads(what) ? why : error::kept_unread;
 }
-void pool::rows_of_no_use(const question& what, error why) { raise_error(why_no_use(what, why)); }
 
 // Why a statement gave nothing; empty when it is to be sent once more.
 std::optional<error> pool::judge(const request& one, const question& what,

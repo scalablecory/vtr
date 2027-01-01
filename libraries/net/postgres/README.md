@@ -81,7 +81,8 @@ does not compile as a value; a view of one that the program keeps does.
 A connection reads into blocks of 16 KiB of the default pool, which it shares with the
 answers that look into them; a row that does not fit into one gets a block of its size.
 The last one to let go gives a block back, so one row that is kept keeps 16 KiB.
-`keep(arena)` and `all(arena, ...)` copy.
+`keep(arena)` and `all(arena, ...)` copy. The server decides how much that is, so give
+them an arena that grows: one of a fixed size ends the program when the rows do not fit.
 
 A batch copies its values, texts too, into the caller's arena, and its answers lie there:
 they are good for as long as the arena keeps them, and a batch that ends before may go.
@@ -210,10 +211,10 @@ at rest has its frames, 3 to 4 KiB, and a block of 16 KiB; while it opens, a fra
   layers without I/O, each length and order that a server can get wrong.
 - `postgres_database_test` (20 cases): the calls and their answers.
 - `postgres_trouble_test` (39 cases): lost connections, full and silent servers, limits.
-- `postgres_care_test` (22 cases): what a caller is told, against what was done.
+- `postgres_care_test` (21 cases): what a caller is told, against what was done.
 - `postgres_turn_test` (13 cases): who is served next when there are more than places, and
   that nobody waits for ever, whatever happens to callers and connections by chance.
-- `postgres_batch_test` (24 cases): how often a batch waits, who stands behind it, and
+- `postgres_batch_test` (23 cases): how often a batch waits, who stands behind it, and
   what each answer says when one or all of them fail.
 - `postgres_random_test` (1 case): many callers under faults by chance; each caller's
   words against what the server kept.

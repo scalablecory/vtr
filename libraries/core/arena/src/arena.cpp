@@ -21,6 +21,7 @@
 #include <vtr/allocators/pool.hpp>
 #include <vtr/arena/arena.hpp>
 #include <vtr/buffer/lease.hpp>
+#include <vtr/core/out_of_memory.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 
 namespace vtr::alloc {
@@ -102,8 +103,8 @@ void fill_room(B* b) noexcept {
   vtr::fill_returned(room_of(b, arena::header_bytes), b->bytes - arena::header_bytes);
 }
 
-// A heap page of `bytes`: the memory's spare, else one from its heap (nullptr when it
-// refuses). A spare kept under other hooks or of another size goes back first.
+// A heap page of `bytes`: the memory's spare, else what its heap answers. A spare kept under
+// other hooks or of another size goes back first.
 void* take_page(page_supply& memory, std::size_t bytes) noexcept {
   spare_page& spare = memory.spare;
   if (void* const page = spare.page) {
@@ -117,9 +118,9 @@ void* take_page(page_supply& memory, std::size_t bytes) noexcept {
 }
 
 // A block for `n` bytes at `align`, linked before `next`: a page when the request fits a page's
-// room and a page is to be had (from the pool, else the heap), else a run of the request's size
-// from the heap; nullptr when the heap refuses. Counted in `memory`'s stats. A spare that can no
-// longer be taken (a pool set, or pages too small) goes back first.
+// room (from the pool while it can lend one, else the heap), else a run of the request's size
+// from the heap; nullptr when the heap has none. Counted in `memory`'s stats. A spare that can
+// no longer be taken (a pool set, or pages too small) goes back first.
 template <class B>
 B* take_block(page_supply& memory, B* next, std::size_t n, std::size_t align) noexcept {
   constexpr std::size_t header = arena::header_bytes;
@@ -131,29 +132,24 @@ B* take_block(page_supply& memory, B* next, std::size_t n, std::size_t align) no
     memory.spare.drain();
   const std::size_t serial = next_serial(memory);
   if (page > header && need <= page - header) {
-    B* fresh = nullptr;
-    if (memory.pages != nullptr) {
-      if (vtr::lease lent = memory.pages->try_acquire()) {
+    if (memory.pages != nullptr && memory.pages->can_lend()) {
+      if (vtr::lease lent = memory.pages->try_acquire()) { // empty: at the pool's limit
         const vtr::lease::raw raw = lent.detach();
-        fresh = ::new (static_cast<void*>(raw.storage))
+        ++memory.stats.pages_taken;
+        return ::new (static_cast<void*>(raw.storage))
             B{next, raw.release, raw.ctx, raw.capacity, 0, serial};
       }
     }
-    if (fresh == nullptr) {
-      // With a pool there is no spare: a page from the heap, for the small pieces to come.
-      if (void* got = take_page(memory, page)) {
-        fresh = ::new (got) B{next, nullptr, heap_page, page, 0, serial};
-        if (memory.pages != nullptr) [[unlikely]] {
-          ++memory.stats.runs_taken;
-          fresh->ctx = page_run;
-          return fresh;
-        }
-      }
+    // With a pool there is no spare: a page from the heap, for the small pieces to come.
+    void* const got = take_page(memory, page);
+    if (got == nullptr) [[unlikely]]
+      return nullptr;
+    if (memory.pages != nullptr) [[unlikely]] {
+      ++memory.stats.runs_taken;
+      return ::new (got) B{next, nullptr, page_run, page, 0, serial};
     }
-    if (fresh != nullptr) [[likely]] {
-      ++memory.stats.pages_taken;
-      return fresh;
-    }
+    ++memory.stats.pages_taken;
+    return ::new (got) B{next, nullptr, heap_page, page, 0, serial};
   }
   void* got = memory.take(memory.ctx, header + need, arena::fast_align);
   if (got == nullptr)
@@ -202,11 +198,8 @@ void* arena::allocate_more(std::size_t n, std::size_t align) noexcept {
   if (n == 0) // takes no room, at any alignment
     return reinterpret_cast<void*>(align_to(reinterpret_cast<std::uintptr_t>(cur_), align));
   page_supply* const memory = memory_;
-  if (n > max_request || align > max_request) {
-    if (memory != nullptr)
-      ++memory->stats.refusals;
-    return nullptr;
-  }
+  if (n > max_request || align > max_request)
+    vtr::out_of_memory("arena", n);
   // The current page, at an alignment the inline path does not serve.
   const auto end = reinterpret_cast<std::uintptr_t>(end_);
   std::uintptr_t at = align_to(reinterpret_cast<std::uintptr_t>(cur_), align);
@@ -214,13 +207,10 @@ void* arena::allocate_more(std::size_t n, std::size_t align) noexcept {
     cur_ = reinterpret_cast<std::byte*>(at + n);
     return reinterpret_cast<void*>(at);
   }
-  if (memory == nullptr)
-    return nullptr; // a room alone: nothing to draw from
-  block* const taken = take_block(*memory, blocks_, n, align);
-  if (taken == nullptr) {
-    ++memory->stats.refusals;
-    return nullptr;
-  }
+  // No memory: a room alone, with nothing to draw from.
+  block* const taken = memory != nullptr ? take_block(*memory, blocks_, n, align) : nullptr;
+  if (taken == nullptr) [[unlikely]]
+    vtr::out_of_memory("arena", n);
   taken->held = taken->bytes + (blocks_ != nullptr ? blocks_->held : 0);
   blocks_ = taken;
   if (taken->held > memory->stats.peak_held)

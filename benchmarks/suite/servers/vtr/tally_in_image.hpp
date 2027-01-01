@@ -75,7 +75,7 @@ public:
   }
 
   // What each core did, right after of_all(): the others until they answered it or a later
-  // question, some 10 ms ago at most. Throws: out_of_space.
+  // question, some 10 ms ago at most.
   [[nodiscard]] std::optional<machine_work> work(post_office& others, alloc::arena& arena) {
     const auto out = list_of<core_work>(arena, cores_);
     others.with([&](notice_board& on) {

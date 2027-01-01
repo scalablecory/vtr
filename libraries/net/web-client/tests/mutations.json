@@ -362,8 +362,8 @@
  },
  {
   "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
-  "from": "        raise_error(redirects == 0 ||",
-  "to": "        raise_error(redirects >= 0 ||",
+  "from": "        raise_error(redirects == 0 ?",
+  "to": "        raise_error(redirects >= 0 ?",
   "test": "web_client_redirect_test",
   "filter": "never from https to http",
   "why": "a server's bad address is told as the program's fault"

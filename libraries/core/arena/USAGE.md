@@ -21,14 +21,13 @@ nothing to forget.
 
 using namespace vtr;
 
-// Answers an order such as "tea,cake,juice". false: there is no memory for it.
-bool answer(buffer_pool& buffers, std::string_view order) {
+// Answers an order such as "tea,cake,juice".
+void answer(buffer_pool& buffers, std::string_view order) {
   auto notes = alloc::arena_from(buffers, alloc::then_heap);
   alloc::arena_vector<std::string_view> dishes(notes);
   for (;;) {
     const std::size_t end = order.find(',');
-    if (!dishes.push_back(order.substr(0, end)))
-      return false;
+    dishes.push_back(order.substr(0, end));
     if (end == order.npos)
       break;
     order.remove_prefix(end + 1);
@@ -39,14 +38,12 @@ bool answer(buffer_pool& buffers, std::string_view order) {
   for (const std::string_view dish : dishes)
     std::printf(" %.*s", static_cast<int>(dish.size()), dish.data());
   std::printf(" (buffers in use: %d)\n", static_cast<int>(buffers.in_use()));
-  return true;
 } // the list goes, and its buffer is back in the pool
 
 int main() {
   paged_buffer_pool<> buffers(2048); // the server's: a buffer holds a packet, or notes
   for (const char* order : {"tea,cake,juice", "coffee,apple pie"})
-    if (!answer(buffers, order))
-      return 1;
+    answer(buffers, order);
   std::printf("buffers in use: %d\n", static_cast<int>(buffers.in_use()));
 }
 ```
@@ -75,8 +72,8 @@ came from, without a word from you:
 | | with `alloc::then_heap` | with `alloc::only` |
 |---|---|---|
 | the piece fits into a buffer (its size less 48 bytes) | from the pool | from the pool |
-| the piece is larger | from the heap, in a block of its own size | refused |
-| the pool is empty | from the heap, in a block as large as a buffer, which then serves the next small pieces too | refused |
+| the piece is larger | from the heap, in a block of its own size | the program ends |
+| the pool is empty | from the heap, in a block as large as a buffer, which then serves the next small pieces too | the program ends |
 | who gives it back, and when | the arena: when it ends, at `release()`, and at a `rewind` to before the piece | the same |
 
 An empty pool matters only when the arena needs another buffer: what still fits into the
@@ -104,8 +101,7 @@ int main() {
   {
     auto notes = alloc::arena_from(buffers, loud_heap{});
     for (const std::size_t bytes : {1000, 100'000, 500}) {
-      if (notes.allocate(bytes) == nullptr)
-        return 1; // the computer has no more memory
+      std::memset(notes.allocate(bytes), 0, bytes);
       std::printf("%zu bytes taken, buffers in use: %u\n", bytes, buffers.in_use());
     }
   } // everything goes back, each block to where it came from
@@ -178,14 +174,15 @@ line, and it takes an `alloc::arena&`, whatever the arena draws from:
 <!-- example: examples/guest_list.hpp#read -->
 ```cpp
 // Adds the names of a line such as "Anna,Ben" to the list, and keeps their text in `texts`.
-// false: a name is empty, or there is no memory. Some names may then be in the list already.
+// false: a name is empty. Some names may then be in the list already.
 inline bool read_line(vtr::alloc::arena& texts, vtr::alloc::arena_vector<std::string_view>& guests,
                       std::string_view line) {
   for (;;) {
     const std::size_t end = line.find(',');
-    const auto name = texts.copy(line.substr(0, end));
-    if (!name || name->empty() || !guests.push_back(*name))
+    const std::string_view name = line.substr(0, end);
+    if (name.empty())
       return false;
+    guests.push_back(texts.copy(name));
     if (end == line.npos)
       return true;
     line.remove_prefix(end + 1);
@@ -197,13 +194,17 @@ An arena cannot be copied or moved, so pass it by reference.
 
 ## What an arena hands out
 
-| | gives | there is no memory when |
-|---|---|---|
-| `make<T>(...)` | a `T*`, made from the arguments | `if (!it)` |
-| `make_array<T>(n)` | a span of `T`, all zero or default | `if (!it)` |
-| `copy(text)` | an `optional<string_view>`, to read | `if (!it)` |
-| `allocate(bytes)` | a `void*` to raw bytes, right for any ordinary type | `if (!it)` |
-| `arena_vector<T>`: `push_back`, `append`, `reserve` | a list that grows | `if (!list.push_back(x))`, and the list is as it was |
+| | gives |
+|---|---|
+| `make<T>(...)` | a `T*`, made from the arguments |
+| `make_array<T>(n)` | a `span<T>`, all zero or default |
+| `copy(text)` | a `string_view` |
+| `allocate(bytes)` | a `void*` to raw bytes, right for any ordinary type |
+| `arena_vector<T>`: `push_back`, `append`, `reserve` | a list that grows |
+
+None of them can fail, so there is nothing to check. When the computer has no memory left,
+the program ends, and its last line says what was asked for: `vtr panic: out of memory:
+arena, 400 bytes`.
 
 The first three together, for a cinema:
 
@@ -214,15 +215,12 @@ struct booking {
   std::span<int> seats;
 };
 
-// Null: there is no memory. What was taken by then goes back with the rest.
 booking* book(alloc::arena& notes, std::string_view film, int first_seat, std::size_t people) {
-  const auto title = notes.copy(film); // the caller's text may change now
-  const auto seats = notes.make_array<int>(people);
-  if (!title || !seats)
-    return nullptr;
+  const std::string_view title = notes.copy(film); // the caller's text may change now
+  const std::span<int> seats = notes.make_array<int>(people);
   for (int& seat : seats)
     seat = first_seat++;
-  return notes.make<booking>(*title, seats);
+  return notes.make<booking>(title, seats);
 }
 ```
 
@@ -245,12 +243,11 @@ can so hold up to four times its size: 100,000 numbers pushed one by one held 1 
 An allocation takes [about 12 instructions](README.md#benchmarks) with Clang 20, and
 giving all of them back one call. `std::pmr::monotonic_buffer_resource` is the standard's
 arena. **Take that one if the standard's containers are all that you want in it,** such as
-a `std::pmr::map`. This one is for programs that must not throw when memory runs out, have
-no standard heap, draw from a pool, or want to take a part back. It takes the standard's
-containers too: `alloc::arena_std_vector<std::string> names(arena);` from
+a `std::pmr::map`. This one is for programs that have no standard heap, draw from a pool,
+or want to take a part back. It takes the standard's containers too:
+`alloc::arena_std_vector<std::string> names(arena);` from
 `<vtr/arena/arena_allocator.hpp>` is a `std::vector` in the arena, for elements that have
-a destructor. It must go before the arena's memory does, and throws `std::bad_alloc` when
-there is none.
+a destructor. It must go before the arena's memory does.
 
 The newest piece can also grow where it is: `extend(piece, 100, 150)` makes 100 bytes at
 the pointer `piece` into 150. It says `false` when something came after that piece, when
@@ -269,8 +266,7 @@ alignas(16) std::array<std::byte, 1024> table; // on the stack
 alloc::arena desk(table, &pages);
 
 for (int letter = 1; letter <= 3; ++letter) {
-  if (desk.allocate(400) == nullptr)
-    return 1; // the computer has no more memory
+  std::memset(desk.allocate(400), 'a' + letter, 400);
   std::printf("%d bytes used of %d\n", static_cast<int>(desk.used()),
               static_cast<int>(desk.held()));
 }
@@ -283,24 +279,26 @@ for (int letter = 1; letter <= 3; ++letter) {
 1200 bytes used of 5120
 ```
 
-Of the room, 48 bytes are the arena's own. The room and the pages must live longer than the
-arena. Without `&pages`, the arena has the room and nothing else, and then says no.
+Of the room, 48 bytes are the arena's own. The room and the pages must live longer than
+the arena. **Without `&pages`, the arena has the room and nothing else, and a piece that
+does not fit ends the program.** So do that only where your own code decides how much goes
+in, never a stranger.
 
 ## Limit what strangers can take
 
-With a heap behind it, an arena grows until the computer has no more memory. So the limit
-belongs on what you let in. The length of a request is not enough: `items=20000000` is 14
-bytes, and an array of so many numbers takes 80 MB. **Each count that somebody sends needs
-a limit of its own**, before the arena sees it:
+With a heap behind it, an arena grows until the computer has no more memory, and then the
+program ends. So the limit belongs on what you let in. The length of a request is not
+enough: `items=20000000` is 14 bytes, and an array of so many numbers takes 80 MB. **Each
+count that somebody sends needs a limit of its own**, before the arena sees it:
 
 <!-- example: examples/arena_order.cpp#count -->
 ```cpp
 constexpr std::size_t most_lines = 100;
 
-// Room for the lines of an order. `if (!lines)`: too many of them, or no memory.
-alloc::arena_array<int> order_lines(alloc::arena& notes, std::size_t count) {
+// Room for the lines of an order; none when there are too many of them.
+std::optional<std::span<int>> order_lines(alloc::arena& notes, std::size_t count) {
   if (count > most_lines)
-    return {};
+    return std::nullopt;
   return notes.make_array<int>(count);
 }
 ```
@@ -310,24 +308,26 @@ that size, and nothing else:
 
 <!-- example: examples/arena_order.cpp#pages -->
 ```cpp
-static vtr::fixed_buffer_pool<4096, 2> pages;
-auto notes = alloc::arena_from(pages, alloc::only);
-
-int pieces = 0;
-while (pieces < 100 && notes.allocate(1000) != nullptr)
-  ++pieces;
-std::printf("%d pieces of 1000 bytes, and then no more\n", pieces);
+// Works on an order, when one of the kitchen's two pages is free for it.
+bool take_order(buffer_pool& pages, std::size_t count) {
+  if (pages.available() == 0)
+    return false; // come back later
+  auto notes = alloc::arena_from(pages, alloc::only);
+  return order_lines(notes, count).has_value();
+}
 ```
 
 <!-- output: examples/arena_order.out -->
 ```text
 an order of 3 lines: taken
 an order of 20000000 lines: refused
-8 pieces of 1000 bytes, and then no more
+a third order at the same time: refused
 ```
 
-`only` makes the pool the limit, so the pool must have one. A `paged_buffer_pool` grows, and
-with it the arena.
+Here both questions come before the memory is taken: is a page free, and is the order
+small enough for it? With `only`, a piece that the pool has no page for ends the program.
+And the pool must have a limit of its own: a `paged_buffer_pool` grows, and with it the
+arena.
 
 ## When it goes wrong
 
@@ -339,12 +339,10 @@ paged_buffer_pool<> buffers(2048);
 std::string_view winner;
 {
   auto first_party = alloc::arena_from(buffers, alloc::then_heap);
-  if (const auto name = first_party.copy("Anna"))
-    winner = *name;
+  winner = first_party.copy("Anna");
 } // the name goes back here, and the next party gets the same buffer
 auto second_party = alloc::arena_from(buffers, alloc::then_heap);
-if (!second_party.copy("Otto"))
-  return 1;
+(void)second_party.copy("Otto");
 std::printf("the winner is %.*s\n", static_cast<int>(winner.size()), winner.data());
 ```
 
@@ -384,41 +382,40 @@ the buffer is still in use.
 
 ## Testing your program
 
-What does your code do when there is no memory? `test_memory`, from
-`<vtr/arena/testing/memory.hpp>`, stands in for the pages. Here it has room for 0 blocks,
-then for 1, and so on, until the work gets done:
+Does your code give back what it took, and take no more than you think? `test_memory`,
+from `<vtr/arena/testing/memory.hpp>`, stands in for the pages and counts:
 
 <!-- example: examples/arena_guests_test.cpp#test -->
 ```cpp
-// Whether "Anna,Ben" is read when the memory has this many blocks and no more.
-bool reads(alloc::testing::test_memory& memory, std::size_t blocks) {
-  memory.max_live = blocks;
-  alloc::arena notes(memory);
-  alloc::arena_vector<std::string_view> guests(notes);
-  return read_line(notes, guests, "Anna,Ben") && guests.size() == 2 && guests[0] == "Anna" &&
-         guests[1] == "Ben";
-}
-
 int main() {
   alloc::testing::test_memory memory;
-  int needed = 0;
-  while (needed < 100 && !reads(memory, static_cast<std::size_t>(needed)))
-    ++needed; // it said that there is no memory, and nothing else happened
-  std::printf("read with %d blocks, refused with fewer; blocks left over: %d\n", needed,
-              static_cast<int>(memory.live));
+  {
+    alloc::arena texts(memory);
+    alloc::arena list(memory);
+    alloc::arena_vector<std::string_view> guests(list);
+    const bool read = read_line(texts, guests, "Anna,Ben");
+    std::printf("read: %s, %zu guests, %zu pieces\n", read ? "yes" : "no", guests.size(),
+                memory.live);
+
+    const auto before = texts.mark();
+    const bool broken = !read_line(texts, guests, "Chris,Dora,,Emil");
+    texts.rewind(before);
+    std::printf("refused: %s, %zu pieces\n", broken ? "yes" : "no", memory.live);
+  }
+  std::printf("at the end: %zu pieces\n", memory.live);
 }
 ```
 
 <!-- output: examples/arena_guests_test.out -->
 ```text
-read with 3 blocks, refused with fewer; blocks left over: 0
+read: yes, 2 guests, 3 pieces
+refused: yes, 3 pieces
+at the end: 0 pieces
 ```
 
-Here each piece is a block of its own, so that each can fail; a real arena takes far fewer.
-`live` counts those that have not gone back. When a block goes back it is overwritten and
-freed, so AddressSanitizer finds a piece that is used too late. To refuse one allocation
-and grant the next, set `fail_at` to its number: a list that is refused twice the room asks
-for less, and may get by.
+Here each piece is a block of its own, so that each is counted; a real arena takes far
+fewer. `live` counts those that have not gone back. When a block goes back it is
+overwritten and freed, so AddressSanitizer finds a piece that is used too late.
 
 A function under test takes an `alloc::arena&`, or an `alloc::page_supply&`, which is the
 type that `pages_from` makes and for which a `test_memory` can be passed.

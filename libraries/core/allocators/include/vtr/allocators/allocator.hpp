@@ -143,9 +143,9 @@ template <class A>
 inline constexpr bool deallocate_is_noop = requires { requires A::deallocate_is_noop; };
 
 // Whether A's allocate can return nullptr, for a limit that the program set (the top of this
-// file).
+// file). A may be a reference: a pool can hold its allocator by one.
 template <class A>
-inline constexpr bool can_refuse = requires { requires A::can_refuse; };
+inline constexpr bool can_refuse = requires { requires std::remove_reference_t<A>::can_refuse; };
 
 template <class A>
 inline constexpr bool is_stateless = std::is_empty_v<A> && std::is_default_constructible_v<A>;

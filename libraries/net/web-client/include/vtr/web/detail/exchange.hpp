@@ -138,10 +138,7 @@ public:
   task<bool> ask(asked_for what, const steps* how, io::cancel_token stop) {
     if (!is_method(what.method))
       raise_error(error::bad_method);
-    const auto copied = words.copy(what.address);
-    if (!copied)
-      raise_error(error::no_memory);
-    address = *copied;
+    address = words.copy(what.address);
     shared_->host.clear();
     going_along fields;
     // Before the address of a file that was sent before; one that cannot goes on where it stands.
@@ -152,8 +149,7 @@ public:
       const auto image = image_of(what.fields, fields, words);
       const auto found = where(what.method, image);
       if (!found) // an address that a server gave is its fault, and `host` still names it
-        raise_error(redirects == 0 || found.error() == error::no_memory ? found.error()
-                                                                        : error::bad_redirect);
+        raise_error(redirects == 0 ? found.error() : error::bad_redirect);
       there_ = *found;
       shared_->host.clear();
       if (!shared_->host.add(there_.name))
@@ -261,14 +257,7 @@ private:
   }
 
   static error why_not(uri::redirect_refusal said) noexcept {
-    switch (said) {
-    case uri::redirect_refusal::insecure:
-      return error::insecure_redirect;
-    case uri::redirect_refusal::no_room:
-      return error::no_memory;
-    default:
-      return error::bad_redirect;
-    }
+    return said == uri::redirect_refusal::insecure ? error::insecure_redirect : error::bad_redirect;
   }
 
   // Whether what is left of the body is little for certain.

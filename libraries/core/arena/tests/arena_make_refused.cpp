@@ -16,7 +16,8 @@ int main() {
   vtr::alloc::arena arena(room);
 #if VTR_CASE == 0
   vtr::alloc::arena_vector<int> list(arena);
-  return arena.make<int>(1) != nullptr && list.push_back(1) ? 0 : 1;
+  list.push_back(*arena.make<int>(1));
+  return list.size() == 1 ? 0 : 1;
 #elif VTR_CASE == 1
   return arena.make<owns>() != nullptr ? 0 : 1;
 #elif VTR_CASE == 2

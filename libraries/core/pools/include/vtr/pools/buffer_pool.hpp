@@ -125,6 +125,9 @@ public:
   [[nodiscard]] std::uint32_t available() const noexcept {
     return static_cast<std::uint32_t>(stats_.cached_bytes / size_);
   }
+  // Whether a buffer is free or the pool grows: false where try_acquire would end the program
+  // because all buffers of a fixed pool are lent.
+  [[nodiscard]] bool can_lend() const noexcept { return free_ != nullptr || grow_ != nullptr; }
   // Buffers lent now: 0 when all have come back.
   [[nodiscard]] std::uint32_t in_use() const noexcept {
     return static_cast<std::uint32_t>(stats_.live_bytes / size_);

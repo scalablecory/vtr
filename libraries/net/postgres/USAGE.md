@@ -187,8 +187,7 @@ together, and the number has a quarter of a second:
 ```cpp
 task<void> report(auto& net, postgres::database_config where) {
   postgres::database shop(net, where);
-  alignas(std::max_align_t) std::array<std::byte, 4096> room;
-  alloc::arena notes(room); // a web server has one for each request
+  auto notes = alloc::arena_from(alloc::default_heap); // a web server has one for each request
 
   // Both are asked before the first is answered.
   const auto [day, gone] = co_await vtr::when_all(

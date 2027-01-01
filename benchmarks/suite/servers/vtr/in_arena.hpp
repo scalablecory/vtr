@@ -14,26 +14,22 @@ namespace shop {
 
 using namespace vtr;
 
-// So many elements, each T{}. Throws: out_of_space.
+// So many elements, each T{}.
 template <class T>
 std::span<T> list_of(alloc::arena& arena, std::size_t count) {
-  const auto made = arena.make_array<T>(count);
-  if (count != 0 && !made)
-    raise<out_of_space>();
-  return made;
+  return arena.make_array<T>(count);
 }
 
-// The parts, texts and whole numbers, one behind the other. Throws: out_of_space.
+// The parts, texts and whole numbers, one behind the other.
 std::string_view joined(alloc::arena& arena, const auto&... parts) {
   alloc::arena_vector<char> out(arena);
   const auto add = [&](const auto& part) {
     if constexpr (requires { charconv::digits(part); })
-      return out.append(charconv::digits(part).view());
+      out.append(charconv::digits(part).view());
     else
-      return out.append(std::string_view(part));
+      out.append(std::string_view(part));
   };
-  if (!(add(parts) && ...))
-    raise<out_of_space>();
+  (add(parts), ...);
   return {out.data(), out.size()};
 }
 

@@ -9,7 +9,8 @@ as a `lease` ([buffer](../buffer/README.md)), an object as a `pool_ptr`. Freesta
 header-only, for one core. [USAGE.md](USAGE.md) shows it in use.
 
 - `buffer_pool` over the caller's memory, or `fixed_buffer_pool<Size, Count>` with its
-  own. `try_acquire(headroom)` returns a lease, and `available()` says how many are left.
+  own. `try_acquire(headroom)` returns a lease, `available()` says how many are left, and
+  `can_lend()` whether one is left or the pool grows.
 - `paged_buffer_pool<A>`: a `buffer_pool` that takes nothing until used, grows by slabs
   from an allocator and gives empty ones back but for one spare. Code that takes a
   `buffer_pool&` (the stack, the drivers, an arena's memory) takes it unchanged.
@@ -143,7 +144,7 @@ No coroutines, no frames.
 - `pools_test` (15 cases): an empty pool's end, reuse, accounting, a Debug build's
   overwriting, and releases that panic.
 - `pools_object_test` (8 cases): growth, an allocator's limit, a throwing constructor.
-- `pools_paged_test` (30 cases): slab sizes, growth and give-back, buffers that go back in
+- `pools_paged_test` (31 cases): slab sizes, growth and give-back, buffers that go back in
   random order, a limit, no memory, releases that panic.
 - The examples' output, compared line for line.
 - Mutations: `tests/mutations.json`.

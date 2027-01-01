@@ -385,13 +385,10 @@ further buffers (`http::response::write`); one with no buffer left for it (out o
 is 500, and the default error page then says it was left out. A router whose state holds a
 refusal handler (`refusals.hpp`) writes no body for a refusal until the request's way out,
 where it asks that object once; a body for which there is no buffer gives way to the
-reason phrase, with the refusal's status. `time_status_page` and the
-arena form of `format_time` throw `vtr::out_of_space` (`errc::no_space`) when the
-request's arena has no room for their text (the host's handler room too small: a 500, not
-an empty 200). `basic_fetcher::get` throws nothing of its own: every failure of the
-lookup, connection or response is a `fetch_status` (item 4.1, an outcome the handler
-branches on); it passes through what its connector throws. There is no conversion boundary
-in this component.
+reason phrase, with the refusal's status. `basic_fetcher::get` throws nothing of its own:
+every failure of the lookup, connection or response is a `fetch_status` (item 4.1, an
+outcome the handler branches on); it passes through what its connector throws. There is no
+conversion boundary in this component.
 
 ## Limits and frames
 

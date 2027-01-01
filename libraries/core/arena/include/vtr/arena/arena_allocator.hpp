@@ -9,13 +9,11 @@
 // reserve what is known. What it gives back is free again at once only when it is the
 // arena's newest piece.
 //
-// For plain values arena_vector (vtr/arena/arena_vector.hpp) is smaller, and tells of memory
-// that has run out by a value; this one throws std::bad_alloc, as a container's allocator
-// has to.
+// For plain values arena_vector (vtr/arena/arena_vector.hpp) is smaller. Neither throws:
+// without memory the program ends (arena.hpp).
 #pragma once
 
 #include <cstddef>
-#include <new>
 #include <type_traits>
 #include <vtr/allocators/allocator.hpp>
 #include <vtr/arena/arena.hpp>
@@ -41,14 +39,8 @@ public:
   arena_allocator(const arena_allocator<U>& other) noexcept // NOLINT(google-explicit-constructor)
       : memory_(&other.memory()) {}
 
-  // Throws: std::bad_alloc when the arena has no memory, or for more than max_request bytes.
-  [[nodiscard]] T* allocate(std::size_t count) {
-    void* const at = count > max_request / sizeof(T)
-                         ? nullptr
-                         : memory_->allocate(count * sizeof(T), alignof(T));
-    if (at == nullptr) [[unlikely]]
-      refuse();
-    return static_cast<T*>(at);
+  [[nodiscard]] T* allocate(std::size_t count) noexcept {
+    return static_cast<T*>(memory_->allocate(array_bytes<T>(count), alignof(T)));
   }
   void deallocate(T* first, std::size_t count) noexcept {
     (void)memory_->shrink(first, count * sizeof(T), 0); // nothing when it is not the newest
@@ -61,7 +53,6 @@ public:
   }
 
 private:
-  [[noreturn, gnu::cold, gnu::noinline]] static void refuse() { throw std::bad_alloc(); }
   arena* memory_;
 };
 

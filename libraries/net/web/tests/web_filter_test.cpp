@@ -172,7 +172,7 @@ struct client {
     lent = {nullptr, nullptr, 0, 0, 0, true, body != nullptr ? &*stream : nullptr};
     arena.emplace(*source);
     if (target_in_arena)
-      head.target = arena->copy(target).value(); // NOLINT(value-call): a test's memory
+      head.target = arena->copy(target);
     rq.emplace(head, std::span<const std::byte>{}, &lent, *arena);
     out = pool.try_acquire(http::response::header_room);
     rs.emplace(out);
@@ -580,10 +580,7 @@ template <class T, T Value>
 web::result<T, web::forbidden_t> wipes(web::arena& arena) {
   for (int round = 0; round < 2; ++round) {
     for (const std::size_t bytes : {900, 3000}) {
-      void* const at = arena.allocate(bytes, 1);
-      if (at == nullptr)
-        return web::forbidden();
-      std::memset(at, 'x', bytes);
+      std::memset(arena.allocate(bytes, 1), 'x', bytes);
     }
     arena.release();
   }
@@ -599,10 +596,7 @@ struct in_arena {
   std::string_view text;
 };
 web::result<in_arena, web::forbidden_t> writes(web::arena& arena) {
-  const auto text = arena.copy("written by the second filter");
-  if (!text)
-    return web::forbidden();
-  return in_arena{*text};
+  return in_arena{arena.copy("written by the second filter")};
 }
 std::string_view reads_back(shop& s, const in_arena& found, const mark_a& a, const mark_b& b) {
   s.log += std::string(found.text) + ' ' + std::to_string(a.is + b.is);
@@ -646,12 +640,8 @@ struct note {
 };
 web::result<note, web::forbidden_t> notes(shop& s, const web::query<"before", std::uint32_t>& taken,
                                           web::arena& arena) {
-  if (arena.allocate(taken.value, 1) == nullptr)
-    return web::forbidden();
-  const auto text = arena.copy("a note");
-  if (!text)
-    return web::forbidden();
-  return note(s, *text);
+  (void)arena.allocate(taken.value, 1);
+  return note(s, arena.copy("a note"));
 }
 // Handlers that take the request's memory and give it back before they are done.
 void drop(const http::request& rq) {

@@ -4,7 +4,6 @@
 #include <array>
 #include <cstdint>
 #include <vtr/charconv/integer.hpp>
-#include <vtr/core/failure.hpp>
 #include <vtr/io/address.hpp>
 
 namespace vtr::web {
@@ -312,15 +311,6 @@ void write_pool(writer& out, const time_status& status) noexcept {
   out.put('\n');
 }
 
-// `bytes` of the request's arena. A full arena is a sizing fault of the host (its handler
-// room), not a wait: thrown, so the router answers 500 rather than 200 with no body.
-std::span<char> from_arena(arena& scratch, std::size_t bytes) {
-  auto* at = static_cast<char*>(scratch.allocate(bytes, 1));
-  if (at == nullptr)
-    vtr::raise<vtr::out_of_space>(vtr::errc::no_space);
-  return {at, bytes};
-}
-
 } // namespace
 
 std::size_t format_server(const io::ipv6_endpoint& server,
@@ -338,7 +328,7 @@ std::string_view format_time(const wall_time& time, std::span<char> out) noexcep
 
 std::string_view format_time(const wall_time& time, arena& scratch) {
   constexpr std::size_t room = 64; // an RTC reading's 49 bytes; a year past 9999 widens them
-  return format_time(time, from_arena(scratch, room));
+  return format_time(time, scratch.make_array<char>(room));
 }
 
 vtr::ntp::system_snapshot clock_system(const time_status& status) noexcept {
@@ -369,7 +359,7 @@ std::string_view format_status(const time_status& status, std::span<char> out) n
 }
 
 std::string_view time_status_page(wall_clock& clock, arena& scratch) {
-  return format_status(clock.status(), from_arena(scratch, time_page_max));
+  return format_status(clock.status(), scratch.make_array<char>(time_page_max));
 }
 
 } // namespace vtr::web

@@ -559,7 +559,7 @@ TEST_CASE("allocators: only an allocator with a limit says that it can refuse") 
   CHECK(!can_refuse<pages>);
   CHECK(!can_refuse<free_list_heap>);
   CHECK(!can_refuse<near_first>);
-  CHECK(can_refuse<limited<>>);
+  CHECK(can_refuse<limited<>> && can_refuse<limited<>&>);
   CHECK(can_refuse<global<all_visitors>>);
   CHECK(can_refuse<allocator_ref<limited<>>>);
   CHECK(can_refuse<first_of<global<near_heap>, limited<>>>);

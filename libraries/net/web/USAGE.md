@@ -140,14 +140,11 @@ struct house {
 
 // "hall: off" and so on, a line per lamp (only those that are on, for "?lit=true"), in
 // the request's arena. A `lit` that is not "true" or "false" counts as false.
-web::result<std::string_view, web::unavailable_t> list(house& home, web::arena& arena,
-                                                       web::query<"lit", bool, false> lit) {
+std::string_view list(house& home, web::arena& arena, web::query<"lit", bool, false> lit) {
   std::size_t size = 0;
   for (const lamp& each : home.lamps)
     size += each.name.size() + std::strlen(": off\n");
-  auto text = arena.make_array<char>(size);
-  if (!text)
-    return web::unavailable(1); // the request's memory is gone: 503, ask again in 1 s
+  const auto text = arena.make_array<char>(size);
   std::size_t used = 0;
   for (const lamp& each : home.lamps) {
     if (lit.value && !each.on)
@@ -157,7 +154,7 @@ web::result<std::string_view, web::unavailable_t> list(house& home, web::arena& 
     std::memcpy(text.data() + used + each.name.size(), state.data(), state.size());
     used += each.name.size() + state.size();
   }
-  return std::string_view(text.data(), used);
+  return {text.data(), used};
 }
 
 // `id` is the `{id}` of the path, read as a number: "/lamps/x" is no route, so the

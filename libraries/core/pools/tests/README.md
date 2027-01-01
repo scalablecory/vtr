@@ -21,9 +21,11 @@ panics.
 
 ## pools_paged_test
 
-`tests/pools_paged_test.cpp` (30 cases):
+`tests/pools_paged_test.cpp` (31 cases):
 
 - A pool with static storage constant-initialized.
+- `can_lend()` of a fixed pool, full and not, and of a growing one before its first slab
+  and with every buffer lent.
 - Growth past the first slab and give-back with one spare (a spare taken again as the
   current slab, a spare the destructor gives back) over the hosted pages, a span provider
   and a counting allocator.

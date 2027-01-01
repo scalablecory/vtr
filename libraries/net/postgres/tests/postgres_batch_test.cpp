@@ -513,37 +513,6 @@ TEST_CASE("postgres: the values of a batch are its own, and its answers are the 
       {}, knows);
 }
 
-TEST_CASE("postgres: an arena that is full refuses a statement, or says that an answer is unread") {
-  run([](place& here) -> task<void> {
-    alignas(16) std::array<std::byte, 1024> room;
-    std::size_t taken = 0;
-    {
-      alloc::arena small(room);
-      batch asks(here.shop, small);
-      try {
-        for (; taken != 1000; ++taken)
-          (void)asks.execute(take_one, std::int64_t{1});
-      } catch (const out_of_space& thrown) {
-        CHECK(thrown.is(error::no_memory));
-      }
-      CHECK(taken != 0 && taken < 20);
-      co_await asks.run(); // those that it took
-      CHECK_EQ(times(here, take_one), taken);
-    }
-    alloc::arena small(room);
-    batch asks(here.shop, small);
-    const auto read = asks.all<product>(all_products);
-    const auto write = asks.one<std::int64_t>(add_order, std::int64_t{1});
-    const auto unread = asks.all<std::int64_t>(add_order, std::int64_t{2});
-    while (small.allocate(16) != nullptr) {
-    }
-    CHECK(co_await error_of(asks.run()) == error::no_memory);
-    CHECK(error_in(read) == error::no_memory);
-    CHECK_EQ(write.get().value(), 1001); // a number needs no room
-    CHECK(error_in(unread) == error::kept_unread);
-  });
-}
-
 TEST_CASE("postgres: statements that the server has forgotten go once more, with their batch") {
   run([](place& here) -> task<void> {
     many first, second;

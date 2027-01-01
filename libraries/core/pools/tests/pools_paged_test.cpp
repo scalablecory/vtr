@@ -199,6 +199,21 @@ TEST_CASE("paged pools: the records of a pool's slabs do not overlap their state
   CHECK_EQ(book.live, 0u);
 }
 
+TEST_CASE("paged pools: can_lend() is false only when a fixed pool has lent every buffer") {
+  vtr::fixed_buffer_pool<64, 1> one;
+  CHECK(one.can_lend());
+  vtr::lease lent = one.try_acquire();
+  CHECK(!one.can_lend());
+  lent.reset();
+  CHECK(one.can_lend());
+
+  vtr::paged_buffer_pool<> growing(64);
+  CHECK(growing.can_lend()); // before its first slab
+  const auto slab = take(growing, growing.buffers_per_slab());
+  CHECK_EQ(growing.available(), 0u);
+  CHECK(growing.can_lend());
+}
+
 TEST_CASE("paged pools: the pool grows past its first slab and gives the slab back") {
   ledger book;
   {
