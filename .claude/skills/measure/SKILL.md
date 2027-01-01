@@ -100,6 +100,10 @@ A batch for speed begins with a profile of what a person waits for, limits on th
 instructions of every benchmark (`vtr_benchmark(... COUNTS ...)`), and the question which
 ordinary inputs take the slowest path; the first change comes after them.
 
+A batch that saves memory measures first what the owner would see: the process's resident
+memory (`VmRSS`), after a burst and after a pause. Bytes that callers hold can fall while the
+process grows.
+
 A finding that rests on a guess goes in this order: count how often it happens on the path
 that matters; bound what it can gain at most (the count times the cost of one); disassemble
 what the count names; try a change only when the bound is over the item's threshold. Where

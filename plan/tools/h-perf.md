@@ -4,6 +4,10 @@
 
 *8 done: [in full](../done/tools.md).*
 
+- [ ] **H86.** Memory for each connection: a server, a number of connections, a burst, a
+  pause; prints resident, taken and held for each. Needed by HTTP/2's memory batch
+  (phase 16); a scratch version is in the quiet-connection worker's worktree,
+  `rest.cpp` and `rest.py`. (Quiet connection self-review, 2027-01-01.)
 - [ ] **H66.** `suite_trace.py` divides the kernel's line (by system call, or by what the
   kernel names without rights): it was 60 to 86 % of the time in the first traces. Before
   the first optimization that rests on a trace. (12r TechEmpower self-review, 2026-12-29.)
