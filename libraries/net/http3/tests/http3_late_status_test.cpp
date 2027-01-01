@@ -44,6 +44,7 @@ struct pages {
       (void)co_await out.write(std::string_view("two"), io::write);
       (void)co_await out.finish();
     }
+    CHECK(head.target.starts_with('/')); // its request is there until it returns (linux-asan)
     ++returned;
   }
 };

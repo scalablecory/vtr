@@ -1094,8 +1094,8 @@ rule in a batch of their own.
       `quic_streams_test`): four ways lost one of its eight streams for good. HTTP/2 gave
       stream and window back already (`http2_unread_body_test`).
 - [x] The 100 ms of `last_words` bound HTTP/3's end also when its driver waits for a send
-      that the socket doesn't complete (`http3_cut_test`, with a socket made for it: read
-      in the code, none of ours does that).
+      that the socket doesn't complete (`http3_cut_test`, with a socket made for it). By
+      the code ours on Linux waits so while its send buffer is full; that wasn't tried.
 - [ ] Over HTTP/3 a handler that throws after its first write, before QUIC has sent a
       packet with it, gives a reset without a head; HTTP/1.1 and HTTP/2 answer 500 or 503
       there. QUIC has the head by then and can't give it back. It would need a call that
