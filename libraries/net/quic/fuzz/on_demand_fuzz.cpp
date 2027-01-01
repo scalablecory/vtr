@@ -35,6 +35,7 @@
 #include <vector>
 #include <vtr/quic/testing/harness.hpp>
 #include <vtr/quic/testing/packets.hpp>
+#include <vtr/testing/cpu_aes.hpp>
 
 using namespace vtr;
 using namespace vtr::quic;
@@ -54,14 +55,7 @@ struct fixed_storage : connection_storage<16, ring, ring, 64> {
 };
 
 // The portable cipher was most of an input's time.
-crypto::cpu_features cpu() noexcept {
-#ifdef __x86_64__
-  return {.aes = __builtin_cpu_supports("aes") != 0,
-          .clmul = __builtin_cpu_supports("pclmul") != 0};
-#else
-  return {};
-#endif
-}
+crypto::cpu_features cpu() noexcept { return vtr::testing::cpu_aes<crypto::cpu_features>(); }
 
 [[noreturn]] void differs(const char* what) {
   std::fprintf(stderr, "on demand and fixed storage differ: %s\n", what);

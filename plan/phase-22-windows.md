@@ -26,15 +26,10 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
         prevents both (decision 0210 item 9).
     - [x] `pools_test` passes on Windows from main's sources, as `pools`' other tests do
           (2026-12-23): `vtr::testing::panics` took the place of its `fork`.
-    - [ ] At 5af52958e `crypto_aead_fuzz` and `tls_bench` do not link for Windows
-          (`undefined symbol: __cpu_model`, from `__builtin_cpu_supports` in crypto's
-          `fuzz/host_features.hpp` and in `tls_bench.cpp`), so `tools/ci.sh build-test
-          windows-clang` fails at its build. `windows-crypto.patch`
-          (`plan/briefs/windows-pc-patches/`) mends it.
-    - [ ] `quic_on_demand_fuzz` and `quic_many_bench` don't link for Windows for the same
-          reason (2027-01-01), so `check.py test --component-set quic -p windows-clang`
-          fails at its build. `crypto_bench.cpp` and `load_secure_test.cpp` ask CPUID
-          itself.
+    - [x] `crypto_aead_fuzz`, `tls_bench`, `quic_on_demand_fuzz` and `quic_many_bench`
+          link for Windows, and their seeds and smoke runs pass there (2027-01-01): all
+          take the processor's AES from `vtr/testing/cpu_aes.hpp`, which asks
+          CPUID itself. `check.py test --component-set quic -p windows-clang` passes.
     - [ ] `crypto`'s own tests do not run on Windows, though programs there encrypt with
           the CPU's AES: it is not in the registry's Windows list. All 23 pass there with
           `windows-crypto.patch`, which adds it.
