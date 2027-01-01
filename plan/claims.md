@@ -57,18 +57,6 @@ Claude's reading, the protocol both leads follow:
 
 ## Open claims
 
-- **Momentum lead, M0 Release-blocker integration** (claim pushed after the VTR worker
-  had already implemented its isolated batch; the Momentum plan/claim was the initial
-  coordination record): VTR `libraries/net/mdns/include/vtr/mdns/detail/responder_impl.hpp`,
-  `libraries/net/mdns/tests/mdns6_test.cpp`, `libraries/net/mdns/CHANGELOG.md`, and this
-  claim row. Worker branch `codex/m0-mdns-release`, base `66259befa250bc9994b1b24b6556db48d0d30c35`,
-  commits `163afcb5d2e86863fd45c39ab2528d232173ef00` and
-  `368593acc79e44e0d5bf6ea0abed7eeff8713bf6`. The implementation fixes the GCC 14
-  Release blocker tracked at Momentum `plan/reviews/m0-release-vtr-mdns.md`; merge,
-  validate, push, obtain worker self-review, then remove this claim in the integration
-  merge. The claim is late because the Momentum workflow began the worker before a VTR
-  claim was pushed; no VTR path conflict was found.
-
 - **PC lead, the whole project** (the owner, 2026-12-28: "Now that the linux lead has shut
   down, you have full ownership of the project until it starts up again"): the plan's
   reorganization around M6, and the benchmark suite until it can give a baseline on both

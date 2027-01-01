@@ -303,7 +303,16 @@ auto responder<Socket, Timers, Observer, Frames, MaxServices>::read_addresses() 
     if (v6_.addresses) {
       std::array<io::ipv6_address, max_ipv6_addresses> got{};
       const std::size_t n = std::min(v6_.addresses(addr_ctx_, got), got.size());
-      std::sort(got.begin(), got.begin() + static_cast<std::ptrdiff_t>(n));
+      // Keep this four-element range explicit: GCC 14's inlined introsort reports bounds here.
+      for (std::size_t i = 1; i < n; ++i) {
+        const io::ipv6_address a = got[i];
+        std::size_t j = i;
+        while (j > 0 && a < got[j - 1]) {
+          got[j] = got[j - 1];
+          --j;
+        }
+        got[j] = a;
+      }
       for (std::size_t i = 0; i < n; ++i)
         if (!got[i].is_any() && (s.n6 == 0 || s.v6[s.n6 - 1] != got[i]))
           s.v6[s.n6++] = got[i];
