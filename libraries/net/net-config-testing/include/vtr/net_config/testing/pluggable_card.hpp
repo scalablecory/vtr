@@ -52,9 +52,8 @@ public:
   // Its places, for a machine with several cores (net::many_core_board).
   [[nodiscard]] std::size_t tx_places() const noexcept { return port_->tx_places(); }
   [[nodiscard]] std::size_t tx_in_flight() const noexcept { return port_->tx_in_flight(); }
-  [[nodiscard]] bool has_room(std::size_t frames) const noexcept {
-    return !plugged_ || port_->has_room(frames);
-  }
+  // With the cable out too: a card's queue stays full then.
+  [[nodiscard]] bool has_room(std::size_t frames) const noexcept { return port_->has_room(frames); }
   [[nodiscard]] io::mac_address mac() const noexcept { return port_->mac(); }
   [[nodiscard]] io::packet_capabilities capabilities() const noexcept {
     return port_->capabilities();

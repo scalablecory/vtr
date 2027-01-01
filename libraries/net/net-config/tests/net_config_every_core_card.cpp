@@ -131,6 +131,15 @@ TEST_CASE("every core: the first core's room is what it gets, with the others' f
   CHECK(it.sends());
   CHECK(it.sends());
   CHECK(it.board.sizes == std::vector<std::size_t>{60, 61, 62, 100, 100, 63, 64, 65, 100});
+
+  first_core alone(4, 8); // while the others send nothing, all places are its own
+  alone.board.places = 8;
+  CHECK(alone.card.has_room(8));
+  CHECK(!alone.card.has_room(9));
+  for (int i = 0; i < 8; ++i)
+    REQUIRE(alone.sends());
+  CHECK(!alone.card.has_room(1));
+  CHECK(!alone.sends());
 }
 
 TEST_CASE("every core: the first core has no room in the others' places while they wait") {
