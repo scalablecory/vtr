@@ -97,6 +97,7 @@
 #include <vtr/charconv/integer.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/http/detail/lent_room.hpp>
 #include <vtr/http/detail/server_ending.hpp>
 #include <vtr/http/handler.hpp> // IWYU pragma: export
 #include <vtr/http/parser.hpp>
@@ -186,6 +187,9 @@ public:
       // allocator at the first request and kept until the connection ends, so a kept-alive
       // connection allocates no frame per request at this level.
       request_frames frames(frames_.get());
+      [[maybe_unused]] own_room room(frames_.get(), in);
+      if constexpr (lends_room)
+        room_ = &room;
       for (std::uint32_t left = cfg_->max_requests_per_connection; left > 0 && !stop.requested();
            left -= left != no_limit ? 1u : 0u) {
         // The last request this connection may carry is answered with Connection: close
@@ -241,6 +245,14 @@ private:
   // Whether the connection watches the peer while the handler runs (awaited and mixed
   // handlers; a streaming-only handler has no stop token for the peer's drop).
   static constexpr bool watches_peer = awaited || mixed;
+  // Whether a read may fill the connection's buffer behind a request that a handler has
+  // (detail/lent_room.hpp): the watch's, or the body's reader's.
+  static constexpr bool lends_room = watches_peer || has_stream;
+  struct lends_nothing {
+    template <class... Args>
+    explicit lends_nothing(Args&&...) noexcept {}
+  };
+  using own_room = std::conditional_t<lends_room, detail::lent_room<Frames>, lends_nothing>;
   // The handler answers its own failures (failure_response, decision 0105).
   static constexpr bool answers_failures =
       requires(Handler& h, const request_head& hd, const std::exception* e, response& rs) {
@@ -361,11 +373,14 @@ private:
     std::size_t spilled = 0, room = 0;
   };
   enum class chunk_step : std::uint8_t { more, done, failed };
-  // Reads more input into `in` (appending, up to its capacity).
-  auto read_more(vtr::lease& in, read_phase& ph, io::cancel_token stop) -> vtr::task<read_result>;
-  // Reads more of a request's head into `in`: the lease, with the bytes `in` already holds,
-  // goes to the stream, so a stream wrapper sees a request begun before the read returns.
-  auto read_head(vtr::lease& in, read_phase& ph, io::cancel_token stop) -> vtr::task<read_result>;
+  // Reads more of a body into run()'s `in`, behind what a handler has of it (room_): the lease
+  // itself stays. Throws: what a refused frame throws, for room_'s block.
+  auto read_more(vtr::lease& in, read_phase& ph, io::cancel_token stop) -> vtr::task<read_result>
+    requires(lends_room);
+  // Reads more into `in` (appending, up to its capacity) while no handler has it: the lease, with
+  // the bytes `in` already holds, goes to the stream, so a stream wrapper sees a request begun
+  // before the read returns.
+  auto read_in(vtr::lease& in, read_phase& ph, io::cancel_token stop) -> vtr::task<read_result>;
   // Parses the located head in `in` into the request's arena (arena_): the head's bytes are
   // copied there and parsed, so the head and its field entries live with the arena. The
   // failure to answer (503 when the arena's memory refused, the parser's status for a bad
@@ -595,6 +610,9 @@ private:
   io::cancel_token stop_{};          // run()'s, for the sends
   detail::connection_ending ending_; // what the sends and the stop leave for the close
   vtr::lease held_;                  // responses waiting to leave with the next one
+  // The spare room of run()'s `in`, for the reads beside a handler.
+  struct no_room {};
+  [[no_unique_address]] std::conditional_t<lends_room, own_room*, no_room> room_{};
   // A mixed handler's streamed request's stop and peer watch (only a mixed handler's).
   [[no_unique_address]] std::conditional_t<mixed, streamed_watch, not_pulled> watch_{};
 };

@@ -5,8 +5,9 @@ Row 3 of [what a request asks io_uring for](phase-16-enters.md), decided by the 
 and that nobody cancels any more. A reader walked the first design on 2027-01-01; the lead
 then chose the small version that is described here.
 
-- [ ] A read that is under way owns the buffer that it writes into ("Who owns the
-      buffer"): a fault of today's watch and of the body's reader, repaired first.
+- [x] A read that is under way owns the buffer that it writes into ("Who owns the
+      buffer"): it was a fault of the watch, of the body's reader and of the drain behind
+      a last answer (`http_abandoned_read_test`).
 - [ ] Over TLS a canceled read can cut an answer that is on its way ("The server stops"):
       a fault of today, repaired in `tls-stream`.
 - [ ] The stream contract has a read that waits through many writes, on every stream.
@@ -75,11 +76,13 @@ has ended. When a connection's task is destroyed in that moment (a scope that go
 is back in its pool first: **the kernel can write into a buffer that another connection
 has.** Kept reads would open that to each quiet connection, for its whole life.
 
-**Settled by ownership.** The read's lease has an owner, which lies at the front of the
-block that the connection takes for its requests' frames. When the connection goes while
-the read is under way, `in` and that block go to the owner, and both go back when the
-system gives the lease back. It costs the block some 40 bytes, no allocation and no
-refusal of its own.
+**Settled by ownership** (`http`'s `detail/lent_room.hpp`). The read's lease has an owner
+in a small block of its own, from the allocator of the connection's frames. When the
+connection goes while the read is under way, `in` goes to the owner, and both go back when
+the system gives the lease back. The block is taken at the first read beside a handler and
+serves all later ones; a refusal is a refused frame's. (At the end of the block for the
+requests' frames it would have cost no allocation, but that block is elided under Clang
+and isn't there for a handler that never waits.)
 
 - A throw that leaves `run()` with the read under way (a refused frame) needs nothing
   more: it is the same case.

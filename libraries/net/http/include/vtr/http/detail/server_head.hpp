@@ -11,17 +11,20 @@
 
 namespace vtr::http {
 
-// Reads more input into `in` (appending, up to its capacity) until the phase's deadline.
+// Reads more of a body (appending, up to `in`'s capacity) until the phase's deadline.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 auto connection<Stream, Timers, Handler, Frames>::read_more(vtr::lease& in, read_phase& ph,
                                                             io::cancel_token stop)
-    -> vtr::task<read_result> {
+    -> vtr::task<read_result>
+  requires(lends_room)
+{
   if (in.tailroom() == 0)
     co_return read_result::failed;
   ph.arm();
-  // A borrowed lease over the spare room: a failed read cannot take `in` (and the body
-  // borrowed from it) away, and a converted stream's throw leaves `in` intact.
-  auto c = co_await s_->read(vtr::lease::borrow(in.spare()), ph.token());
+  // A lease of the spare room alone: a failed read cannot take `in` (and the body borrowed from
+  // it) away, and a converted stream's throw leaves `in` intact.
+  room_->reserve();
+  auto c = co_await s_->read(room_->lend(), ph.token());
   const std::size_t got = c.buffer.size();
   if (got != 0)
     in.commit(got);
@@ -33,12 +36,12 @@ auto connection<Stream, Timers, Handler, Frames>::read_more(vtr::lease& in, read
   co_return *c.status == 0 ? read_result::eof : read_result::data;
 }
 
-// Reads more of a request's head: the lease, with what `in` already holds, goes to the
-// stream, so a wrapper around it (`web-server`'s watched stream) sees bytes of a request
-// already there and counts the request begun. No body is borrowed while the head is read.
+// Reads more of a request, or what is discarded, while no handler has any of `in`: the lease, with
+// what it already holds, goes to the stream, so a wrapper around it (`web-server`'s watched
+// stream) sees bytes of a request already there and counts the request begun.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
-auto connection<Stream, Timers, Handler, Frames>::read_head(vtr::lease& in, read_phase& ph,
-                                                            io::cancel_token stop)
+auto connection<Stream, Timers, Handler, Frames>::read_in(vtr::lease& in, read_phase& ph,
+                                                          io::cancel_token stop)
     -> vtr::task<read_result> {
   if (in.tailroom() == 0)
     co_return read_result::failed;
@@ -80,7 +83,7 @@ connection<Stream, Timers, Handler, Frames>::one_request(std::allocator_arg_t, r
       error = {431, "request head too large"};
       break;
     }
-    const auto r = co_await read_head(in, head_phase, stop);
+    const auto r = co_await read_in(in, head_phase, stop);
     if (r == read_result::timeout && !waiting) {
       ++stats_->timeouts;
       error = {408, "request head timeout"};
@@ -216,7 +219,7 @@ auto connection<Stream, Timers, Handler, Frames>::read_body(vtr::lease& in, std:
           co_return b;
       }
     }
-    const auto r = co_await read_more(in, body_phase, stop);
+    const auto r = co_await read_in(in, body_phase, stop);
     if (r == read_result::timeout) {
       ++stats_->timeouts;
       b.error = {408, "request body timeout"};
@@ -630,9 +633,9 @@ vtr::task<void> connection<Stream, Timers, Handler, Frames>::watch_peer(peer_wat
     if (w.reader != nullptr && before == body_buffered::more)
       break; // a pipelined request is already buffered, not a drop
     try {
-      // A borrowed lease over the spare room: a failed read leaves `in`, and any body
-      // borrowed from it, intact.
-      auto c = co_await s_->read(vtr::lease::borrow(w.in->spare()), w.quit.token());
+      // A lease of the spare room alone: a failed read leaves `in`, and any body borrowed from
+      // it, intact.
+      auto c = co_await s_->read(room_->lend(), w.quit.token());
       const std::size_t got = c.buffer.size();
       if (got != 0)
         w.in->commit(got);
@@ -666,6 +669,7 @@ void connection<Stream, Timers, Handler, Frames>::start_peer_watch(peer_watch& w
       w.in->tailroom() == 0)
     return;
   w.quit.reset();
+  room_->reserve();
   w.task = watch_peer(w);
   w.reading = true;
   w.task.handle().resume(); // runs to its read

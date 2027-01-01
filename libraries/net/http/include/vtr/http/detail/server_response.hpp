@@ -856,7 +856,7 @@ vtr::task<void> connection<Stream, Timers, Handler, Frames>::finish(vtr::lease& 
     read_phase linger = phase(until, ends);
     while (!scratch.empty() && t_->now() < until && !ends.requested()) {
       scratch.clear();
-      r = co_await read_more(scratch, linger, ends);
+      r = co_await read_in(scratch, linger, ends);
       if (r != read_result::data)
         break;
     }

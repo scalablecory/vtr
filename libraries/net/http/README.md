@@ -257,6 +257,8 @@ Footprint gate: `http_footprint`, `m1_footprint_linux`, `m1_footprint_tap`, `m1_
 - `include/vtr/http/detail/server_rooms.hpp`: the response of a handler that takes rooms
   (`room_response`), and who waits for what in it; `detail/server_rooms_send.hpp` beside
   it: how the connection sends what such a handler wrote (parts of `server.hpp`).
+- `include/vtr/http/detail/lent_room.hpp`: who owns a connection's buffer while a read
+  fills it behind a request that a handler has (part of `server.hpp`).
 - `include/vtr/http/detail/server_ending.hpp`: how a connection ends: until when its sends
   may go on after the server's stop, and what its close does (part of `server.hpp`).
 - `include/vtr/http/detail/server_accept.hpp`: `serve()`'s connection tasks and its
@@ -346,6 +348,13 @@ Frames are freed as each coroutine ends,
 so a connection holds at most its call depth at once. `serve()` allocates the connection's
 outermost frame (which holds its state) from the resource too; `serve_connection()` uses
 the default for that one.
+
+**A connection's task may be destroyed while it reads.** That abandons the read, and the
+system may write into the connection's buffer until it has ended, so the buffer goes back
+to its pool only then. `conn_pool` and the allocator of the frames must outlive such reads
+(an executor that has run until its backend is idle). A connection that reads beside a
+handler takes one small block from that allocator for this, at the first such read; a
+refusal is a refused frame.
 
 ### Arenas
 Every request and response has an arena. What a head needs beyond the read buffer goes
@@ -551,8 +560,9 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   native TCP and TLS), the same with a short pool, refused frames and a body that fails
   (16 cases of `http_rooms_short_test`, some over native TCP or TLS) and over real streams
   (2 cases of `http_rooms_streams_test`, 1 of `http_rooms_linux_test`), a cut answer
-  behind a whole one (7 cases of `http_late_reset_test`, over TLS and native TCP), arenas
-  and budgets, handler failures and refused frames.
+  behind a whole one (7 cases of `http_late_reset_test`, over TLS and native TCP), a
+  connection destroyed while it reads (4 cases of `http_abandoned_read_test`), arenas and
+  budgets, handler failures and refused frames.
 - The client and `pipelined_client` over scripted streams and the simulator.
 - Coroutine frames against `tests/frames.json` and `tests/frames_awaited.json`.
 - Real peers: curl, Python and raw pipelining (`http_interop`), nginx and Python's

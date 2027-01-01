@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: a connection whose task was destroyed while a read filled its buffer (the watch
+  beside a waiting handler, a body's reader, the drain behind a last answer) gave that
+  buffer back to its pool at once, and the system could still write into it when another
+  connection had it. The buffer goes back when the read has ended. The pools and the
+  allocator of the frames have to outlive such reads, not only the connections.
+  Usage guide unchanged: its programs let their servers end.
+
 - Changed behaviour: a text handler that throws after its head went out no longer resets
   the connection when the answer's framing shows the cut (chunks without a last one, fewer
   bytes than the `Content-Length`): it closes in good order, as rooms do. Over HTTP/1.0
