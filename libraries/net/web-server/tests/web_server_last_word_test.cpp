@@ -83,7 +83,7 @@ task<void> serves(world& on, says_bye& says, bool secure) {
 
 struct asked {
   std::size_t times = 1;                         // all before the stop, a second apart
-  time::duration reads_after = time::seconds(1); // the stop
+  time::duration reads_after = time::seconds(5); // the stop: past the connection's linger
 };
 
 task<void> reads_late(world& on, auto& way, asked how, std::string& got) {
@@ -149,7 +149,9 @@ TEST_CASE("web server last word: over TLS it arrives with the answer's end, behi
 
 TEST_CASE("web server last word: over TLS the end arrives of an answer that the handler ended just "
           "before the stop") {
-  arrives(true, stuck, false, {});
+  // At some the last send is over, and TLS still has a part of it; at the longest it isn't over.
+  for (std::size_t n = 30'000; n <= stuck; n += 2000)
+    arrives(true, n, false, {});
 }
 
 TEST_CASE("web server last word: over TCP it arrives though the client has asked again") {

@@ -457,12 +457,17 @@ TEST_CASE("http stop: a streamed answer that the stop leaves without its rest is
 }
 
 TEST_CASE("http stop: a handler that finishes its streamed answer after the stop has it whole") {
-  stop_twin<streams> f;
-  f.ask(half("/echo-finishes"));
-  CHECK(f.h.canceled);
-  CHECK(f.h.said);
-  CHECK_EQ(count(f.got, "half"), 1u);
-  CHECK(f.whole());
+  for (const char* version : {"1.1", "1.0"}) {
+    stop_twin<streams> f;
+    f.ask("POST /echo-finishes HTTP/" + std::string(version) +
+          "\r\nHost: a\r\nContent-Length: 100\r\n\r\nhalf");
+    CHECK(f.h.canceled);
+    CHECK(f.h.said);
+    CHECK_EQ(count(f.got, "half"), 1u);
+    const bool in_chunks = version == std::string_view("1.1");
+    CHECK_EQ(f.whole(), in_chunks);
+    CHECK(!f.was_reset);
+  }
 }
 
 TEST_CASE("http stop: an answer given after the stop stands though the body is asked for again") {
