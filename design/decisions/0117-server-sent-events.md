@@ -155,6 +155,12 @@ bound.
   accepted stream, because it is what makes a browser's `EventSource` open at once.
   Predicates and bodies on events routes stay unsupported. Item 6's watch covers a route
   so selected.
+- **A3. An event goes with the others that are ready (decision 0293).** Item 5's "`write`,
+  then `flush`" is amended: behind its event, and behind the head, the writer says
+  `io::write`. The await still ends when the connection has the bytes, so item 5's bound
+  holds; they leave when the handlers that are ready have had their turn. With a flush for
+  each, one change that wakes 100 listeners cost a system call for each of them. A handler
+  that computes for long behind an event has `event_writer::flush()`.
 
 ## Evidence
 

@@ -43,6 +43,8 @@ constexpr std::size_t small_size = 200, large_size = 200 * 1024;
 struct shop {
   exec::executor* loop = nullptr;
   time::instant opens{}; // when all who wait are answered
+  const sent_notes* card = nullptr;
+  bool gone = false; // the card had the event when the flush behind it said true
   std::string small = std::string(small_size, 's'), large = std::string(large_size, 'l');
 };
 std::string_view small_page(const shop& at) { return at.small; }
@@ -55,13 +57,31 @@ struct pages : web::routes<web::get<"/small", small_page>, web::get<"/large", la
                            web::get<"/later", small_later>, web::get<"/porch", small_page>> {
 }; // for which a quic_guest asks
 
+// An event to all who listen, in the same moment, and a second later their end.
+constexpr std::string_view news = "data:on\n\n";
+task<void> tell(web::event_writer& events, shop& at) {
+  (void)co_await at.loop->sleep_until(at.opens);
+  CHECK(co_await events.send({.data = "on"}));
+  (void)co_await at.loop->sleep_for(1_s);
+}
+// The same by a handler that would compute for long behind it, and flushes first.
+task<void> tell_at_once(web::event_writer& events, shop& at) {
+  (void)co_await at.loop->sleep_until(at.opens);
+  CHECK(co_await events.send({.data = "on"}));
+  CHECK(co_await events.flush());
+  at.gone = at.card->first.has_value();
+  (void)co_await at.loop->sleep_for(1_s);
+}
+struct told_pages
+    : web::routes<pages, web::events<"/news", tell>, web::events<"/news-now", tell_at_once>> {};
+
 struct one_day { // a net::machine does not know the date
   [[nodiscard]] std::uint64_t unix_ms() const noexcept { return 1'798'675'200'000; }
 };
 
 struct world : pair {
   one_day today;
-  shop at{.loop = &server.loop()};
+  shop at{.loop = &server.loop(), .card = &at_server.sent};
   std::string fingerprint;      // of the server's certificate
   std::vector<std::byte> heard; // by the client, without TLS
   bool guest_left = false;      // the client over HTTP/3 has ended
@@ -76,9 +96,10 @@ struct takes_fingerprint {
       on->fingerprint = line.substr(found + before.size(), 95);
   }
 };
+template <class Pages = pages>
 task<void> serves(world& on) {
   const takes_fingerprint hears{&on};
-  co_await web::serve<pages>(on.server, on.at, web::port{443}, web::https{}, web::h2{}, web::h3{},
+  co_await web::serve<Pages>(on.server, on.at, web::port{443}, web::https{}, web::h2{}, web::h3{},
                              web::tells{hears}, on.stop.token());
 }
 
@@ -495,6 +516,104 @@ counted asked_over_h3() {
   return out;
 }
 
+// --- one event to many listeners -------------------------------------------------------------
+
+struct told {
+  units now{};           // of the event alone: neither the heads of the streams nor their ends
+  time::duration took{}; // from the moment of the event until the card has the first of it
+  bool gone = false;     // shop::gone
+};
+// Writes down what goes at `opens`.
+task<void> watches(world& here, std::string_view what, told& out) {
+  exec::executor& loop = here.client.loop();
+  const time::instant opens = here.at.opens;
+  const sent_notes& sent = here.at_server.sent;
+  (void)co_await loop.sleep_until(opens - 1_s);
+  here.forget();
+  here.heard.clear();
+  (void)co_await loop.sleep_until(opens + 500_ms);
+  REQUIRE(sent.first.has_value());
+  out.took = *sent.first - opens;
+  const bool secure = !here.heard.empty();
+  out.now = {secure ? h2_frames(here.heard) : 0, secure ? tls_records(sent.bytes) : 0,
+             sent.segments.size() + sent.datagrams.size(), sent.told};
+  print(what, out.now, sent);
+}
+task<void> hears_h2(world& here, std::string_view path, std::size_t count, told& out) {
+  h2_guest one(here, co_await connects(here, "h2"));
+  here.at.opens = here.server.loop().now() + 5_s;
+  here.client.loop().spawn(watches(here, "news over HTTP/2", out));
+  CHECK_EQ(co_await one.ask(path, count, news.size()), count);
+  co_await one.close();
+}
+task<void> hears_h3(world& here, told& out) {
+  lamp_house::quic_crowd in{{}};
+  lamp_house::quic_guest_over<net::udp6_socket> guest(in);
+  auto socket = here.client.tcp_ip().udp6_bind(0);
+  io::cancel_source enough;
+  here.at.opens = here.server.loop().now() + 5_s;
+  guest.ask("/news");
+  here.client.loop().spawn(stays(here, guest, socket, enough.token()));
+  co_await watches(here, "news over HTTP/3", out);
+  (void)co_await here.client.loop().sleep_for(5_s);
+  CHECK_EQ(guest.app.requests.front().response_body, news);
+  enough.request_cancel();
+  while (!here.guest_left)
+    co_await here.settle();
+}
+// A connection of its own over HTTP/1.1, until the server has sent the end.
+task<void> hears_h1(world& here, std::string_view path, std::size_t& whole) {
+  paged_buffer_pool<> buffers(4096);
+  auto way = co_await here.client.connect({here.server_address(), 443});
+  REQUIRE(way.has_value());
+  const std::string text = "GET " + std::string(path) + " HTTP/1.1\r\nHost: x\r\n\r\n";
+  lease some = buffers.try_acquire();
+  REQUIRE(some);
+  std::ranges::copy(std::as_bytes(std::span(text)), some.append(text.size()).begin());
+  (void)co_await io::write_all(*way, std::move(some));
+  std::string all;
+  while (!all.ends_with("\r\n0\r\n\r\n")) {
+    const auto got = co_await way->read(buffers.try_acquire());
+    REQUIRE(got.status.value_or(0) != 0);
+    all.append(reinterpret_cast<const char*>(got.buffer.bytes().data()), got.buffer.size());
+  }
+  whole += all.contains("\r\n\r\n9\r\n" + std::string(news) + "\r\n") ? 1 : 0;
+}
+task<void> hear_h1(world& here, std::string_view path, std::size_t count, told& out) {
+  here.at.opens = here.server.loop().now() + 5_s;
+  std::size_t whole = 0;
+  for (std::size_t i = 0; i < count; ++i) { // no more at once than a listener holds
+    here.client.loop().spawn(hears_h1(here, path, whole));
+    (void)co_await here.client.loop().sleep_for(10_ms);
+  }
+  co_await watches(here, "news over HTTP/1.1", out);
+  (void)co_await here.client.loop().sleep_for(5_s);
+  CHECK_EQ(whole, count);
+}
+task<void> serves_h1(world& on) {
+  co_await web::serve<told_pages>(on.server, on.at, web::port{443}, on.stop.token());
+}
+told over_h1(std::string_view path, std::size_t count) {
+  world here;
+  told out;
+  here.run(serves_h1(here), hear_h1(here, path, count, out));
+  out.gone = here.at.gone;
+  return out;
+}
+told over_h2(std::string_view path, std::size_t count) {
+  world here;
+  told out;
+  here.run(serves<told_pages>(here), hears_h2(here, path, count, out));
+  out.gone = here.at.gone;
+  return out;
+}
+told over_h3() {
+  world here;
+  told out;
+  here.run(serves<told_pages>(here), hears_h3(here, out));
+  return out;
+}
+
 // `count` writes of 100 bytes in one turn, from the client's machine to a program that only
 // listens.
 template <class Stream>
@@ -765,4 +884,26 @@ TEST_CASE("web server units: eight streams of one HTTP/2 connection that write 5
   check(streams_table::clear_one_flushes, wrote_at_once<false>(writing::one_flushes));
   check(streams_table::clear_one_quiet, wrote_at_once<false>(writing::one_goes_quiet));
   check(streams_table::clear_quiet_among_writes, wrote_at_once<false>(writing::writes_as_quiet));
+}
+TEST_CASE("web server units: an event to one listener leaves in the moment in which it is sent") {
+  for (const told& got : {over_h1("/news", 1), over_h2("/news", 1), over_h3()}) {
+    CHECK_EQ(got.now.segments, 1u);
+    CHECK_EQ(got.took.ns, 0);
+  }
+}
+TEST_CASE("web server units: an event to a hundred listeners on one HTTP/2 connection shares two "
+          "packets") {
+  const told got = over_h2("/news", 100);
+  CHECK_EQ(got.now.frames, 100u);
+  CHECK_EQ(got.now.records, 2u); // a machine's loop looks at its card behind each 64 tasks
+  CHECK_EQ(got.now.segments, 2u);
+  CHECK_EQ(got.took.ns, 0);
+}
+TEST_CASE("web server units: an event to a hundred connections of HTTP/1.1 leaves in one moment") {
+  const told got = over_h1("/news", 100);
+  CHECK(got.now.told >= 100u); // and each connection's probe
+  CHECK_EQ(got.took.ns, 0);
+}
+TEST_CASE("web server units: an event that is flushed has left when the flush says so") {
+  CHECK(over_h2("/news-now", 1).gone);
 }

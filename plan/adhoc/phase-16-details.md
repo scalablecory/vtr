@@ -479,11 +479,13 @@ delays a lone answer isn't one.
         `io::flush`, a system call for each connection on io_uring: its `flush()` and its
         batches share one send. No program in the tree uses it but a benchmark and tests.
         A DNS question over TCP goes with `io::flush` too, one for each lookup that needs
-        TCP. So do an event of an events route and its head (`web/events.hpp`,
-        `web/router.hpp`: `out.flush()`), which over HTTP/1.1 and HTTP/2 on io_uring is a
-        system call for each listener of a broadcast, and HTTP/3's answers
-        (`http3/src/response.cpp`), where QUIC does the same for `io::write` today.
-        `io::write` serves each of them.
+        TCP. So do HTTP/3's answers (`http3/src/response.cpp`), where QUIC does the same
+        for `io::write` today. `io::write` serves each of them.
+  - [x] An event of an events route and its head go with `io::write`: one event to 100
+        listeners on io_uring is 4 system calls over HTTP/1.1, not 102; over HTTPS 1 and
+        not 100; over HTTP/2 4 and not 104 on 100 connections, 3 and not 5 on one
+        (`web_events_linux_test`; HTTPS counted by hand with curl). Alone it leaves in the
+        same moment as before (`web_server_units_test`).
   - [x] Step 4a: a finished pipelined answer over HTTP/1.1 goes as soon as the next
         request's handler waits, and before a streamed one's begins. It waited as long as
         that handler, for good when that one waited for the client's reaction

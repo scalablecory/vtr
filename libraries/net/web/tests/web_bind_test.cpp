@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <string_view>
 #include <vtr/testing/testing.hpp>
+#include <vtr/web/events.hpp>
 #include <vtr/web/router.hpp>
 
 #include "web_fixture.hpp"
@@ -38,6 +39,7 @@ std::string_view count(counter& c) {
   ++c.hits;
   return "counted";
 }
+vtr::task<void> counts_on(web::event_writer&, counter&) { co_return; }
 std::string_view greet(const greeting& g, counter& c) {
   ++c.hits;
   return g.word;
@@ -182,6 +184,9 @@ TEST_CASE("web: binds_state says which state types a table's handlers take") {
   CHECK(web::binds_state<api, todos>);             // member functions of todos
   CHECK(!web::binds_state<api, std::string_view>); // a capture, not a state
   CHECK(!web::binds_state<web::routes<web::get<"/c/{c}", country>>, counter>);
+  using only_events = web::routes<web::events<"/count", counts_on>>;
+  CHECK(web::binds_state<only_events, counter>);
+  CHECK(!web::binds_state<only_events, greeting>);
 }
 
 TEST_CASE("web: a handler binds the state objects by type") {

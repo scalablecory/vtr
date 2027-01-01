@@ -43,7 +43,8 @@ struct sent_notes {
   // tail loss probes (RFC 8985 7.2). One goes two round trips after the last segment, when several
   // short ones are out, and the peer delays its acknowledgment of them for longer.
   std::size_t repeated = 0;
-  std::size_t loses = 0; // which of `segments` never arrives, counted from 1; 0: none
+  std::size_t loses = 0;              // which of `segments` never arrives, counted from 1; 0: none
+  std::optional<time::instant> first; // when the first of `segments` and `datagrams` went
   void forget() { *this = {}; }
 
   // Of an IPv4 frame. One frame is one segment: this card cuts none.
@@ -79,13 +80,16 @@ private:
 
 class noting_card : public net::testing::pluggable_card {
 public:
-  noting_card(const net::testing::pluggable_card& card, sent_notes& notes) noexcept
-      : pluggable_card(card), notes_(&notes) {}
+  noting_card(const net::testing::pluggable_card& card, sent_notes& notes,
+              net::testing::office& at) noexcept
+      : pluggable_card(card), notes_(&notes), office_(&at) {}
   // Each frame is told of by itself, as today's drivers do (decision 0293 item 15).
   auto try_transmit(lease given) {
     const std::size_t segments = notes_->segments.size();
     notes_->take(given.bytes());
     ++notes_->told;
+    if (!notes_->first && notes_->segments.size() + notes_->datagrams.size() != 0)
+      notes_->first = office_->network.w.now();
     if (notes_->segments.size() > segments && notes_->segments.size() == notes_->loses)
       given.bytes()[0] ^= std::byte{2}; // to nobody's address: lost on the cable
     return pluggable_card::try_transmit(std::move(given));
@@ -93,16 +97,21 @@ public:
 
 private:
   sent_notes* notes_;
+  net::testing::office* office_; // whose clock it is
 };
 
 class noting_board : public net::testing::office_board {
 public:
   using card_type = noting_card;
-  noting_board(net::testing::office& at, std::uint8_t number) : office_board(at, number) {}
+  noting_board(net::testing::office& at, std::uint8_t number)
+      : office_board(at, number), at_(&at) {}
   noting_card make_card(buffer_pool& frames) noexcept {
-    return {office_board::make_card(frames), sent};
+    return {office_board::make_card(frames), sent, *at_};
   }
   sent_notes sent;
+
+private:
+  net::testing::office* at_;
 };
 
 using machine = net::machine<noting_card>;
@@ -135,8 +144,8 @@ struct pair {
   net::testing::office office{1};
   leading_board at_server{office, 200};
   noting_board at_client{office, 201};
-  machine server{at_server};
-  machine client{at_client};
+  machine server{at_server, {.limits = {.connections = 128}}};
+  machine client{at_client, {.limits = {.connections = 128}}};
 
   // `serve` goes on until `stop`, on the server's machine; `ask` runs on the client's when
   // both have addresses, and everything ends after it.

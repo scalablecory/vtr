@@ -23,10 +23,14 @@
 // (the last chunk, END_STREAM). What `fn` throws is the server's handler failure (decision
 // 0096 item 19): after the head, the stream is reset.
 //
-// Back-pressure (item 5): each send formats its event into the response's buffer and is
-// sent before its await ends, so the server holds at most one response buffer for the
-// stream whatever the client's pace. A producer that must not wait (a logger) puts a
-// bounded queue of its own in front of the writer.
+// Back-pressure (item 5): each send formats its event into the response's buffer and the connection
+// has taken it before its await ends, so the server holds at most one response buffer for the
+// stream whatever the client's pace. A producer that must not wait (a logger) puts a bounded queue
+// of its own in front of the writer.
+//
+// When an event leaves: behind the handlers that are ready too (io::write), so at once when
+// there are none, and together with theirs when one change wakes many. A handler that computes
+// for long afterwards, without waiting for anything, keeps it back for as long: flush() before.
 //
 // Cancellation (item 6): stop() is requested when the client goes (HTTP/1.1: its peer
 // closes or resets while `fn` waits; HTTP/2: the stream's RST_STREAM or the connection's
@@ -44,6 +48,7 @@
 #include <vtr/coro/task.hpp>
 #include <vtr/http/server.hpp>
 #include <vtr/io/cancel.hpp>
+#include <vtr/io/concepts.hpp>
 #include <vtr/web/event_format.hpp>
 #include <vtr/web/results.hpp>
 #include <vtr/web/router.hpp>
@@ -169,17 +174,18 @@ public:
   event_writer(const event_writer&) = delete;
   event_writer& operator=(const event_writer&) = delete;
 
-  // Sends one event and waits until it is sent: true, or false once the client went (or
-  // the connection failed). The event's views must stay valid until the await ends.
+  // Sends one event and waits until the connection has taken it: true, or false once the
+  // client went (or the connection failed). It leaves behind the other handlers that are ready
+  // (the header comment). The event's views must stay valid until the await ends.
   // Throws: `invalid_argument` when its name or id would start a line, before anything is
   // written (event_size).
   vtr::task<bool> send(const server_event& event) {
     (void)event_size(event);
     return ops_->send(out_, event_detail::pieces::of(event));
   }
-  // Sends `events` in order with one flush, so a burst holds one response buffer rather than
-  // one per event, and waits until they are sent: as send does. Their views, and the span,
-  // must stay valid until the await ends.
+  // Sends `events` in order as one piece, so a burst holds one response buffer rather than one
+  // per event, and waits until they are taken: as send does. Their views, and the span, must
+  // stay valid until the await ends.
   // Throws: `invalid_argument` when an event's name or id would start a line, before
   // anything is written (event_size).
   vtr::task<bool> send(std::span<const server_event> events) {
@@ -195,6 +201,9 @@ public:
   vtr::task<bool> retry(std::uint32_t ms) {
     return ops_->send(out_, event_detail::pieces::retry(ms));
   }
+  // What was sent before leaves now, before the handlers that are ready: for who computes for
+  // long next. When it says true the bytes have gone, over HTTP/3 as soon as the handler waits.
+  vtr::task<bool> flush() { return ops_->flush(out_); }
   // Requested when the client goes or the server stops (the header comment).
   [[nodiscard]] io::cancel_token stop() const noexcept { return ops_->stop(out_); }
 
@@ -202,10 +211,11 @@ private:
   struct ops {
     vtr::task<bool> (*send)(void* out, event_detail::pieces what);
     vtr::task<bool> (*send_all)(void* out, std::span<const server_event> events);
+    vtr::task<bool> (*flush)(void* out);
     io::cancel_token (*stop)(const void* out) noexcept;
   };
-  // Writes every piece into the response, then flushes it: one write call site and one
-  // flush (each a frame of Out's).
+  // Writes every piece into the response, then says that nothing follows for now: one call
+  // site of each (each a frame of Out's).
   template <class Out>
   static vtr::task<bool> send_to(void* out, event_detail::pieces what) {
     Out& to = *static_cast<Out*>(out);
@@ -213,9 +223,9 @@ private:
     while (what.next(piece))
       if (!co_await to.write(piece))
         co_return false;
-    co_return co_await to.flush();
+    co_return co_await to.write(std::string_view(), io::write);
   }
-  // Writes each event's pieces, then flushes once.
+  // Writes each event's pieces, and says so once.
   template <class Out>
   static vtr::task<bool> send_all_to(void* out, std::span<const server_event> events) {
     Out& to = *static_cast<Out*>(out);
@@ -226,14 +236,18 @@ private:
         if (!co_await to.write(piece))
           co_return false;
     }
-    co_return co_await to.flush();
+    co_return co_await to.write(std::string_view(), io::write);
+  }
+  template <class Out>
+  static vtr::task<bool> flush_of(void* out) {
+    return static_cast<Out*>(out)->flush();
   }
   template <class Out>
   static io::cancel_token stop_of(const void* out) noexcept {
     return static_cast<const Out*>(out)->stop();
   }
   template <class Out>
-  static constexpr ops ops_for{&send_to<Out>, &send_all_to<Out>, &stop_of<Out>};
+  static constexpr ops ops_for{&send_to<Out>, &send_all_to<Out>, &flush_of<Out>, &stop_of<Out>};
 
   void* out_;
   const ops* ops_;
