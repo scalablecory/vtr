@@ -137,6 +137,51 @@ TEST_CASE("tcp: an acknowledgment after a window that shrank stays at its edge")
   CHECK(answer_to_data(h, una, 0, 1000).sequence == una + 1000);
 }
 
+TEST_CASE("tcp: a window taken back under data in flight costs an answer, and no wait") {
+  // Both sides send. The segment that takes the window back crosses 3000 bytes, which then
+  // arrive all the same: our acknowledgment at the window's new edge is an old one there. The
+  // peer answers it, its answer acknowledges the 3000, and there it ends.
+  harness h(answers_at_once(), answers_at_once());
+  h.connect();
+  const auto bytes = pattern(3000, 1), more = pattern(5000, 2);
+  REQUIRE(h.c[0].write(bytes) == 3000u);
+  REQUIRE(h.c[1].write(bytes) == 3000u);
+  const auto first = h.c[1].next_output(h.now);
+  REQUIRE(first.has_value());
+  tcp::segment s = first->seg;
+  s.payload = std::span(bytes).first(first->payload_length);
+  s.window = 1000;
+  h.flush(0); // the 3000 bytes leave
+  h.c[0].on_segment(s, h.now);
+  const auto sent = h.sent[0].size();
+  REQUIRE(h.c[0].write(more) == more.size());
+  REQUIRE(h.c[1].write(more) == more.size());
+  const instant start = h.now;
+  std::size_t got[2]{};
+  std::byte buf[700];
+  const bool done = h.run_until([&] {
+    for (const int side : {0, 1})
+      while (const std::size_t n = h.c[side].read(buf))
+        got[side] += n;
+    return (got[0] == 8000 && got[1] == 8000 &&
+            h.c[0].unsent_or_unacked() + h.c[1].unsent_or_unacked() == 0) ||
+           h.now > start + seconds(5);
+  });
+  CHECK(done);
+  CHECK(h.now < start + milliseconds(30)); // three round trips; a timeout takes 200 ms
+  REQUIRE(h.sent[0].size() > sent);
+  const tcp::segment& answer = h.sent[0][sent].seg;
+  CHECK(answer.sequence == s.acknowledgment + 1000); // at the edge, and old when it arrives
+  CHECK_EQ(answer.flags, ACK);
+  CHECK_EQ(h.c[0].stats().retransmissions + h.c[1].stats().retransmissions, 0u);
+  // Nothing more is said once all of it has arrived.
+  h.run_until([&] { return h.w.on_way.empty() || h.now > start + seconds(5); });
+  const auto said = h.sent[0].size() + h.sent[1].size();
+  CHECK(said <= 50u); // 16 segments of data, at most two ACKs for each, and the handshake
+  h.run_until([&] { return h.now > start + seconds(5); }, 1000);
+  CHECK_EQ(h.sent[0].size() + h.sent[1].size(), said);
+}
+
 TEST_CASE("tcp: an acknowledgment behind data in flight forgives what scaling rounds off") {
   // A receiver of 256 KiB counts its window in steps: what it offers may end up to a step
   // less one byte before the edge that it offered before, and it has taken none back.

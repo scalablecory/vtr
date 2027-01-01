@@ -195,6 +195,9 @@ std::optional<outgoing> connection::next_output(time::instant now, std::uint32_t
 // (tcp_acceptable_seq). A peer that took the probe's byte answers it at once, and until then
 // may find one ACK too old. An edge that lies less than a step of the peer's window scale
 // before SND.NXT is rounding, and no window taken back (RFC 7323 2.4).
+//
+// This rests on receive_window(), whose right edge never moves left. If ours did too, while the
+// peer's has, each side could find the other's ACKs too old and answer them for ever.
 seq connection::bare_sequence() const noexcept {
   const seq edge = snd_una_ + snd_wnd_;
   if (snd_una_ < data_seq_ || snd_max_ <= edge) // our SYN is no probe

@@ -156,6 +156,12 @@ sender, up to a bound, and goes back when the memory is wanted. The smaller step
 for each listener and each connect. First a trial with a larger size for the whole stack,
 to see what it is worth.
 
+Going back must not move the right edge of a window that was offered (RFC 9293 3.8.6): the
+buffer shrinks by what has been read, or what was offered is first used up. With both
+sides' windows taken back at once, each finds the other's ACKs too old and answers them
+without end: tried in the simulator, 46,000 ACKs in 20 s and no byte further
+(`connection::bare_sequence` says what it rests on).
+
 ## What a duplicate ACK is with SACK
 
 With SACK, a duplicate ACK is one that SACKs something new, whatever else it says (RFC

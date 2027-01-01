@@ -37,7 +37,7 @@ segments holds nothing, and a writer that filled one of four has room again a ro
 later; and a writer that promises more with nearly every write over a line that loses and
 reorders, 300 seeds, with buffers and windows of less than a segment too.
 
-`tcp_test_shut_window.cpp` (14 cases) holds the other direction of a connection while one
+`tcp_test_shut_window.cpp` (15 cases) holds the other direction of a connection while one
 is shut: what number an ACK and a reset carry after a probe that is on its way, refused or
 accepted, after a FIN that went as one and after a window that shrank; and what a shut
 window takes one past its edge and what it doesn't. Its last case is the whole of it: 300
