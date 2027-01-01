@@ -12,7 +12,14 @@ then chose the small version that is described here.
       stops"), in `tls-stream`.
   - [ ] Not when the peer has also ended its side, or sent more than `in` holds, behind
         that KeyUpdate: there is no transport read for the cancellation to end, so it ends
-        the output as before.
+        the output as before. `http`'s own stop flushes the answer before it cancels, so
+        an answer that is on its way is whole there (`http_kept_read_streams_test`); a
+        handler that still writes, and the idle limit, have the fault. Why it isn't
+        repaired in `tls-stream`: a cancellation may not resume the reader itself, only a
+        completion of the transport can, and the one operation under way is the pump's
+        write. A read would return at once where the input has ended, and where `in` is
+        full there is no room for one. It would need a new ability of every stream, to
+        wake its caller from its own loop.
 - [x] The stream contract has a read that waits through many writes, on every stream
       (`read_through_writes`, in both suites): the simulated streams, native TCP,
       `uring::tcp_stream` and `tcp_exchange_stream`, IOCP, RIO, TLS and the two UARTs. None
@@ -21,8 +28,7 @@ then chose the small version that is described here.
       `web::https`, and the slot of `web-host`'s server, go back when the system's last
       read has ended, and are wiped (`tls_stream_abandoned_test`, and a case each in
       `tls_connect_memory_test` and `web_server_last_word_test`).
-  - [ ] `web-host`'s slot has no test of it: a handler there has to give up a read of a
-        body over TLS and its connection to end. Nor is that slot wiped, then or today.
+  - [x] `web-host`'s slot has its test, and is wiped (`host_https_slot_test`).
 - [ ] A connection that is destroyed while it *writes* can leave the system with memory
       that is somebody else's: what a handler gave to `write_borrowed` or `write_gather`,
       and the slices of a handler with rooms on a stream without `write_gather`
@@ -32,7 +38,8 @@ then chose the small version that is described here.
       task in the middle of an answer needs it, which none in the tree does. A handler's
       own memory can't be kept by us: it stays a sentence in the README, which has both
       until then.
-- [ ] The read is kept over HTTP/1.1, where nothing is in the way.
+- [x] The read is kept over HTTP/1.1, where nothing is in the way (`http_kept_read_test`,
+      and over TLS, an exchange stream and io_uring's sockets).
 - [ ] Right after it: a quiet connection gives its read buffer back ("Tens of thousands of
       quiet connections").
 - [ ] HTTP/2, only once its three conditions have an answer ("HTTP/2, not with this").
@@ -75,9 +82,11 @@ is so; else it is paused before the answer goes, as today:
 - the connection goes on: the client asked for it, this isn't its last request, and the
   server isn't stopping.
 
-An answer that then turns out to be none (no memory for it: a 503) or to close the
-connection pauses the read after all. **A streamed request always pauses**, rooms and
-mixed handlers among them: they are few and long, and a cancel each is nothing.
+An answer that then turns out to be none (no memory for it: a 503) ends the read before
+the error is written, which may need that buffer (`send_error`). A connection that closes
+behind an answer ends it in `finish()`: after the answer's flush, and before the buffer's
+owner goes. **A streamed request always pauses**, rooms and mixed handlers among them:
+they are few and long, and a cancel each is nothing.
 
 So a `GET` whose handler waits has the gain. A server that only streams, or that has a
 buffered handler, has no such object and gets no byte. A handler that is ready at once (a
@@ -105,8 +114,9 @@ body), none for one that only has handlers that are ready at once. A refusal is 
 frame's. (At the end of the block for the requests' frames it would have cost no
 allocation, but that block is elided under Clang.)
 
-- A throw that leaves `run()` with the read under way (a refused frame) needs nothing
-  more: it is the same case.
+- A throw that would leave `run()` with the read under way (a refused frame) is kept, the
+  read is ended, which takes no frame, and then it goes on. An exchange stream panics when
+  a read of it is given up.
 - Where nobody looks into the buffer meanwhile, the read takes the whole lease, as the
   idle read does: a buffered body, and the linger.
 - `tls-stream` lends its own `in` to the transport too, with an owner beside it
@@ -138,7 +148,8 @@ today. When it leaves one byte, the next request takes two reads.
 | The client closes its side | the handler's stop is asked for, and what it answers is sent | **new:** noted. The answer goes whole | the end is taken, without another read; the close is in good order |
 | The server stops | the handler's stop; the read is paused at its end | **new:** the answer goes whole, then the read is ended | the connection ends at once, as an idle one does today |
 | `cut` | nothing of the read's | the send ends, then the read is ended | as today: nothing. `cut` alone wakes no connection that waits for a request |
-| The send fails | | the read is ended, in the one place behind `run()`'s loop | |
+| The send fails | | the read is ended in `finish()`, or by `cut` and `write_timeout` the same | |
+| A frame is refused | the read is ended, then the refusal goes on | the same | the same |
 | The task is destroyed | the owner keeps the buffer | the same | the same |
 
 **A time limit.** The watch has none, rightly. Each way to wait for the read once the
@@ -175,17 +186,78 @@ isn't asked, so that answer goes alone: one send more, and no harm.
 versions. With `web-server`'s 16,384 bytes, 10,000 quiet connections hold 164 MB. The kept
 read leaves that as it is.
 
-The repair is the next step after it. A connection that was quiet for some time (a second,
-say) cancels its read **once**, gives the buffer back, and waits for bytes without one. A
-busy connection never gets there, so that cancel costs a request nothing. Who can wait so:
+**Proposed, text alone (2027-01-01).** A connection that was quiet for some time ends its
+read **once**, gives the buffer back, and waits for the next request without it. A busy
+connection never gets there, so no request pays for it.
 
-| Stream | Waits without a buffer |
-|---|---|
-| io_uring | `tcp_exchange_stream` does: the kernel takes a buffer when bytes come. `tcp_stream` would need a poll operation |
-| IOCP | a receive of 0 bytes; not written |
-| RIO | Windows refuses 0 bytes. The stream's slot waits, and the connection's own buffer could come after it |
-| Native stack | the bytes wait in TCP, and the read has only to be told |
-| TLS | as the stream below it |
+**What it waits with.** Two ways:
+
+| | A. No buffer at all | B. A small one, 256 bytes |
+|---|---|---|
+| Asked of a stream | a new optional call: "tell me when a read would return at once" | nothing: a read, as today |
+| io_uring | a poll operation for `tcp_stream`, to be written | as it is |
+| IOCP | a receive of 0 bytes, to be written; `tcp_stream` refuses an empty lease today | as it is |
+| RIO | can't: Windows refuses 0 bytes. The stream's slot would have to wait | as it is |
+| Native stack, TLS | each needs the call too, TLS with its own answer when it holds plaintext | as they are |
+| Held by 10,000 connections | nothing | 2.6 MB, for 164 MB today |
+| The first request after the pause | a wake, then its read | its read; a second one when it is longer than 256 bytes, which a browser's is |
+| Can go wrong | a wake with nothing behind it; each stream's own case | a request in two pieces, which the head's loop has always had |
+
+**B, for that reason:** it takes one place in `http` and no stream. What A saves beyond it
+is under 2 % of the whole.
+
+**Who owns the small one.** The system may write into it after the connection has gone, as
+into the big one. So it lies in the block that owns the buffer already (`lent_room`'s
+`owner`), which outlives the read: from 56 bytes to 312. That makes `lent_room` the one
+place that knows all three things: whether a read has the room, whether the buffer may go,
+and where the next read writes. It refuses to give the buffer back while it is lent.
+
+**The steps,** in `one_request`, where it waits for a first byte:
+
+1. The read waits under the idle time, kept or new. At "quiet" it is ended as at the idle
+   time. Bytes that came meanwhile are taken first, and then the connection wasn't quiet.
+2. With nothing in it, `in` goes back to its pool. The watch's frame goes too: up to 448
+   bytes that a quiet connection keeps since its read does.
+3. A read into the small room, under what is left of the idle time.
+4. Its bytes came: a buffer is taken, they are copied to its front, and all goes on as
+   when a part of a head has come. The head's time begins at the first of them.
+
+**Its ends.** Each is a case before it is code.
+
+| What happens | While the big read is ended | While the small one waits | Before there is a buffer again |
+|---|---|---|---|
+| A request, or a part of one | taken; no quiet | step 4 | |
+| The client ends, or resets | the connection ends | the same | |
+| The server stops | the same, at once | the same: the small read has the same token | the request is answered, as one that came just before the stop |
+| The idle time ends | it is later than "quiet", always | the connection ends, without a 408 | the head's time has begun |
+| The pool has no buffer | | | **new:** a 503 and the close, as for a connection that is accepted then |
+| The connection is destroyed | `lent_room` keeps the buffer | `lent_room` keeps the small room | nothing is under way |
+| The block is refused | the buffer stays; the connection waits as today | | |
+
+**What is new for a program:** a connection that was accepted can be told later that there
+is no memory. Today its buffer is its own until it ends. With `paged_buffer_pool` that
+comes only when the page heap is empty, and requests are refused there already. With a
+fixed pool sized for its connections it can't come, since no more are admitted.
+
+**What it does not give back:**
+
+- **TLS.** A connection of `web::https` holds a block of 64 KiB for its whole life, four
+  times what `http` has. Its `in` has an owner now, so the same step fits there: between
+  two records nothing is in it, and the small read takes a record's first 256 bytes. That
+  is the larger gain, and the second step.
+- **HTTP/2** holds its `in` too. "Quiet" there means that no stream is open and no part of
+  a frame has come. It waits for that loop's own repair (below).
+- The native stack's rings (`phase-16-copies.md`, step A).
+
+**The price, to be measured at its first build:** one read and one cancel for each pause;
+the code in every server; the instructions of a request (a count that must not change,
+since "quiet" is only another time for a deadline that is armed today). And what comes
+back: the pages held by 10,000 connections, before and after, since a slab goes back
+whole.
+
+**Order of work:** a counted test that holds 1,000 quiet connections and reads the pool's
+slabs; `lent_room` with the small room, its table as a random test; `one_request`; then
+TLS.
 
 ## HTTP/2, not with this
 
@@ -235,5 +307,10 @@ it, three things need an answer and one a count:
 
 ## What is not known
 
-- How long "quiet" is, and what 10,000 connections gain by the step after this one.
+- How long "quiet" is. A second is a guess. Shorter than a person's pause between two
+  clicks it costs each click a cancel and a second read; much longer, and a crowd that
+  comes once holds its buffers all that time.
+- Whether a server that has only handlers that are ready at once should have it. It takes
+  no owner's block today, and would take one at its first pause.
+- Whether an image with a fixed table of 48 connections should: it gains 0.8 MB at most.
 - TLS was not counted. A canceled read there has the work of both layers.
