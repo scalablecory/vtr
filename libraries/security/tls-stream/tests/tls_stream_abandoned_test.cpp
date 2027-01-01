@@ -25,7 +25,7 @@ public:
   line(tls::input_owner& owner, std::span<std::byte> in, rig::credentials& keys,
        keeping_stream below)
       : config_(keys.server_config()), conn_(config_, messages_),
-        state_(conn_, std::move(below), {.in = in, .out = out_, .plain = plain_, .owner = &owner}) {
+        state_(conn_, below, {.in = in, .out = out_, .plain = plain_, .owner = &owner}) {
     std::ranges::fill(secret, std::byte{0x5a});
   }
   auto& state() noexcept { return state_; }
