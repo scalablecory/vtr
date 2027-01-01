@@ -29,7 +29,7 @@ Field sections go through `qpack`. It is not a client and does not push.
   pulling, streaming, mixed) per request, the same handler object HTTP/1.1 and HTTP/2
   serve (decision 0125 item 8), with the head's prepared and always-sent fields.
 - An object for each request for a handler with a `for_one`, and for such a handler an end
-  with two signals: `ending`, then `cut` for the answers that take too long.
+  with two signals: `ending`, then `stop` for the answers that take too long.
 
 API: `vtr/http3/connection.hpp` (`server_connection`, `config`, `event`, `body_piece`,
 `stats`),
@@ -129,7 +129,7 @@ start at the request's head; their body reader takes a 4096-octet piece buffer
 further than that buffer, and waits for input at most `read_timeout` (408); a body past
 `max_body` is 413. The server's end fails a read that waits (`canceled`): a handler that
 streams and has an object for each request (`for_one`) at the stop, any other one of these
-at `serve`'s `cut`. What the handler says after that goes out: a byte, a trailer, another
+at `serve`'s `stop`. What the handler says after that goes out: a byte, a trailer, another
 status, or `finish()`. One that returns without a word is answered with 503, or reset when
 its head has gone, whatever it wrote before: an echo that the end cut has written a part,
 which no client may take for the whole. A mixed handler's request it does not stream is
@@ -142,8 +142,9 @@ quic's `send_acknowledged`, so a lost packet's octets wait) a closing period (th
 RFC 9000 10.2) after that acknowledgment, so a client whose application reads behind its
 QUIC stack gets every octet, never past `drain_timeout`, leaves the others to their client
 to close for at most `drain_timeout` and closes the rest then (H3_NO_ERROR,
-`drain_closes`); `serve` returns once every QUIC slot has ended, the handlers still
-running stopped, and every request's task has ended.
+`drain_closes`), or at once when `server_config::cut` is requested, the same as HTTP/1.1's
+and HTTP/2's; `serve` returns once every QUIC slot has ended, the handlers still running
+stopped, and every request's task has ended.
 
 Cancellation: a peer's RESET_STREAM drops the request's record; a peer's STOP_SENDING
 drops its response, and the request is not offered. Whenever a request stream's input is
@@ -294,6 +295,8 @@ What each test checks is in `tests/README.md`.
   the time cuts, and what its handler then says or does not say.
 - `http3_flushed_test` (15 cases, the same bench): what the socket has when a flush says
   true, and what holds one up or ends it.
+- `http3_cut_test` (4 cases, the same bench): `server_config::cut` before, at and after
+  the stop.
 - `http3_frame_fuzz`, `http3_server_fuzz`: the frame reader, and a client's streams into
   the server connection.
 - The usage guide's examples (`http3_first_runs` asked by curl over HTTP/3,

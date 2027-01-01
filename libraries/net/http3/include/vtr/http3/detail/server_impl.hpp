@@ -212,7 +212,7 @@ server<Socket, Timers, Handler, Frames>::server(Socket& socket, Timers& timers,
       frames_(frames) {
   VTR_ASSERT(cfg.valid()); // a contract: the composition's configuration
   alarm_reg_.self = this;
-  stop_reg_.self = this;
+  stop_reg_.self = cut_reg_.self = this;
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
@@ -261,6 +261,7 @@ void server<Socket, Timers, Handler, Frames>::watch_stop(quic::endpoint& ep,
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 void server<Socket, Timers, Handler, Frames>::end_serve() noexcept {
   stop_reg_.unregister(); // (fired already, unless the driver stopped otherwise)
+  cut_reg_.unregister();
   sessions_.for_each([this](session& s) { leave(s); });
   ep_ = nullptr;
 }
@@ -328,12 +329,21 @@ void server<Socket, Timers, Handler, Frames>::stop_requested(io::cancel_registra
   static_cast<stop_alarm*>(r)->self->begin_drain();
 }
 
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
+void server<Socket, Timers, Handler, Frames>::cut_requested(io::cancel_registration* r) noexcept {
+  server& self = *static_cast<stop_alarm*>(r)->self;
+  self.drain_until_ = self.timers_->now();
+  self.wake_all();
+}
+
 // Every connection gets its GOAWAY at its next turn (the wake turns every open slot, and
 // each turn arms the drain's end); with no slot open, the driver stops at once.
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 void server<Socket, Timers, Handler, Frames>::begin_drain() noexcept {
   draining_ = true;
-  drain_until_ = timers_->now() + cfg_->drain_timeout;
+  const bool cut = cfg_->cut.requested();
+  drain_until_ = timers_->now() + (cut ? time::duration{} : cfg_->drain_timeout);
+  (void)cfg_->cut.register_callback(cut_reg_, &cut_requested);
   if (ep_->in_use() == 0) {
     drive_.request_cancel();
     return;

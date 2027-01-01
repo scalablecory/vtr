@@ -115,8 +115,9 @@
 // stack that drops unread data at CONNECTION_CLOSE has handed its application the rest; never past
 // drain_timeout. A client that keeps its connection after its last answer does not hold the stop.
 // Else it is left to its client to close, up to `drain_timeout`; past it every one still open is
-// closed (H3_NO_ERROR, drain_closes). Once every QUIC slot has ended (its closing period included)
-// the driver stops and every handler still running has its stop requested.
+// closed (H3_NO_ERROR, drain_closes), or at once when server_config::cut is requested. Once every
+// QUIC slot has ended (its closing period included) the driver stops and every handler still
+// running has its stop requested.
 //
 // Errors are values throughout but the handler's (above): a connection or stream error is
 // server_connection's; what escapes nothing else here, and every function but the
@@ -191,6 +192,10 @@ struct server_config {
   // it every connection still open is closed (H3_NO_ERROR), counted in drain_closes. Zero:
   // closed at once, after their GOAWAY.
   time::duration drain_timeout = time::seconds(5);
+  // Ends what a stopped server still sends, at once: every connection is closed, as at
+  // drain_timeout. For a program that doesn't wait that long. Requested at serve's stop or after
+  // it.
+  io::cancel_token cut{};
 
   // Refuses a protocol config that is not valid, an empty write window, a timeout that is
   // not positive and a negative stall_timeout, idle_timeout or drain_timeout.
@@ -328,13 +333,14 @@ public:
   vtr::task<void> serve(quic::endpoint& ep, io::cancel_token stop, Watch& watch);
   // As serve(ep, ending), for a handler with an object for each request, with a time for the last
   // answers: at `ending` the drain begins, and the stop of the streaming handlers is requested,
-  // which have no end of their own. At `cut`, requested with `ending` or after it, that of the
-  // others: what they answer then is sent until drain_timeout, which runs from `ending`.
-  vtr::task<void> serve(quic::endpoint& ep, io::cancel_token ending, io::cancel_token cut)
+  // which have no end of their own. At `stop`, requested with `ending` or after it, that of the
+  // others: what they answer then is sent until drain_timeout, which runs from `ending`, or
+  // server_config::cut.
+  vtr::task<void> serve(quic::endpoint& ep, io::cancel_token ending, io::cancel_token stop)
     requires handler_for_each<Handler>;
   // The same with a watch, as above.
   template <class Watch>
-  vtr::task<void> serve(quic::endpoint& ep, io::cancel_token ending, io::cancel_token cut,
+  vtr::task<void> serve(quic::endpoint& ep, io::cancel_token ending, io::cancel_token stop,
                         Watch& watch)
     requires handler_for_each<Handler>;
 
@@ -429,6 +435,7 @@ private:
   void watch_stop(quic::endpoint& ep, io::cancel_token stop) noexcept;
   void end_serve() noexcept;
   static void stop_requested(io::cancel_registration* r) noexcept;
+  static void cut_requested(io::cancel_registration* r) noexcept;
   void begin_drain() noexcept;
   [[nodiscard]] static bool open(const quic::connection& c) noexcept;
   [[nodiscard]] time::instant drain(session& s) noexcept;
@@ -499,6 +506,7 @@ private:
     server* self = nullptr;
   };
   stop_alarm stop_reg_;
+  stop_alarm cut_reg_; // on server_config::cut, while draining: the drain ends
   using session_list = intrusive_list<session>;
   session_list sessions_; // every connection's state, live or ending
   std::size_t session_count_ = 0;

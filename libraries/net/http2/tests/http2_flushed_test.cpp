@@ -429,7 +429,7 @@ void stopped(std::string_view path, auto&& check) {
       const instant asked = f.w.now();
       (apart ? f.ending : f.stop).request_cancel();
       if (apart)
-        f.cut.request_cancel(); // for who pulls
+        f.told.request_cancel(); // for who pulls
       REQUIRE(f.until([&] { return s.ended; }));
       check(s);
       CHECK(f.w.now() - asked < milliseconds(100));

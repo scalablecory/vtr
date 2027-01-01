@@ -29,6 +29,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <limits>
+#include <optional>
 #include <span>
 #include <tuple>
 #include <type_traits>
@@ -295,6 +296,29 @@ io::result<served_listener_type<V6>> listen_on(uring::ring& ring, std::uint16_t 
           limit);
   });
 }
+// Requests `then` the time `after` past `stop`. No task: drain() doesn't wait for it. What it is
+// given outlives it.
+class after_stop : io::cancel_registration {
+public:
+  after_stop(exec::executor& ex, io::cancel_token stop, io::cancel_source& then,
+             time::duration after) noexcept
+      : ex_(&ex), then_(&then), after_(after) {
+    (void)stop.register_callback(*this, &stopped);
+  }
+  after_stop(const after_stop&) = delete;
+  after_stop& operator=(const after_stop&) = delete;
+  ~after_stop() { unregister(); }
+
+private:
+  static void stopped(io::cancel_registration* r) noexcept {
+    auto* self = static_cast<after_stop*>(r);
+    self->deadline_.emplace(*self->ex_, *self->then_, self->ex_->now() + self->after_);
+  }
+  exec::executor* ex_;
+  io::cancel_source* then_;
+  time::duration after_;
+  std::optional<exec::executor::deadline> deadline_;
+};
 // The serving lines of `scheme` on `port`: 127.0.0.1's, and with web::ipv6 ::1's
 // (hello_linux_test.py reads them: change both).
 template <bool V6>
@@ -656,14 +680,14 @@ int run_with(Server& server, const Options& options, State&&... state) {
   time.start(ex, stop.token());
   services.start(ex, stop.token());
   names.start(ex, stop.token());
+  // The connections end on the stop. Who pressed Ctrl-C waits this long at most for clients that
+  // take no answer, in every version of HTTP.
   io::cancel_source cut;
+  const linux_host::after_stop last_answers(ex, stop.token(), cut, time::seconds(5));
   exec::run(ex, server.serve(ring, ex, *listener, served.get(), pages.memory(), stop, cut.token()),
             ring);
-  // The connections end on the stop; the ring must not resume them after the executor. Who
-  // pressed Ctrl-C waits this long at most for a client of HTTP/1.1 that takes no answer.
   stop.request_cancel();
-  exec::executor::deadline last_answers(ex, cut, ex.now() + time::seconds(5));
-  exec::drain(ex, ring);
+  exec::drain(ex, ring); // the ring must not resume a connection after the executor is gone
   log.flush();
   return 0;
 }

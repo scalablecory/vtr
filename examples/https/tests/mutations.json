@@ -18,5 +18,6 @@
   "from": "    slot* sl = pool.take();\n    if (!sl) {",
   "to": "    slot* sl = pool.take();\n    if (!sl && false) {",
   "test": "https_sim", "filter": "no slot free is closed at once and counted",
-  "why": "the slot policy refuses a connection when every slot is taken (here the mutant dereferences null: a crash is a kill)"}
+  "why": "the slot policy refuses a connection when every slot is taken (here the mutant dereferences null: a crash is a kill)"},
+ {"file": "examples/https/https_h2.hpp", "from": "    cfg.cut = ctx.http.cut;", "to": "    (void)0;", "test": "https_h2_interop", "why": "a second Ctrl-C does not end a client of HTTP/2 that takes no body"}
 ]

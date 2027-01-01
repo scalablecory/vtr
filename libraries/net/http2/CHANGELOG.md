@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `server_config::cut` ends what a stopped server still sends and waits for, at
+  once, as HTTP/1.1's does. Without it a client that takes nothing held a program's end for
+  the whole `write_timeout` or `window_timeout`. `run`'s second token, which tells the
+  handlers, is called `stop` now; it means what it did.
+  Usage guide unchanged: its server ends with its client.
 - Fixed: `flush()` and a write of text with `io::flush` said true while TCP could still
   keep the bytes until the end of its turn, so a handler that then computed for long held
   them back. They say true now when all that the client's windows let go has been given to

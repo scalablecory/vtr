@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Added: `server_config::cut` ends the time of `drain_timeout` at once: for a program that
+  doesn't wait so long at its end. `serve`'s second token, which tells the handlers, is
+  called `stop` now; it means what it did.
+  Usage guide unchanged: its server ends with its client.
 - Changed behaviour: a streamed response's `flush()`, and a write with `io::flush`, return
   true when the packets with all that was written are with the socket (decision 0293).
   They returned at once, before anything had gone. A flush can wait for the client now:

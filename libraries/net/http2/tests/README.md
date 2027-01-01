@@ -112,12 +112,15 @@ What each test checks; the README's Verification is the summary.
   trickled in before each `read_timeout` answered 408 at it for the buffered, streaming
   and mixed kinds beside streams answered as usual, none when unset, a deadline left by an
   ended request not ending the connection, and a negative one refused.
-- `http2_ending_test` (7 cases): `run(ending, cut)`: an awaited request answered in full
+- `http2_ending_test` (7 cases): `run(ending, stop)`: an awaited request answered in full
   after `ending` while one on its way is refused, both GOAWAYs' last numbers; stopped at
-  `cut` and its answer sent; an event stream stopped at `ending` beside it, and a handler
+  `stop` and its answer sent; an event stream stopped at `ending` beside it, and a handler
   that writes without a pause; a body still arriving at `ending` served, one complete
-  after `cut` begun with its stop requested; a parked pulled body arriving whole; a
+  after `stop` begun with its stop requested; a parked pulled body arriving whole; a
   buffered handler.
+- `http2_cut_test` (9 cases, each way of serving with one signal and with two):
+  `server_config::cut` in the moment in which a stopped server waits for a send, a window,
+  a handler, a request's body or its client's last words; alone, before the stop.
 - `http2_room_test` (9 cases): a client within its limit on streams, whose slots are held
   by handlers of streams that it took back, that were answered in full, or whose response
   was given up: answered when the handlers end within 100 ms, else refused, after one such
@@ -136,7 +139,7 @@ What each test checks; the README's Verification is the summary.
   leaves or breaks off, all while the handler writes or after it has returned; HEAD and
   204, a page without an end among them; a throw or a refusal with a read or a wait under
   way; a block refused at any place; a mixed handler. Six are HTTP/2's own: `ending`,
-  `cut`, a last buffer taken slowly or never, a reset, and a handler with an object for
+  `stop`, a last buffer taken slowly or never, a reset, and a handler with an object for
   each request.
 - `http2_rooms_random_test` (2 cases, 1,500 seeds each: a response with rooms, and one of
   text alone): one to three streams, each with one to three writers with slices, text,
@@ -144,12 +147,13 @@ What each test checks; the README's Verification is the summary.
   lengths, a stop at any time, a client that leaves, a connection that breaks, over a
   layer that holds what was written with `io::more`, takes half of it or fails
   (`tests/holding_stream.hpp`). Its first comment lists what it leaves out.
-- `http2_last_words_test` (11 cases): a refusal's page, its end and its time after the
+- `http2_last_words_test` (12 cases): a refusal's page, its end and its time after the
   stop; a handler's last word after the stop with every level and window; a stop in the
   middle of a write; a writer without an end, of text and in rooms; a head that goes after
   the stop; a client that opens no window, with the limits as they come; a writer that
-  stands in line for longer than `write_timeout`; what a response that has gone gives
-  back; what a stream that is alone costs.
+  stands in line for longer than `write_timeout`; one who comes before the writer in front
+  of it is awake (its turn); what a response that has gone gives back; what a stream that
+  is alone costs.
 - `http2_flushed_test` (12 cases): flushed bytes arrive though those behind them are given
   up in the middle of a write; over a layer that keeps what an `io::write` gave it, a
   flush that says true has sent all, with no write more than it needs: with nothing left

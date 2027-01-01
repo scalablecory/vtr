@@ -89,7 +89,7 @@ Footprint gate: `web-server_footprint`, `web_server_plain_footprint`, `web_serve
 - `include/vtr/web/detail/quic_places.hpp`, `src/quic_places.cpp`: the places of its
   connections, who gets one, and who gives way at the limit.
 - `include/vtr/web/detail/many_requests.hpp`: a connection of HTTP/2: the handlers of each
-  request, and the stream that the server's end cuts.
+  request, and its settings.
 - `include/vtr/web/detail/first_bytes.hpp`: without https, which version a connection
   begins with.
 - `include/vtr/web/from_files.hpp`: a certificate that an authority signed, as files or as

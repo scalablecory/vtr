@@ -487,10 +487,11 @@ delays a lone answer isn't one.
     - [ ] An HTTP/3 handler's last word of more than `write_window` (32 KiB) after the
           server's stop is cut: a write that waits for room fails at the stop, which
           HTTP/2's no longer does.
-    - [ ] No test fails without the first half of `post_place::may_post()`
-          (`stream->line == this`, `detail/server_posts.hpp`): a writer that is woken
-          while it is not the first of its stream's line. Either a case in which that
-          happens, or the reason why it can't and the guard goes.
+    - [x] The first half of `post_place::may_post()` (`stream->line == this`,
+          `detail/server_posts.hpp`) has its case: a second writer comes after the loop
+          has taken the first one's piece and before that writer's turn. Without the guard
+          the first one then waits for the newcomer's piece too, which a shut window holds
+          (`http2_last_words_test`, over eight distances between the two).
   - [ ] `http`'s pipelining client (`pipeline.hpp`) still sends each batch with
         `io::flush`, a system call for each connection on io_uring: its `flush()` and its
         batches share one send. No program in the tree uses it but a benchmark and tests.
@@ -1003,10 +1004,11 @@ nor does an added field: neither says that it knows of the cut, and a 200, or th
 an echo's first part, would say that the upload arrived. HTTP/2 and HTTP/3 get the same
 rule in a batch of their own.
 
-- [ ] The Linux web host's `cut` for HTTP/2 (`examples/https` too): a client of it that
-      takes nothing holds the end for the whole `write_timeout`. It is no matter of a
-      line: `http2`'s `run(ending, cut)` means by `cut` the handlers' stop, and
-      `http2::serve_connection` takes one token.
+- [x] The Linux web host's `cut` reaches HTTP/2 and HTTP/3, and a second Ctrl-C of
+      `examples/https` its HTTP/2 (the table "The cut, one word" below): `http2_cut_test`,
+      `http3_cut_test`, `hello_web_linux` and `https_h2_interop` with a client that takes
+      no body. Over HTTP/3 the Linux host's 5 s are also the drain's, so there no test of
+      the host tells the two apart.
 - [ ] A rejected connection's 503 is given to the stream in one `write`
       (`served::reject` in `http`, `reject_plain` in the web host), so a stream that takes
       a part of it cuts it there. Seen on a simulated pipe of 50 bytes, older than these
@@ -1022,7 +1024,30 @@ end, when a client reads slowly or nothing. Who wants a shorter end gives
 `server_config::cut` a token and requests it some time after the stop: each send listens
 to it in the place of the stop, so it costs a connection nothing. `web-server` gives it
 its own (`last_answers` after its end began); the Linux hosts of the web applications
-request it after 5 s. HTTP/2 there still has the whole `write_timeout`.
+request it after 5 s.
+
+**The cut, one word in all three versions.** `server_config::cut` is a token in `http`,
+`http2` and `http3`, and says: what a stopped server still sends ends now. It is requested
+at the stop or after it. The second token of `http2`'s `run(ending, stop)` and `http3`'s
+`serve(ep, ending, stop)` was called `cut` too and is another thing: it is the stop of the
+handlers that `ending` left alone, and what they then answer is still sent. It is called
+what it is, `stop`.
+
+| At the cut | HTTP/1.1 | HTTP/2 | HTTP/3 |
+|---|---|---|---|
+| A send is under way | it ends, and the connection | the same, for all streams | the connection is closed (`H3_NO_ERROR`) |
+| An answer waits for the client's window | | the connection ends | closed |
+| A handler still runs | its next send fails | its stop is requested, its writes fail | the same |
+| A request is still arriving | its own limits | the connection ends | closed |
+| Only the client's last words are read (`linger`) | ends | ends | QUIC's closing period, three probe times, stays (RFC 9000 10.2) |
+| It was requested before the stop | a send ends at once; the rest waits for the stop, which then lets nothing go on | the same | nothing until the stop, which then lets nothing go on |
+| A handler listens to no stop | the server waits for it | the same | the same |
+| It is never given | no cost but the token | the same | the same |
+
+Who requests it: the Linux host 5 s after its stop, counted from the stop and not from the
+return of its servers, for HTTP/3's own drain may take as long before they return; `https`
+at a second Ctrl-C; `web-server` when `last_answers` is over, for HTTP/1.1 and HTTP/2. Its
+HTTP/3 keeps half a second more: the handlers that are told only then may still answer.
 
 **A flush behind bytes that went below without one,** built with these repairs, for text:
 the connection notes whether its last send was `io::flush`. If it wasn't, a flush that
@@ -1186,7 +1211,7 @@ bytes": HTTP/2 does it with its window, HTTP/1.1 with the simulated stream's `ca
 | | Cases |
 |---|---|
 | Move, 23 of the 29 | flush behind a cut slice; what goes at once, `more` by the rule above; flush when the client has gone; bad status; the stop with a tail, with a last word (two); a break under a flush and a finish; a finish while the transport is full; a handler of both kinds; a client that leaves in the tail; HEAD and 204 with a flush, without an end, HEAD's length (three); two flushes at once; a long line of waiters; gaps in any order; the returned byte; `failure_response` with a lease out, and with several buffers; the late 204; text that went with a slice; a throw after refused memory; a refused wait that was kept quiet |
-| Stay in `http2`, 6 | `ending` and `cut` (two); the tail under `window_timeout` (two); a reset; a handler with an object for each request, which `http` doesn't have |
+| Stay in `http2`, 6 | `ending` and `stop` (two); the tail under `window_timeout` (two); a reset; a handler with an object for each request, which `http` doesn't have |
 | From `http2_rooms_test`, which name no frame either | refused at any place; trailers; a slow client under `write_timeout` for each buffer; a quiet response holds nothing; waiters who don't use their turn |
 | HTTP/1.1 alone | bytes on the wire: one send and its length for the sketch, one chunk for many slices; a HEAD and a late 204 with a request behind them; HTTP/1.0; close; the lengths; a held answer in front, with a handler that sleeps and one that waits for the client's reaction; three requests at once; the four `Expect` rows, one with a client that sends its body without waiting; the body unread; destroyed under a send |
 
