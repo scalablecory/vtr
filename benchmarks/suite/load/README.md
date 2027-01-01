@@ -254,11 +254,23 @@ chance.
 
 With `--windows` and one name in `--servers` the shares are tried at Windows' normal
 priority; else all is at a low one, which can keep a server from 75 % while the computer
-is used. A request that got its answer late is no fault, and one that never got it is, as
-is a cell that was asked for and never tried. It takes a quarter of an hour or so, or less
-with `--servers`, `--ways` and `--rows`, and may run on a busy computer: its numbers mean
-nothing. Programs that are not built from the sources that are there are refused, with the
-command that builds them.
+is used. `--normal-priority` gives it to all cells of one server, and to those of
+`suite.py --try`. A request that got its answer late is no fault, and one that never got
+it is, as is a cell that was asked for and never tried. It takes a quarter of an hour or
+so, or less with `--servers`, `--ways` and `--rows`, and may run on a busy computer: its
+numbers mean nothing. Programs that are not built from the sources that are there are
+refused, with the command that builds them.
+
+A fault that comes only now and then is looked for in one cell:
+
+```sh
+python3 benchmarks/suite/suite_check.py FOLDER --again 10 --servers tokio --rows me --ways h2
+```
+
+Each try has a new server before fresh databases. It stops at the first that does not go
+right, prints the last lines of the server, its databases, the load tool and the check,
+and keeps their files in a folder of their own. Else it says after ten minutes how many
+tries went right, and how rare a fault can be that they missed (`../again.py`).
 
 ### Is anything left when a run ends?
 
@@ -935,6 +947,7 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   a cell of shares gets. `evenly_test`: the range by chance against all ways to put a few
   connections on cores and against draws of many, and the line of a machine's cores.
   `looks_test`: `looks.py` beside a program with a child that computes and ends.
+  `again_test`: `--again` with tries that are made up: when it stops, and what it keeps.
 - `count_runs_test`: `count_runs.py` over results and files of typeperf that are made up:
   the numbers for a request and for a frame, what it leaves out, and that a check which
   did not run has no table.

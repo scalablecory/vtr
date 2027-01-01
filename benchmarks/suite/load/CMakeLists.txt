@@ -77,7 +77,7 @@ if(TARGET load AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND NOT CMAKE_CROSSCOMPILI
     $<TARGET_FILE:load> $<TARGET_FILE:load_plain_server> $<TARGET_FILE:load_played_page>)
   set_tests_properties(load_result_test PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE
     LABELS "build-target:load;build-target:load_plain_server;build-target:load_played_page")
-  foreach(name beside_test compare_test compare_odds_test conformance_output_test connections_test
+  foreach(name again_test beside_test compare_test compare_odds_test conformance_output_test connections_test
       count_runs_test databases_test evenly_test looks_test running_test share_cell_test suite_test suite_long_test
       suite_all_test suite_check_test suite_contract_test suite_ends_test on_hyperv_test trips_test warming_test)
     add_test(NAME ${name} COMMAND ${Python3_EXECUTABLE}

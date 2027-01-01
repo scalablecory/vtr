@@ -427,6 +427,9 @@ Search this list before writing a fake, a run loop or an RNG:
   seed never comes from an address, a clock or a process number: its failure could not be
   run again. Seeds vary the dice, not the world: beside the search stands a list of worlds
   (how many servers, calls at once, what is dead and for how long, servers that disagree).
+  A test that plants broken rules to see them found has a line
+  `// Breaks rules on purpose` in its source, or `check.py done`, which gives it new
+  seeds, always fails.
 - A call that waits for something which itself waits (a lookup on a machine that has no
   address yet) has both longest waits written side by side, and one case, without dice, in
   which the inner wait ends just before its own limit.

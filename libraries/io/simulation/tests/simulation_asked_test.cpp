@@ -1,6 +1,7 @@
 // That sim::search never says "no rule broken" of something it did not do: each thing that a
 // test asks for takes part, or the test is told that it did not. And what a report says when
 // a run is not the seed's alone.
+// Breaks rules on purpose, with any seeds, so `check.py done` gives it no new ones.
 #include "search_fixture.hpp"
 
 #include <coroutine>
