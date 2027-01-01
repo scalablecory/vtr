@@ -8,7 +8,6 @@
 #include <cstdint>
 #include <memory>
 #include <string>
-#include <vtr/allocators/testing/refused_frames.hpp>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/usb/shared_bus.hpp>
 #include <vtr/usb/testing/next_port.hpp>
@@ -103,7 +102,7 @@ struct pair_of : two_hubs {
 
 template <place First, place Second>
 std::string holds() {
-  return usb::testing::next_port_contract<refused_frames::emptied_pool>(
+  return usb::testing::next_port_contract(
       [] { return std::make_unique<pair_of<First, Second>>(); });
 }
 

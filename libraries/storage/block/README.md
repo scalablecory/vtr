@@ -119,8 +119,8 @@ task that is destroyed on its way leaves the disk nothing that has gone.
 
 - `write`, `read`: `invalid_argument` for bytes that are no whole blocks of the disk, with
   nothing written; `io_failure` (`not_connected`) for a disk without a block, as a slot is
-  before a card was looked for; `out_of_space` (`no_buffer_space`) without memory for one
-  block, or when the disk's queue is full; `state_conflict` (`unsupported`) for a disk
+  before a card was looked for; `out_of_space` (`no_buffer_space`)
+  when the disk's queue is full; `state_conflict` (`unsupported`) for a disk
   that wants buffers at multiples of more than a page; and what the disk throws. After a
   throw any of the blocks may be written, and one or more in part.
 - `flush`: what the disk throws. Any write since the last good flush may then be lost.
@@ -135,8 +135,7 @@ task that is destroyed on its way leaves the disk nothing that has gone.
 ## Limits and frames
 
 - `write` and `read`: one request at a time, of at most 64 KiB and what the disk takes;
-  one buffer for the call, no larger than the bytes. Without memory it is halved, down to
-  a block. A frame for each call.
+  one buffer for the call, no larger than the bytes. A frame for each call.
 - `simulated_disk` grows with its requests and its unflushed writes, and never writes back
   by itself. The device below it has fixed sizes:
 - `QueueDepth` operations in flight (`no_buffer_space` past it).
@@ -161,7 +160,6 @@ the test injects).
 - `block_simple_test` (13 cases): the calls in one line, `slice_of`, `simulated_disk`.
 - `block_cuts_test` (11 cases): `at_every_cut` passes a right program and finds each flush
   that is missing, a write in place and a torn block, and says when it tried nothing.
-- `block_refused_test` (1 case): the calls in one line with one page of memory, and none.
 - `block_power_test` (6 cases): what the contract does not promise is not kept.
 - `block_cache_test` and `block_run_test`: the parts for a file system's cache.
 - `block_image_test` (3 cases): the guide's writer of a system image.

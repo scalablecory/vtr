@@ -8,7 +8,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <vtr/allocators/testing/refused_frames.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/exec/run.hpp>
 #include <vtr/pools/buffer_pool.hpp>
@@ -60,9 +59,7 @@ using socket_case = usb::testing::detail::socket_case<bed>;
 } // namespace
 
 TEST_CASE("usb sockets: the contract") {
-  CHECK_EQ(usb::testing::sockets_contract<refused_frames::emptied_pool>(
-               [] { return std::make_unique<bed>(); }),
-           std::string());
+  CHECK_EQ(usb::testing::sockets_contract([] { return std::make_unique<bed>(); }), std::string());
 }
 
 // The coroutine frames that are held now.

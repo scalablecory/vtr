@@ -161,18 +161,6 @@ TEST_CASE("chip: what is written may change as soon as write_register has return
   CHECK(b.part.got({0x10, 1, 2}));
 }
 
-TEST_CASE("chip: with no buffer to be had nothing is sent, and it says so") {
-  bench<1> b;
-  auto chip = b.chip();
-  {
-    const lease taken = b.pool.try_acquire();
-    CHECK_EQ(error_of(b.run(reads<2>(chip, 0))), error::no_buffer_space);
-    CHECK_EQ(error_of(b.run(writes(chip, 0, {}))), error::no_buffer_space);
-    CHECK_EQ(b.bus.transactions(), 0u);
-  }
-  CHECK(b.run(reads<2>(chip, 0)).has_value());
-}
-
 TEST_CASE("chip: more bytes than a buffer holds are refused, and nothing is sent") {
   bench b;
   auto chip = b.chip();
@@ -236,15 +224,6 @@ TEST_CASE("chip: two chips of one bus are read at the same time, each with its o
   REQUIRE(got.first->has_value() && got.second->has_value());
   CHECK((**got.first)[0] == std::byte{1});
   CHECK((**got.second)[0] == std::byte{2});
-  CHECK(b.settled());
-}
-
-TEST_CASE("chip: a pool of one buffer refuses the second of two reads at once") {
-  bench<1> b;
-  auto one = b.chip(), two = b.chip(0x49);
-  const auto got = b.run(reads_both(one, two));
-  CHECK(got.first->has_value());
-  CHECK_EQ(error_of(*got.second), error::no_buffer_space);
   CHECK(b.settled());
 }
 

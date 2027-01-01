@@ -7,7 +7,6 @@
 #include <optional>
 #include <string>
 #include <utility>
-#include <vtr/allocators/testing/refused_frames.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/exec/executor.hpp>
@@ -169,8 +168,7 @@ struct one_hub : bed {
 
 template <class Bed>
 std::string holds() {
-  return usb::testing::next_port_contract<refused_frames::emptied_pool>(
-      [] { return std::make_unique<Bed>(); });
+  return usb::testing::next_port_contract([] { return std::make_unique<Bed>(); });
 }
 
 } // namespace

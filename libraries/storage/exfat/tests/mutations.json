@@ -87,22 +87,6 @@
  },
  {
   "file": "libraries/storage/exfat/include/vtr/exfat/detail/exfat_dir_impl.hpp",
-  "from": "  else\n    of->clear_in_use(slots, count);",
-  "to": "  else\n    (void)0;",
-  "test": "exfat_step_test",
-  "filter": "leaves no second name",
-  "why": "a name that is in the cache alone stays after a refused frame"
- },
- {
-  "file": "libraries/storage/exfat/include/vtr/exfat/detail/exfat_dir_impl.hpp",
-  "from": "    tried = !waits;",
-  "to": "    tried = !waits && false;",
-  "test": "exfat_step_test",
-  "filter": "a file that grows after a rename",
-  "why": "a name that the device may have is only taken back in the cache"
- },
- {
-  "file": "libraries/storage/exfat/include/vtr/exfat/detail/exfat_dir_impl.hpp",
   "from": "  second.tried = true;",
   "to": "  (void)0;",
   "test": "exfat_step_test",

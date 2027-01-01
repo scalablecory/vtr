@@ -172,7 +172,7 @@ To verify on hardware:
 - `spi_nor_sfdp_test`: 24 cases. The table's reader over tables of real parts and built
   ones, each way to four address bytes, and tables that are absent, cut short,
   contradictory or endless; the commands' bytes and how a range is cut.
-- `spi_nor_test`: 28 cases. `flash`'s contract suite on four kinds of part, then what a
+- `spi_nor_test`: 27 cases. `flash`'s contract suite on four kinds of part, then what a
   part may do to a driver: a write enable not taken, failures with and without a flag,
   protection with and without a bit, work past its time, a bus that fails at each
   transaction, a destroyed task. Two cases state what the driver cannot see.

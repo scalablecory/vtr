@@ -11,13 +11,6 @@ vtr_test(NAME kept_power_test SOURCES tests/kept_power_test.cpp DEPS kept block 
 if(CMAKE_CROSSCOMPILING_EMULATOR AND TARGET kept_power_test) # fewer places, within the minute
   target_compile_definitions(kept_power_test PRIVATE KEPT_TESTS_EMULATED)
 endif()
-vtr_test(NAME kept_refused_test SOURCES tests/kept_refused_test.cpp
-  DEPS kept block flash simulation allocators)
-if(TARGET kept_refused_test)
-  # It brings a page source of its own, in place of the build's (refused_frames.hpp).
-  set_target_properties(kept_refused_test PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
-  target_compile_definitions(kept_refused_test PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
-endif()
 # The numbers of the rule in flash, against every way in which two broken saves in a row can go
 # wrong, and three as far as fits a test (the README has the whole run). The last one has to
 # lose a value: it leaves out a part of the rule.

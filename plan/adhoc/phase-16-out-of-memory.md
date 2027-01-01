@@ -40,8 +40,16 @@ each with its reason in a list here.
         `ntp`), as far as memory is meant and not a full card;
   - [ ] the systems below (`uring`, `iocp`, `rio`, `ioring`, the drivers), the executor and
         `coro`: `make_detached` and spawns return nothing that can say no;
-  - [ ] formats, storage, media and the rest: `bad_alloc` in a `Throws:` line, and a
-        `catch` for it.
+  - [ ] `usb`, `xhci`, `dwc2` and `lan95xx`: the retries after a refused frame and their
+        counters (`no_memory`, `no_buffer`, `root_memory_period`), and what their headers
+        and `usb`'s README say of refused frames;
+  - [ ] storage: `block`'s `write` and `read`, which halve their buffer, and
+        `simulated_disk`; `drive`'s `broken_off_` with `settle()`, and what waits in the
+        cache alone in `exfat`'s `second_set` and `fat`'s rename: without a refused frame
+        only a device that throws gets there, and no test does; `no_buffer_space` for an
+        empty pool in `spi-nor`, and in `chip.hpp` of `i2c` and `spi`, with their guides;
+  - [ ] formats, media and the rest: `bad_alloc` in a `Throws:` line, and a `catch` for
+    it.
 - [ ] 4. **Texts:** the contracts in `async-io`'s concepts, `### Errors` in each README,
       the guides, 0096's list, and the exception slots that an image keeps "for a
       `bad_alloc` before all".
@@ -61,7 +69,9 @@ frames, `gheap` with `gheap-linux`, `gheap-windows` and `malloc-shim`, `uri`, `w
 http's look at the next request, the drain of an abandoned response, and the heads that
 come before an answer, in both clients and in `web-client`. Of the six servers' parts:
 `http`, `http2` and `http3`, with `end_on_bad_alloc(what)` in each `handler_failed`,
-`web-server`, `tls-stream` and `quic`.
+`web-server`, `tls-stream` and `quic`. Of the other components' tests: `usb`, `xhci`,
+`dwc2`, `lan95xx`, `block`, `kept`, `sd`, `drive`, `fat`, `exfat`, `spi-nor`, `i2c`,
+`spi`.
 
 Left (the numbers are those of the brief's list, not an order):
 
@@ -69,11 +79,10 @@ Left (the numbers are those of the brief's list, not an order):
    `platforms/uefi-common/demo/` built once for each (as `guides_panic_demo.cpp` is), on
    kvm-x86_64 and aarch64. Boot `gheap_qemu` too, whose demo has changed.
 3. Delete the tests that assert survival, with their helpers and mutation entries, in all
-   components but the six below: `simulation` (`faulty_allocator`, `faulty_provider`),
+   components but those above: `simulation` (`faulty_allocator`, `faulty_provider`),
    `netstack` (`room_for_others` goes too), `net-config`, `dns` (`race.hpp` uses
-   `frame_try_allocate`), `mdns`, `dhcp`, `dhcp6`, `web-client`, `usb`, `sd`, `block`,
-   `kept`, `fat`, `exfat`, `drive`, `postgres`, `memcached`, `neighbors`, `executor`,
-   the drivers. Found with `git grep -lE
+   `frame_try_allocate`), `mdns`, `dhcp`, `dhcp6`, `web-client`, `postgres`, `memcached`,
+   `neighbors`, `executor`, the other drivers. Found with `git grep -lE
    'faulty_allocator|refusing_pages|refuse_nth|refused_frames|faulty_provider|refuse_after|\.refusals'`.
    They are red until then. `web_client_cost`'s output is out of date since `tls-stream`'s
    last change (59,184 bytes, 68 blocks).

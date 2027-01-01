@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: without memory for a frame the program ends (decision 0295). The three
+  contracts of `vtr/usb/testing/` (`next_port_contract`, `root_watch_contract`,
+  `sockets_contract`) take no type that empties the default pool any more, and try no task
+  without memory.
+Usage guide unchanged: it says nothing of memory that runs out.
 - Added: `cdc_ecm::has_room(frames)` (`io::bounded_packet_device`): whether the next sends find
   a free slot each, asked before a packet is made. A frame of whole USB packets takes two
   slots, and can still be refused.

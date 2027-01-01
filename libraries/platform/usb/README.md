@@ -163,8 +163,7 @@ Footprint gate: `usb_footprint`.
   `tests/usb_hub_watch_test.cpp` (hot-plug on a hub's ports) make one `usb_test`;
   `tests/sim_bench.hpp` is the simulated bus they share.
 - `tests/usb_pull_out_test.cpp`: an adapter pulled out at any moment, over 500 seeds.
-- `tests/usb_refused_test.cpp`: refused coroutine frames, over
-  `vtr/allocators/testing/refused_frames.hpp`, a default pool that a test can empty.
+- `tests/usb_hub_ports_test.cpp`: the ports of a hub that shares its bus with nobody.
 - `tests/usb_shared_bus_test.cpp`: two hubs, one behind the other, on a `shared_bus`.
 - `tests/usb_root_watch_test.cpp`: `root_watcher` on a controller with one port.
 - `tests/usb_sockets_test.cpp`: `sockets` and `stick` on a controller with one port, and
@@ -242,7 +241,9 @@ comment, `vtr/io/concepts.hpp`), with the lease back in its pool first; `start()
 - `state_conflict` (`closed`): not started, or the controller shut down. (`read_only`): a
   write to a protected medium.
 - `invalid_argument`: a request the block checks refuse, before the bus.
-- `out_of_space`: a coroutine frame was refused; from `start()` and `find_medium()` too.
+
+Without memory for a coroutine frame or a buffer the program ends, here and everywhere
+below (decision 0295).
 
 Values: `canceled`, and `no_buffer_space` while another request runs. After every failure
 the disk can be used again: a request then recovers the device, or fails in bounded time.
@@ -273,23 +274,19 @@ fails or times out after `try_transmit` returned is counted (`tx_errors`, `tx_ti
 not reported to the sender. The callers' conversion boundary is netstack's
 `attach_device` and receive loops (`libraries/net/netstack`, README, Errors).
 
-`hub_watcher::run`, `cdc::supervisor::run`, `ecm_device::run` and `hid::keyboard::run` are
-conversion boundaries for a coroutine frame that is refused (`out_of_space`), the sink's
-frames included: they count it (`no_memory`), wait, and make the step again. The devices
-of a lost hub are told gone in the same way, before `run` returns; if it is stopped first,
-`taken()` has those that the sink was not told of. `root_watcher::run` is one too, for its
-own frames and the sink's `disconnected()`; what the sink's `connected()` and `failed()`
-throw comes out of it, and the next `run()` goes on.
+`hub_watcher::run` and `cdc::supervisor::run` are conversion boundaries for an
+`out_of_space` that the sink or the function throws: they count it (`no_memory`), wait,
+and make the step again. The devices of a lost hub are told gone in the same way, before
+`run` returns; if it is stopped first, `taken()` has those that the sink was not told of.
+`root_watcher::run` is one too, for the sink's `disconnected()`; what the sink's
+`connected()` and `failed()` throw comes out of it, and the next `run()` goes on.
 
 `sockets::run` is a boundary for any exception that a taker's `connected()`, `failed()` or
 `wish()` throws: the first is kept as an `exception_ptr` while the hubs' tasks end, and
-leaves through `run()`; later ones are dropped. A refused frame or an empty pool inside it
-is not thrown: the device is told once as `failed(no_buffer_space)` and tried again.
-`run()` itself throws `out_of_space` when it has no buffer or frame to begin with.
-`stick::find_medium()` passes on what the program's choice throws, and that stick is given
-up. `keyboards::pressed()` returns `canceled` and `no_buffer_space` (another one waits),
-and throws `out_of_space` when its frame is refused; no failure of a keyboard comes out of
-it, but is counted (`retries`).
+leaves through `run()`; later ones are dropped. `stick::find_medium()` passes on what the
+program's choice throws, and that stick is given up. `keyboards::pressed()` returns
+`canceled` and `no_buffer_space` (another one waits); no failure of a keyboard comes out
+of it, but is counted (`retries`).
 
 An `enumerate` that ends early in any way may leave the device at address 0, where it
 would answer for the next one: its port is disabled before another is reset. `enumerate`
@@ -520,12 +517,12 @@ usb-net is unplugged. Hot-plug on a hub runs there over xHCI
 (`kernel_xhci_hotplug_virt_qemu`). Mass storage: `usb_mass_storage_test` (55 cases, the
 block contract and lost writes among them), `dwc2_storage_test` and `xhci_storage_test`
 over the register models, and QEMU's `usb-storage` over both controllers with FAT and
-exFAT on it. `usb_refused_test`: the disk and every `run` with coroutine frames refused.
+exFAT on it. `usb_hub_ports_test` (3 cases): what an enumeration leaves for the next port.
 `usb_shared_bus_test`, `xhci_shared_bus_test`: several hubs at once.
 `usb_root_watch_test`, `xhci_root_watch_test`, `dwc2_root_watch_test`: one contract for
 the root ports. `usb_sockets_test` (15 cases), `xhci_sockets_test`, `dwc2_sockets_test`:
-one for `sockets` and `stick`. `usb_keyboards_test` (9 cases): `keyboards`.
-`usb_any_keyboard_test` (6 cases) and `usb_any_scanner_test` (25 cases): the two alone,
+one for `sockets` and `stick`. `usb_keyboards_test` (7 cases): `keyboards`.
+`usb_any_keyboard_test` (5 cases) and `usb_any_scanner_test` (25 cases): the two alone,
 and each way in which a scanned line could come out wrong. The examples
 of the usage guide run as tests; `kernel_guides_raspi3b_qemu` and
 `kernel_guides_note_qemu` (`platforms/aarch64-kernel`) type on the two for a Pi. The cases
