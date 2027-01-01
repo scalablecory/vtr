@@ -315,7 +315,7 @@ public:
   // written while the transmitter stops is lost, and that it has stopped interrupts nobody.
   static constexpr time::duration tx_look = time::microseconds(250);
   [[nodiscard]] time::instant next_deadline() const noexcept {
-    return ready_ && tx_clean_ != tx_tail_ ? clock_.now() + tx_look : time::instant::max();
+    return ready_ && tx_clean_ != tx_tail_ ? clock_->now() + tx_look : time::instant::max();
   }
 
   class receive_awaiter {
@@ -422,15 +422,10 @@ private:
   // back. nullopt, `fresh` untouched, if none was deliverable.
   std::optional<io::completion<std::size_t>> take_rx(vtr::lease& fresh) noexcept;
 
-  // The clock until init() gives one: never read, since nothing is queued before.
-  struct no_clock {
-    time::instant now() const noexcept { return {}; }
-  };
-  static inline no_clock no_clock_{};
-
   regs::block<B> r_{};
   Dma* dma_ = nullptr;
-  time::clock_ref clock_{no_clock_};
+  // init()'s, and read only after it. Optional so that a device in static memory is constant.
+  std::optional<time::clock_ref> clock_{};
   gem_config cfg_{};
   std::span<std::byte> mem_{}; // the rings while mapped for the device
   dma_addr mem_dma_{};

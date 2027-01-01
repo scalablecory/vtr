@@ -125,9 +125,24 @@ doesn't look.
 | RIO, 20,000 datagrams to and fro | 19,976 | 0 | 0 | 63 of 63 |
 | IOCP, the same | 19,971 | 0 | 0 | 63 of 63 |
 
-On KVM 18 image tests passed with that code, which panics in an image when it finds five.
-How many sleeps they had was not read, and the fault was not planted there. A cut of 2 ms
-was of no use: on a busy computer a completion is noticed 2 to 12 ms late.
+A cut of 2 ms was of no use: on a busy computer a completion is noticed 2 to 12 ms late.
+
+**The same in the web app's images**, each with 604 requests and then 20 s of rest. A
+frame that the virtio card had sent is not counted as found, since its interrupt is off on
+purpose: the next pass takes the buffer back, and a full ring has the stack's deadline.
+"Planted" is a wait that doesn't look, at every sleep here, since few come after a task.
+
+| Image | Sleeps | After a task | Of them whole | Then something found, in all sleeps | Planted: found | Passes for each sleep, 401 requests one by one |
+|---|---|---|---|---|---|---|
+| KVM | 1,979 | 3 | 3 | 0 | 238 | 2.0 (old rule: 2.0) |
+| KVM, `1core` | 1,972 | 3 | 3 | 1 | not run | 2.0 |
+| AArch64, virtio | 1,871 | 4 | 3 | 1 | 83 | 2.9 |
+| AArch64, GEM | 1,962 | 43 | 22 | 1 | 30 | 3.1 |
+
+The three finds had the interrupt's own flag set beside the frame: it came in the last
+moment of the sleep, or while QEMU's processor was late (8 and 2 ms). So none was missed.
+**The new rule saves an image nearly nothing:** its requests are answered inside the
+stack's poll, and a task ran before 3 to 43 sleeps of some 1,900.
 
 **What this trial can't see** (from a reader of the code, who found two sources and an end
 of the loop that it had passed over):
@@ -143,8 +158,21 @@ of the loop that it had passed over):
 - The row of `hello_web` proves little: no sleep there was whole, so none could have been
   found wrong, and the fault was not planted.
 
-Not counted yet on the loop as it is: the calls for `me` and plaintext, and the passes for
-each sleep of an image.
+**What a request makes now**, counted as above (a trial, no result of the server):
+
+| | calls before | calls now | in the pass | sleeps | operations | load |
+|---|---|---|---|---|---|---|
+| `me`, HTTP/1.1, 1 connection | 6.53 | 5.09 | 0 | 5.09 | 6.07 | 5.6 |
+| `me`, h2c, 1 connection | 6.06 | 5.08 | 0.0002 | 5.08 | 6.06 | 12 |
+| `me`, HTTP/1.1, 16 connections | 4.74 | 3.42 | 0.26 | 3.11 | 5.73 | 7.6 |
+| plaintext, 16 connections, 20,000/s | 1.79 | 1.34 | 0.27 | 1.07 | 2.01 | 7.2 |
+| plaintext, 16 connections, all it can | 0.128 | 0.113 | 0.008 | 0.105 | 1.75 | 5.0 |
+
+One connection makes the 5 calls that row 1 promised, and the further trips of above.
+`hello_web`'s image is 16 bytes of code smaller on KVM and as large as before on AArch64.
+With several connections the count falls as the computer gets busier, since more of them
+share a call: at a load of 13, 16 connections made 0.60. So those rows say little beside
+each other.
 
 ## Row 3: the watch that becomes the next read
 
