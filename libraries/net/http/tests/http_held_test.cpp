@@ -465,6 +465,19 @@ TEST_CASE("http held: the answers of handlers that never wait share one send") {
   CHECK(f.at("/c") != std::string::npos);
 }
 
+TEST_CASE("http held: an answer is held for a request of sixteen fields, and not for one of more") {
+  for (int fields : {16, 17, 100}) { // the Host is one of them
+    std::string next = "GET /b HTTP/1.1\r\nHost: a\r\n";
+    for (int i = 1; i < fields; ++i)
+      next += "X: y\r\n";
+    held_twin<waits> f;
+    f.ask(get("/a") + next + "\r\n");
+    CHECK_EQ(f.stats.batched, fields == 16 ? 1u : 0u);
+    CHECK_EQ(count(f.got, "HTTP/1.1 200 OK\r\n"), 2u);
+    CHECK(f.at("/a") < f.at("/b"));
+  }
+}
+
 TEST_CASE("http held: a handler that ends while the held answer is on its way is answered behind "
           "it") {
   held_twin<waits> f;

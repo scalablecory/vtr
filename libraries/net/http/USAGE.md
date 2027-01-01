@@ -552,8 +552,8 @@ The client returns its failures as values of `vtr::errc`:
 | `connection refused` | from `connect`: nobody listens there |
 | `canceled` | no answer within `head_timeout`, no next piece within `read_timeout`, or not the whole body within `body_timeout`; `client_stats::timeouts` counts it |
 | `connection reset` | the server closed inside the head, or before the body's end; `bad_responses` |
-| `I/O failure` | an answer that is not HTTP/1.1, broken framing, a head over `limits.max_head` or trailers over `max_trailer`, or a head the arena refused; `bad_responses` |
-| `message too long` | a head or a chunk's trailers that fill a buffer of the pool; `bad_responses` |
+| `I/O failure` | an answer that is not HTTP/1.1, broken framing, or trailers over `max_trailer`; `bad_responses` |
+| `message too long` | a head over `limits.max_head`, or a head or a chunk's trailers that fill a buffer of the pool; `bad_responses` |
 | `no buffer space` | from `receive`: the pool had no buffer for the answer |
 | anything else (`broken pipe`, ...) | the stream's own failure, passed on |
 

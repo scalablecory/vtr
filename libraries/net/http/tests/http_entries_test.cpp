@@ -799,20 +799,6 @@ TEST_CASE("http client: a response's fields and trailers stay valid in the calle
   CHECK(o.head.find_trailer("x-sum") == "9");
 }
 
-TEST_CASE("http client: a full arena at each allocation site fails the response") {
-  // The allocations, in order: the head's copy, its entries, the trailers' copy, theirs.
-  for (std::size_t site = 1; site <= 5; ++site) {
-    fixture_t<fields_handler> f;
-    test_memory memory;
-    memory.fail_at = site;
-    alloc::arena arena(memory);
-    client_outcome o;
-    REQUIRE(f.run(client_exchange(f, std::string(chunked_reply), arena, &o)));
-    CHECK_EQ(o.received, site > 2);
-    CHECK_EQ(o.read, site > 4);
-  }
-}
-
 TEST_CASE("http client: a response head of most of the read buffer is read") {
   // 3 KB of fields in the client's 4 KiB buffer: nothing behind the head is kept back.
   fixture_t<fields_handler> f;
@@ -886,16 +872,4 @@ TEST_CASE("http pipeline: a response read ahead to the buffer's end is read whol
   CHECK_EQ(r.status, 200);
   CHECK(r.read);
   CHECK_EQ(r.body.size(), 3500u);
-}
-
-TEST_CASE("http pipeline: a full arena at each allocation site fails the response") {
-  for (std::size_t site = 1; site <= 5; ++site) {
-    test_memory memory;
-    memory.fail_at = site;
-    alloc::arena arena(memory);
-    const pipelined_run r = run_pipelined(std::string(chunked_reply), arena);
-    CHECK_EQ(r.status, site > 2 ? 200 : 0);
-    CHECK_EQ(r.read, site > 4);
-    CHECK_EQ(r.trailer, std::string(site > 4 ? "9" : ""));
-  }
 }

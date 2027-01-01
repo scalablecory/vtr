@@ -1,5 +1,6 @@
 // http::client: against the server over simulated streams, and against scripted responses
 // for each framing and each way a server can misbehave.
+#include <optional>
 #include <string>
 #include <vector>
 #include <vtr/coro/detached.hpp>
@@ -304,6 +305,7 @@ struct scripted {
   int status = 0;
   std::string body, trailer, request;
   bool ok = false, reusable = false, receive_failed = false, read_failed = false;
+  std::optional<io::error> why; // receive() failed
 };
 // Sends a request for `method`, then has the "server" end answer `reply` (and close when
 // `close` is set), in writes of `piece_size` bytes, and records what the client made of it.
@@ -328,6 +330,7 @@ task<void> script(fixture& f, std::string method, std::string reply, bool close,
   auto h = co_await c.receive(entries);
   if (!h) {
     out->receive_failed = true;
+    out->why = h.error();
     co_return;
   }
   out->status = (*h)->status;
@@ -499,7 +502,27 @@ TEST_CASE("http client: a response head over the limit or the buffer is refused"
                        true, &s, 7),
                 seconds(60)));
   CHECK(s.receive_failed);
+  CHECK(s.why == io::error::message_too_long);
   CHECK_EQ(f.cstats.bad_responses, 1u);
+  std::string fields; // 1,200 bytes, and over the limit with an entry for each
+  for (int i = 0; i < 300; ++i)
+    fields += "a:\r\n";
+  s = run_script("GET", "HTTP/1.1 200 OK\r\n" + fields + "\r\n", true, 500);
+  CHECK(s.why == io::error::message_too_long);
+  s = run_script("GET", "HTTP/1.1 2x0 OK\r\n\r\n", true);
+  CHECK(s.why == io::error::io_failure);
+}
+
+TEST_CASE("http client: interim heads, however many, leave nothing in the arena") {
+  const std::string hint =
+      "HTTP/1.1 103 Early Hints\r\nLink: " + std::string(400, 'l') + "\r\n\r\n";
+  std::string reply;
+  while (reply.size() < 4 * sizeof(entries.bytes))
+    reply += hint;
+  const auto s =
+      run_script("GET", reply + "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok", false, 4000);
+  CHECK_EQ(s.status, 200);
+  CHECK_EQ(s.body, std::string("ok"));
 }
 
 // Phase 7 review findings (2026-12-09), each case failing before its fix.

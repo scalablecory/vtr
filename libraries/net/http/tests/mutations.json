@@ -1,5 +1,45 @@
 [
  {
+  "file": "libraries/net/http/include/vtr/http/detail/server_response.hpp",
+  "from": "    if (feed == nullptr || lines == most_fields + 2)",
+  "to": "    if (feed == nullptr)",
+  "test": "http_held_test",
+  "filter": "a request of sixteen fields",
+  "why": "a pipelined head with more fields than the room on the stack ends the program"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_response.hpp",
+  "from": "    if (feed == nullptr || lines == most_fields + 2)",
+  "to": "    if (feed == nullptr || lines == most_fields + 1)",
+  "test": "http_held_test",
+  "filter": "a request of sixteen fields",
+  "why": "an answer before a request of sixteen fields has a send of its own"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/client_read.hpp",
+  "from": "    arena_->rewind(before);",
+  "to": "    (void)before;",
+  "test": "http_client_test",
+  "filter": "interim heads, however many",
+  "why": "a server takes the client's memory with one interim head after another"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/client_read.hpp",
+  "from": "parser_.over_limit() ? io::error::message_too_long",
+  "to": "parser_.over_limit() && false ? io::error::message_too_long",
+  "test": "http_client_test",
+  "filter": "over the limit or the buffer",
+  "why": "a head over the limit is told as a malformed one"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/pipeline_read.hpp",
+  "from": "    arena_->rewind(before);",
+  "to": "    (void)before;",
+  "test": "http_pipeline_test",
+  "filter": "interim heads, however many",
+  "why": "a server takes the client's memory with one interim head after another"
+ },
+ {
   "file": "libraries/net/http/tests/pipeline_interop_test.py",
   "from": "finally:\n            if process.poll() is None:",
   "to": "finally:\n            if False:",
@@ -391,38 +431,6 @@
   "test": "http_entries_test",
   "filter": "goes back before the next request",
   "why": "a request's arena is kept after the request ends"
- },
- {
-  "file": "libraries/net/http/include/vtr/http/detail/client_read.hpp",
-  "from": "  return !copy.empty() && parser_.parse_unfolding(",
-  "to": "  return parser_.parse_unfolding(",
-  "test": "http_entries_test",
-  "filter": "http client: a full arena",
-  "why": "the client parses a head the arena cannot hold a copy of from nothing"
- },
- {
-  "file": "libraries/net/http/include/vtr/http/detail/client_read.hpp",
-  "from": "const bool copied = !tr.empty() || trailers_.empty();",
-  "to": "const bool copied = true;",
-  "test": "http_entries_test",
-  "filter": "http client: a full arena",
-  "why": "the client's trailers the arena cannot hold are parsed from nothing"
- },
- {
-  "file": "libraries/net/http/include/vtr/http/pipeline.hpp",
-  "from": "    return !copy.empty() && parser_.parse_unfolding(",
-  "to": "    return parser_.parse_unfolding(",
-  "test": "http_entries_test",
-  "filter": "http pipeline: a full arena",
-  "why": "the pipelined client parses a head the arena cannot hold a copy of from nothing"
- },
- {
-  "file": "libraries/net/http/include/vtr/http/detail/pipeline_read.hpp",
-  "from": "const bool copied = !tr.empty() || trailers_.empty();",
-  "to": "const bool copied = true;",
-  "test": "http_entries_test",
-  "filter": "http pipeline: a full arena",
-  "why": "the pipelined client's trailers the arena cannot hold are parsed from nothing"
  },
  {
   "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",

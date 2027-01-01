@@ -107,9 +107,7 @@ public:
       : open_answer(own, shared.net->loop(), limit), shared_(&shared), time_(shared.net->loop()),
         silence_(std::max(silence, time::milliseconds(1))) {
     ++shared.answers;
-    // The buffer and head_memory are the limits, as http does not say when its own is passed:
-    // that one is over what a full buffer of the shortest fields counts.
-    config_.lim.max_head = buffer_bytes * 64;
+    config_.lim.max_head = buffer_bytes; // with an entry for each field
     config_.max_request_head = max_request_head;
     // The program's own limit ends each of these steps.
     config_.write_timeout = config_.head_timeout = std::max(within, time::milliseconds(1));
@@ -483,7 +481,6 @@ private:
     if (!sent)
       co_return why(wire_.marks.failure.value_or(errc::no_buffer_space));
     heads.reset();
-    head_room.limit();
     wire_.marks.heads = {};
     const std::uint64_t interim = stats_.interim;
     const auto came = co_await http_->receive(heads);
@@ -491,7 +488,6 @@ private:
     if (!came)
       co_return why_no_head(came.error());
     nothing_behind_ = wire_.marks.heads.only(stats_.interim - interim + 1);
-    head_room.lift();
     keep_head(**came);
     // A yes to a part of what was sent, or "done, look there": it may have kept that for the whole.
     if (cut_short_ && (head.status / 100 == 2 || becomes_get(head.status, request.method)))
@@ -515,12 +511,8 @@ private:
     }
   };
 
-  // http has one code for a head that is none and for an arena that refuses, and another for a
-  // head that does not fit the buffer.
   [[nodiscard]] error why_no_head(errc code) const noexcept {
-    if (head_room.is_over || code == errc::message_too_long)
-      return error::head_too_long;
-    return head_room.is_refused ? error::no_memory : why(code);
+    return code == errc::message_too_long ? error::head_too_long : why(code);
   }
 
   // Out of line, or Clang puts its 3 KiB into the frame that waits for the answer.

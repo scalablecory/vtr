@@ -102,7 +102,7 @@ is, and a `web::file` throws `web::file_error`. One that ends before the size it
 ## Limits and frames
 
 Ten redirects; 8 KiB for the address and fields of a request; 16 KiB for the head of an
-answer with all 1xx heads before it, each field counting 32 bytes more; 1 MiB for `text`
+answer, and for each 1xx head before it, each field counting 32 bytes more; 1 MiB for `text`
 unless told; 30 seconds for each next piece of a body unless told, whichever way it goes.
 A request has 30 seconds in all unless told; one whose body goes out in pieces has them
 for the way to the server and again for the answer, and none for the body.
@@ -154,7 +154,7 @@ or over 16 KiB. The rest of shorter ones is waited for 100 ms.
   another origin.
 - `web_client_https_test` (6 cases): certificates that are refused, a network without
   authorities, one certificate that is trusted alone, and never over http.
-- `web_client_unasked_test` (6 cases): a server that says more than it was asked, or sends
+- `web_client_unasked_test` (5 cases): a server that says more than it was asked, or sends
   heads or bits of a chunk without end.
 - `web_client_made_up_test` (14 cases): the client on `network-testing`'s network, against
   its web server: certificates, silence, cut answers, dates, a machine whose cable is

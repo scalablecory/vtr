@@ -48,21 +48,14 @@ each with its reason in a list here.
 
 Done: `core`'s `out_of_memory(source, bytes)`, `allocators`, `pools`, `arena`, `coro`'s
 frames, `gheap` with `gheap-linux`, `gheap-windows` and `malloc-shim`, `uri`, `web`,
-`web-json`, the twins of `web-app` and `hello-web`. Written, without a user yet:
-`new_or_crash.hpp`, `end_on_bad_alloc` in `coro` and `failure_note`.
+`web-json`, the twins of `web-app` and `hello-web`, `new` in a hosted program
+(`new_or_crash.hpp`, which the servers' `main` files include, and `end_on_bad_alloc` in
+`coro` and `failure_note`), and the three rooms of a fixed size that a peer could fill:
+http's look at the next request, the drain of an abandoned response, and the heads that
+come before an answer, in both clients and in `web-client`.
 
-Left, in this order:
+Left (the numbers are those of the brief's list, not an order):
 
-1. Finish `new` in a hosted program. Neither new header was compiled after its last edit
-   (the dependency check refused `<cxxabi.h>` and `<malloc.h>`), so first run the three
-   tests of `core` and `coro` that the commit names and `allocators_new_or_crash_test`, on
-   Windows too; then all of `coro`, `throw-trace` and `core`, and the mutation entry for
-   `end_on_bad_alloc`; write entries for `async_frame.cpp` and `new_or_crash.hpp`. Measure
-   what an exception that leaves a coroutine costs: it is thrown once more there. Include
-   the header once in each `main`: `platforms/web-host/linux/src/main.cpp`,
-   `examples/web-app/linux_sockets.cpp` and `linux_tap.cpp`,
-   `benchmarks/suite/servers/vtr/main.cpp`, `examples/fridge/linux.cpp`, the other example
-   servers. A paragraph in the allocators' guide.
 2. Image programs that die with the message, one for each source: a demo in
    `platforms/uefi-common/demo/` built once for each (as `guides_panic_demo.cpp` is), on
    kvm-x86_64 and aarch64. Boot `gheap_qemu` too, whose demo has changed.
@@ -75,17 +68,13 @@ Left, in this order:
    'faulty_allocator|refusing_pages|refuse_nth|refused_frames|faulty_provider|refuse_after|\.refusals'`.
    They are red until then. `web_client_cost`'s output is out of date since `tls-stream`'s
    last change (59,184 bytes, 68 blocks).
-4. Example servers with a fixed pool, which a client could end: `quic/examples/hq.cpp`,
-   `iocp_echo.cpp`, `netstack_example.cpp`.
-5. After the two other batches are on main: merge it (conflicts in the page heap, where
-   `out_of_memory` also belongs at a commit that Windows refuses), then `http`, `http2`,
-   `http3`, `web-server`, `tls-stream`, `quic`. Their survival tests are red now, and
-   `malloc_shim_programs` with them, which runs two of http's. In the same turn:
+   `dhcp_manners`, `dhcp6_manners` and `dns_trouble` are guide programs that show a pool
+   running out: that part goes.
+5. `http`, `http2`, `http3`, `web-server`, `tls-stream`, `quic`. Their survival tests are
+   red now, and `malloc_shim_programs` with them, which runs two of http's. In the same
+   turn:
    - `end_on_bad_alloc(what)` in each `handler_failed` of the three, for a handler that is
      no coroutine, and `new_or_crash.hpp` in the web server's guide;
-   - three rooms of a fixed size that a peer can fill, and which end the program now:
-     `next_request_complete` (`server_response.hpp`), `drain_head` (`pipeline.hpp`), and
-     the client's heads with web-client's `head_memory`;
    - last of all `arena_stats::refusals`, `test_memory`'s faults, `refuse_nth.hpp`,
      `refused_frames.hpp`, `refusing_pages.hpp`, `frame_try_allocate` and the refusals of
      `counting_frames`.

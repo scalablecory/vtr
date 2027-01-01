@@ -257,36 +257,20 @@
   "why": "the rest of a wrong body is the next answer"
  },
  {
-  "file": "libraries/net/web-client/include/vtr/web/detail/open_answer.hpp",
-  "from": "    if (bytes > left_) {",
-  "to": "    if (bytes > left_ && false) {",
+  "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
+  "from": "    return code == errc::message_too_long ? error::head_too_long : why(code);",
+  "to": "    return why(code);",
   "test": "web_client_unasked_test",
-  "filter": "one limit together",
-  "why": "1xx heads take memory without a limit"
+  "filter": "each head of an answer has a limit",
+  "why": "a head over the limit is told as no HTTP"
  },
  {
   "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
-  "from": "    if (head_room.is_over || code == errc::message_too_long)",
-  "to": "    if (code == errc::message_too_long)",
+  "from": "    config_.lim.max_head = buffer_bytes; // with an entry for each field",
+  "to": "    config_.lim.max_head = buffer_bytes * 64;",
   "test": "web_client_unasked_test",
-  "filter": "one limit together",
-  "why": "heads over the limit are told as no HTTP"
- },
- {
-  "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
-  "from": "    if (head_room.is_over || code == errc::message_too_long)",
-  "to": "    if (head_room.is_over)",
-  "test": "web_client_unasked_test",
-  "filter": "one limit together",
-  "why": "a head larger than the buffer is told as no HTTP"
- },
- {
-  "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
-  "from": "    head_room.lift();",
-  "to": "    (void)0;",
-  "test": "web_client_unasked_test",
-  "filter": "trailers have room",
-  "why": "trailers behind large heads are refused"
+  "filter": "each head of an answer has a limit",
+  "why": "the entries of a head's fields take 96 KB"
  },
  {
   "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",

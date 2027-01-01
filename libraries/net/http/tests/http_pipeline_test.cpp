@@ -959,6 +959,48 @@ TEST_CASE("http pipeline: an abandoned response holding the last slot is drained
   }
 }
 
+TEST_CASE("http pipeline: an abandoned response whose head is larger than a pool's buffer with its "
+          "fields is drained") {
+  env e;
+  sstream s;
+  s.auto_writes = true;
+  pclient<sstream, 1> c(s, e.ex, e.ex, e.pool, e.cfg, e.st);
+  std::optional<pclient<sstream, 1>::request> r;
+  e.ex.spawn(keep(c, "/a", &r, nullptr));
+  e.settle(s);
+  REQUIRE(r.has_value());
+  r.reset(); // abandoned before its response
+  std::string fields;
+  for (int i = 0; i < 100; ++i)
+    fields += "X: " + std::string(10, 'x') + "\r\n";
+  const std::string head = "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n" + fields + "\r\n";
+  REQUIRE(head.size() < e.pool.buffer_size());
+  REQUIRE(head.size() + 101 * http::field_entry_bytes > e.pool.buffer_size());
+  outcome b;
+  e.ex.spawn(get(c, "/b", &b));
+  s.feed(head + "tiny" + ok("b"));
+  REQUIRE(e.run(s, [&] { return b.done; }));
+  CHECK(b.body == "b");
+  CHECK_EQ(e.st.drained, 1u);
+}
+
+TEST_CASE("http pipeline: interim heads, however many, leave nothing in the arena") {
+  env e;
+  sstream s;
+  s.auto_writes = true;
+  pclient<> c(s, e.ex, e.ex, e.pool, e.cfg, e.st);
+  outcome a;
+  e.ex.spawn(get(c, "/a", &a));
+  const std::string hint =
+      "HTTP/1.1 103 Early Hints\r\nLink: " + std::string(400, 'l') + "\r\n\r\n";
+  std::string all;
+  while (all.size() < 2 * sizeof(continue_arena.bytes))
+    all += hint;
+  s.feed(all + ok("a"));
+  REQUIRE(e.run(s, [&] { return a.done; }));
+  CHECK(a.body == "a");
+}
+
 TEST_CASE("http pipeline: malformed and cut-short responses retire the connection") {
   for (const char* bad : {"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nContent-Length: 4\r\n\r\n",
                           "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n",

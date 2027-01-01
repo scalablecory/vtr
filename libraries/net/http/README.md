@@ -583,7 +583,7 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
 - The server over simulated streams, by handler kind: buffered, awaited, pulling, mixed
   (19 cases of `http_mixed_test`) and streaming, bodies past one buffer (9 cases of
   `http_bodies_test`), bodies the client ends early (10 cases of `http_cut_test`), a ready
-  answer in front of a handler that waits (14 cases of `http_held_test`, one over random
+  answer in front of a handler that waits (15 cases of `http_held_test`, one over random
   pipelines), `100 Continue` (2 cases of `http_expect_test`), what a stopped server still
   sends and until when (28 cases of `http_stop_test`; 5 of `http_ending_test`, without a
   connection), how a response with rooms gets its last bytes out (29 cases of

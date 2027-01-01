@@ -7,20 +7,17 @@
 #include <vtr/coro/detached.hpp>
 #include <vtr/io/stream_util.hpp>
 #include <vtr/iocp/net.hpp>
-#include <vtr/pools/buffer_pool.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 
 namespace {
-vtr::fixed_buffer_pool<4096, 16> pool;
+vtr::paged_buffer_pool<> pool{4096}; // it grows with the connections
 
-// A connection ends at end of stream, when the pool is empty, or when the peer resets it
-// (the stream throws connection_failure: decision 0096).
+// A connection ends at end of stream, or when the peer resets it (the stream throws
+// connection_failure: decision 0096).
 vtr::task<void> echo(vtr::iocp::tcp_stream stream) {
   try {
     for (;;) {
-      auto buffer = pool.try_acquire();
-      if (buffer.empty())
-        break;
-      auto got = co_await stream.read(std::move(buffer));
+      auto got = co_await stream.read(pool.try_acquire());
       if (!got.status || *got.status == 0)
         break;
       auto sent = co_await vtr::io::write_all(stream, std::move(got.buffer));

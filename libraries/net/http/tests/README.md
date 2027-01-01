@@ -92,7 +92,7 @@ What each test covers, the evidence behind the README's Verification.
   closes with no last chunk; a reset gets no answer, the handler's writes refused; a body
   ended whole, then closed, is answered as usual; a buffered handler's cut body is
   answered 400 without the handler. The pulling handler's case is `http_pulled_test`'s.
-- `tests/http_held_test.cpp` (`http_held_test`, 14 cases): an answer that is ready while
+- `tests/http_held_test.cpp` (`http_held_test`, 15 cases): an answer that is ready while
   the next request is there: it goes as soon as that one's handler waits (awaited,
   pulling, mixed, streamed), also when the handler waits for the client's reaction to it;
   it shares a send with those of handlers that never wait; a handler that ends, throws or
