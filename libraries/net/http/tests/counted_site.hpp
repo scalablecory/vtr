@@ -35,13 +35,17 @@ struct counts_reads : S {
   unsigned* reads;
 };
 
-// `times` requests, each after the answer to the one before, and then the end. Returns the bytes of
-// all the answers' bodies.
+// `times` requests, each after the answer to the one before (and `pause` on `ex`, if it is given),
+// and then the end. Returns the bytes of all the answers' bodies.
 template <class S>
-vtr::task<std::size_t> asks_by_turns(S& way, vtr::buffer_pool& buffers, int times) {
+vtr::task<std::size_t> asks_by_turns(S& way, vtr::buffer_pool& buffers, int times,
+                                     vtr::exec::executor* ex = nullptr,
+                                     vtr::time::duration pause = {}) {
   constexpr std::string_view text = "GET / HTTP/1.1\r\nHost: a\r\n\r\n";
   std::size_t body = 0;
   for (int n = 0; n < times; ++n) {
+    if (ex != nullptr)
+      (void)co_await ex->sleep_for(pause);
     vtr::lease ask = buffers.try_acquire();
     std::memcpy(ask.append(static_cast<std::uint32_t>(text.size())).data(), text.data(),
                 text.size());

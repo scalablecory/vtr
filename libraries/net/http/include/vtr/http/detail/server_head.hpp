@@ -85,8 +85,11 @@ connection<Stream, Timers, Handler, Frames>::one_request(std::allocator_arg_t, r
   request_head head;
   failure error{};
   // Wait for the first byte under the idle timeout, the rest of the head under the head
-  // timeout.
-  read_phase head_phase = phase(t_->now() + cfg_->idle_timeout, stop);
+  // timeout. A connection that rests gives its buffer back on the way, and then waits on.
+  time::instant idle = t_->now() + cfg_->idle_timeout;
+  if constexpr (rests)
+    idle_ = std::exchange(idle, quiet_at(idle));
+  read_phase head_phase = phase(idle, stop);
   const bool kept = keeps_read();        // what `in` holds is the last request then, until read_in
   bool waiting = kept || in.size() == 0; // for the first byte, under the idle timeout
   if (waiting) {
@@ -109,6 +112,18 @@ connection<Stream, Timers, Handler, Frames>::one_request(std::allocator_arg_t, r
       ++stats_->timeouts;
       error = {408, "request head timeout"};
       break;
+    }
+    if constexpr (rests) {
+      if (r == read_result::timeout && t_->now() < idle_) { // quiet, for the first time
+        (void)room_->rest(); // without memory for its block the buffer stays
+        head_phase.restart(idle_);
+        continue;
+      }
+      if (r == read_result::data && room_->resting() && !wake(in)) {
+        ++stats_->no_buffer;
+        error = {503, "no connection buffer"};
+        break;
+      }
     }
     if (r != read_result::data) {
       ending_.without_request(waiting);
@@ -155,6 +170,20 @@ connection<Stream, Timers, Handler, Frames>::one_request(std::allocator_arg_t, r
   if constexpr (refusing_handler<Handler>)
     refused_ = nullptr;
   co_return keep;
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+bool connection<Stream, Timers, Handler, Frames>::wake(vtr::lease& in) noexcept
+  requires(rests)
+{
+  vtr::lease buffer = conn_pool_->try_acquire();
+  if (buffer.tailroom() < in.size())
+    return false;
+  const auto came = in.bytes();
+  std::memcpy(buffer.append(static_cast<std::uint32_t>(came.size())).data(), came.data(),
+              came.size());
+  in = std::move(buffer);
+  return true;
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>

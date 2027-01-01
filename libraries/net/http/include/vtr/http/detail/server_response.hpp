@@ -787,6 +787,11 @@ connection<Stream, Timers, Handler, Frames>::error_response(std::uint16_t status
     out = std::move(*fallback);
     out.clear(response::header_room);
   }
+  if constexpr (rests)
+    if (out.empty() && fallback != nullptr && room_->resting()) { // its 503, which fits there
+      fallback->clear();
+      return busy_reply(std::move(*fallback));
+    }
   if (out.empty())
     return out;
   response rs(out);

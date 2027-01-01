@@ -22,6 +22,7 @@
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/timer.hpp>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/time/time.hpp>
 
 namespace vtr::http {
 
@@ -470,6 +471,21 @@ concept refusing_handler =
     requires(H& h, const request_head* head, std::string_view why, response& rs) {
       { h.refusal_response(head, why, rs) } noexcept;
     };
+// How long a server of HTTP/1.1 waits for a request with its buffer, unless there is a reason for
+// another time (resting_handler).
+inline constexpr time::duration default_quiet = time::seconds(1);
+// A handler whose connections give their buffer back while nobody asks anything:
+// `quiet_after() noexcept` is how long a connection waits for a request with its buffer. After that
+// it waits with 256 bytes of its own, until server_config::idle_timeout, and takes a buffer when
+// something comes. Zero, or a time that isn't shorter than the idle time, is never. For servers
+// with very many connections, most of which are quiet; the price is a read more for the first
+// request after a pause, and that a connection that was accepted can be told later that there is
+// no room: it gets a 503 when the pool has no buffer then. A compile-time choice, as the others: a
+// handler without it costs nothing.
+template <class H>
+concept resting_handler = requires(const H& h) {
+  { h.quiet_after() } noexcept -> std::same_as<time::duration>;
+};
 namespace detail {
 // Whether a refusal may have this status.
 constexpr bool refuses(std::uint16_t status) noexcept { return status >= 400 && status <= 599; }
