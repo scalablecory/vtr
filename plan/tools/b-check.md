@@ -163,9 +163,11 @@
   it runs again. Older tools go on writing into the same store, which keeps its version.
   Recording costs a `check.py test` that builds a test 1.2 s (3.9 s, not 2.7 s, for
   `core_test`). (Tools H83 to B94 self-review, 2026-12-31.)
-- [ ] **B90.** `commit_checks.py` runs the release step of each component whose public headers
-  the commit changes, 3 to 4 s for each: a sentence in the worker's file did not bring it
-  forward twice. (The same.)
+- [x] **B90.** `commit_checks.py` runs the release step of each component whose public headers
+  the commit changes (`check_release.py --of FILE...`): a sentence in the worker's file did
+  not bring it forward twice. One call reads the presets for all of them, so a commit of
+  one component takes 3.8 s instead of 3.2, and one of five 4.4 s instead of 3.2 (fat, dns,
+  qr, tcp, wav, a comment in a header of each, the same twice). (The same.)
 - [x] **B91.** The command that `check.py done` leaves to its reader (`conformance.py`) comes
   with the build that it needs, and `conformance.py` refuses a program of this checkout's
   `build/PRESET` that ninja would build anew: it said "passed" of an old `shop`. With
