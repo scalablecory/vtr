@@ -29,8 +29,10 @@ async-io contracts (decision 0011) and be usable without the executor.
   `ASYNC_CANCEL` with `FD|ALL` and then closes. Buffers stay in the slot until the terminal
   CQE. A per-slot `on_terminal` hook runs first (commits received bytes, closes descriptors
   accepted by abandoned operations, accounts fire-and-forget transmits).
-- The ring is an `io::blocking_event_source`: `poll()` flushes and reaps (and enters with
-  GETEVENTS under DEFER_TASKRUN); `wait(deadline)` blocks with a relative timeout.
+- The ring is an `io::blocking_event_source`: `poll()` reaps (and enters with GETEVENTS
+  under DEFER_TASKRUN); `wait(deadline)` blocks with a relative timeout, and the same call
+  submits. Since 2026-12-31 the first `poll()` after a `wait()` leaves new operations to
+  that call; every other `poll()` submits them, as all did before.
 - TAP transmit is fire-and-forget: the slot is abandoned at submission, with an in-flight
   cap (default 128) and drop counters.
 - Destroying the ring cancels everything outstanding and waits for terminal completions.

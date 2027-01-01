@@ -9,9 +9,11 @@ vtr_library(NAME uring KIND hosted DEPS async-io allocators coro pools
 vtr_test(NAME uring_exchange_test SOURCES tests/uring_exchange_test.cpp
   tests/uring_exchange_progress.cpp DEPS uring pools)
 vtr_test(NAME uring_test SOURCES tests/uring_test.cpp DEPS uring pools)
+vtr_test(NAME uring_kernel_test SOURCES tests/uring_kernel_test.cpp DEPS uring)
 vtr_test(NAME uring_levels_test SOURCES tests/uring_levels_test.cpp DEPS uring pools)
 # Its own ring.cpp, which counts, stands for the library's (ring_counts.hpp).
-vtr_test(NAME uring_counts_test SOURCES tests/uring_counts_test.cpp src/ring.cpp DEPS uring pools)
+vtr_test(NAME uring_counts_test SOURCES tests/uring_counts_test.cpp src/ring.cpp
+  DEPS uring executor pools)
 if(TARGET uring_counts_test)
   target_compile_definitions(uring_counts_test PRIVATE VTR_URING_COUNTS)
 endif()

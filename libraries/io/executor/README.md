@@ -37,8 +37,8 @@ Footprint gate: `executor_footprint`
   `deadline`, `spawn`, stall detection and statistics.
 - `include/vtr/exec/quiet_timer.hpp`: `quiet_timer`, for a library that gives something
   back after a pause, which no program should wait for.
-- `include/vtr/exec/event_loop.hpp`: `run`, `drain`, `event_loop`, `loop_config` and the
-  concept `simulated_source`.
+- `include/vtr/exec/event_loop.hpp`: `run`, `drain`, `event_loop`, `turn` (one pass of it,
+  for a loop of your own), `loop_config` and the concept `simulated_source`.
 - `include/vtr/exec/run.hpp`: `run` for a task with a result, for sources that cannot
   sleep, for simulated ones, and without an executor (decision 0243).
 - `include/vtr/exec/launch.hpp`: `run(machine, launch)`, a program on a machine that has a
@@ -220,7 +220,8 @@ has an answer. A frame that is refused is such a failure: `out_of_space`. Beside
 ## Verification
 
 Deterministic tests under `simulation` of the queue, the timers, spawning, draining,
-scopes and races, `run` with results and with simulated and real sources, when a wait
+scopes and races, the loop that sleeps only when nothing it could see is left, `run` with
+results and with simulated and real sources, when a wait
 opens its interrupt line, a threaded interrupt test under TSan, and the ways an exception
 leaves a task, with the panics' names. A sweep refuses each coroutine frame of `run`,
 `spawn`, scopes and races in turn, and each program ends. A core's busy time is asked

@@ -161,7 +161,13 @@ struct app_host {
   // the core's interrupt), the frames the function took go onto the segment, and the link
   // watch looks at the ECM device's record.
   bool step();
-  instant next_deadline() { return st ? st->next_deadline() : instant::max(); }
+  instant next_deadline() {
+    instant due = st ? st->next_deadline() : instant::max();
+#if defined(VTR_WEB_APP_BOARD_RPI_3B)
+    due = std::min(due, sdhc.next_deadline());
+#endif
+    return due;
+  }
   buffer_pool* pool(resource r) noexcept;
   // Whether `p` (one of pool()'s) may take slabs: a starved pool may not, so it stays
   // empty once the twin holds its buffers.

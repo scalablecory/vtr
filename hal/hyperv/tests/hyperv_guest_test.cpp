@@ -480,6 +480,19 @@ TEST_CASE("guest: what the host does not offer") {
            std::string(hv::describe(hv::error::no_vmbus)));
 }
 
+TEST_CASE("guest: an interrupt after the last poll ends the simulated machine's sleep at once") {
+  pc pc;
+  sim::machine vm(pc.host);
+  const vtr::time::instant before = pc.clock.now();
+  (void)vm.poll();
+  pc.hypervisor.set_event(hv::vmbus_source, 5);
+  vm.wait(before + seconds(1));
+  CHECK_EQ(pc.clock.now().ns, before.ns);
+  (void)vm.poll(); // sees it
+  vm.wait(before + seconds(1));
+  CHECK_EQ(pc.clock.now().ns, (before + seconds(1)).ns);
+}
+
 TEST_CASE("guest: no memory to share is said at once") {
   pc pc;
   sim::machine vm(pc.host);

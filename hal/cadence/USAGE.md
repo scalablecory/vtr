@@ -280,7 +280,7 @@ unsigned scan_network(vtr::exec::executor& loop, vtr::aarch64::idle_source& idle
   static controller card; // the last one, as it uses the others
 
   // Without a `mac` the card has the number that the firmware has set.
-  const auto started = card.init(registers(base), dma, rings, buffers, {.pclk_hz = clock_hz});
+  const auto started = card.init(registers(base), dma, rings, buffers, loop, {.pclk_hz = clock_hz});
   if (!started) {
     vtr::aarch64::print("the network controller does not start: %s\n", describe(started.error()));
     return 0;

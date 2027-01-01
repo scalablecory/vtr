@@ -14,8 +14,8 @@ from kernel_side import each
 VARIABLE = 'VTR_RING_COUNTS'
 # enter_reason in hal/linux/uring/include/vtr/uring/ring_counts.hpp, in its order: change both.
 REASONS = {'flush': 'a write that must go at once', 'poll': "the loop's pass",
-           'completed': 'completions that wait there', 'before': 'the last before a sleep',
-           'sleep': 'a sleep', 'full': 'a full queue', 'close': 'a descriptor that closes'}
+           'completed': 'completions that wait there', 'sleep': 'a sleep', 'full': 'a full queue',
+           'close': 'a descriptor that closes'}
 OPCODES = 128  # counted_opcodes there
 # As in benchmarks/suite/servers/vtr/counted_ring.cpp: change both.
 THREADS, PLACE = 256, 1152

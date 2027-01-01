@@ -211,10 +211,13 @@ class Samples(unittest.TestCase):
             ('[the kernel]', 5), ('Ask', 1.5), ('[no name in no file]', 0.5)])
 
     def test_a_program_that_only_waits_is_said_to_have_done_nothing(self):
-        program = subprocess.Popen(['sleep', '20'])
+        program = subprocess.Popen(['sleep', '60'])
         self.addCleanup(program.wait)
         self.addCleanup(program.kill)
-        time.sleep(0.2)
+        end = time.monotonic() + 30
+        while '(sleep) S' not in Path('/proc/%d/stat' % program.pid).read_text():
+            self.assertLess(time.monotonic(), end, 'it never began to sleep')
+            time.sleep(0.01)
         with self.assertRaisesRegex(sampling.CannotWatch, 'did not compute'):
             sampling.watch(program.pid, 0.2)
 

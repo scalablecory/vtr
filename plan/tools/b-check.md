@@ -86,6 +86,8 @@
   purpose, so with other seeds they always "fail", and every change to `simulation` ends
   FAILED. A comment in the test that `done` reads would do. (Phase 16, a QUIC server's one
   socket, 2026-12-29; again in the write levels, 2026-12-31: before the next change there.)
+  `simulation_asked_test` too: it expects seed 1 to be the first that breaks. (Phase 16, the
+  loop's sleep, 2027-01-01: a change to `executor` chose it.)
 - [ ] **B68.** `check.py done` finds a Python tool's tests as the commit checks do, and
   doesn't say "passed" when it ran none (`benchmarks/suite/*.py`: at 050232000 it ran
   none). (12r TechEmpower self-review, 2026-12-29.)

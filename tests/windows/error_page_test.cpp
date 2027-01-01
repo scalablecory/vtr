@@ -10,6 +10,7 @@
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/sim/devices.hpp>
@@ -96,7 +97,7 @@ struct server {
         &reply));
     const instant end = world.now() + seconds(60);
     while (ex.stats().live_tasks != 0 && world.now() < end) {
-      if (ex.fire_timers() + ex.run_ready(64) > 0 || world.poll())
+      if (vtr::exec::turn(ex, world))
         continue;
       const instant next = std::min(ex.next_timer(), world.next_event());
       if (next == instant::max())

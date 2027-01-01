@@ -37,8 +37,10 @@ API: `vtr/sdhci/sdhci.hpp` (`host`, `bcm2835_emmc`, `sdio_slot`, `options`, `hos
 contracts are in their comments. The composition binds the controller's interrupt and
 calls `poll()` when it fires (all status enables and signal enables are on, so a level
 line asserts while anything is pending). Only the wait for a card that is still busy
-raises no interrupt (`waits_for_card()`). A Raspberry Pi's slot, whole and started by one
-call, is `card_slot` of [`raspberry-pi`](../raspberry-pi/README.md).
+raises no interrupt (`waits_for_card()`): `next_deadline()` has `exec::event_loop`,
+`exec::run` and `exec::on_line` look each `busy_period` (1 ms) then, and a loop of your
+own must do the same. A Raspberry Pi's slot, whole and started by one call, is `card_slot`
+of [`raspberry-pi`](../raspberry-pi/README.md).
 
 Untrusted input: the controller's interrupt status while a request runs, fuzzed by
 `sdhci_status_fuzz`.
@@ -164,8 +166,8 @@ stay on programmed I/O.
 - `sdhci_test` (linux-gcc, linux-clang, linux-asan): every case runs over the register
   model, which fails on any access the core would refuse or any controller or card rule
   broken: both clock dividers, the block contract for SDHC and SDSC cards, every error
-  mapping, cancellation, the bounded inhibit wait, shutdown and the requests after it, and
-  the sign of each card that is put in.
+  mapping, cancellation, the bounded inhibit wait, a card that lets go without an
+  interrupt, shutdown and the requests after it, and the sign of each card that is put in.
 - `sdhci_adma2_test` (the same presets): the block contract by DMA through a domain that
   is not coherent, what goes by the port instead, ADMA errors, an early end, cancellation
   and shutdown while data moves, a controller that does not stop.

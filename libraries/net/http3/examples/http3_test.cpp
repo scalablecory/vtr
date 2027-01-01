@@ -12,6 +12,7 @@
 #include <memory>
 #include <print>
 #include <string>
+#include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/http3/server.hpp>
 #include <vtr/http3/testing/client.hpp>
@@ -66,10 +67,7 @@ struct bench {
   bool run_until(Done done) {
     const vtr::time::instant end = world.now() + vtr::time::seconds(60);
     while (!done()) {
-      bool moved = executor.fire_timers() > 0;
-      moved |= executor.run_ready(64) > 0;
-      moved |= world.poll();
-      if (moved)
+      if (vtr::exec::turn(executor, world) || done())
         continue;
       const vtr::time::instant next = std::min(executor.next_timer(), world.next_event());
       if (next == vtr::time::instant::max() || next > end)

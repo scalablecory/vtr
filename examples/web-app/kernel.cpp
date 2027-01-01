@@ -213,7 +213,7 @@ int vtr::platform::app_main() noexcept {
   nc.rx_ring = ring;
   nc.tx_ring = ring;
   nc.pclk_hz = static_cast<std::uint32_t>(g.pclk_hz);
-  if (auto r = nic.init(bus(g.base), dma, *dma_mem, rx_pool, nc); !r) {
+  if (auto r = nic.init(bus(g.base), dma, *dma_mem, rx_pool, clock, nc); !r) {
     platform::print("gem: init failed (%d)\n", static_cast<int>(r.error()));
     return 1;
   }

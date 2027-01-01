@@ -18,6 +18,7 @@
 #include <vector>
 #include <vtr/bcm2835/testing/sdhost_model.hpp>
 #include <vtr/coro/detached.hpp>
+#include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/sd/high_speed.hpp>
 #include <vtr/sdhci/testing/sim_sdhci.hpp>
@@ -125,21 +126,21 @@ struct twin {
     } hook;
     hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
     start_detached(app(*this), &hook);
+    struct controller {
+      decltype(dev)& model;
+      bool poll() noexcept { return model.step(); }
+    } controller{dev};
     for (int spins = 0; !hook.done; ++spins) {
       if (spins > 20'000'000)
         return false;
-      bool progress = ex.fire_timers() > 0;
-      progress |= ex.run_ready(16) > 0;
-      progress |= dev.step();
-      progress |= hc.poll();
-      if (progress) {
-        w.wait(w.now() + time::microseconds(1));
-        continue;
+      time::instant next = w.now() + time::microseconds(1);
+      if (!exec::turn(ex, controller, hc) && !hook.done) {
+        next = ex.next_timer();
+        exec::min_deadline(next, hc);
+        if (next == time::instant::max())
+          return false;
       }
-      const time::instant d = ex.next_timer();
-      if (d == time::instant::max())
-        return false;
-      w.wait(d);
+      w.wait(next);
     }
     return true;
   }

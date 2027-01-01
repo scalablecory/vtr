@@ -212,13 +212,14 @@ who say nothing or reset).
 
 What a write says of its bytes ([more, write or
 flush](../../../libraries/io/async-io/USAGE.md#say-whether-more-is-coming)) decides when
-the kernel gets it. Plain writes go when the loop next polls the ring, one system call for
-all that your connections wrote until then; `io::more` does the same here. With
-`io::flush` the kernel has the bytes before the call returns, so they leave although a
-long computation follows at once. That takes a system call for each: flush what somebody
-waits for while you do something else, and let the rest go together. The kernel may hold a
-short write until the peer has acknowledged the one before, a flush too, unless
-`tcp_options::nodelay` is set.
+the kernel gets it. Plain writes go when the loop has nothing else to do, in the system
+call in which it sleeps, one for all that your connections wrote until then; a loop that
+stays busy sends them one pass later. `io::more` does the same here. With `io::flush` the
+kernel has the bytes before the call returns, so they leave although a long computation
+follows at once. That takes a system call for each: flush what somebody waits for while
+you do something else, and let the rest go together. The kernel may hold a short write
+until the peer has acknowledged the one before, a flush too, unless `tcp_options::nodelay`
+is set.
 
 What it costs: a read, a write or an accept is an awaiter, with no frame of its own. It
 takes a slot in the ring's table of operations, which grows by 16 KiB pages with the load

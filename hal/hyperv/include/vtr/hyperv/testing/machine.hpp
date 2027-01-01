@@ -27,9 +27,9 @@ namespace vtr::hyperv::testing {
 class machine final : public guest {
 public:
   explicit machine(vmbus_host& host)
-      : guest(loop_, bus_, channels_, told_), clock_(&host.clock()), memory_(host),
-        interrupts_({.privileges = ~std::uint64_t{0}, .direct_timers = true}, pages_[0], pages_[1],
-                    {&host.hyper()}),
+      : guest(loop_, bus_, channels_, told_), clock_(&host.clock()), processor_(&host.hyper()),
+        memory_(host), interrupts_({.privileges = ~std::uint64_t{0}, .direct_timers = true},
+                                   pages_[0], pages_[1], {&host.hyper()}),
         loop_(vtr::time::clock_ref(host.clock())),
         bus_(loop_, host, interrupts_, {}, {}, vtr::hyperv::detail::record_pages()) {
     interrupts_.enable_source(vmbus_source, 0x40);
@@ -41,13 +41,20 @@ public:
   bool no_memory = false;
 
 private:
-  bool poll_events() noexcept override { return clock_->poll(); }
-  void wait_events(vtr::time::instant deadline) noexcept override { clock_->wait(deadline); }
+  bool poll_events() noexcept override {
+    processor_->looks();
+    return clock_->poll();
+  }
+  void wait_events(vtr::time::instant deadline) noexcept override {
+    if (!processor_->woken())
+      clock_->wait(deadline);
+  }
   vtr::lease take_pages(std::size_t count) noexcept override {
     return no_memory ? vtr::lease{} : memory_.take(count);
   }
 
   virtual_loop* clock_;
+  hypervisor* processor_;
   std::optional<host_time> told_;
   std::vector<page> pages_{2};
   guest_memory memory_;

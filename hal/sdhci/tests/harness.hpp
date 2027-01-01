@@ -10,6 +10,7 @@
 #include <cstring>
 #include <span>
 #include <vtr/coro/detached.hpp>
+#include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/io/testing/block_contract.hpp>
 #include <vtr/io/testing/thrown.hpp>
@@ -114,28 +115,25 @@ struct basic_fixture {
   void lose_unflushed() {}
   void fail_device() { dev.remove_card(); } // every request: not_connected
 
+  // The loop that programs run, with the model in it. False when `t` had not ended after `limit`.
   bool run(task<void> t, time::duration limit = time::seconds(60)) {
     struct hook_t : detached_hook {
       bool done = false;
     } hook;
     hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
     start_detached(std::move(t), &hook);
-    const time::instant end = world.now() + limit;
-    for (int spins = 0; !hook.done; ++spins) {
-      if (spins > 4'000'000)
-        return false;
-      bool progress = ex.fire_timers() > 0;
-      progress |= ex.run_ready(64) > 0;
-      progress |= dev.step();
-      progress |= drv.poll();
-      if (progress)
-        continue;
-      const time::instant d = ex.next_timer();
-      if (d == time::instant::max() || d > end)
-        return false;
-      world.wait(d);
-    }
-    return true;
+    struct controller {
+      model& dev;
+      time::instant end;
+      bool poll() noexcept { return dev.step(); }
+      [[nodiscard]] time::instant next_deadline() const noexcept { return end; }
+    } controller{dev, world.now() + limit};
+    int asked = 0;
+    const auto over = [&] {
+      return hook.done || world.now() >= controller.end || ++asked > 8'000'000;
+    };
+    exec::event_loop(ex, over, world, controller, drv);
+    return hook.done;
   }
   static task<void> init_into(Card& c, io::result<void>& out) { out = co_await c.init({}); }
   io::result<void> init() {

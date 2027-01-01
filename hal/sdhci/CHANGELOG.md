@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Fixed: a request that waited for a busy card could stand until something else woke the
+  program, since no interrupt tells that the card let go. `host::next_deadline()` has the
+  loop look each `host::busy_period` (1 ms) while `waits_for_card()`. The model can hold
+  a card busy until a time (`sim_sdhci::hold_busy`).
+  Usage guide unchanged: the loops in it ask for the deadline themselves.
 - `host::card_sign()`: another number for each card that is put in, by which a drive's
   `changed()` tells it (`sd::detecting_host`; decision 0262).
   Usage guide unchanged: a program asks its drive, and the guides of `drive` and

@@ -19,14 +19,13 @@ namespace vtr::uring {
 // Why io_uring_enter was called.
 enum class enter_reason : std::uint8_t {
   flush,     // ring::flush() by whoever called it: a write with io::flush, before it returns
-  poll,      // the loop's pass: what the turn before it queued
+  poll,      // the loop's pass: what was queued and is not left to a sleep
   completed, // the loop's pass: completions that the kernel holds until somebody enters
-  before,    // wait(): what was still queued, just before the sleep
-  sleep,     // wait(): nothing is left to do until something completes or the time is over
-  full,      // the submission queue had no room for the next operation
-  close,     // close_fd(): the cancels of the operations on a descriptor
+  sleep, // wait(): submits what is queued, and sleeps until something completes or the time is over
+  full,  // the submission queue had no room for the next operation
+  close, // close_fd(): the cancels of the operations on a descriptor
 };
-inline constexpr std::size_t enter_reasons = 7;
+inline constexpr std::size_t enter_reasons = 6;
 inline constexpr std::size_t counted_opcodes = 128; // IORING_OP_LAST is well below it
 
 // Read by tools/perf/ring_counts.py as an array of 64-bit numbers in this order: change both.

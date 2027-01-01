@@ -10,6 +10,7 @@
 #include <optional>
 #include <vector>
 #include <vtr/coro/detached.hpp>
+#include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/sdhci/testing/sim_sdhci.hpp>
 #include <vtr/sdio/bus.hpp>
@@ -102,16 +103,15 @@ struct fixture {
     const time::instant end = world.now() + limit;
     for (int spins = 0; !done(); ++spins) {
       REQUIRE(spins < 1'000'000);
-      bool progress = ex.fire_timers() > 0;
-      progress |= ex.run_ready(64) > 0;
+      bool progress = exec::turn(ex);
       if (done())
         return true;
       for (int i = 0; i < steps_per_poll; ++i)
         progress |= dev.step();
       progress |= host.poll();
-      if (progress)
+      if (progress || ex.has_ready() || done())
         continue;
-      const time::instant next = ex.next_timer();
+      const time::instant next = std::min(ex.next_timer(), host.next_deadline());
       if (next == time::instant::max() || next > end)
         return false;
       world.wait(next);

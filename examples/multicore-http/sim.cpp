@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <memory>
 #include <vector>
+#include <vtr/exec/event_loop.hpp>
 #include <vtr/net/legacy.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -148,12 +149,13 @@ outcome run(std::uint64_t seed, sim::link_config link, std::size_t cores, int cl
   auto run_until = [&](auto done, time::duration limit) {
     const time::instant end = n.w.now() + limit;
     while (!done()) {
-      bool progress = n.pass();
-      for (auto& e : exs) {
-        progress |= e->fire_timers() > 0;
-        progress |= e->run_ready(64) > 0;
-      }
-      if (progress)
+      bool again = n.pass();
+      for (auto& e : exs)
+        again |= exec::turn(*e);
+      again |= n.ex.has_ready();
+      for (auto& e : exs)
+        again |= e->has_ready(); // a core may have rung one that had its turn
+      if (again || done())
         continue;
       time::instant d = n.deadline();
       for (auto& e : exs)

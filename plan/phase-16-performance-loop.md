@@ -48,7 +48,7 @@ costs that no trace asks for stay in 12k, 12j and 17.
         ([detail](adhoc/phase-16-details.md#an-answer-beside-an-unread-upload)).
   - [ ] Coalesced, batched writes
         ([detail](adhoc/phase-16-details.md#writes-in-the-largest-packets-and-in-batches);
-        io_uring's system calls for a request: [proposal](adhoc/phase-16-enters.md)).
+        io_uring's system calls for a request: [to do](adhoc/phase-16-enters.md)).
   - [ ] A receive window that grows with its reader; TCP timers due at once in turns
         ([detail](adhoc/phase-16-details.md#a-receive-window-that-grows)).
   - [ ] RFC 6675's duplicate ACK slows a lossy line

@@ -123,13 +123,16 @@ struct basic_fixture {
     for (int spins = 0; !hook.done; ++spins) {
       if (spins > max_spins)
         return false;
-      bool progress = ex.fire_timers() > 0;
-      progress |= ex.run_ready(64) > 0;
+      ex.fire_timers();
+      ex.run_ready(64);
+      bool progress = false;
       if (step_model)
         progress |= dev.step();
       progress |= drv.poll();
-      if (progress)
+      if (progress || ex.has_ready())
         continue;
+      if (hook.done)
+        return true;
       const time::instant d = ex.next_timer();
       if (d == time::instant::max() || d > end)
         return false;

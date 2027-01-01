@@ -18,8 +18,9 @@
 //    whose used bit is clear (gathering to the last-buffer bit), sets used in the first
 //    descriptor of each frame (transmit complete), and stops at a used one (the
 //    used-bit-read interrupt). As options: starts that are lost (written while the
-//    transmitter is busy on silicon), a paused transmitter (go set), and a frame that fails
-//    (the error in the transmit status, the queue pointer back at the base);
+//    transmitter is busy on silicon), a transmitter that needs time to stop and loses them
+//    meanwhile (stop_late), a paused one (go set), and a frame that fails (the error in the
+//    transmit status, the queue pointer back at the base);
 //  - priority queue 1 (ZynqMP has one): its pointers are read when receive and transmit
 //    run; a queue whose descriptor is not a parked one the driver mapped is a violation
 //    (QEMU would read whatever is at address 0);
@@ -39,6 +40,7 @@
 #include <algorithm>
 #include <cstring>
 #include <deque>
+#include <optional>
 #include <span>
 #include <vector>
 #include <vtr/buffer/lease.hpp>
@@ -47,6 +49,7 @@
 #include <vtr/machine/testing/host_dma.hpp>
 #include <vtr/phy/testing/sim_mdio.hpp>
 #include <vtr/regs/sim.hpp>
+#include <vtr/time/time.hpp>
 
 namespace vtr::cadence::testing {
 
@@ -116,6 +119,13 @@ public:
   void forge_used(bool rx, std::uint32_t index);
   void set_cable(bool in);
   void run_tx();
+  // From now on the transmitter needs `lag` to stop after the used descriptor that it told of by
+  // an interrupt: go stays set so long, and a start written meanwhile is lost. Nothing tells of
+  // the end.
+  void stop_late(time::clock_ref clock, time::duration lag) noexcept {
+    stop_clock_ = clock;
+    stop_lag_ = lag;
+  }
   // An interrupt cause the model does not otherwise produce (an overrun, a bus error).
   void raise_cause(std::uint32_t cause) { raise(cause); }
 
@@ -175,10 +185,16 @@ private:
   std::uint32_t mdio_result_ = 0;
   bool rx_cached_used_ = true;
   bool sar_active_ = false;
-  bool tx_started_ = false; // a start recorded while paused
+  bool tx_started_ = false;                   // a start recorded while paused
+  std::optional<time::clock_ref> stop_clock_; // stop_late's, and when the last stop is over
+  time::duration stop_lag_{};
+  time::instant stopped_at_{};
+  [[nodiscard]] bool stopping() const noexcept {
+    return stop_clock_ && stop_clock_->now() < stopped_at_;
+  }
 
 public:
-  unsigned tx_starts_lost = 0; // starts ignored (tx_ignore_starts)
+  unsigned tx_starts_lost = 0; // starts ignored (tx_ignore_starts, stop_late)
 };
 
 } // namespace vtr::cadence::testing

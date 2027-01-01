@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Changed: `gem_device::init` takes the loop's clock, before the config. With it
+  `next_deadline()` has the loop look each `tx_look` (250 µs) while frames are queued. A
+  start written while the transmitter stopped was lost, and its frame waited until
+  something else woke the program. The register model has it as `sim_gem::stop_late`.
 - `uart_receiver` (`vtr/cadence/uart_receiver.hpp`): the UART for `serial::port`, which
   gives a program whole lines and sends its texts (decision 0273). `uart::drained()`:
   whether the last character has left the pin.

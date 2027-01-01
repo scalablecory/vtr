@@ -195,9 +195,10 @@ test_bench::end test_bench::turn_until(Done done, vtr::time::duration within, So
         source.advance_to(world.now());
     };
     (advance(sources), ...);
-    bool progress = loop.fire_timers() > 0;
-    progress |= loop.run_ready(exec::loop_config{}.ready_budget) > 0;
-    progress |= world.poll();
+    // What follows is as in exec::event_loop (change both).
+    loop.fire_timers();
+    loop.run_ready(exec::loop_config{}.ready_budget);
+    bool progress = world.poll();
     ((progress |= sources.poll()), ...);
     progress |= after_turn(); // which may have given a source something
     if (progress || loop.has_ready() || done())

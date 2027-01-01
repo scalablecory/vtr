@@ -304,6 +304,11 @@ public:
   [[nodiscard]] bool waits_for_card() const noexcept {
     return cur_ != nullptr && phase_ == phase::inhibit;
   }
+  // When poll() is to look though no interrupt came: each busy_period while it waits_for_card().
+  static constexpr time::duration busy_period = time::milliseconds(1);
+  [[nodiscard]] time::instant next_deadline() const noexcept {
+    return waits_for_card() ? clock_.now() + busy_period : time::instant::max();
+  }
 
   // Fails every request with closed and stops the controller's clock. An armed interrupt
   // function is called, so that its waiter finds the host shut down.

@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: `sim::test_bench` and `net::testing::sim_network` sleep as `exec::event_loop`
+  does now: after the first pass in which no source had anything and no task is ready
+  (decision 0016, amendment).
+  Usage guide unchanged: a test sees the same times.
 - Fixed: a write with `io::end` on a `sim::exchange_stream` whose token was requested
   before the call ended the output, though it was `canceled`.
 - Changed: `write_options()`, `peer_write_options()` and `option_counts` are

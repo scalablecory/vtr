@@ -366,15 +366,16 @@ struct sim_world {
     // The device model's own progress (the USB model moves a packet a pass, which silicon
     // does without the core) is progress, not the app's work.
     bool p = n->pass(); // both run every pass: no short circuit
+    // The image's loop, as exec::event_loop makes it: sources are polled after the tasks.
+    bool ran = app->own_ex.fire_timers() > 0;
+    ran |= app->own_ex.run_ready(64) > 0;
     p = app->device_step() || p;
-    bool a = app->own_ex.fire_timers() > 0;
-    a |= app->own_ex.run_ready(64) > 0;
-    a |= app->step();
+    bool a = app->step();
     if (app->st)
       a |= app->st->poll();
-    app_passes += a ? 1 : 0;
+    app_passes += ran || a ? 1 : 0;
     hold_resources();
-    return p || a;
+    return p || a || app->own_ex.has_ready();
   }
   // Runs `d` of virtual time. A loop that makes progress on every pass without letting
   // time advance (a spin on the single core) is stopped after a million passes and
