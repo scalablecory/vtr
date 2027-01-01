@@ -145,6 +145,15 @@ elseif(NOT VTR_FREESTANDING)
       set_tests_properties(host_https_reason_throwing_refused PROPERTIES
         LABELS "m1;build-nothing" TIMEOUT 30
         PASS_REGULAR_EXPRESSION "handshake_error must be noexcept")
+      foreach(n RANGE 2)
+        add_test(NAME host_https_temporary_chain_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
+          -fsyntax-only -DVTR_CASE=${n} @${reason_flags}
+          ${CMAKE_CURRENT_SOURCE_DIR}/tests/temporary_chain_refused.cpp)
+        set_tests_properties(host_https_temporary_chain_${n} PROPERTIES
+          LABELS "m1;build-nothing" TIMEOUT 60)
+      endforeach()
+      set_tests_properties(host_https_temporary_chain_1 host_https_temporary_chain_2 PROPERTIES
+        PASS_REGULAR_EXPRESSION "deleted (function|constructor)")
     endif()
     add_test(NAME host_https_diagnostics COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/host_https_diagnostics_test.py)

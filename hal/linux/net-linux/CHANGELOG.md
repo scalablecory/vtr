@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `system_socket` has `never_fragment()` (`io::whole_datagram_socket`).
+Usage guide unchanged: a server of QUIC asks for it, and a program does not.
 - `system_socket` says, as the ring's sockets do, that several sends at once cost less.
 Usage guide unchanged: who awaits each send notices nothing.
 - A listener at port 0 has a number that UDP has free too.

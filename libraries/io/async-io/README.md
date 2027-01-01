@@ -64,6 +64,8 @@ Every header is in `include/vtr/io/`; the library is header-only.
   already come, many datagrams for one call and without a wait (`receive_waiting`).
 - `sends_together.hpp`: `together_datagram_socket`, a datagram socket whose sends cost
   less when several are on their way at once.
+- `whole_datagrams.hpp`: `whole_datagram_socket`, a datagram socket that can be told never
+  to cut a datagram into fragments, for who looks for the largest one that a path takes.
 - `rounds.hpp`: `gives_rounds`, timers that let the tasks that are ready run once, so that
   a server of many streams waits for what they write before it sends a short packet.
 - `gather.hpp`: the `io::gather` table of a gather write.

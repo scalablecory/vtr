@@ -4,6 +4,28 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: the end of a long write that filled its send buffer waits for a full packet
+  while acknowledgments are due, also when that write was a flush; bytes whose flush was
+  taken whole never wait. It went in a small packet each time before: 300,000 bytes from a
+  buffer of 32 KiB take 258 datagrams instead of 272, and 221 instead of 263 with larger
+  ones. And STREAM_DATA_BLOCKED goes in the packet of the window's last bytes where it
+  fits, not in one of its own.
+  Usage guide unchanged: its programs write and flush as before.
+- Added: `larger_datagrams`, for a connection whose memory has one
+  (`connection_memory::larger`): after 16 full datagrams it asks its path with one probe
+  for datagrams of 1,444 bytes, and uses them where they arrive. `connection::datagram`
+  says with `asks` that it is such a probe: one that the socket refuses is not `missed`.
+  Usage guide unchanged: its programs run over sockets that may cut a datagram into
+  fragments, where it must not be used.
+- Changed: a datagram that the socket refuses as too large for the link
+  (`io::whole_datagram_socket`) is a lost one for the driver. It ended `serve` before.
+  Usage guide unchanged: nothing of it is a caller's.
+- Fixed: a stream could stand still for good when many packets were lost and those sent
+  again had another size than the first ones. The receiver remembers 7 gaps now and keeps
+  its eighth range for bytes in order, which it dropped before; and a sender whose probe
+  timeout has no answer sends each stream's first missing bytes and no others, not those
+  of its oldest packet.
+  Usage guide unchanged: nothing of it is a caller's.
 - Fixed: the driver made datagrams for a network card that had no place for them, and the
   connection took them for sent. It asks a socket that can say so (`room_to_send()`) before it
   makes one; without room the connection keeps its turn.

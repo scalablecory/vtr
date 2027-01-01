@@ -103,6 +103,8 @@ public:
   [[nodiscard]] endpoint_type local_endpoint() noexcept { return first().local_endpoint(); }
   // As system_network::hold_datagrams, for all of them together.
   [[nodiscard]] std::string_view hold_datagrams(std::size_t bytes, std::span<char> room) noexcept;
+  // io::whole_datagram_socket's: of the socket that sends.
+  bool never_fragment() noexcept { return first().never_fragment(); }
   // Whoever receives throws `closed`.
   void close() noexcept;
 
@@ -111,6 +113,6 @@ private:
   plain alone_;              // with one core
   detail::held_sockets all_; // with more
 };
-static_assert(io::datagram_socket<cores_socket>);
+static_assert(io::datagram_socket<cores_socket> && io::whole_datagram_socket<cores_socket>);
 
 } // namespace vtr::net

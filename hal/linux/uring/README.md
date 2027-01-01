@@ -80,6 +80,8 @@ selects it (the M1 TAP image keeps `tap_device`).
   (`net_linux_descriptors_test`).
 - `include/vtr/uring/waiting.hpp`, `src/waiting.cpp`: the UDP sockets' `receive_waiting`
   (`io::waiting_datagram_socket`), by recvmmsg(2): up to 16 datagrams for one system call.
+- `include/vtr/uring/never_fragment.hpp`, `src/never_fragment.cpp`: the UDP sockets'
+  `never_fragment` (`io::whole_datagram_socket`), for a descriptor.
 - `include/vtr/uring/ring_counts.hpp`: `ring_counts`, the system calls by reason and the
   operations by kind, for a program that compiles `src/ring.cpp` itself with
   `VTR_URING_COUNTS` and defines `counts_of_this_thread()`. The library has none of it.

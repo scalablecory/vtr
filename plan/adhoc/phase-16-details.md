@@ -149,6 +149,9 @@ for the length of a stop and for its cost at full load.
 
 ## A receive window that grows
 
+**Part of one concept for receiving in every layer, and that comes first:**
+[the owner's words and what is to be decided](phase-16-receiving.md).
+
 Each connection of a stack has a receive buffer of the same size, 16 KiB, from one pool
 (`stack_config::tcp_rx_buffer`). No connection and no listener can have another one, and
 `net-config` does not offer the setting. The shop's few connections to its databases carry
@@ -564,9 +567,30 @@ delays a lone answer isn't one.
             of a program that sends pairs both ways. Expected (Claude's, not measured): a
             gain on Windows, where each `WSASendTo` is a call, 989 to 483 for 1 MiB; none
             to speak of on Linux behind step 1.
-      - [ ] Its step 5: datagrams of 1,452 bytes where the path takes them (RFC 8899's
-            probe): 797 or 798 for 1 MiB and not 988 or 989. The largest gain for a file;
-            to be built after steps 1 and 2.
+      - [x] Its step 5: datagrams of 1,444 bytes where the path takes them (RFC 8899's
+            probe), on Linux and Windows, and by default with web-server's `web::h3`
+            (`quic_larger_datagrams_test`, `web_server_h3_test`).
+        - [ ] An image sends none yet: netstack's UDP sockets need `never_fragment()`
+              (DF, refused by the link's own size alone), and net-config passes it on.
+        - [ ] web-host's own `web::h3`, which hello-web has, does not ask for them.
+        - [ ] `hello_web` has 407 bytes of code for larger datagrams and doesn't ask for
+              them, against pay-for-use. When the two items above are done: count it
+              again, and if an image with HTTP/3 remains that can't ask, decide again
+              ([the page](phase-16-quic-batches.md), "What a program pays").
+        - [x] A long answer that waits for room in its send ring goes in full datagrams
+              where acknowledgments come one by one, not in 1,444 and 956 by turns: 221
+              for 300,000 bytes and not 263 (`quic_shared_packets_test`; [the
+              page](phase-16-quic-batches.md), "Part-filled datagrams").
+        - [ ] What Windows puts on the wire with the option was not looked at, nor a
+              client behind a path of less than 1,444 counted (a second size).
+        - [ ] A connected client socket with `never_fragment()` and a forged ICMP "too
+              big": the kernel may then tell a receive or the next send of it, and what
+              the driver does with that was not tried. Nobody connects such a socket
+              today: the driver's are bound and not connected.
+        - [x] A probe that the socket refuses holds up no flush (`http3_flushed_test`),
+              and both sides go on over a real link of 1,400 (`quic_small_link_test`).
+        - [ ] Seed 140 of `http3_unread_body_test`'s lossy case (it runs 40): the
+              handshake never completes, in each of its settings. Nobody looked why.
       - [x] 45 datagrams of each MiB sent again in the image were the counting program's
             fault: its client's socket held 8 waiting datagrams and dropped the others.
             With `hold_datagrams` at both ends nothing is lost.

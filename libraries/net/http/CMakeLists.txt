@@ -59,6 +59,8 @@ vtr_test(NAME http_abandoned_read_test SOURCES tests/http_abandoned_read_test.cp
   DEPS http executor simulation)
 vtr_test(NAME http_kept_read_test SOURCES tests/http_kept_read_test.cpp
   DEPS http executor simulation)
+vtr_test(NAME http_quiet_test SOURCES tests/http_quiet_test.cpp
+  DEPS http executor pools simulation)
 vtr_test(NAME http_kept_read_streams_test SOURCES tests/http_kept_read_streams_test.cpp
   DEPS http executor netstack simulation tls-connect)
 vtr_test(NAME http_kept_read_linux_test SOURCES tests/http_kept_read_linux_test.cpp

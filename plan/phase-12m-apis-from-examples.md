@@ -428,6 +428,29 @@ stack) go together.
 - [ ] One item per component 12l grades "informed demo", added by 12l's batch, holding
       its friction list (each friction the example line that shows it and the rubric
       point it breaks) and the target example's path.
+  - [ ] `audio-output` ([guide](../libraries/media/audio-output/USAGE.md)): the first
+        simulator example allocates a fixed block to drive one callback, so it is a demo
+        rather than a real playback session. Target example:
+        `libraries/media/audio-output/examples/audio_output_first.cpp`.
+      - `std::array<float, 64> block{}` breaks 1: the simulator example drives one block;
+        a client gets its blocks from the backend. Wanted: a callback driven by the real
+        endpoint after physical playback is available.
+      - Holds 2: the two open outcomes and thrown VTR error kinds have distinct handling.
+      - Holds 3: request defaults cover 48 kHz stereo and the simulator is one backend away.
+      - Point 4 is addressed: capture, mixing, endpoint selection and no-OS I/O are
+        explicitly unsupported.
+      - Holds 5: examples use only public interfaces.
+  - [ ] `audio-linux` ([guide](../hal/linux/audio-linux/USAGE.md)): the backend's null PCM
+        probe confirms the ALSA path only. Target example:
+        `hal/linux/audio-linux/examples/audio_linux_first.cpp`.
+      - `endpoint.stop(vtr::audio_output::stop_mode::discard, vtr::time::seconds(1))`
+        breaks 4: the endpoint cannot inject an unplug or blocked drain. Wanted: a
+        fault-injectable ALSA model.
+      - Holds 2: missing device and unsupported exact format remain open outcomes; system
+        failures throw the audio-output domain.
+      - Holds 3: the default endpoint is the no-options common case.
+      - Holds 5: the example uses the public backend and output contract.
+      - Holds 1: opening the default needs no application-specific configuration.
 - [ ] Shared: the errors of a small library say what happened. Several components give an
       `enum class error` and no text, so each program writes the same `switch`. Components
       whose guides show it cite this item instead of asking for it alone: `wav`

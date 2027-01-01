@@ -29,6 +29,7 @@ void* take_system_chunks(std::size_t bytes, std::size_t align) noexcept {
   return room + (chunk - reinterpret_cast<std::uintptr_t>(room) % chunk) % chunk;
 }
 void give_system_chunks(void*, std::size_t) noexcept { taken = false; }
+void cool_system_pages(void*, std::size_t) noexcept {}
 } // namespace vtr::alloc
 
 namespace {

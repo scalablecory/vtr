@@ -436,6 +436,15 @@ public:
     }
   }
 
+  // Handshake messages in several records are put together in `storage` from here on (the
+  // constructor's goes), which may be empty: such a message then fails the connection. False, and
+  // nothing changes, while a part of one is held.
+  [[nodiscard]] bool move_messages(std::span<std::byte> storage) noexcept {
+    return reader_.move_to(storage);
+  }
+  // Whether a part of one is held. It is after each receive() that put something into `storage`.
+  [[nodiscard]] bool mid_message() const noexcept { return !reader_.empty(); }
+
   // Seals application data into records in `out`: as much of `data` as fits, in records
   // of at most 2^14 bytes, preceded by a KeyUpdate when the key is due (5.5).
   // internal_error before the handshake completes, after close() or after a failure (and,

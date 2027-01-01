@@ -189,6 +189,7 @@ public:
   {
     return inner_->unix_time();
   }
+  [[nodiscard]] time::duration quiet_after() const noexcept { return inner_->quiet_after(); }
   void response_written() noexcept { inner_->response_written(); }
 
 private:

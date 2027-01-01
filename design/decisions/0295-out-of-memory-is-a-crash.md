@@ -11,7 +11,8 @@
   `libraries/net/http3/`, `libraries/net/quic/`, `libraries/net/web-server/`,
   `libraries/net/postgres/`, `libraries/net/uri/`, `libraries/net/web/`,
   `libraries/net/web-json/`, `hal/linux/uring/`, `hal/windows/iocp/`, `hal/windows/rio/`,
-  `platforms/web-host/`, `examples/web-app/`, `plan/rules-memory.md`
+  `platforms/web-host/`, `examples/web-app/`, `libraries/security/tls-stream/`,
+  `plan/rules-memory.md`
 
 ## Context
 

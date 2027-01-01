@@ -17,12 +17,12 @@ gives pages back inside a live run (`MADV_DONTNEED`) and asks for transparent hu
 set the pages aside, takes 2 MiB and 1 GiB pages from the kernel's reserved pool
 (`MAP_HUGETLB`) and falls back to the same.
 
-It is also every hosted program's system page source (decision 0113 item 5): the two
-functions `<vtr/allocators/pages.hpp>` declares, `take_system_chunks` and
-`give_system_chunks`, over mmap, in the archive `vtr::system-pages`, which
-`vtr::allocators` links in a hosted build (allocators' README says how a program replaces
-it). The system page heap takes its chunks there (but under a sanitizer:
-`VTR_ALLOC_SANITIZERS_TAKE_NEW`).
+It is also every hosted program's system page source (decision 0113 item 5): the three
+functions `<vtr/allocators/pages.hpp>` declares, `take_system_chunks`,
+`give_system_chunks` and `cool_system_pages`, over mmap, in the archive
+`vtr::system-pages`, which `vtr::allocators` links in a hosted build (allocators' README
+says how a program replaces it). The system page heap takes its chunks there (but under a
+sanitizer: `VTR_ALLOC_SANITIZERS_TAKE_NEW`).
 
 Untrusted input: none
 Footprint gate: `allocators-hosted_footprint`
@@ -54,6 +54,9 @@ the kernel (`MADV_DONTNEED` past its first page) but stays mapped on a reuse lis
 threaded through its first bytes, which a take of one chunk serves first: a pop that read
 a stale head may still read its side table (`chunk_heap.hpp`). A larger run is unmapped.
 It has no lock of its own: only the system page heap calls it, under its lock.
+`cool_system_pages` (`MADV_DONTNEED`) takes the memory of free pages whose chunk stays. A
+run of 64 KiB with five pages in use costs 2.4 us, and five page faults when it is used
+again, 7.5 us (2027-01-01, Ryzen 9 5950X under WSL2, shared).
 
 ## Limits and frames
 
@@ -67,6 +70,13 @@ None of its own: the process's address space and `RLIMIT_AS`. No coroutines, no 
 - **The system page source keeps the address space of its peak**: chunks given back are
   released but stay mapped, so a process's mapped size is its peak in chunks, while its
   resident size follows what it holds.
+- **A server that falls quiet has no transparent huge pages left.** The page source asks
+  for none, so this is about a system that gives them to everybody (`enabled` is
+  `always`): what the system page heap cools breaks the huge page that it lies in. A busy
+  one cools nothing and keeps them. `VmRSS` falls at once, but the kernel has the memory
+  only when it splits that page, and its `khugepaged` may fill cold parts again.
+- **A program whose memory is locked (`mlockall`) gets nothing back while it is quiet**:
+  the kernel refuses to take locked pages, and the system page heap asks all the same.
 - **A transparent huge page is a request.** `page_bytes` says what the kernel was asked
   for; short of free 2 MiB blocks it uses base pages (`/proc/self/smaps`, `AnonHugePages`,
   shows which), and decommitting part of one breaks it.
@@ -92,8 +102,9 @@ None of its own: the process's address space and `RLIMIT_AS`. No coroutines, no 
   shows it, a case skipped where that file does not show the test's own (qemu's user
   mode). **Not run: a real reserved pool's success path**, which needs a machine with
   `nr_hugepages` set.
-- `allocators_hosted_pages_test` (three cases a build): a chunk aligned to its size, still
-  mapped and released once given back and taken again first; a larger run aligned and
+- `allocators_hosted_pages_test` (four cases a build): a chunk aligned to its size, still
+  mapped and released once given back and taken again first; cooled pages that have no
+  memory until they are written to; a larger run aligned and
   unmapped; refusals; the system page heap over it growing and giving chunks back (under a
   sanitizer that keeps `::operator new`: a run is an aligned allocation of its own).
   Mutations: `tests/mutations.json`.

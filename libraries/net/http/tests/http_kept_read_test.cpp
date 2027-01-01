@@ -180,6 +180,7 @@ struct cells {
   int pieces = 0;      // the same, for a part of what the client sends
   int all_whole = 0;   // runs in which each request was answered
   int cut_between = 0; // and not, by a reset or the stop
+  int quiet = 0;       // turns in which the connection had given its buffer back
 };
 // Each request names itself in its answer. Some handlers end at once (/now), and a POST's body is a
 // request whose answer nobody may ever see.
@@ -273,6 +274,8 @@ void any_connection(sim::trial& trial, std::reference_wrapper<cells> seen) {
       trial.note("{} bytes come{}", size, beside ? ", beside an answer" : "");
     }
     one.run_for(milliseconds(below(3)));
+    if constexpr (http::resting_handler<Handler>)
+      all.quiet += !one.conn_pool.try_acquire().empty();
   }
   for (int n = 0; n < 50; ++n) { // all goes now
     one.on.writes_wait = false;
@@ -313,7 +316,14 @@ void any_connections() {
   CHECK(seen.pieces > 50);
   CHECK(seen.all_whole > 50);
   CHECK(seen.cut_between > 5);
+  if constexpr (http::resting_handler<Handler>)
+    CHECK(seen.quiet > 500);
 }
+// The same, giving the buffer back in most pauses.
+template <class Base>
+struct rests : named<Base> {
+  [[nodiscard]] duration quiet_after() const noexcept { return milliseconds(2); }
+};
 
 // Whether the read waits on beside the first answer.
 template <class Handler>
@@ -736,4 +746,9 @@ TEST_CASE("http kept read: whatever comes at whatever time, each request has its
   any_connections<named<waits_h>>();
   any_connections<named<pulls_h>>();
   any_connections<named<mixes_h>>();
+}
+TEST_CASE("http kept read: the same for a connection that gives its buffer back in the pauses") {
+  any_connections<rests<waits_h>>();
+  any_connections<rests<pulls_h>>();
+  any_connections<rests<mixes_h>>();
 }

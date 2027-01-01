@@ -41,7 +41,9 @@ Windows, on a network that a test makes up, and compiles for boards.
   browser sends all its requests at once over one connection. Without https, clients that
   begin with HTTP/2, such as proxies, get it too.
 - HTTP/3 beside them with one option more, `web::h3`: the server's answers over TCP tell
-  clients of it, and a lost packet then holds up one answer and not all.
+  clients of it, and a lost packet then holds up one answer and not all. Long answers go
+  in datagrams of 1,444 bytes where the path to the client takes them, or with
+  `web::h3_in_small_datagrams` always in such of 1,200 at most.
 
 API: `vtr/web/serve.hpp` (`serve`), `vtr/web/serve_options.hpp` (`port`,
 `from_everywhere`, `at`, `called`, `limits`, `times`, `tells`, `arenas_from`),
@@ -49,7 +51,7 @@ API: `vtr/web/serve.hpp` (`serve`), `vtr/web/serve_options.hpp` (`port`,
 `vtr/web/kept_in.hpp` (`kept_in`); `vtr/web/https.hpp` (`https`), `vtr/web/from_files.hpp`
 (`from_files`, `from_pem`), `vtr/web/kept_identity.hpp` (`kept_identity`),
 `vtr/web/https_error.hpp` (`https_error`); `vtr/web/h2.hpp` (`h2`);
-`vtr/web/h3.hpp` (`h3`); `vtr/web/password.hpp` (`password`,
+`vtr/web/h3.hpp` (`h3`, `h3_in_small_datagrams`); `vtr/web/password.hpp` (`password`,
 `password_over_http`), `vtr/web/kept_password.hpp` (`kept_password`),
 `vtr/web/password_error.hpp` (`password_error`); `vtr/web/found_as.hpp` (`found_as`); for
 tests `vtr/web/testing/caller.hpp` (`web::testing::caller`), over
@@ -170,10 +172,15 @@ address first, which costs it a round trip, so datagrams with forged addresses t
 memory of 256 handshakes at most, some 42 MiB. The end is the same as over TCP: who has no
 request is told to go, and one that is running has `times::last_answers`.
 
-With `web::https` each connection has 64 KiB of pages more, for its keys and records,
-wiped when it ends. Without pages it is closed at once. Without memory for a frame of its
-sender the program ends, or that connection never does: `partial`, a defect of
-`tls-stream` (TSM-1 in `plan/reviews/2026-12-26-tls-stream-out-of-memory.md`).
+A connection of HTTP/1.1 gives its receive buffer back when nobody has asked anything for
+`times::quiet`, a second, and takes one when something comes (memory: decision 0295).
+Where strangers come, `limits::connections` bounds what all of them can take together.
+
+With `web::https` each connection has 72 KiB of pages more, for its keys and records,
+wiped when it ends; after `times::quiet` 64 of them go back, wiped, until something comes.
+One of HTTP/2 keeps them. Without memory
+for a frame of its sender the program ends, or that connection never does: `partial`, a
+defect of `tls-stream` (TSM-1 in `plan/reviews/2026-12-26-tls-stream-out-of-memory.md`).
 
 With `web::from_files` both files are read into 64 KiB of pages, which are wiped and given
 back before the server serves; the certificates (12 KiB) and the key lie in `serve`'s
@@ -453,8 +460,9 @@ page that asks for the password takes another 5,344 from the pool while it is an
 - `web_server_h2_memory_test` (3 cases): each block of a connection of HTTP/2 refused in
   turn, with a page, a slow handler and an event stream; refused while two handlers run,
   one stream is reset and the other one goes on.
-- `web_server_h3_test` (13 cases): the same pages over HTTP/3 and the field that tells of
-  it over TCP, with and without `web::h2`; refusals, a password, the limits on requests
+- `web_server_h3_test` (14 cases): the same pages over HTTP/3 and the field that tells of
+  it over TCP, with and without `web::h2`; a long page in larger datagrams, and in none
+  where the program or the system says no; refusals, a password, the limits on requests
   and on connections of all versions together, and what is told of them; the end with a
   slow page, one that is too slow, an event stream and a quiet client; a UDP port that is
   taken. `web_server_dead_neighbor_test` (1 case): a download over HTTP/3 beside
@@ -485,6 +493,9 @@ page that asks for the password takes another 5,344 from the pool while it is an
   order, too early, soon over, and each pair of files
   with which the server does not start, with its line, on several cores too; the pages
   that the files were read to.
+- `web_server_quiet_test` (4 cases): the pages that 40 connections give back after
+  `times::quiet`, over http and https, behind a password and on every core, and that each
+  is answered when it asks again; no page before, or with a time that means never.
 - `web_server_name_test` (20 cases): a neighbor who opens the server by its name and finds
   it in the list, the names of websites that only point here and where their page leads,
   the line that says how to allow one, a name that is taken, once or again and again, the

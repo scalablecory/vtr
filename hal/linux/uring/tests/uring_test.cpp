@@ -355,6 +355,9 @@ TEST_CASE("uring: UDP datagram contract: what waits is handed out at once, in it
 TEST_CASE("uring: UDP datagram contract: several sends at once each answer for themselves") {
   CHECK(udp_case("sends_together"));
 }
+TEST_CASE("uring: UDP datagram contract: a socket that never fragments goes on as before") {
+  CHECK(udp_case("never_fragment"));
+}
 
 namespace {
 bool source_case(const char* name) {

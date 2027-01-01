@@ -4,6 +4,16 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `web::h3` sends long answers in datagrams of 1,444 bytes where the path to the client
+  takes them and the network's socket never cuts one into fragments
+  (`io::whole_datagram_socket`: Linux and Windows). `web::h3_in_small_datagrams`, in its
+  place, keeps all at 1,200 and links nothing of the search.
+Usage guide unchanged: nobody has to choose, and nothing else of `web::h3` changes.
+- New: `times::quiet`, a second. A connection of HTTP/1.1 that nobody has asked anything
+  for so long gives its read buffer back, and over https 64 KiB of its pages, until
+  something comes. A secure connection has 72 KiB of pages while it is busy, 8 more.
+- Fixed: a server on every core whose handlers take no object of the program's did not
+  compile with GCC's `-Wunused-but-set-variable` as an error.
 - The server's end also closes a connection at once whose read for the next request began
   beside the handler of the last one, as `http`'s do now.
 Usage guide unchanged: "The end" there says so of every connection that waits.

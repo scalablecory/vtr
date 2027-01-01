@@ -148,6 +148,10 @@ std::uint64_t connection::integrity_limit() const noexcept {
   return limits_of(app_read_.valid() ? app_read_.suite() : spaces_[1].read->suite()).integrity;
 }
 
+bool connection::peer_completed_address_validation() const noexcept {
+  return role_ == role::server || handshake_ack_received_ || confirmed_;
+}
+
 instant connection::next_timeout() const noexcept {
   if (state_ == conn_state::idle || state_ == conn_state::closed)
     return instant::max();

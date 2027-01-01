@@ -51,11 +51,11 @@ a hosted program from the archive `vtr::system-pages` (`allocators-hosted`'s, on
 nothing of it. `simulation` has a provider and an allocator that fail on request
 (`faulty_provider`, `faulty_allocator`).
 
-A hosted program replaces the page source by defining `take_system_chunks` and
-`give_system_chunks` in one of its own source files. Where the definitions are in a
-library, set the property `VTR_OWN_SYSTEM_PAGES` on the program, which leaves
-`vtr::system-pages` out: without it the linker takes whichever library comes first, and
-says nothing (`tests/consumer/own_pages/`).
+A hosted program replaces the page source by defining `take_system_chunks`,
+`give_system_chunks` and `cool_system_pages` in one of its own source files. Where the
+definitions are in a library, set the property `VTR_OWN_SYSTEM_PAGES` on the program,
+which leaves `vtr::system-pages` out: without it the linker takes whichever library comes
+first, and says nothing (`tests/consumer/own_pages/`).
 
 Untrusted input: none.
 Footprint gate: `allocators_footprint`.
@@ -83,11 +83,12 @@ Each header opens with its contract; these lines say only what lives where.
   `allocator_ref`, `can_refuse<A>` (true for one with a limit), the `concurrent` and
   `local` sync policies.
 - `include/vtr/allocators/pages.hpp`: `page_heap<Sync>` (one region), the system page
-  source's two functions (`take_system_chunks`, `give_system_chunks`), `system_chunks`,
+  source's functions (`take_system_chunks`, `give_system_chunks`, and when hosted
+  `cool_system_pages`), `system_chunks`,
   `system_page_heap()`, the `pages` and `untracked_pages` singletons, `pages_provider`,
   and the sanitizer switch (`VTR_ALLOC_SANITIZERS_TAKE_NEW`).
 - `include/vtr/allocators/chunk_heap.hpp`: `chunk_page_heap<Sync, Source, ChunkBytes>`
-  (decision 0113 items 3 and 4), `chunk_source`, `provider_chunks<P>`,
+  (decision 0113 items 3 and 4), `chunk_source`, `cooling_source`, `provider_chunks<P>`,
   `chunk_heap_stats`, `page_gauge` (`gauge()`: the chunks' pages taken, held and free,
   read on demand; `system_pages_gauge()` in `pages.hpp`); its members' bodies in
   `detail/chunk_heap_impl.hpp`.
@@ -195,6 +196,14 @@ another heap to ask. Nothing else here throws.
   fixed at the first chunk: chunks within 8 TiB of the first are served, and one that is
   farther away counts as no memory.
   It holds its current chunk and at most one wholly free spare; 64-bit targets only.
+- When hosted, at most 79 free runs of a size from 16 to 64 KiB keep their memory, 39 of
+  128 KiB, and 4 of 1 MiB (`warm_runs`, and a quarter more before any goes back); the
+  others have none until somebody takes them. A load that stays within that asks the
+  system for nothing. One that swings over it pays a system call for about a run, and a
+  page fault for each page that is used again: 2,000 secure connections of `web-server`
+  that are busy for a second and quiet for two, again and again, some 590 calls and 1,800
+  more faults a second, which is about 4 ms of a processor by the prices in
+  `allocators-hosted`'s README.
 - The default pool's buckets end at 32 KiB, or below half the per-CPU chunk
   (`VTR_ALLOC_CPU_CHUNK_BYTES`, 256 KiB by default, 16 KiB on Cortex-M); larger requests
   go to tracked pages. A CPU's state takes one page (never given back) and its arena
@@ -296,12 +305,14 @@ another heap to ask. Nothing else here throws.
 - `allocators_chunk_heap_test` (13 cases, 12 under the sanitizers): the page heap's
   growth, give-back and races.
 - In the three above, each source without memory ends a child process with its message.
+- `allocators_cold_runs_test` (13 cases): which free runs give their memory back and when,
+  that nobody has one meanwhile, and random loads against a list of what is held.
 - `allocators_giveback_test` (9 cases): the default pool's chunks given back.
 - `allocators_burst_test` (13 cases): what giving a burst back costs, in blocks looked at,
   in all and in one free, in four orders; what stays after it; none for a level load.
 - `allocators_poison_test` (4 cases): under linux-asan, a freed block is hidden until it
   is taken again, on every way through the pool; elsewhere nothing is.
-- The five tests above also run under linux-tsan, and the pool's under linux-asan.
+- The six tests above also run under linux-tsan, and the pool's under linux-asan.
 - `allocators_new_or_crash_test` (5 cases; not under the sanitizers, whose `new` stays):
   each form of `new` without memory, and ordinary use.
 - The examples' output, compared line for line, but for the times of `allocators_speed`.

@@ -16,15 +16,15 @@ when it is installed (SKIP otherwise).
 
 ## tls_connection_test
 
-39 cases, client against server in memory: every suite with every group (27
-combinations), P-384 and Ed25519 credentials, an RSA-signed chain, suite preference,
-ALPN, SNI with names, wildcards and IP literals, resumption (several tickets, a lifetime
-clamp, psk_ke only, the identity bound, tampered, changed, replayed and expired tickets,
-key rotation, another hash's suite with and without a retry, a session offered only to
-its server name and resumed only under its ALPN protocol), exporters (both sides agree;
-label, context and length change the output; refused before and during the handshake),
-KeyUpdate both ways and when due, byte-at-a-time delivery, a flipped bit, buffers and
-storage too small, failing generators and signers.
+40 cases, client against server in memory: every suite with every group (27 combinations),
+P-384 and Ed25519 credentials, an RSA-signed chain, suite preference, ALPN, SNI with
+names, wildcards and IP literals, resumption (several tickets, a lifetime clamp, psk_ke
+only, the identity bound, tampered, changed, replayed and expired tickets, key rotation,
+another hash's suite with and without a retry, a session offered only to its server name
+and resumed only under its ALPN protocol), exporters (both sides agree; label, context and
+length change the output; refused before and during the handshake), KeyUpdate both ways
+and when due, byte-at-a-time delivery, a part of a message held, a flipped bit, buffers
+and storage too small, failing generators and signers.
 
 ## tls_quic_test
 

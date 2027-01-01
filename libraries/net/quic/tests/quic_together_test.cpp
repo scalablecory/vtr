@@ -452,6 +452,35 @@ TEST_CASE("quic together: without memory for a place each datagram is sent and w
   CHECK_EQ(h.log.told.size(), 2u);
 }
 
+TEST_CASE("quic together: a datagram that is too large for the link is a lost one, also where the "
+          "socket throws it, and the server goes on") {
+  hall h(2);
+  h.begin();
+  h.log.told.clear();
+  held_sends& sends = h.server_socket->sends;
+  sends.holding = true;
+  for (const auto& g : h.guests)
+    hall::write_to(*g);
+  h.serving->wake();
+  h.run(a_moment);
+  REQUIRE(sends.held.size() == 2);
+  const std::uint64_t errors = h.stats.socket_errors;
+  sends.end(0, io::error::message_too_long, true); // a link of 1,400 octets, and a probe of 1,444
+  h.run(a_moment);
+  CHECK_EQ(h.stats.socket_errors, errors + 1);
+  CHECK_EQ(h.log.missed_some.size(), 1u);
+  sends.end(0);
+  h.run(a_moment);
+  CHECK_EQ(h.log.told.size(), 2u);
+  // And the next one goes.
+  hall::write_to(*h.guests[0]);
+  h.serving->wake();
+  h.run(a_moment);
+  REQUIRE(sends.held.size() == 1);
+  sends.end(0);
+  h.run(a_moment);
+}
+
 TEST_CASE("quic together: what a send throws ends the server, which leaves the others' buffers to "
           "the system or waits for them") {
   hall h(3);

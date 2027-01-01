@@ -3,6 +3,7 @@
 // timeout (RFC 9002), and key updates (RFC 9001 6).
 #include <algorithm>
 #include <vtr/quic/connection.hpp>
+#include <vtr/quic/larger_datagrams.hpp>
 
 namespace vtr::quic {
 
@@ -79,7 +80,8 @@ bool connection::stream_sendable(const detail::stream_slot& s) const noexcept {
     return true;
   if (s.fin_pending && s.tx.next == s.fin_at)
     return true;
-  const bool ready = s.flush || s.fin || s.tx.end - s.tx.next >= cfg_.max_datagram_size - 64;
+  const bool ready =
+      s.fin || s.tx.end - s.tx.next >= cfg_.max_datagram_size - 64 || (s.flush && !tail_waits(s));
   const std::uint64_t credit = tx_max_data_ > tx_data_ ? tx_max_data_ - tx_data_ : 0;
   return ready && s.tx.end > s.tx.next && s.tx.next < s.tx_limit && credit > 0;
 }
@@ -223,12 +225,17 @@ connection::datagram connection::send(std::span<std::byte> out, instant now) noe
     pad = role_ == role::client;
   if (paths_[p].response_pending || paths_[p].challenge_pending)
     pad = true;
-  const std::size_t target = pad ? std::min(limit, min_initial_datagram) : 0;
+  std::size_t target = pad ? std::min(limit, min_initial_datagram) : 0;
+  if (mem_.larger != nullptr && !probe)
+    if (const std::size_t larger = mem_.larger->calls_.next(*this, out.size(), limit); larger != 0)
+      limit = target = larger, d.asks = true; // a probe of the path, in a packet of its own
   std::size_t used = 0;
   for (std::size_t i = 0; i < n; ++i) {
     const std::size_t min_size = (i + 1 == n && target > used) ? target - used : 0;
     used += build_packet(ls[i], out.subspan(used, limit - used), p, min_size, probe, now);
   }
+  if (mem_.larger != nullptr && !probe)
+    mem_.larger->calls_.sent(*this, used);
   if (state_ == conn_state::closing)
     close_pending_ = false;
   if (used == 0)
@@ -423,6 +430,9 @@ void connection::add_stream_frames(builder& b) noexcept {
   using detail::send_state;
   const std::size_t n = mem_.streams.size();
   const std::size_t threshold = cfg_.max_datagram_size - 64;
+  // The packet of a second PTO in a row: a peer takes the first bytes that it misses, but may drop
+  // any others for their gap, and then acknowledges nothing of the packet (buffer_ranges).
+  const bool firsts = spaces_[lvl(level::application)].probe && pto_count_ > 1;
   for (std::size_t i = 0; i < n && !b.full(); ++i) {
     auto& s = mem_.streams[(rr_ + i) % n];
     if (!s.used)
@@ -443,11 +453,14 @@ void connection::add_stream_frames(builder& b) noexcept {
       b.note(detail::frame_kind::max_stream_data, s.id);
       s.max_data_pending = false;
     }
-    if (s.blocked_pending && !b.full() &&
-        b.put([&](writer& w) { write_stream_data_blocked(w, s.id, s.blocked_at); })) {
-      b.note(detail::frame_kind::stream_data_blocked, s.id, s.blocked_at);
-      s.blocked_pending = false;
-    }
+    const auto say_blocked = [&] {
+      if (s.blocked_pending && !b.full() &&
+          b.put([&](writer& w) { write_stream_data_blocked(w, s.id, s.blocked_at); })) {
+        b.note(detail::frame_kind::stream_data_blocked, s.id, s.blocked_at);
+        s.blocked_pending = false;
+      }
+    };
+    say_blocked();
     if (s.tx_state != send_state::send && s.tx_state != send_state::data_sent)
       continue;
     const bool ready = shares_ || s.flush || s.fin || s.tx.end - s.tx.next >= threshold;
@@ -463,7 +476,7 @@ void connection::add_stream_frames(builder& b) noexcept {
       std::uint64_t off = 0;
       std::size_t len = 0;
       bool resend = false;
-      if (!s.tx.next_range(limit, rem - overhead, off, len, resend))
+      if (!s.tx.next_range(limit, rem - overhead, off, len, resend) || (firsts && off != s.tx.base))
         break;
       const bool fin = s.fin && s.fin_pending && off + len == s.fin_at;
       const bool ok = b.put([&](writer& w) {
@@ -475,10 +488,12 @@ void connection::add_stream_frames(builder& b) noexcept {
         break;
       b.note(detail::frame_kind::stream, s.id, off, len, fin);
       s.tx.sent(off, len, resend);
-      if (resend)
+      if (resend) {
         stats_.retransmitted_bytes += len;
-      else
+      } else {
         tx_data_ += len;
+        s.promised -= static_cast<std::uint32_t>(std::min<std::size_t>(s.promised, len));
+      }
       if (fin)
         s.fin_pending = false;
     }
@@ -493,6 +508,7 @@ void connection::add_stream_frames(builder& b) noexcept {
       if (s.tx.next >= s.tx_limit && s.blocked_at != s.tx_limit) {
         s.blocked_at = s.tx_limit;
         s.blocked_pending = true;
+        say_blocked(); // in this packet, behind the window's last bytes, when it has room
       }
       if (tx_data_ >= tx_max_data_ && data_blocked_at_ != tx_max_data_) {
         data_blocked_at_ = tx_max_data_;
@@ -558,6 +574,11 @@ void connection::add_frames(builder& b, level l, std::size_t p, bool probe) noex
                             : std::span<const std::byte>{};
     (void)b.put(
         [&](writer& w) { write_connection_close(w, app_frame, code, close_.frame, reason); });
+    return;
+  }
+  if (mem_.larger != nullptr && mem_.larger->now_.sending) {
+    b.w.u8(static_cast<std::uint8_t>(frame_type::ping)); // and padding: it may well be lost (14.4)
+    b.eliciting = true;
     return;
   }
   // Not where a path is only probed: nobody may be there to read it.
@@ -744,6 +765,8 @@ bool connection::on_ack(level l, const frame& f, instant now) noexcept {
         }
         eliciting |= rec.ack_eliciting;
         current_phase |= rec.pn >= phase_start_pn_;
+        if (mem_.larger != nullptr)
+          mem_.larger->calls_.acked(*this, rec);
         on_packet_acked(l, rec);
       }
       --i;
@@ -820,6 +843,10 @@ void connection::detect_lost(level l, instant now) noexcept {
     if (rec.pn > s.largest_acked)
       break;
     if (rec.time <= lost_before || s.largest_acked >= rec.pn + packet_threshold) {
+      if (mem_.larger != nullptr && mem_.larger->calls_.lost(*this, rec)) {
+        on_packet_lost(l, rec); // and nothing of the path's load (9000 14.4)
+        continue;
+      }
       const bool here = rec.epoch == epoch_; // a loss elsewhere says nothing of this path (9.4)
       if (rec.in_flight && here) {
         any_lost = true;
@@ -849,10 +876,6 @@ void connection::detect_lost(level l, instant now) noexcept {
     ++stats_.persistent_congestions;
   }
   compact(s);
-}
-
-bool connection::peer_completed_address_validation() const noexcept {
-  return role_ == role::server || handshake_ack_received_ || confirmed_;
 }
 
 duration connection::pto() const noexcept {
@@ -943,8 +966,10 @@ void connection::on_loss_timer(instant now) noexcept {
     auto& s = spaces_[ps];
     for (std::size_t i = 0; i < s.count; ++i) {
       const auto& rec = s.ring[(s.head + i) % s.ring.size()];
-      if (rec.live && rec.ack_eliciting) {
-        requeue(static_cast<level>(ps), rec);
+      if (rec.live && rec.ack_eliciting &&
+          (mem_.larger == nullptr || !mem_.larger->is_probe(rec))) {
+        // Unanswered, it may lie behind more gaps than the peer remembers (buffer_ranges).
+        requeue(static_cast<level>(ps), rec, pto_count_ != 0);
         break;
       }
     }
@@ -953,29 +978,6 @@ void connection::on_loss_timer(instant now) noexcept {
   ++pto_count_;
   ++stats_.pto_count;
   set_loss_timer(now);
-}
-
-void connection::discard(level l) noexcept {
-  auto& s = spaces_[lvl(l)];
-  if (s.discarded)
-    return;
-  s.discarded = true;
-  for (std::size_t i = 0; i < s.count; ++i) {
-    auto& rec = s.ring[(s.head + i) % s.ring.size()];
-    if (rec.live && rec.in_flight)
-      cc_.on_discarded(rec.size);
-    rec.live = false;
-  }
-  s.head = s.count = 0;
-  s.ack_eliciting_in_flight = 0;
-  s.loss_time = instant::max();
-  s.ack_pending = false;
-  s.ack_deadline = instant::max();
-  s.probe = false;
-  s.read->clear();
-  s.write->clear();
-  pto_count_ = 0;
-  set_loss_timer(now_);
 }
 
 bool connection::update_keys() noexcept {

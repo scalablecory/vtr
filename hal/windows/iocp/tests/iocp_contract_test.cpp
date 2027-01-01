@@ -146,6 +146,9 @@ TEST_CASE("iocp: datagram contract: a closed socket's receives and sends throw s
 TEST_CASE("iocp: datagram contract: a port unreachable is a value on the next receive, once") {
   CHECK(datagram_case("icmp_error_is_value"));
 }
+TEST_CASE("iocp: datagram contract: a socket that never fragments still sends and receives") {
+  CHECK(datagram_case("never_fragment"));
+}
 
 TEST_CASE("iocp: listener contract: connections wait for their accepts, in order") {
   CHECK(listener_over<ipv4_endpoint>("queued_in_order"));

@@ -1274,8 +1274,11 @@ task<void> in_room_case(gated_duo& d, room_case what, room_end* r) {
   d.g.fail = what.fails;
   d.g.release();
   co_await write_one(d.client->state, "after", io::flush | io::end, &r->last);
-  if (r->last.failure)
+  if (r->last.failure) {
+    co_await sim_sleep(d.w, 1000);
+    r->early = r->probe.done;
     d.client->state.close(); // or the server waits for the rest
+  }
   co_await read_all(d.server->state, &r->got, &r->eof);
   co_await sim_sleep(d.w, 1000);
   if (!what.peer_ends)
@@ -1324,6 +1327,7 @@ TEST_CASE("tls stream: a read that waits for room in `out` gets what has come wh
   room_end r;
   REQUIRE(d.w.run(in_room_case(d, {.fails = true}, &r)));
   CHECK(r.waited);
+  CHECK(r.early); // without the transport's end
   CHECK(r.probe.status.status.has_value() && *r.probe.status.status == 4u); // "data"
   CHECK(r.last.failure.has_value());
 }

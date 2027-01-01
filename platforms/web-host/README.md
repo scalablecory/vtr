@@ -242,10 +242,11 @@ static const std::span<const std::byte> chain[] = {leaf_der, intermediate_der};
 return web::run<api>(web::https{.credentials = web::tls_credentials(chain, key)}, store{});
 ```
 
-Both views come out of the two PEM texts that an authority's client writes, also in an image
-that holds them as constants, with `x509_crypto::server_credentials`: after its `read`,
-`web::tls_credentials(mine.chain(), mine.key())` takes them. The object must outlive the
-server.
+Both views come out of the two PEM texts that an authority's client writes, also in an
+image that holds them as constants, with `x509_crypto::server_credentials`: after its
+`read`, `web::tls_credentials(mine.chain(), mine.key())` takes them. The object must
+outlive the server, and so must a list that you make yourself: one that ends with the line
+doesn't compile (`host_https_temporary_chain_*`).
 
 The one route table is then served on the host's HTTP port and on `https::port` (443; the
 Linux host's `--https-port N`), from one router under one connection budget (decision

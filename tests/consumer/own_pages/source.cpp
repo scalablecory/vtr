@@ -10,4 +10,5 @@ void* take_system_chunks(std::size_t bytes, std::size_t align) noexcept {
   return std::aligned_alloc(align, bytes);
 }
 void give_system_chunks(void*, std::size_t) noexcept {}
+void cool_system_pages(void*, std::size_t) noexcept {}
 } // namespace vtr::alloc

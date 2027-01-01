@@ -266,7 +266,8 @@ Footprint gate: `http_footprint`, `m1_footprint_linux`, `m1_footprint_tap`, `m1_
   (`room_response`), and who waits for what in it; `detail/server_rooms_send.hpp` beside
   it: how the connection sends what such a handler wrote (parts of `server.hpp`).
 - `include/vtr/http/detail/lent_room.hpp`: who owns a connection's buffer while a read
-  fills it behind a request that a handler has (part of `server.hpp`).
+  fills it behind a request that a handler has, and the small room in which a quiet
+  connection waits (part of `server.hpp`).
 - `include/vtr/http/detail/server_ending.hpp`: how a connection ends: until when its sends
   may go on after the server's stop, and what its close does (part of `server.hpp`).
 - `include/vtr/http/detail/server_accept.hpp`: `serve()`'s connection tasks and its
@@ -313,20 +314,20 @@ Footprint gate: `http_footprint`, `m1_footprint_linux`, `m1_footprint_tap`, `m1_
   sources.
 
 ## Ownership, cancellation, allocation
-Each connection takes one buffer from `conn_pool` for its whole life (its capacity bounds
-the head) and one from `resp_pool` per response (per piece when streaming). A buffered or
-awaited handler's body that does not fit after its head is gathered into the request's
-arena, up to `limits.max_body` (a Content-Length body as one block of its length, a
-chunked one grown by doubling; memory refused: 503, `arena_refusals`). A buffered
-handler sees the head and body borrowed from the connection buffer, or the arena, for
-the duration of the call, unless it detaches the buffer (refused for a gathered body,
-counted in the budget's `refused`: `take_arena` keeps that body with the head); a
-retained buffer releases its budget charge when destroyed. A buffered response written
-past its response buffer goes on into further `resp_pool` buffers, and fields past
-`inline_fields` and trailers past `inline_trailers` into a block of the response's own
-(`http::response_more`, `response_more.hpp`: its own arena over the request arena's
-memory, made at the first need, given back when the response is sent); a write the pool
-or memory refuses fails whole. Streaming pieces are borrowed until the next `read()`.
+Each connection takes one buffer from `conn_pool` for its whole life, or while it isn't
+quiet (below), whose capacity bounds the head, and one from `resp_pool` per response (per
+piece when streaming). A buffered or awaited handler's body that does not fit after its
+head is gathered into the request's arena, up to `limits.max_body` (a Content-Length body
+as one block of its length, a chunked one grown by doubling; memory refused: 503,
+`arena_refusals`). A buffered handler sees the head and body borrowed from the connection
+buffer, or the arena, for the duration of the call, unless it detaches the buffer (refused
+for a gathered body, counted in the budget's `refused`: `take_arena` keeps that body with
+the head); a retained buffer releases its budget charge when destroyed. A buffered
+response written past its response buffer goes on into further `resp_pool` buffers, and
+fields past `inline_fields` and trailers past `inline_trailers` into a block of the
+response's own (`http::response_more`, `response_more.hpp`: its own arena over the request
+arena's memory, made at the first need, given back when the response is sent); a write the
+pool or memory refuses fails whole. Streaming pieces are borrowed until the next `read()`.
 
 A pool that has run out refuses the connection or the response at once (503, `no_buffer`),
 and never waits for a buffer to come back (decision 0124). A coroutine frame refused the
@@ -337,6 +338,19 @@ connection whose later frame is refused (a request's) is closed; both count in
 into its frame before its first suspension, which `spawner` requires (`spawn` runs the task
 now), so a refused frame leaves the stream with the accept loop. `spawn_started` and
 `busy_reply` are the accept loop's pieces web_host's server uses too.
+
+**A quiet connection gives its buffer back**, when the handler has a `quiet_after()`
+(`resting_handler`): once that time has passed since the last answer, or since the accept,
+without a byte from the client. It waits on, until `idle_timeout`, with 256 bytes in the
+small block that a read beside a handler needs too (taken now where the handler is a plain
+function). When something comes it takes a buffer and moves those bytes into it. A client
+that asks more often than that pays nothing; after each pause there is one read and one
+cancel more. A stream with memory of its own gives that back too, if it can do without
+(`resting_stream`: a `tls::stream` with room for it); while it can't, for an answer that
+the client takes slowly, the connection keeps both.
+
+The program panics when it is out of memory at such a moment, and when `conn_pool` has no
+buffer. So that pool grows, or has one for each connection that `max_connections` lets in.
 
 Coroutine frames: every frame of the server's own coroutines (the connection, each
 request, reads, sends, the streaming body reader and response writer) comes from the
@@ -580,9 +594,10 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   (2 cases of `http_rooms_streams_test`, 1 of `http_rooms_linux_test`), a cut answer
   behind a whole one (7 cases of `http_late_reset_test`, over TLS and native TCP), a
   connection destroyed while it reads (9 cases of `http_abandoned_read_test`), the read
-  that outlives its request (24 cases of `http_kept_read_test`, one random; 3 of
-  `http_kept_read_streams_test`, over TLS and an exchange stream, and 2 of
-  `http_kept_read_linux_test`), arenas and budgets, handler failures and refused frames.
+  that outlives its request (25 cases of `http_kept_read_test`, two random; 6 of
+  `http_kept_read_streams_test`, over TLS and an exchange stream, and 3 of
+  `http_kept_read_linux_test`), a quiet connection without its buffer (14 cases of
+  `http_quiet_test`), arenas and budgets, handler failures and refused frames.
 - The client and `pipelined_client` over scripted streams and the simulator.
 - Coroutine frames against `tests/frames.json` and `tests/frames_awaited.json`.
 - Real peers: curl, Python and raw pipelining (`http_interop`), nginx and Python's

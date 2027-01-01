@@ -233,22 +233,21 @@ public:
     std::size_t size = 0;
     path_address to{};
     std::uint8_t local = 0;
+    bool asks = false; // it is a probe of the path's size (larger_datagrams), with nothing else
   };
   [[nodiscard]] datagram send(std::span<std::byte> out, instant now) noexcept;
   [[nodiscard]] instant next_timeout() const noexcept;
   void on_timeout(instant now) noexcept;
-
   [[nodiscard]] bool poll_event(event& e) noexcept;
 
   [[nodiscard]] std::expected<stream_id, stream_error> open_stream(stream_kind k) noexcept;
-  // Takes what fits of `data` (the send ring and the peer's credit decide; the bytes
-  // stay ours until acknowledged). With io::end the FIN is set once all
-  // of `data` is taken; a partial write does not shut down.
+  // Takes what fits of `data` into the send ring (the bytes stay ours until acknowledged). The end
+  // of what a full ring cut short waits for a full packet while ACKs are due that bring room, until
+  // the writable event. With io::end the FIN is set once all of `data` is taken.
   [[nodiscard]] std::expected<std::size_t, stream_error>
   write(stream_id id, std::span<const std::byte> data, io::write_mode mode = io::write) noexcept;
-  // For who writes for all streams: what io::more holds back goes along in any packet, or in one
-  // that it fills. holds(): some waits for release_held(), no window; that is true, with `now`
-  // false, when a full ring's tail stays for what ACKs will give room.
+  // For who writes for all streams: io::more's bytes go along in any packet, or in one they fill.
+  // holds(): some wait for release_held(), no window; that is true if, `now` false, a tail stays.
   void share_packets() noexcept { shares_ = true; }
   [[nodiscard]] bool holds() const noexcept;
   bool release_held(bool now = true) noexcept;
@@ -330,8 +329,7 @@ public:
   [[nodiscard]] path_address peer_address() const noexcept { return paths_[active_].addr; }
   [[nodiscard]] std::uint8_t local_path() const noexcept { return paths_[active_].local; }
   [[nodiscard]] bool address_validated() const noexcept { return paths_[active_].validated; }
-  // Whether a datagram whose first packet carries `dcid` belongs here (the endpoint's
-  // routing): one of our live connection IDs, or the client's Initial DCID.
+  // For the endpoint's routing: `dcid` is one of our live IDs, or the client's Initial DCID.
   [[nodiscard]] bool owns_cid(std::span<const std::byte> dcid) const noexcept;
   [[nodiscard]] std::size_t local_cid_length() const noexcept { return cfg_.local_cid_length; }
   [[nodiscard]] std::span<const std::byte> original_dcid() const noexcept { return odcid_.bytes(); }
@@ -351,6 +349,7 @@ public:
 private:
   friend class endpoint;         // its seats, and since when its handshake goes on
   friend class connection_pools; // ring_deadline and give_way
+  friend class larger_datagrams; // our part of its search
 
   // Conventions of the private members below: a `bool` handler of peer input returns false
   // when the packet is to be dropped or the connection has failed (fail() was called and
@@ -769,6 +768,7 @@ private:
   // Whether stream `s` has data or control frames to send.
   bool stream_sendable(const detail::stream_slot& s) const noexcept;
   bool held_fills_packet() const noexcept; // what io::more holds (shared_packets.cpp)
+  bool tail_waits(const detail::stream_slot& s) const noexcept; // of a cut write (there too)
   // Writes one protected packet of level `l` into `out` (padded to min_size), records it,
   // and returns its size; 0 when nothing is sent.
   std::size_t build_packet(level l, std::span<std::byte> out, std::size_t path_index,
@@ -794,8 +794,8 @@ private:
   // The frames of an acknowledged packet are done; of a lost one, sent again (requeue).
   void on_packet_acked(level l, detail::sent_packet& p) noexcept;
   void on_packet_lost(level l, detail::sent_packet& p) noexcept;
-  // Marks the frames of `p` to be sent again.
-  void requeue(level l, const detail::sent_packet& p) noexcept;
+  // Marks the frames of `p` to be sent again; with `firsts` its streams' first bytes, not its own.
+  void requeue(level l, const detail::sent_packet& p, bool firsts = false) noexcept;
   // Packet and time threshold loss detection over level `l`'s records (RFC 9002 6.1).
   void detect_lost(level l, instant now) noexcept;
   // Arms loss_timer_: the earliest loss time, else the PTO (RFC 9002 6.2).
@@ -811,8 +811,8 @@ private:
   bool peer_completed_address_validation() const noexcept;
   // The probe timeout: the RTT estimator's base plus the peer's max_ack_delay.
   duration pto() const noexcept;
-  // Drops level `l`'s keys and its records (RFC 9001 4.9), taking them out of flight.
-  void discard(level l) noexcept;
+  // Drops a level's keys and its records (RFC 9001 4.9), taking them out of flight.
+  void discard(level which) noexcept;
   // Advances the ring's head past records no longer live.
   void compact(space& s) noexcept;
   // A free record in level `l`'s ring; when every record is live, the oldest is evicted

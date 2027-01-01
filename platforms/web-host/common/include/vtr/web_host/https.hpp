@@ -39,6 +39,7 @@
 #include <cstring>
 #include <new>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string_view>
 #include <type_traits>
@@ -74,6 +75,11 @@ struct tls_credentials {
   tls_credentials(tls::certificate_chain certificates,
                   std::span<const std::byte, 32> private_key) noexcept
       : chain(certificates), key(private_key) {}
+  // A list of certificates that is gone when the line ends, before the server has read it.
+  template <class Chain>
+    requires(!std::is_lvalue_reference_v<Chain> && !std::ranges::borrowed_range<Chain> &&
+             std::is_convertible_v<Chain, tls::certificate_chain>)
+  tls_credentials(Chain&& certificates, std::span<const std::byte, 32> private_key) = delete;
   tls::certificate_chain chain;
   std::span<const std::byte, 32> key;
 };

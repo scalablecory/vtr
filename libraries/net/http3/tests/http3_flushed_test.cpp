@@ -13,6 +13,7 @@
 #include <string_view>
 #include <vector>
 #include <vtr/allocators/testing/refuse_nth.hpp>
+#include <vtr/quic/larger_datagrams.hpp>
 
 using namespace http3_server_scenario;
 using refused_frames::refuse_nth;
@@ -51,10 +52,13 @@ public:
   public:
     send(noted_socket& of, lease datagram, endpoint_type to, io::cancel_token token)
         : of_(&of), size_(datagram.size()),
-          refused_(of.refuses != 0 && (of.but == 0 || --of.but != 0)), slow_(of.slow != nullptr),
+          refused_(of.refuses != 0 && (of.but == 0 || --of.but != 0)),
+          too_long_(size_ > of.link_takes), slow_(of.slow != nullptr),
           below_(of.below_.send_to(std::move(datagram), to, token)) { // begun when it is awaited
       if (refused_)
         --of.refuses;
+      of.too_long += too_long_ ? 1 : 0;
+      refused_ |= too_long_;
     }
     bool await_ready() {
       return refused_ || (!slow_ && of_->pauses == nullptr && below_.await_ready());
@@ -74,8 +78,10 @@ public:
       return true;
     }
     io::completion<std::size_t> await_resume() {
+      if (too_long_ && of_->throws)
+        io::raise_failure(io::error::message_too_long);
       if (refused_)
-        return {std::unexpected(of_->why), {}};
+        return {std::unexpected(too_long_ ? io::error::message_too_long : of_->why), {}};
       io::completion<std::size_t> done{size_, {}};
       if (!slow_) // else it was taken, and lost on the way
         done = below_.await_resume();
@@ -91,7 +97,7 @@ public:
         std::declval<lease>(), std::declval<endpoint_type>(), std::declval<io::cancel_token>()));
     noted_socket* of_;
     std::size_t size_;
-    bool refused_, slow_;
+    bool refused_, too_long_, slow_;
     below below_;
     std::optional<exec::executor::yield_awaiter> pause_;
   };
@@ -100,12 +106,16 @@ public:
   }
   auto local_endpoint() const noexcept { return below_.local_endpoint(); }
   [[nodiscard]] bool room_to_send() const noexcept { return room; }
+  bool never_fragment() noexcept { return true; } // the simulator's network cuts nothing
 
   bool room = true;                     // on the network card, as it says before a datagram is made
   std::size_t datagrams = 0, bytes = 0; // that it took
   std::size_t refuses = 0;              // so many of the next ones, with `why`
   std::size_t but = 0;                  // of those the one that it takes, counted from 1
   io::error why = io::error::no_buffer_space;
+  std::size_t link_takes = 65'535; // refuses each one that is larger, as a value or `throws`
+  bool throws = false;
+  std::size_t too_long = 0;         // how many were
   exec::executor* pauses = nullptr; // with it, each send ends in a later round of the ready tasks
   // With it, the next send is under way until the test resumes `held`, and this is requested when
   // it begins.
@@ -161,6 +171,8 @@ struct teller {
         CHECK(out.add_field("x-long-too", value));
       if (all.way != how::head_too)
         CHECK(co_await out.flush()); // the head
+      if (const std::string page(all.before, 'x'); !page.empty())
+        CHECK(co_await out.write(std::string_view(page), io::flush));
       co_await io::pause_until(*all.ex, all.ex->now() + time::seconds(60), all.complete.token());
       if (all.way == how::last_word)
         co_await io::pause_until(*all.ex, all.ex->now() + time::seconds(60), out.stop());
@@ -227,6 +239,7 @@ struct teller {
 
   how way = how::flush;
   std::size_t size = 100;
+  std::size_t before = 0; // written and flushed when it runs, seconds before the others
   std::size_t together = 1;
   time::duration stays{}; // after the flush
   io::cancel_source go{}; // lets them write
@@ -246,12 +259,25 @@ struct teller {
   std::array<told, 6> answers{};
 };
 
-using flushed_scenario = scenario<teller, alloc::default_pool, 1, noted_socket>;
+// A connection's memory, with a search for larger datagrams, which begins after 16 full ones.
+struct searching : storage {
+  quic::larger_datagrams larger;
+  quic::connection_memory memory() noexcept {
+    quic::connection_memory all = storage::memory();
+    all.larger = &larger;
+    return all;
+  }
+};
+using flushed_scenario = scenario<teller, alloc::default_pool, 1, noted_socket, storage, searching>;
 
 // One client with as many requests as `handler.together`, all running and quiet when it returns.
 struct quiet {
-  explicit quiet(teller& handler, h3::server_config cfg = {}, h3::settings offers = {})
+  explicit quiet(teller& handler, h3::server_config cfg = {}, h3::settings offers = {},
+                 std::size_t link_takes = 65'535, bool throws = false)
       : told_by(&handler), sc(handler, {.latency = latency}, 1, cfg) {
+    sc.ss.link_takes = link_takes;
+    sc.ss.throws = throws;
+    sc.fx.accepts = handler.before != 0 ? 1'500 : 0;
     handler.ours = &sc.srv->conn[0];
     sc.app.offers = offers;
     handler.ex = &sc.fx.ex;
@@ -289,7 +315,8 @@ struct quiet {
   // Until the client has the whole answer.
   bool arrived() {
     return sc.fx.run_until([&] { return sc.app.all_done(); }) &&
-           sc.app.requests[0].response_body.size() == told_by->size && !sc.app.requests[0].reset;
+           sc.app.requests[0].response_body.size() == told_by->before + told_by->size &&
+           !sc.app.requests[0].reset;
   }
   static constexpr time::duration latency = time::milliseconds(5);
   static constexpr time::duration round_trip = latency * 2;
@@ -427,6 +454,40 @@ TEST_CASE("http3 flush: a datagram that the socket refuses is not sent: the flus
       CHECK(got.took() >= quiet::round_trip);
       CHECK(at.arrived());
     }
+}
+
+TEST_CASE(
+    "http3 flush: a probe of the path that the link refuses had nothing of a response, and no "
+    "flush waits for it") {
+  for (const bool throws : {false, true}) {
+    teller handler{.before = 20'000, .stays = time::seconds(1)};
+    quiet at(handler, {}, {}, 1'400, throws);
+    const std::size_t before = at.sc.ss.too_long;
+    REQUIRE(at.heard());
+    CHECK_EQ(at.sc.ss.too_long, before + 1); // in this flush's turn
+    const told& got = handler.answers[0];
+    CHECK(got.said == true);
+    CHECK_EQ(got.datagrams, 1u);
+    CHECK_EQ(got.took().ns, 0);
+    CHECK(at.arrived());
+  }
+}
+
+TEST_CASE("http3 flush: a larger datagram of a response that the link takes no more is not sent: "
+          "the flush waits until the client has the bytes") {
+  for (const bool throws : {false, true}) {
+    teller handler{.size = 3'000, .before = 60'000, .stays = time::seconds(1)};
+    quiet at(handler);
+    REQUIRE(at.sc.srv->st[0].larger.probes() == 1u);
+    at.sc.ss.link_takes = 1'400;
+    at.sc.ss.throws = throws;
+    REQUIRE(at.heard());
+    CHECK(at.sc.ss.too_long >= 2u);
+    const told& got = handler.answers[0];
+    CHECK(got.said == true);
+    CHECK(got.took() >= quiet::round_trip);
+    CHECK(at.arrived());
+  }
 }
 
 TEST_CASE("http3 flush: when the refused datagram had nothing but the response's end, the flush "

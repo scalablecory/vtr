@@ -13,6 +13,10 @@
 // bit 3: the key phase bit sent is the wrong one for the keys. At most 64 records. The
 // server's own datagrams to the client are dropped once the input starts (see `tap`).
 //
+// A first octet 'L' before all of this gives the server a larger_datagrams: it has sent a file and
+// its datagrams are larger ones when the input starts. Control bit 4 then lets it write 8 KiB
+// more, whose packets are acknowledged or lost as the input says.
+//
 // Invariants: no reads outside the input or the buffers (the sanitizers); neither side
 // floods the link or keeps events due without end (the harness's settle); and both
 // connections keep working: their sends fit, their timers advance, their events and
@@ -20,7 +24,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
 #include <vector>
+#include <vtr/quic/larger_datagrams.hpp>
 #include <vtr/quic/testing/harness.hpp>
 #include <vtr/quic/testing/packets.hpp>
 
@@ -30,7 +36,15 @@ using namespace vtr::quic::testing;
 
 namespace {
 
-using fuzz_harness = basic_harness<storage>;
+// A connection's storage that asks for larger datagrams.
+struct searching : storage {
+  larger_datagrams larger;
+  connection_memory memory() noexcept {
+    connection_memory all = storage::memory();
+    all.larger = &larger;
+    return all;
+  }
+};
 
 constexpr std::size_t max_records = 64;
 
@@ -69,7 +83,8 @@ std::vector<std::byte> records_of(std::span<const std::uint8_t> in) {
 struct cids {
   std::vector<std::byte> server, client;
 };
-cids learn(const fuzz_harness& pair) {
+template <class Storage>
+cids learn(const basic_harness<Storage>& pair) {
   cids out;
   for (const auto& [way, bytes] : pair.log) {
     if (bytes.empty() || is_long_header(bytes[0]) || bytes.size() < 9)
@@ -107,11 +122,31 @@ void check_sends(connection& c, instant now) {
   }
 }
 
-} // namespace
+// The server sends 40,000 octets, which the client reads: its search ends with larger datagrams.
+void find_larger(basic_harness<searching>& pair, stream_id id) {
+  const std::vector<std::byte> file(40'000);
+  std::size_t written = 0, got = 0;
+  const bool arrived = pair.run_until([&] {
+    if (written < file.size())
+      written += pair.server.write(id, std::span(file).subspan(written), io::flush).value_or(0);
+    std::array<std::byte, 2048> b{};
+    bool fin = false;
+    while (const auto n = pair.client.read(id, b, fin).value_or(0))
+      got += n;
+    return got == file.size();
+  });
+  const larger_datagrams& search = pair.ss.front().larger;
+  if (!arrived || !pair.settle(time::milliseconds(100)) || search.probes() != 1 ||
+      search.probes_lost() != 0)
+    __builtin_trap();
+}
 
-extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
-  const std::vector<std::byte> in = records_of({data, size});
-  fuzz_harness pair;
+template <class Storage>
+void run(std::span<const std::byte> in) {
+  constexpr bool larger = std::is_same_v<Storage, searching>;
+  basic_harness<Storage> pair;
+  if constexpr (larger)
+    pair.ccfg->max_udp_payload_size = 1500;
   pair.record = true;
   if (!pair.handshake())
     __builtin_trap(); // the double's handshake on a clean link always completes
@@ -136,6 +171,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   });
   if (!read || !answered)
     __builtin_trap();
+  if constexpr (larger)
+    find_larger(pair, *id);
   const cids ids = learn(pair);
   pair.record = false;
   if (ids.server.size() != 8 || ids.client.size() != 8)
@@ -177,6 +214,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     const auto packet =
         seal_packet(keys[way][phases[way] ? 1 : 0], packet_type::one_rtt,
                     client_bound ? ids.client : ids.server, {}, pn++, frames, 0, phase);
+    if (larger && (control & 16) != 0) {
+      const std::array<std::byte, 8192> more{};
+      (void)pair.server.write(*id, more, io::flush);
+      (void)pair.flush();
+    }
     pair.inject(client_bound ? dir::to_client : dir::to_server, packet);
     if ((control & 2) != 0 && !pair.settle(time::milliseconds(50)))
       __builtin_trap(); // a flood, or events due without end: a bug either way
@@ -192,5 +234,15 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       c->on_timeout(t);
     drain(*c);
   }
+}
+
+} // namespace
+
+extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
+  const std::span<const std::uint8_t> in(data, size);
+  if (!in.empty() && in[0] == 'L')
+    run<searching>(records_of(in.subspan(1)));
+  else
+    run<storage>(records_of(in));
   return 0;
 }
