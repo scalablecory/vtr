@@ -91,9 +91,9 @@ struct https_server<Listener, Frames, Reports, Versions, Provider>::plain_policy
       ++stats.rejecting;
       bool started = false;
       try {
-        started = http::spawn_started(
-            spawner, reject_plain<Stream>(std::allocator_arg, frames, std::move(accepted), timers,
-                                          std::move(reply), cfg, stats, stop));
+        started = http::spawn_started(spawner, reject_plain<Stream>(std::allocator_arg, frames,
+                                                                    std::move(accepted), timers,
+                                                                    std::move(reply), cfg, stats));
       } catch (const vtr::out_of_space&) {
       }
       if (started)
@@ -108,16 +108,17 @@ struct https_server<Listener, Frames, Reports, Versions, Provider>::plain_policy
 
 // A rejected plain connection's graceful close, as http::serve's: the 503, FIN, then input
 // discarded into the reply's own buffer until the client's FIN, an error or the deadline
-// (reject_timeout + linger). Its frame comes from `frames`, its deadline in the frame.
+// (reject_timeout + linger), which is short: the server's stop cuts none of it, `cfg.cut` does.
+// Its frame comes from `frames`, its deadline in the frame.
 template <io::stream_listener Listener, class Frames, class Reports, class Versions, class Provider>
 template <class Stream, class Timers>
 vtr::task<void> https_server<Listener, Frames, Reports, Versions, Provider>::reject_plain(
     std::allocator_arg_t, Frames&, Stream&& in, Timers& t, vtr::lease&& reply_in,
-    const http::server_config& cfg, http::server_stats& st, io::cancel_token stop) {
+    const http::server_config& cfg, http::server_stats& st) {
   Stream s = std::move(in);
   vtr::lease reply = std::move(reply_in);
   {
-    io::linked_cancel_source src(stop);
+    io::linked_cancel_source src(cfg.cut);
     typename Timers::deadline dl(t, src.source(), t.now() + cfg.reject_timeout + cfg.linger);
     auto w = co_await s.write(std::move(reply), src.token());
     if (w.status && s.shutdown_write()) {

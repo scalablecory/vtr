@@ -66,7 +66,8 @@ lease; nothing is borrowed across a call.
 Cancellation: a read's token cancels its transport read (the stream stays usable, as the
 contract requires). A write's token, while the write waits for the transport, cancels the
 pump's transport write: part of a record may have gone, so the output ends (later writes
-throw `state_conflict` (`canceled`)). The handshake takes a token (a deadline is the
+throw `state_conflict` (`canceled`)). One whose token was requested before it began takes
+nothing, and the output goes on. The handshake takes a token (a deadline is the
 caller's: the HTTPS example's is 10 s). A read or handshake waiting for room in `out` (the
 transport has not taken what the connection must send first: a flight, or the answers to
 a peer's KeyUpdates while that peer does not read) observes its token in the same way:

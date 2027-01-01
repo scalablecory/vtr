@@ -250,7 +250,8 @@ TEST_CASE("web server password: the server's end waits for no form that is still
   play(at, half_forms_and_the_owner, web::password{});
   CHECK(at.ended - at.stopped < 100_ms); // web::times::last_answers is the longest else
   REQUIRE(at.got.size() == 3u);
-  CHECK_EQ(at.got[2], "");
+  CHECK(at.got[2].starts_with("HTTP/1.1 503 "));
+  CHECK(at.got[2].ends_with("\r\n\r\nthe server is stopping\n"));
 }
 
 TEST_CASE("web server password: nor for one that is longer than the page's") {
@@ -271,7 +272,7 @@ TEST_CASE("web server password: nor for one that is longer than the page's") {
   CHECK(at.ended - at.stopped < 100_ms);
   REQUIRE(at.got.size() == 2u);
   CHECK_EQ(at.got[0], "");
-  CHECK_EQ(at.got[1], "");
+  CHECK(at.got[1].starts_with("HTTP/1.1 503 "));
 }
 
 TEST_CASE("web server password: signing in leads to the longest address, or to the first page") {

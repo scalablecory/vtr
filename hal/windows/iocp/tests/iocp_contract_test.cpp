@@ -113,6 +113,9 @@ TEST_CASE("iocp: stream contract: a closed end's operations throw closed, the le
 TEST_CASE("iocp: stream contract: a read into a full lease and a write after shutdown throw") {
   CHECK(stream_case("misuse_throws"));
 }
+TEST_CASE("iocp: stream contract: a write whose token was requested before it sends nothing") {
+  CHECK(stream_case("precanceled_write"));
+}
 TEST_CASE("iocp: with 4 KiB socket buffers, sends that shut down deliver every byte, then EOF") {
   for (const char* name : {"gather_shutdown", "write_modes", "owned_shutdown", "bulk"})
     CHECK(stream_case(name, true));
@@ -184,6 +187,29 @@ bool levels_over() {
 TEST_CASE("iocp: the write levels keep the order, end the output and complete alone") {
   CHECK(levels_over<ipv4_endpoint>());
   CHECK(levels_over<ipv6_endpoint>());
+}
+
+namespace {
+task<void> flushes_nothing(stream_fixture<ipv4_endpoint>& on, int& out_ended) {
+  auto [ours, peer] = co_await on.connect();
+  const auto before = on.events.stats();
+  for (const bool owned : {false, true}) {
+    const auto done = owned ? co_await ours.write_owned({}, {}, io::flush)
+                            : co_await ours.write({}, {}, io::flush);
+    out_ended += done.status == 0u ? 1 : 0;
+  }
+  // Nothing was started, so neither ended in the call nor through the port.
+  CHECK_EQ(on.events.stats().immediate, before.immediate);
+  CHECK_EQ(on.events.stats().packets, before.packets);
+}
+} // namespace
+
+TEST_CASE("iocp: a flush of no bytes ends in the call, without Windows") {
+  stream_fixture<ipv4_endpoint> fixture;
+  int ended = 0;
+  CHECK(fixture.run(flushes_nothing(fixture, ended)));
+  CHECK_EQ(ended, 2);
+  CHECK_EQ(fixture.events.table().in_use(), 0u);
 }
 
 TEST_CASE("iocp: the monotonic clock passes the clock contract") {

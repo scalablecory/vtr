@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Changed behaviour, over HTTP/1.1: a `web::body_reader&` handler whose read is
+  `canceled`, by the server's stop, answers itself; what it returns after that is sent.
+Usage guide unchanged: none of its handlers reads a body in pieces.
 - `page.hpp`: `web::page`, a page made from pieces of HTML with members of a struct in
   braces. Each value is escaped by the place where it stands, and where no text is safe it
   does not compile. New hazards: "A page (`page.hpp`) escapes for the browser, not for the

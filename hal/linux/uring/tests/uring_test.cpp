@@ -260,6 +260,10 @@ TEST_CASE("uring: TCP stream contract: a read into a full lease and a write afte
           "throw") {
   CHECK(tcp_case("misuse_throws"));
 }
+TEST_CASE("uring: TCP stream contract: a write whose token was requested before it sends "
+          "nothing") {
+  CHECK(tcp_case("precanceled_write"));
+}
 TEST_CASE("uring: with 4 KiB socket buffers, sends that shut down deliver every byte, then EOF") {
   // A send linked to its shutdown must take all of its bytes (MSG_WAITALL): a short send
   // would fail the write, or shut down with data unsent.

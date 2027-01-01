@@ -264,7 +264,8 @@ million go out chunked, and `finish()` writes the last chunk, so a client that g
 knows the report is cut short. What a handler writes waits in the response's buffer until
 that is full or the handler returns; `flush()` sends it now, for a reader who shall see
 the first rows while the handler looks for the next, and so does `out.write(row,
-io::flush)` with its row. To an HTTP/1.0 client a long body ends with the connection
+io::flush)` with its row. Once either says true the rows are on their way, and the handler
+may compute for long. To an HTTP/1.0 client a long body ends with the connection
 instead, and a cut cannot be told from the end. The number of rows is a stranger's, so it
 has a limit of its own. A slow reader is bounded only per buffer: one that takes a buffer
 just inside each `write_timeout` keeps the handler going for as long as the report lasts.
@@ -376,6 +377,17 @@ went. From that failure on the handler's response is given up: what it writes, f
 finishes after it is not sent, and the server sends the answer below, as long as no buffer
 of the response has gone out; when one has, the connection closes and the client sees the
 response cut short, never a whole one. A client that went (a reset) gets nothing.
+
+`canceled` is another matter: the program stops (the token that `serve` was given), and
+the rest of the body is not waited for. The handler may still answer: what it writes after
+the `canceled`, a status that it sets, or its `finish()` makes the answer stand, and
+without any of them the client gets a 503, or sees the response cut when a part has gone.
+The stop cuts no answer: what a handler writes when `out.stop()` is requested arrives, and
+a send that is under way goes on. So a client that reads nothing holds the program's end
+for up to `write_timeout` (30 s), and a second more. To wait less, give `config.cut` the
+token of a second `vtr::io::cancel_source` before `serve`, and after the stop let a
+`vtr::exec::executor::deadline` request it, five seconds on, say, while `vtr::exec::drain`
+waits for the connections: whatever is still being sent ends then.
 
 | What the client did | What it gets | Counted in `server_stats` |
 |---|---|---|

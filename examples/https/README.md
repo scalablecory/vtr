@@ -31,8 +31,10 @@ between two native-stack hosts in the simulator, on a clean link and over four s
 server slot taken, a connection closed at once and counted in `refused`.
 
 `interop_test.py` (ctest `https_interop`; a skip without curl or OpenSSL 3): curl GETs
-twice on one TLS 1.3 connection and POSTs 30,000 bytes to `https serve`, and `https get`
-fetches openssl `s_server -www`'s page, with certificates made fresh for the run.
+twice on one TLS 1.3 connection and POSTs 30,000 bytes to `https serve`; a client that
+reads none of its answers holds the server after one Ctrl-C and not after a second; and
+`https get` fetches openssl `s_server -www`'s page, with certificates made fresh for the
+run.
 
 Third-party suites against `https serve` (decision 0089; each a skip without its tool,
 fetched by `tools/interop/fetch-tlsfuzzer.sh` and `fetch-testssl.sh`):

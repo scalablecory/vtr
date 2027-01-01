@@ -137,7 +137,9 @@ public:
 
   bool closing = false;  // nothing more is written
   bool cut_idle = false; // the end came while no request was under way
-  // http's token for the connection: it cuts what is being sent.
+  // http's stop for the connection: the server's cut, and its end already where nothing waits for
+  // an answer (an event stream, a form of the password's page). What the handler still says goes
+  // out until the cut (http::server_config::cut).
   io::linked_cancel_source hard;
 
 private:

@@ -362,6 +362,8 @@ io::completion<std::size_t> tcp_stream::write_awaiter::await_resume() {
       return {std::unexpected(*e), std::move(l_)};
     if (!k.can_write()) // shut down (decision 0096 R10: a write after it is misuse), or closed
       return {std::unexpected(io::error::closed), std::move(l_)};
+    if (t_.requested()) // also before it began: nothing is sent, whatever room there is
+      return {std::unexpected(io::error::canceled), std::move(l_)};
     if (l_.size() == 0 || (owned_ ? k.owned_room(l_.size()) : k.writable_bytes() > 0)) {
       const std::size_t n = s_->write_now(*c, l_, owned_, opt_, gather_);
       if (opt_.ends())

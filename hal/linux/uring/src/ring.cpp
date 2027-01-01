@@ -602,6 +602,12 @@ io::result<bool> submit_send(ring& r, ring::table_type::slot& s, const send_para
   const bool shutdown = p.o.ends();
   s.payload.linked = false;
   s.payload.link_cqes = 0;
+  if (s.buffer.bytes().empty() && !shutdown) {
+    // A flush of no bytes: each write before it ended when the kernel had its bytes.
+    s.payload.zero_copy = false;
+    s.result = 0;
+    return true;
+  }
   // Zero copy: whole-region owned sends only (the lease lives until the notification), not
   // with a linked shutdown, and only where the kernel has it (else an ordinary send).
   const bool zc = p.zero_copy && whole && !shutdown && r.op_supported(IORING_OP_SEND_ZC);

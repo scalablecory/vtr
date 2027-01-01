@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: a write on a TCP stream whose token was requested before it began is `canceled`
+  and sends nothing, as on every other stream. It was sent when the send buffer had room,
+  so code that worked here lost its last words over io_uring and on Windows. What must go
+  after a stop has a token of its own.
 - Changed: a key of `receive_spread::draw_key` spreads consecutive ports evenly from
   whichever port they begin, and every second port too: of 128 connections no core of 2, 4
   or 8 gets more than one above the mean. Before, it did so from a multiple of 128 on.

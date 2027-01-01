@@ -174,20 +174,24 @@ between two per request:
   gather write, `io::write_all_gather`, which is one send on a stream with `write_gather`
   and three on one without). A response after which the connection closes goes out with
   `io::end` on its last send (over TCP the FIN rides on the last segment); a handler's
-  `flush()` passes `io::flush` (sends of full buffers do not); `http_test` counts the
+  `flush()` passes `io::flush` (sends of full buffers do not), with nothing buffered as an
+  empty send behind one that TCP may still keep; `http_test` counts the
   sends per response. A write takes a level too (`write(piece, io::flush)`); without one
   it is `io::more`. `100 Continue` goes out only when the handler first reads, and not
-  once the answer's head has gone, where it would be a part of the body; an unread
-  body is drained (or the connection closed if the client still waits for 100). A body
-  that fails (408, 413, 431, 400 for one the client closed before its end, 503; or the
-  peer gone: no answer), under the handler or in that drain, gives the response up at once
-  (`out`'s writes, flushes and finish return false and send nothing): the failure's status
-  answers if nothing of the response went out, else the connection closes with it cut
-  short, so a body not received whole is never answered with the handler's success (RFC
-  9112 section 8). The status of a client gone before the body's end stands over a
-  handler's throw. `out.stop()` is the token a handler waiting on a source of its own
-  awaits with: the server's stop, and for a mixed handler's request (below) the peer's
-  drop too.
+  once the answer's head has gone, where it would be a part of the body; an unread body is
+  drained (or the connection closed if the client still waits for 100). A body that fails
+  (408, 413, 431, 400 for one the client closed before its end, 503; or the peer gone: no
+  answer), under the handler or in that drain, gives the response up at once (`out`'s
+  writes, flushes and finish return false and send nothing): the failure's status answers
+  if nothing of the response went out, else the connection closes with it cut short, so a
+  body not received whole is never answered with the handler's success (RFC 9112 section
+  8). The status of a client gone before the body's end stands over a handler's throw. A
+  body that the server's stop ends is `canceled` and fails nothing by itself: when the
+  handler then writes, sets another status or calls `finish()`, its answer goes, with what
+  it wrote before; when it does none of them, the response is given up, with a 503 if
+  nothing of it went out. `out.stop()` is the
+  token a handler waiting on a source of its own awaits with: the server's stop, and for a
+  mixed handler's request (below) the peer's drop too.
 - **Mixed** (`mixed_handler`, decision 0117 item 1): an awaited handler that also has
   `stream()` and `bool streams(const request_head&) const noexcept` is asked once the
   head is parsed; a request it claims takes the streaming path, the others the awaited (or
@@ -266,6 +270,9 @@ Footprint gate: `http_footprint`, `m1_footprint_linux`, `m1_footprint_tap`, `m1_
 - `include/vtr/http/testing/rooms.hpp`: the contract of rooms as pages and what a client
   must see of each (`run_rooms_suite`), for each version and stream that gives them; its
   bodies are in `include/vtr/http/testing/detail/rooms_impl.hpp`.
+- `include/vtr/http/testing/room_ends.hpp`: how a response with rooms gets its last bytes
+  out, as pages and a function for each case, for each version that gives rooms; its
+  bodies are in `include/vtr/http/testing/detail/room_ends_impl.hpp`.
 - `src/response.cpp`: the response's out-of-line paths: a field past `inline_fields`, a
   write past the response buffer.
 - `src/response_more.cpp`: `response_more`'s bodies, every one cold.
@@ -476,6 +483,11 @@ compile-time choice: a server whose handler has none carries no code for it.
   own `write_timeout`, and nothing bounds the whole response: a client that takes a buffer
   just inside each timeout holds its connection and its handler for as long as the
   handler has rows to write.
+- **The server's end waits for a client that doesn't take its answer.** The stop cuts no
+  send: one that is under way keeps its `write_timeout`, and all later ones have one
+  `write_timeout` together, from the stop, or from the first of them when none was under
+  way. Then the connection lingers for `linger`. A program that doesn't wait so long
+  requests `server_config::cut` some time after the stop.
 - **Trailers on an unflushed stream are dropped.** A streamed response finished before
   its first flush goes out with a Content-Length, so trailers added to it are not sent.
 - **Pipelined receives wait in order, without their own deadline.** A `receive()` waits
@@ -504,7 +516,8 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   (19 cases of `http_mixed_test`) and streaming, bodies past one buffer (9 cases of
   `http_bodies_test`), bodies the client ends early (10 cases of `http_cut_test`), a ready
   answer in front of a handler that waits (14 cases of `http_held_test`, one over random
-  pipelines), `100 Continue` (2 cases of `http_expect_test`), arenas and budgets, handler
+  pipelines), `100 Continue` (2 cases of `http_expect_test`), what a stopped server still
+  sends and until when (28 cases of `http_stop_test`), arenas and budgets, handler
   failures and refused frames.
 - The client and `pipelined_client` over scripted streams and the simulator.
 - Coroutine frames against `tests/frames.json` and `tests/frames_awaited.json`.

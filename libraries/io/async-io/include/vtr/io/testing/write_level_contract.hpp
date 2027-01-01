@@ -155,21 +155,35 @@ vtr::task<void> cancel_keeps_promise(F& fixture, report& out) {
 }
 
 // A flush of no bytes (what TLS writes below its records, stream_writer::flush) completes with
-// 0, lets go of what was promised, and is no end: with nothing promised it changes nothing.
+// 0, lets go of what was promised, and is no end: with nothing promised it changes nothing. A
+// lease without memory will do, also for a stream that takes buffers over.
 template <class F>
 vtr::task<void> empty_flush(F& fixture, report& out) {
   auto [ours, peer] = co_await fixture.connect();
-  co_await says(fixture, ours, "held", more, out);
-  for (int i = 0; i < 2 && out.ok(); ++i) {
-    auto sent = co_await ours.write(fixture.buffer(), {}, flush);
-    VTR_CONTRACT(out, sent.status && *sent.status == 0);
+  using stream = std::remove_cvref_t<decltype(ours)>;
+  for (const bool owned : {false, true}) {
+    if (owned && !owned_write_stream<stream>)
+      break;
+    co_await says(fixture, ours, "held", more, out);
+    for (int i = 0; i < 2 && out.ok(); ++i) {
+      if constexpr (owned_write_stream<stream>)
+        if (owned) {
+          auto sent = co_await ours.write_owned({}, {}, flush);
+          VTR_CONTRACT(out, sent.status && *sent.status == 0);
+          continue;
+        }
+      auto sent = co_await ours.write(i == 0 ? fixture.buffer() : vtr::lease{}, {}, flush);
+      VTR_CONTRACT(out, sent.status && *sent.status == 0);
+    }
+    if (out.ok())
+      co_await hears(fixture, peer, "held", false, out);
+    if (out.ok())
+      co_await says(fixture, ours, "next", write, out);
+    if (out.ok())
+      co_await hears(fixture, peer, "next", false, out);
+    if (!out.ok())
+      co_return;
   }
-  if (out.ok())
-    co_await hears(fixture, peer, "held", false, out);
-  if (out.ok())
-    co_await says(fixture, ours, "next", write, out);
-  if (out.ok())
-    co_await hears(fixture, peer, "next", false, out);
 }
 
 template <class F, class S>

@@ -8,6 +8,7 @@
 #include <vtr/http/parser.hpp>
 #include <vtr/http/prepared.hpp>
 #include <vtr/io/accept_gate.hpp>
+#include <vtr/io/cancel.hpp>
 #include <vtr/io/timer.hpp>
 
 namespace vtr::http {
@@ -18,11 +19,18 @@ inline constexpr std::uint32_t no_limit = ~std::uint32_t{0};
 // Per-server resource and protocol bounds, validated before admitting connections.
 struct server_config {
   http::limits limits{};
-  time::duration idle_timeout = time::seconds(30);  // waiting for a request's first byte
-  time::duration head_timeout = time::seconds(10);  // first byte to end of head
-  time::duration body_timeout = time::seconds(30);  // end of head to end of body
-  time::duration write_timeout = time::seconds(30); // one response (one write when streaming)
-  time::duration linger = time::seconds(1);         // draining input before close
+  time::duration idle_timeout = time::seconds(30); // waiting for a request's first byte
+  time::duration head_timeout = time::seconds(10); // first byte to end of head
+  time::duration body_timeout = time::seconds(30); // end of head to end of body
+  // One response (one write when streaming). After the server's stop, all that a connection still
+  // sends has one write_timeout together, from the stop, or from its first send when that comes
+  // later; a send that the stop finds under way keeps its own.
+  time::duration write_timeout = time::seconds(30);
+  time::duration linger = time::seconds(1); // draining input before close
+  // Ends what a stopped server still sends and drains, at once: for a program that doesn't wait
+  // for write_timeout at its end. Requested at the stop or after it: alone it wakes no connection
+  // that waits for a request, and no handler. Unset, nothing is cut.
+  io::cancel_token cut{};
   // The answer to the last one says Connection: close, and the client opens another
   // connection: for who has a reason to, such as clients that move to a new server.
   std::uint32_t max_requests_per_connection = no_limit;

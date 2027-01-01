@@ -478,6 +478,10 @@ TEST_CASE("netstack: TCP stream contract: a read into a full lease and a write a
           "throw") {
   CHECK(tcp_case("misuse_throws"));
 }
+TEST_CASE("netstack: TCP stream contract: a write whose token was requested before it sends "
+          "nothing") {
+  CHECK(tcp_case("precanceled_write"));
+}
 
 namespace {
 // Host 1 sends 100 bytes then shuts down, either with the option on the write or with a

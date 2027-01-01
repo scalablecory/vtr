@@ -146,6 +146,36 @@ TEST_CASE("uring: a flush takes along what other connections wrote before it") {
   CHECK(pump(r, [&] { return sent == 2; }));
 }
 
+namespace {
+task<void> flush_nothing(uring::tcp_stream& s, form how, int* out) {
+  if (how == form::owned) {
+    const auto sent = co_await s.write_owned({}, {}, io::flush);
+    *out += sent.status == 0u ? 1 : 0;
+  } else {
+    const auto sent = co_await s.write({}, {}, io::flush);
+    *out += sent.status == 0u ? 1 : 0;
+  }
+}
+} // namespace
+
+TEST_CASE("uring: a flush of no bytes ends in the call, without the kernel") {
+  for (const form how : {form::plain, form::owned}) {
+    uring::ring r;
+    REQUIRE(r.init().has_value());
+    fixed_buffer_pool<2048, 1> pool;
+    line one(r);
+    int sent = 0;
+    start_detached(say(one.ours, pool, form::plain, io::write, &sent));
+    REQUIRE(pump(r, [&] { return sent == 1; })); // what went before is with the kernel
+    const std::uint64_t before = r.stats().enters;
+    start_detached(flush_nothing(one.ours, how, &sent));
+    CHECK_EQ(sent, 2);
+    r.flush(); // nothing was queued either
+    CHECK_EQ(r.stats().enters, before);
+    CHECK_EQ(r.table().in_use(), 0u);
+  }
+}
+
 TEST_CASE("uring: a flush that the kernel has no room for goes with the next poll") {
   uring::ring r;
   REQUIRE(r.init().has_value());

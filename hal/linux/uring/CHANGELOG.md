@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A write of no bytes on a `tcp_stream` that doesn't end the output completes in the call,
+  without a system call: what went before it is with the kernel already.
+  Usage guide unchanged: none of its programs writes nothing.
 - New: `vtr/uring/ring_counts.hpp`. A program that compiles `src/ring.cpp` itself with
   `VTR_URING_COUNTS` counts each `io_uring_enter` by its reason and the operations by
   kind. The library is built without it and has the same code as before.
