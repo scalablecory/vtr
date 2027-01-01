@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Changed: a response whose head finds no memory is answered with 503. Before, its stream
+  was reset without a word. When the 503 finds none either, it still is.
 - Added: `server_config::cut` ends the time of `drain_timeout` at once: for a program that
   doesn't wait so long at its end. `serve`'s second token, which tells the handlers, is
   called `stop` now; it means what it did.

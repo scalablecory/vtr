@@ -154,6 +154,10 @@ What each test checks; the README's Verification is the summary.
   stands in line for longer than `write_timeout`; one who comes before the writer in front
   of it is awake (its turn); what a response that has gone gives back; what a stream that
   is alone costs.
+- `http2_late_status_test` (8 cases, for text, text beside rooms, and slices): a status
+  that gets or loses its body after a write, with a pause, a return and a flush behind it,
+  under HEAD, with a writer in line, and behind the head; a write of nothing that sends
+  the head; each frame that a handler's response asks for refused in turn.
 - `http2_flushed_test` (12 cases): flushed bytes arrive though those behind them are given
   up in the middle of a write; over a layer that keeps what an `io::write` gave it, a
   flush that says true has sent all, with no write more than it needs: with nothing left

@@ -1009,6 +1009,16 @@ rule in a batch of their own.
       `http3_cut_test`, `hello_web_linux` and `https_h2_interop` with a client that takes
       no body. Over HTTP/3 the Linux host's 5 s are also the drain's, so there no test of
       the host tells the two apart.
+- [x] A status that changes after a write loses nothing over HTTP/2
+      (`http2_late_status_test`, for text, text beside rooms and slices): written bytes
+      are let go at the write for HEAD alone, else when the head is made, and the head
+      settles the status. Over HTTP/3 the first write sends the head, so nothing was lost
+      there (`http3_late_status_test`). `write("", io::write)` sends the head in both.
+- [ ] Over HTTP/3 a handler that throws after its first write, before QUIC has sent a
+      packet with it, gives a reset without a head; HTTP/1.1 and HTTP/2 answer 500 or 503
+      there. QUIC has the head by then and can't give it back. It would need a call that
+      takes unsent bytes of a stream back, with QPACK's table as it was. The client sees a
+      failure either way. Seen when the frame of `flush()` is refused.
 - [ ] A rejected connection's 503 is given to the stream in one `write`
       (`served::reject` in `http`, `reject_plain` in the web host), so a stream that takes
       a part of it cuts it there. Seen on a simulated pipe of 50 bytes, older than these

@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: bytes that a streaming handler wrote while `status` had no body (204, 304) were
+  lost when it then set one with a body before the head went: an answer that looked whole
+  without them, or a reset. They are kept until the head, which settles the status; one
+  set after that changes nothing, where it refused the writes behind it before.
+  Usage guide unchanged: none of its handlers changes its mind about the status.
 - Added: `server_config::cut` ends what a stopped server still sends and waits for, at
   once, as HTTP/1.1's does. Without it a client that takes nothing held a program's end for
   the whole `write_timeout` or `window_timeout`. `run`'s second token, which tells the

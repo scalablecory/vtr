@@ -166,7 +166,8 @@ request rejected the same way; a section, scratch or arena, a 503; a response's 
 `respond` false and the stream reset with H3_INTERNAL_ERROR, the connection and QPACK's
 state untouched (`respond_data` false alone: the caller releases, and `server` then resets
 the stream with H3_REQUEST_CANCELLED). `respond` is false, too, for a stream with no
-request offered.
+request offered. `server` answers a head that found no memory with 503, and the stream is
+reset when that finds none either.
 
 `server` is `http`'s handler boundary (decision 0096 item 19): a handler's exception is
 caught, reported to its `on_failure`, and answered by its `failure_response` (else a 500)
@@ -297,6 +298,9 @@ What each test checks is in `tests/README.md`.
   true, and what holds one up or ends it.
 - `http3_cut_test` (4 cases, the same bench): `server_config::cut` before, at and after
   the stop.
+- `http3_late_status_test` (3 cases, the same bench): a status that changes after the
+  first write, a write of nothing that sends the head, and each piece of memory that a
+  streamed answer asks for refused in turn.
 - `http3_frame_fuzz`, `http3_server_fuzz`: the frame reader, and a client's streams into
   the server connection.
 - The usage guide's examples (`http3_first_runs` asked by curl over HTTP/3,

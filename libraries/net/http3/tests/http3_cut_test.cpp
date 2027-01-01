@@ -127,6 +127,14 @@ TEST_CASE("http3 cut: it comes again with the next serve, and after the last one
   bench at("/");
   at.sc.stop_server();
   REQUIRE(at.sc.fx.run_until([&] { return at.sc.served; }, time::seconds(5)));
+  for (int i = 0; i < 2; ++i) { // served and stopped again without a cut
+    bool served = false;
+    io::cancel_source stop;
+    at.sc.fx.ex.spawn(serve(at.sc.server, at.sc.ep, stop.token(), served));
+    at.pass(time::seconds(1));
+    stop.request_cancel();
+    REQUIRE(at.sc.fx.run_until([&] { return served; }, time::seconds(5)));
+  }
   at.cut.request_cancel(); // the server is there, and serves no more
   at.pass(time::seconds(1));
   CHECK_EQ(at.sc.stats.drain_closes, 0u);

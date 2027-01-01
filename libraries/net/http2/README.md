@@ -283,7 +283,9 @@ handler returns if its head has not gone out, else reset (INTERNAL_ERROR) at onc
 head goes out with the first piece, so a handler that writes and then waits has sent it:
 with content-length only if the handler declared one, and a throw after it resets the
 stream. A handler that returns without a wait has its length, and its last DATA frame ends
-the stream. A response without a body (HEAD, 204, 304) has ended with its head: a write
+the stream. The head settles the status: what was written before it goes when that has a
+body, whatever `status` was at the write, and a `status` set behind it changes nothing. A
+response without a body (HEAD, 204, 304) has ended with its head: a write
 after it returns false, so a page without an end stops. A write after `finish()` returns
 false too. The handler's task frame is from `alloc::default_pool` as an awaited one's, its
 body_reader and response_stream in it.
@@ -448,7 +450,8 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   cases of `http2_last_words_test`; what is on the wire after a flush that said true, and
   what arrives after a stop that cut the request's body: 12 cases of `http2_flushed_test`.
   `server_config::cut` against each thing that a stopped server waits for: 9 cases of
-  `http2_cut_test`.
+  `http2_cut_test`. A status that changes after a write: 8 cases of
+  `http2_late_status_test`.
 - h2spec 2.6.0 (146 of 146) and curl with nghttp2 on io_uring sockets (`http2_interop`,
   `http2_stream_interop`).
 - Fuzz targets `http2_connection_fuzz` and `http2_hpack_fuzz`; the usage guide's examples

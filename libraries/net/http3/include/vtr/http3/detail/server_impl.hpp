@@ -914,7 +914,8 @@ void server<Socket, Timers, Handler, Frames>::answer(session& s, quic::stream_id
 
 // The head of a response (the header comment's fields) with `length` as content-length
 // (server_connection::unknown_length: none). False when it did not go: too many fields (500
-// answered instead, nothing of the handler's), or the heap refused (the stream reset).
+// answered instead, nothing of the handler's), or the heap refused (503, whose own refusal
+// resets the stream).
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 template <class Fields>
 bool server<Socket, Timers, Handler, Frames>::send_head(session& s, quic::stream_id id,
@@ -958,8 +959,7 @@ bool server<Socket, Timers, Handler, Frames>::send_head(session& s, quic::stream
     return false;
   }
   if (!s.h3.respond_head(id, rs.status, {f, count}, length, end)) {
-    s.h3.reset(id, error_code::internal_error);
-    wake(s); // the handler may go on for long
+    refuse(s, id, 503);
     return false;
   }
   ++stats_->responses;
