@@ -1,12 +1,11 @@
 // http3::server's bounds and refusals (server.hpp) over the simulator's datagram network,
-// against the HTTP/3 test client: a 503 that cannot be sent releasing its request, a
+// against the HTTP/3 test client: a
 // streaming handler's invalid status answered 500, the stall deadline on a response, the
 // connections from one address, and a stop's GOAWAY and drain.
 #include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
-#include <vtr/coro/testing/counting_frames.hpp>
 
 #include "http3_server_scenario.hpp"
 
@@ -14,20 +13,12 @@ using namespace http3_server_scenario;
 
 namespace {
 
-// A heap that refuses `refusals` takes from the `refuse_at`-th one counted from `takes` = 0,
-// and counts the octets it has out.
+// A heap that counts the octets it has out.
 struct heap_gate {
-  std::size_t out = 0, takes = 0, refused = 0;
-  std::size_t refuse_at = ~std::size_t{0}, refusals = 0;
+  std::size_t out = 0;
 };
 void* gate_take(void* ctx, std::size_t bytes, std::size_t align) noexcept {
-  auto& g = *static_cast<heap_gate*>(ctx);
-  const std::size_t n = g.takes++;
-  if (n >= g.refuse_at && n - g.refuse_at < g.refusals) {
-    ++g.refused;
-    return nullptr;
-  }
-  g.out += bytes;
+  static_cast<heap_gate*>(ctx)->out += bytes;
   return alloc::default_take(nullptr, bytes, align);
 }
 void gate_give(void* ctx, void* block, std::size_t bytes, std::size_t align) noexcept {
@@ -51,72 +42,12 @@ void settle(Scenario& sc, time::duration span = time::milliseconds(200)) {
 
 namespace {
 
-// What refuses the request at its start, before the heap refuses its 503's queue.
-enum class refusal : std::uint8_t { run_record, response_buffer, task_frame };
-
-// A request refused at its start whose 503 cannot be sent (the heap refuses its queue: the
-// stream is reset) must release its record and arena then, not hold them until the
-// connection ends. On one connection, after a first exchange, each take from the second
-// request's decoding on is refused in turn (with the one after it, for `run_record`, whose
-// refusal is a take too); after that request's end the heap holds what it held before it.
-// True when some round saw the refusal and the reset together.
-template <class Handler, class Frames = alloc::default_pool>
-bool refusals_release(refusal what) {
-  bool seen = false;
-  for (std::size_t at = 0; at < 24; ++at) {
-    Handler h{};
-    heap_gate g; // before the scenario: what it holds goes back to it at the scenario's end
-    scenario<Handler, Frames> sc(h);
-    if constexpr (requires { h.ex; })
-      h.ex = &sc.fx.ex;
-    gate(sc, g);
-    sc.app.close_when_done = false;
-    sc.app.requests.push_back(get("/a"));
-    sc.fx.ex.spawn(fetch(sc.fx, sc.cs, sc.client, sc.ctls, sc.app, sc.fetched));
-    REQUIRE(sc.fx.run_until([&] { return sc.app.requests[0].done; }));
-    settle(sc);
-    std::vector<vtr::lease> held; // the response buffers, for `response_buffer`
-    for (int i = 0; what == refusal::response_buffer && i < 64; ++i) { // bounded: 32 buffers
-      vtr::lease taken = sc.fx.responses.try_acquire();
-      if (taken.empty())
-        break;
-      held.push_back(std::move(taken));
-    }
-    if constexpr (requires { sc.frames.refusals; })
-      sc.frames.refusals = 1;
-    const std::size_t before = g.out;
-    g.takes = 0;
-    g.refuse_at = at;
-    g.refusals = what == refusal::run_record ? 2 : 1;
-    sc.app.requests.push_back(get("/b"));
-    poke(sc);
-    REQUIRE(sc.fx.run_until([&] { return sc.app.requests[1].done; }));
-    settle(sc);
-    CHECK_EQ(g.out, before);
-    CHECK_EQ(sc.server.running(), 0u);
-    CHECK_EQ(sc.server.sessions(), 1u);
-    const std::uint64_t refused = what == refusal::run_record        ? sc.stats.refused_requests
-                                  : what == refusal::response_buffer ? sc.stats.no_response_buffer
-                                                                     : sc.stats.no_frame;
-    if (refused == 1 && sc.app.requests[1].reset)
-      seen = true;
-  }
-  return seen;
-}
-
 // awaited_handler, default-constructible (its executor set by the scenario's user).
 struct awaited : awaited_handler {
   awaited() : awaited_handler{nullptr, time::milliseconds(1)} {}
 };
 
 } // namespace
-
-TEST_CASE("http3 server: a 503 that cannot be sent releases its request's record and arena") {
-  CHECK(refusals_release<awaited>(refusal::run_record));
-  CHECK(refusals_release<awaited>(refusal::response_buffer));
-  CHECK(refusals_release<buffered_handler>(refusal::response_buffer));
-  CHECK(refusals_release<awaited, testing::counting_frames>(refusal::task_frame));
-}
 
 namespace {
 
@@ -608,57 +539,6 @@ std::uint64_t turns_of_a_request(std::uint8_t others) {
 }
 
 } // namespace
-
-namespace {
-
-// A streaming handler that rests a second, and whose next head or piece the heap refuses. After
-// a head it goes on for ten seconds, after a piece it returns.
-struct refused_output {
-  bool piece = false;
-  exec::executor* ex = nullptr;
-  heap_gate* gate = nullptr;
-  bool went = true;
-  template <class Body, class Out>
-  vtr::task<void> stream(const http::request_head&, Body&, Out& out) {
-    if (piece)
-      (void)co_await out.write("the first");
-    co_await io::pause_until(*ex, ex->now() + time::seconds(1), out.stop());
-    gate->refuse_at = gate->takes;
-    gate->refusals = 1000;
-    if (piece) {
-      went = co_await out.write(std::string(4096, 'p'));
-      gate->refusals = 0;
-      co_return;
-    }
-    went = co_await out.flush();
-    gate->refusals = 0;
-    co_await io::pause_until(*ex, ex->now() + time::seconds(10), out.stop());
-  }
-};
-
-} // namespace
-
-TEST_CASE("http3 server: a head that the heap refuses is a 503 once the handler has returned, a "
-          "piece a reset") {
-  for (const bool piece : {false, true}) {
-    refused_output h{.piece = piece};
-    heap_gate g; // before the scenario: what it holds goes back to it at the scenario's end
-    scenario<refused_output> sc(h);
-    h.ex = &sc.fx.ex;
-    h.gate = &g;
-    gate(sc, g);
-    sc.app.close_when_done = false;
-    sc.app.requests.push_back(get("/"));
-    sc.fx.ex.spawn(fetch(sc.fx, sc.cs, sc.client, sc.ctls, sc.app, sc.fetched));
-    const time::duration longest = time::seconds(piece ? 2 : 12);
-    REQUIRE(sc.fx.run_until([&] { return sc.app.requests[0].done; }, longest));
-    CHECK(!h.went);
-    CHECK(g.refused != 0u);
-    CHECK_EQ(sc.app.requests[0].reset, piece);
-    CHECK_EQ(sc.app.requests[0].status, piece ? 0u : 503u); // (the client reads whole answers)
-    CHECK_EQ(sc.server.running(), 0u);
-  }
-}
 
 TEST_CASE("http3 server: a request gives turns to its own connection and to no other") {
   CHECK_EQ(turns_of_a_request<buffered_handler>(2), turns_of_a_request<buffered_handler>(0));

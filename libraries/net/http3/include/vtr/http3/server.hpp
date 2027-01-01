@@ -10,7 +10,7 @@
 //     task of the request's own awaits (a child of the endpoint's serve: the driver goes on
 //     meanwhile), at most one per open request stream, so at most the QUIC connection's
 //     max_streams_bidi at once. Its frame comes from the server's frame source, `Frames` (the
-//     default pool unless named; none: 503, `no_frame`). The request's stop (http::request::stop())
+//     default pool unless named). The request's stop (http::request::stop())
 //     is requested at the server's stop, the connection's end, and the peer's reset of the stream
 //     (whose response is then dropped). A pulling one (http::pulling_handler) is given the body
 //     through request::streamed_body();
@@ -80,12 +80,11 @@
 // in a response buffer taken then (none: the stream is reset); after its head the stream is
 // reset (H3_INTERNAL_ERROR).
 //
-// Memory (decision 0124: refusals answered at once, never waited out): each connection's
+// Memory: each connection's
 // state (its server_connection) and each request's record come from `memory`'s heap, which
-// also holds the QPACK tables, streams and queues (connection.hpp, "Memory"); a refused
-// connection state closes the connection (H3_INTERNAL_ERROR), a refused request record or
-// response buffer is answered 503. Datagrams come from `datagrams`, responses' buffers
-// from `responses`.
+// also holds the QPACK tables, streams and queues (connection.hpp, "Memory"). Datagrams come
+// from `datagrams`, responses' buffers from `responses`. Without memory the program ends
+// (decision 0295), and so it does when a handler throws a std::bad_alloc.
 //
 // Bounds (server_config, each off until set): `stall_timeout` resets a response whose queued
 // octets (here, or QUIC's not acknowledged) make no progress for that long

@@ -1,7 +1,7 @@
 // http3::server (server.hpp) over the simulator's datagram network and the executor's
 // timers, QUIC's handshake from quic's test double (fake_tls), against the HTTP/3 test
 // client (vtr/http3/testing/client.hpp): each handler kind (buffered, awaited, pulling,
-// streaming, mixed), the head's fields, a throwing handler, a refused response buffer, a
+// streaming, mixed), the head's fields, a throwing handler, a
 // peer's reset of a running request, the server's stop with a handler running, and pages
 // over a lossy, reordering link from fixed seeds.
 #include <new>
@@ -671,21 +671,17 @@ TEST_CASE("http3 server: a streaming failure before the head is a 500, after it 
   CHECK_EQ(sc.stats.handler_failures, 2u);
 }
 
-namespace {
-
-// Takes every buffer of `pool` (32), into the vector returned.
-std::vector<vtr::lease> drain(buffer_pool& pool) {
-  std::vector<vtr::lease> held;
-  for (int i = 0; i < 64; ++i) { // bounded: a pool that does not run dry fails the REQUIRE
-    vtr::lease taken = pool.try_acquire();
-    if (taken.empty())
-      break;
-    held.push_back(std::move(taken));
-  }
-  return held;
+TEST_CASE("http3 server: a handler task's frame comes from the server's Frames, and goes back") {
+  awaited_handler h{nullptr, time::milliseconds(1)};
+  scenario<awaited_handler, testing::counting_frames> sc(h);
+  h.ex = &sc.fx.ex;
+  sc.app.requests.push_back(get("/a"));
+  sc.fx.ex.spawn(fetch(sc.fx, sc.cs, sc.client, sc.ctls, sc.app, sc.fetched));
+  REQUIRE(sc.fx.run_until([&] { return sc.fetched; }));
+  CHECK_EQ(sc.app.requests[0].status, 200u);
+  CHECK_EQ(sc.frames.allocations, 1u);
+  CHECK_EQ(sc.frames.in_use(), 0u);
 }
-
-} // namespace
 
 TEST_CASE("http3 server: a request its connection answers itself counts in protocol_answers") {
   buffered_handler h;
@@ -708,59 +704,6 @@ TEST_CASE("http3 server: a request its connection answers itself counts in proto
   CHECK_EQ(sc.server.sessions(), 1u);
   CHECK_EQ(sc.stats.requests, 1u); // the handler saw the first alone
   CHECK_EQ(sc.stats.protocol_answers, 1u);
-}
-
-TEST_CASE("http3 server: no response buffer is answered 503 at once, buffered") {
-  buffered_handler h;
-  scenario<buffered_handler> sc(h);
-  const std::vector<vtr::lease> held = drain(sc.fx.responses);
-  REQUIRE(held.size() == 32u);
-  sc.app.requests.push_back(get("/"));
-  REQUIRE(sc.run());
-  CHECK_EQ(sc.app.requests[0].status, 503u);
-  CHECK_EQ(sc.stats.no_response_buffer, 1u);
-}
-
-TEST_CASE("http3 server: no response buffer is answered 503 at once, awaited") {
-  awaited_handler h{nullptr, time::milliseconds(1)};
-  scenario<awaited_handler> sc(h);
-  h.ex = &sc.fx.ex;
-  const std::vector<vtr::lease> held = drain(sc.fx.responses);
-  REQUIRE(held.size() == 32u);
-  sc.app.requests.push_back(get("/"));
-  REQUIRE(sc.run());
-  CHECK_EQ(sc.app.requests[0].status, 503u);
-  CHECK_EQ(h.started, 0u); // never called
-  CHECK_EQ(sc.stats.no_response_buffer, 1u);
-  CHECK_EQ(sc.server.running(), 0u);
-}
-
-TEST_CASE("http3 server: a handler task's frame refused is answered 503 at once, the next "
-          "served") {
-  awaited_handler h{nullptr, time::milliseconds(1)};
-  scenario<awaited_handler, testing::counting_frames> sc(h);
-  h.ex = &sc.fx.ex;
-  sc.frames.refusals = 1; // the first task's frame
-  const std::size_t responses_free = sc.fx.responses.available();
-  sc.app.requests.push_back(get("/a"));
-  sc.app.close_when_done = false;
-  sc.fx.ex.spawn(fetch(sc.fx, sc.cs, sc.client, sc.ctls, sc.app, sc.fetched));
-  REQUIRE(sc.fx.run_until([&] { return sc.app.requests[0].done; }));
-  CHECK_EQ(sc.app.requests[0].status, 503u);
-  CHECK_EQ(h.started, 0u); // never called
-  CHECK_EQ(sc.stats.no_frame, 1u);
-  CHECK_EQ(sc.frames.refused, 1u);
-  CHECK_EQ(sc.server.running(), 0u);
-  CHECK_EQ(sc.fx.responses.available(), responses_free); // its response buffer went back
-  // The next request, on the same connection, has its frame and its answer.
-  sc.app.requests.push_back(get("/b"));
-  sc.app.close_when_done = true;
-  REQUIRE(sc.fx.run_until([&] { return sc.fetched; }));
-  CHECK_EQ(sc.app.requests[1].status, 200u);
-  CHECK_EQ(sc.app.requests[1].response_body, std::string("/b"));
-  CHECK_EQ(sc.stats.no_frame, 1u);
-  CHECK_EQ(sc.frames.allocations, 1u);
-  CHECK_EQ(sc.frames.in_use(), 0u);
 }
 
 namespace {

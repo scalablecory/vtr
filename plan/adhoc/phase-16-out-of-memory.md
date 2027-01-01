@@ -25,8 +25,13 @@ each with its reason in a list here.
       [Where step 2 stands](#where-step-2-stands).
 - [ ] 3. **What coped with it goes,** from the top down, one batch for each row, with the
       bytes of `hello_web`, `hello_minimal` and the shop before and after:
-  - [ ] `web-server`, `http`, `http2`, `http3`, web-host and the examples: 503s for want of
-        a buffer or a frame, refused spawns, the sweeps that refuse each block;
+  - [ ] `web-server`, `http`, `http2`, `http3`, web-host and the examples: 503s for want
+        of a buffer or a frame, refused spawns, the counters that stay 0 (`no_buffer`,
+        `no_response_buffer`, `arena_refusals`, `frame_refusals`, `no_frame`,
+        `table_refusals`, `refused_requests`), each `catch` of `out_of_space` in their
+        `detail/` headers. `http` asks a fixed pool `can_lend()` first and then waits,
+        writes without a front or sends no reply (`tight()`, `try_hold`, `busy_reply`). In
+        `http3`, `wake(s)` in `run_ended` has no test without a refused head: needed?
   - [ ] `quic` and `tls-stream`: held turns, the reserve buffer, a datagram sent without a
         place, retries after a refused buffer;
   - [ ] the network stack and its clients (`netstack`, `net-config`, `dns`, `mdns`, `dhcp`,
@@ -52,7 +57,8 @@ frames, `gheap` with `gheap-linux`, `gheap-windows` and `malloc-shim`, `uri`, `w
 (`new_or_crash.hpp`, which the servers' `main` files include, and `end_on_bad_alloc` in
 `coro` and `failure_note`), and the three rooms of a fixed size that a peer could fill:
 http's look at the next request, the drain of an abandoned response, and the heads that
-come before an answer, in both clients and in `web-client`.
+come before an answer, in both clients and in `web-client`. Of the six servers' parts:
+`http`, `http2` and `http3`, with `end_on_bad_alloc(what)` in each `handler_failed`.
 
 Left (the numbers are those of the brief's list, not an order):
 
@@ -70,11 +76,8 @@ Left (the numbers are those of the brief's list, not an order):
    last change (59,184 bytes, 68 blocks).
    `dhcp_manners`, `dhcp6_manners` and `dns_trouble` are guide programs that show a pool
    running out: that part goes.
-5. `http`, `http2`, `http3`, `web-server`, `tls-stream`, `quic`. Their survival tests are
-   red now, and `malloc_shim_programs` with them, which runs two of http's. In the same
-   turn:
-   - `end_on_bad_alloc(what)` in each `handler_failed` of the three, for a handler that is
-     no coroutine, and `new_or_crash.hpp` in the web server's guide;
+5. `web-server`, `tls-stream`, `quic`: their survival tests are red now. In the same turn:
+   - `new_or_crash.hpp` in the web server's guide;
    - last of all `arena_stats::refusals`, `test_memory`'s faults, `refuse_nth.hpp`,
      `refused_frames.hpp`, `refusing_pages.hpp`, `frame_try_allocate` and the refusals of
      `counting_frames`.

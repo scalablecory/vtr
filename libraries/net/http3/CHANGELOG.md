@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Changed: without memory the program ends (decision 0295), in a handler too: a
+  `std::bad_alloc` that it throws is no 500, and a request that finds no memory, no
+  response buffer or no frame gets no 503. `server_stats::refused_connections`,
+  `refused_requests`, `no_frame` and `no_response_buffer` stay 0.
 - Changed: small writes of streaming handlers that are busy at once share datagrams, as
   they share HTTP/2's buffer: what fills none waits while the tasks that are ready run
   once. Ten streams that write 20 pieces of 50 bytes without a pause take 10 datagrams

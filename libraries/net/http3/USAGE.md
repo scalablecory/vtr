@@ -460,8 +460,8 @@ requests 2, responses 2
 ```
 
 The queue never held more than its room and one piece more. `respond`, `respond_head` and
-`respond_data` copy what they are given; false means that the peer reset the stream, the
-connection closed, or the heap refused, and the request is still the caller's: it stays,
+`respond_data` copy what they are given; false means that the peer reset the stream or the
+connection closed, and the request is still the caller's: it stays,
 with its arena, until `release` or `abandon`, as the loop does. A peer's reset of a
 request still held comes as `event_kind::reset`, and is released the same way. In a real
 program the connection is one that a `quic::endpoint` accepted: one `server_connection`
@@ -492,23 +492,15 @@ or in each connection's `stats` (`connection.hpp`), which `protocol_answers` add
 | connected from an address with `max_connections_per_address` (when set) connections live | the connection closes at its handshake's end (H3_EXCESSIVE_LOAD) | `address_refusals` | `open_session` in `detail/server_impl.hpp` |
 | broke a rule of RFC 9114 4.2 or 4.3.1 in a request, or a Content-Length | the stream is reset (H3_MESSAGE_ERROR) | `protocol_answers` | `src/request.cpp:234` |
 | broke the framing or QPACK on any stream, a request's included (RFC 9114 7.1, RFC 9204) | the connection closes with its H3 or QPACK code | | `src/request.cpp:130`, `:137`, `:194`, `:200`, `:467` |
-| asked when the heap refused the server's run record, or a section, its scratch, head, trailers or body | 503 | `refused_requests`, `protocol_answers` | `start` in `detail/server_impl.hpp`, `src/request.cpp:164`, `:189`, `:239`, `:420`, `:452` |
-| asked when the heap refused the connection's stream record | the stream is reset (H3_REQUEST_REJECTED) | the connection's `memory_refusals` | `on_quic_event` in `src/connection.cpp` |
-| sent a body to a handler that reads it when the arena refused its piece buffer | 503 | | `body_reader::read` in `detail/server_stream.hpp` |
-| asked a buffered or awaited handler when `answers` was empty | 503 | `no_response_buffer` | `start` and `call_buffered` in `detail/server_impl.hpp` |
-| was answered by a streaming write the heap refused to queue | the stream is reset (H3_REQUEST_CANCELLED) | the connection's `memory_refusals` | `respond_data` in `src/response.cpp` |
-| asked when no frame was left for the handler's task | 503 | `no_frame` | `start` in `detail/server_impl.hpp` |
-| connected when the heap refused the connection's state | the connection closes (H3_INTERNAL_ERROR) | `refused_connections` | `open_session` in `detail/server_impl.hpp` |
 | met a handler that set a status outside 200 to 599, or more fields than a head holds | 500; a streaming handler's writes are refused, and the 500 goes when it has returned | `invalid_status`, `oversized_heads` | `answer` and `send_head` in `detail/server_answer.hpp` |
-| met a handler that threw | 500 (or its `failure_response`) before the head, the stream reset if `answers` was empty; after the head, the stream is reset | `handler_failures`, `no_response_buffer` | `handler_failed` in `detail/server_answer.hpp`, `stream_failed` in `detail/server_stream.hpp` |
+| met a handler that threw | 500 (or its `failure_response`) before the head; after the head, the stream is reset | `handler_failures` | `handler_failed` in `detail/server_answer.hpp`, `stream_failed` in `detail/server_stream.hpp` |
 | reset its stream | the handler's stop is requested, its answer dropped | `peer_resets` (also for a request already answered) | `on_reset` in `detail/server_impl.hpp` |
 | ended the connection | every handler's stop is requested | | `leave` in `detail/server_impl.hpp` |
 
 A request answered without its body read (the station's 405 to a POST) is refused the rest
 of its body with STOP_SENDING (H3_NO_ERROR), so a client's upload does not hold the
 stream. A handler that writes after its client has gone gets false from `write`, and
-returns. A 503 at a request's start that the heap refuses to send too resets the stream
-and releases the request at once. A streaming handler's status outside 200 to 599
+returns. Without memory the program ends. A streaming handler's status outside 200 to 599
 (`out.status = 42`) is answered 500, as `http` and `http2` answer it.
 
 ## Testing your program
