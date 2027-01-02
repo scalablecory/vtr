@@ -50,7 +50,7 @@ with it; it goes back with the last acknowledgment, other memory serves the next
 lent write doesn't hold it, a reset connection gives it back; and a write without it
 panics.
 
-`tcp_test_received.cpp` (14 cases) holds the buffers of what nobody has read, and the
+`tcp_test_received.cpp` (15 cases) holds the buffers of what nobody has read, and the
 window. 300 random runs of segments in any order, overlapping, beside and behind each
 other, with reads in between, give the stream that was sent, never more buffers than the
 window and two more hold, and none when nothing is unread. Single bytes are packed, one

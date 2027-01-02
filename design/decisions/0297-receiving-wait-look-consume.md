@@ -250,8 +250,8 @@ Each step stands alone on main, and its "done" is a number or a test.
 - After a path has become longer, item 15 notices it only when the window holds less than
   half of the new round trip. Before that the upload can run at half its speed.
 
-Answered by step 2: a list of buffers in place of the native TCP's ring costs 185
-instructions of 22,091 for a kept GET over HTTP/1.1, server, client and wire (0.8 %),
+Answered by step 2: a list of buffers in place of the native TCP's ring costs 209
+instructions of 22,091 for a kept GET over HTTP/1.1, server, client and wire (0.9 %),
 since a waiting reader gets its bytes without a buffer;
 `libraries/net/tcp/tests/README.md` has the uploads over our TCP (`tcp_upload_trial`).
 

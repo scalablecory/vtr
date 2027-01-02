@@ -123,9 +123,25 @@ TEST_CASE("tcp: one byte in each buffer's stretch takes a buffer for each range 
     for (std::uint32_t i = 1; i < 40; ++i)
       r.send(i * in_each + 100, 1);
     CHECK(held(r.pool) <= 4u);
+    if (!sack) { // the nearest four are there: two bytes in each of the first two stretches
+      r.send(0, 2 * in_each);
+      r.send(2 * in_each + 1, 99);
+      CHECK_EQ(r.conn.readable_bytes(), 2 * in_each + 101);
+    }
     r.conn.abort();
     CHECK_EQ(held(r.pool), 0u);
   }
+}
+
+TEST_CASE("tcp: bytes behind a gap that come again are not copied again") {
+  receiver r;
+  const std::vector<std::byte> sent = r.all;
+  r.send(1000, 300);
+  std::ranges::fill(r.all, std::byte{0}); // other bytes under the same numbers show a copy
+  r.send(1000, 300);
+  r.all = sent;
+  r.send(0, 1000);
+  CHECK(r.reads(0, 1300));
 }
 
 TEST_CASE("tcp: every end of a connection gives the receive buffers back at the right time") {
