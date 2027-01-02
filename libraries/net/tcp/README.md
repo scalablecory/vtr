@@ -98,7 +98,14 @@ was copied is acknowledged or the connection is closed. A `challenge_limiter`, i
 is shared and must outlive the connections. `offer_sink` lends the connection a waiting
 reader's buffer: in-order data that arrives while nothing else is unread is copied
 straight there (one copy instead of two, and no buffer taken;
-`connection_stats::direct_bytes`), and `take_sunk` withdraws it. On the send side,
+`connection_stats::direct_bytes`), and `take_sunk` withdraws it. A reader that looks at
+the bytes where they lie has `first_readable`, the first of them that lie together. They
+stay there, whatever comes, until it calls `consume`, `take` or `gather`. `gather(n)` has
+more than `n` lie together: it copies what is missing behind the first ones, into a buffer
+of the pool, or of the system's pages when that is too small. `take` gives bytes away as a
+lease, which holds their whole buffer and must end before the pool. `most_unread` says
+what is sure to fit while nobody reads on: after a small read up to a segment less than
+the window, since an opening that small isn't told. On the send side,
 `write_external(span, token)` lends a span instead of copying it into the send ring: the
 send buffer (`send_buffer`) keeps copied and lent bytes in write order as a queue of at
 most eight ranges, frames are built from the lent memory (retransmissions too), and the

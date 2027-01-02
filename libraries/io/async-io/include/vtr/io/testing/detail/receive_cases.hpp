@@ -239,6 +239,23 @@ vtr::task<void> ends(F& fixture, report& rep) {
   b.close();
 }
 
+// What is left at the end lies together, however many buffers it came in.
+template <class F>
+vtr::task<void> end_joins(F& fixture, report& rep) {
+  auto [a, b] = co_await fixture.connect();
+  const std::size_t most = fixture.most_unread();
+  const std::size_t total = most == 0 ? 20'000 : std::min<std::size_t>(20'000, most / 2);
+  co_await sends(fixture, a, 0, total);
+  a.shutdown_write();
+  co_await fixture.pause(F::settles);
+  const arrival said = co_await b.wait(total);
+  VTR_CONTRACT(rep, said == arrival::ended);
+  VTR_CONTRACT(rep, b.data().size() == total && is_sent(b.data(), 0));
+  b.consume(total);
+  a.close();
+  b.close();
+}
+
 // `full`: the sender has filled what there is, and that is no more than the reader has looked
 // at. What is consumed makes room again.
 template <class S>

@@ -119,16 +119,19 @@ or built; the decision record comes first (the next free number), with an
     | waiting, nothing there | nobody; the wait is a node in the stack | data, the end, a failure, `close()`, a cancel, the wait's destruction |
     | data there, looked at | the connection's list of pool buffers; new ones go behind | `consume`, `take`, a `wait` that joins, `close()` |
     | half consumed | the first buffer, whole | its last byte consumed |
-    | `wait(beyond)` over two buffers | one larger buffer in their place | as data there |
+    | `wait(beyond)` over two buffers | one more in front, with copies of up to twice as many bytes as were asked for; those wholly copied go back | as data there |
     | taken | the buffer, which counts the list and each lease | the last of them; on the connection's core |
     | reset or ended by the peer | the list, as before | as data there |
     | closed with a piece held | nobody: `close()` ends the piece | - |
     | stream or stack gone, a lease out | the lease; the pool outlives it | the lease's end |
 
-  - [x] `io::receive_stream`, `io::arrival`, the suite (`receive_contract.hpp`, 14 cases),
+  - [x] `io::receive_stream`, `io::arrival`, the suite (`receive_contract.hpp`, 15 cases),
         the simulator's stream, and `io::read_by_lease`, with the old stream suite over it
         (`simulation_receive_test`).
-  - [ ] The native TCP.
+  - [x] The native TCP's streams, over IPv4 and IPv6 (`netstack_receive_test`,
+        `netstack_ipv6_test`, `tcp_test`); `read` keeps its way into the reader's lease.
+    - [ ] Half a request that waits for its rest holds a whole receive buffer, 16 KiB
+          unless the program says less.
   - [ ] io_uring, and what its choice of a buffer at arrival costs a small request.
   - [ ] IOCP and RIO.
 - [ ] 0297 steps 4 to 6: TLS and HTTP/1.1; HTTP/2, QUIC and HTTP/3; PostgreSQL's column as

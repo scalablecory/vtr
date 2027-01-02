@@ -75,6 +75,14 @@ two tries; forty connects to a machine that never answers delay no other connect
 behind a shut window a connection ends when its card is broken, and not when it is full
 for as long.
 
+## netstack_receive_test
+
+`tests/netstack_receive_test.cpp` (4 cases): `tcp_stream` under `io::receive_stream`'s
+suite, with windows of 8 KiB, 64 KiB and up to 1 MiB, and over a link that loses, doubles
+and reorders segments; the stream suite over `io::read_by_lease`; and the panic of one who
+consumes too much. `tests/receive_fixture.hpp` makes the suite's fixture of two hosts,
+which `netstack_ipv6_test` uses for `tcp6_stream`.
+
 ## netstack_orphan_test
 
 `tests/netstack_orphan_test.cpp` (2 cases): the native application's close reports

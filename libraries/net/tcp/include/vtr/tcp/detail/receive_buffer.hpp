@@ -22,7 +22,8 @@ inline namespace VTR_TCP_ABI {
 // Each buffer is for a stretch of sequence numbers, and the stretches follow each other on one
 // grid. So a byte has one place whenever it comes, a gap that closes moves nothing, and single
 // bytes, one in each buffer's stretch, take no more buffers than the same stretch full of data.
-// A quiet connection holds none.
+// A quiet connection holds none. gather() alone puts a buffer across the grid, before all others:
+// the next one then begins with bytes that were read from there.
 //
 // No call walks the list, but through the buffers of the bytes that it was given: the last
 // buffer of the bytes in order and of each range is known.
@@ -63,13 +64,28 @@ public:
   // the farthest, or if `keeps_all`. False: something was forgotten.
   bool put(seq at, std::span<const std::byte> d, bool keeps_all) noexcept;
   std::size_t read(std::span<std::byte> out) noexcept;
+
+  // To look at the bytes where they lie (io::receive_stream). The first of them that lie
+  // together: they stay there, whatever comes, until consume(), take(), gather(), read() or
+  // clear().
+  [[nodiscard]] std::span<const std::byte> first() const noexcept;
+  // Has more than `beyond` bytes lie together, or all that there are: what is missing behind
+  // first() is copied to it, or both to a buffer in front of the others. It takes up to as many
+  // again, so that a message that is looked at after each segment is copied once or twice.
+  void gather(std::uint32_t beyond) noexcept;
+  // The first bytes of first(), which has as many, were used.
+  void consume(std::uint32_t bytes) noexcept;
+  // The same, and they go on as a lease, which holds their buffer and may outlive this.
+  [[nodiscard]] lease take(std::uint32_t bytes) noexcept;
   // Every buffer goes back; what was not read is gone.
   void clear() noexcept;
 
 private:
   [[nodiscard]] std::uint32_t stretch() const noexcept; // bytes in a buffer
   [[nodiscard]] block* make(seq start, block* next) noexcept;
+  [[nodiscard]] static block* make_large(seq start, block* next, std::uint32_t bytes) noexcept;
   static void give_back(block* b) noexcept;
+  void skip(std::uint32_t bytes) noexcept;
   [[nodiscard]] block* block_for(block* before, seq at) noexcept;
   [[nodiscard]] block* nearest(seq at) const noexcept;
   block* write(seq at, std::span<const std::byte> d) noexcept;

@@ -449,6 +449,23 @@ public:
   // Takes what came in order, as much as `out` has room for, and returns how much. The window
   // opens with the next next_output(), which the caller asks for after each read.
   std::size_t read(std::span<std::byte> out) noexcept;
+  // The same for a reader who looks at the bytes where they lie (io::receive_stream): the first
+  // of them that lie together; more than `beyond` of them together, or all (gather); the first
+  // `bytes` used, or given away as a lease, of no more than first_readable() has. What it gave
+  // stays there until the next of these calls, read() or abort(), whatever comes.
+  [[nodiscard]] std::span<const std::byte> first_readable() const noexcept { return rx_.first(); }
+  void gather(std::size_t beyond) noexcept {
+    rx_.gather(static_cast<std::uint32_t>(std::min<std::size_t>(beyond, rx_.size())));
+  }
+  void consume(std::size_t bytes) noexcept;
+  [[nodiscard]] lease take(std::size_t bytes) noexcept;
+  // Whether what was consumed since our last segment opens the window by enough for a segment of
+  // its own. If not, the next acknowledgment tells it, and next_output() needs no call for it.
+  [[nodiscard]] bool opens_window() const noexcept;
+  // As many bytes can lie unread while nobody reads on, and maybe some more: the window, less than
+  // a step of its scale short, and after a small read a segment shorter (an opening that small is
+  // not told). To wait for more may be for ever.
+  [[nodiscard]] std::size_t most_unread() const noexcept;
   // A waiting reader's memory: in-order data that arrives while nothing else waits to be read
   // is copied straight into it, and no buffer is taken (one copy instead of two).
   // `take_sunk` returns how many bytes went there and withdraws the buffer; the buffer

@@ -610,6 +610,19 @@ std::size_t connection::read(std::span<std::byte> out) noexcept {
   return n;
 }
 
+void connection::consume(std::size_t bytes) noexcept {
+  VTR_ASSERT(bytes <= rx_.size()); // more was consumed than data() shows
+  rx_.consume(static_cast<std::uint32_t>(bytes));
+  note_read();
+}
+
+lease connection::take(std::size_t bytes) noexcept {
+  VTR_ASSERT(bytes <= rx_.size()); // more was taken than data() shows
+  lease given = rx_.take(static_cast<std::uint32_t>(bytes));
+  note_read();
+  return given;
+}
+
 void connection::note_read() noexcept {
   was_read_ = true;
   if (rcv_urgent_ && rx_.begin() >= rcv_up_)

@@ -3,6 +3,7 @@
 
 #include <cstring>
 #include <new>
+#include <vtr/allocators/pages.hpp>
 
 namespace vtr::tcp {
 inline namespace VTR_TCP_ABI {
@@ -13,8 +14,17 @@ struct receive_buffer::block {
   release_fn release;
   void* owner;
   seq start;
+  std::uint32_t room;        // the numbers that it is for, from `start` on
+  std::uint32_t capacity;    // the bytes that it has memory for; more than `room` after gather()
+  std::uint32_t holders = 1; // the list, and the leases that take() gave
 
   [[nodiscard]] std::byte* bytes() noexcept { return reinterpret_cast<std::byte*>(this + 1); }
+  // For the list and for a lease's end.
+  static void let_go(void* of, std::byte*) noexcept {
+    block* const b = static_cast<block*>(of);
+    if (--b->holders == 0)
+      b->release(b->owner, reinterpret_cast<std::byte*>(b));
+  }
 };
 
 void receive_buffer::take_from(buffer_pool& pool) noexcept {
@@ -31,12 +41,27 @@ receive_buffer::block* receive_buffer::make(seq start, block* next) noexcept {
   if (!taken) [[unlikely]]
     out_of_memory("TCP receive buffer", pool_->buffer_size());
   const lease::raw parts = taken.detach();
-  return new (parts.storage) block{next, parts.release, parts.ctx, start};
+  const std::uint32_t each = stretch();
+  // The one behind may lie off this one's grid, after a gather().
+  const std::uint32_t room =
+      next == nullptr ? each : std::min(each, static_cast<std::uint32_t>(next->start - start));
+  return new (parts.storage) block{next, parts.release, parts.ctx, start, room, each};
 }
 
-void receive_buffer::give_back(block* b) noexcept {
-  b->release(b->owner, reinterpret_cast<std::byte*>(b));
+// A buffer for more than the pool's hold, from the pages.
+receive_buffer::block* receive_buffer::make_large(seq start, block* next,
+                                                  std::uint32_t bytes) noexcept {
+  constexpr std::size_t page = 4096;
+  const std::size_t size = (sizeof(block) + bytes + page - 1) / page * page;
+  const auto give = [](void* how_many, std::byte* memory) noexcept {
+    alloc::pages::deallocate(memory, reinterpret_cast<std::uintptr_t>(how_many));
+  };
+  return new (alloc::pages::allocate(size))
+      block{next,  give, reinterpret_cast<void*>(size),
+            start, 0,    static_cast<std::uint32_t>(size - sizeof(block))};
 }
+
+void receive_buffer::give_back(block* b) noexcept { block::let_go(b, nullptr); }
 
 // The last known buffer that begins at `at` or before; null when there is none.
 receive_buffer::block* receive_buffer::nearest(seq at) const noexcept {
@@ -63,9 +88,10 @@ receive_buffer::block* receive_buffer::block_for(block* before, seq at) noexcept
   while (before->next != nullptr && before->next->start <= at)
     before = before->next;
   const auto past = static_cast<std::uint32_t>(at - before->start);
-  if (past < each)
+  if (past < before->room)
     return before;
-  return before->next = make(before->start + past / each * each, before->next);
+  const std::uint32_t beyond = (past - before->room) / each * each;
+  return before->next = make(before->start + before->room + beyond, before->next);
 }
 
 // Copies `d`, which is not empty, to its place. Returns the buffer with the last byte.
@@ -74,8 +100,7 @@ receive_buffer::block* receive_buffer::write(seq at, std::span<const std::byte> 
   do {
     b = block_for(b, at);
     const auto offset = static_cast<std::uint32_t>(at - b->start);
-    const auto n =
-        std::min<std::uint32_t>(static_cast<std::uint32_t>(d.size()), stretch() - offset);
+    const auto n = std::min<std::uint32_t>(static_cast<std::uint32_t>(d.size()), b->room - offset);
     std::memcpy(b->bytes() + offset, d.data(), n);
     at += n;
     d = d.subspan(n);
@@ -171,35 +196,94 @@ void receive_buffer::forget_farthest(unsigned far) noexcept {
 
 std::size_t receive_buffer::read(std::span<std::byte> out) noexcept {
   const auto n = static_cast<std::uint32_t>(std::min<std::size_t>(out.size(), size_));
-  if (n == 0)
-    return 0;
   for (std::uint32_t done = 0; done < n;) {
-    block* const b = head_;
-    const auto offset = static_cast<std::uint32_t>(begin_ - b->start);
-    const std::uint32_t here = std::min(n - done, stretch() - offset);
-    std::memcpy(out.data() + done, b->bytes() + offset, here);
+    const std::span<const std::byte> piece = first();
+    const auto here = std::min(n - done, static_cast<std::uint32_t>(piece.size()));
+    std::memcpy(out.data() + done, piece.data(), here);
     done += here;
-    begin_ += here;
-    if (offset + here == stretch()) {
-      head_ = b->next;
-      give_back(b);
-    }
+    skip(here);
   }
-  size_ -= n;
+  return n;
+}
+
+// The first `bytes` of first() are done with, one at least.
+void receive_buffer::skip(std::uint32_t bytes) noexcept {
+  begin_ += bytes;
+  size_ -= bytes;
+  block* b = head_;
+  if (begin_ == b->start + b->room) {
+    head_ = b->next;
+    give_back(b);
+  }
   if (size_ != 0)
-    return n;
+    return;
   // Nothing more in order: the buffer that was only partly filled goes too, unless it holds
   // the beginning of a range.
   tail_ = nullptr;
-  if (head_ == nullptr)
-    return n;
+  b = head_;
+  if (b == nullptr)
+    return;
   for (const range& r : ranges())
-    if (r.begin < head_->start + stretch())
-      return n;
-  block* const b = head_;
+    if (r.begin < b->start + b->room)
+      return;
   head_ = b->next;
   give_back(b);
-  return n;
+}
+
+std::span<const std::byte> receive_buffer::first() const noexcept {
+  if (size_ == 0)
+    return {};
+  const auto offset = static_cast<std::uint32_t>(begin_ - head_->start);
+  return {head_->bytes() + offset, std::min(size_, head_->room - offset)};
+}
+
+void receive_buffer::consume(std::uint32_t bytes) noexcept {
+  VTR_ASSERT(bytes <= first().size()); // more was consumed than data() shows
+  if (bytes == 0)
+    return;
+#ifdef VTR_DEBUG_FILL // a reader who still looks at them reads nonsense, as from a pool
+  std::memset(head_->bytes() + (begin_ - head_->start), 0xdd, bytes);
+#endif
+  skip(bytes);
+}
+
+lease receive_buffer::take(std::uint32_t bytes) noexcept {
+  const std::span<const std::byte> piece = first();
+  VTR_ASSERT(bytes != 0 && bytes <= piece.size()); // more was taken than data() shows
+  ++head_->holders;
+  lease given(head_->bytes() + (begin_ - head_->start), bytes, &block::let_go, head_);
+  given.commit(bytes);
+  skip(bytes);
+  return given;
+}
+
+void receive_buffer::gather(std::uint32_t beyond) noexcept {
+  const auto there = static_cast<std::uint32_t>(first().size());
+  if (there == size_ || there > beyond)
+    return;
+  constexpr std::uint32_t ahead = 1024; // at least, for who asks for a byte more each time
+  const std::uint32_t asked = std::min(beyond, size_);
+  const std::uint32_t wanted = std::min(size_ - asked, std::max(asked, ahead)) + asked;
+  block* into = head_;
+  if (static_cast<std::uint32_t>(begin_ - into->start) + wanted > into->capacity) {
+    into = wanted <= stretch() ? make(begin_, head_) : make_large(begin_, head_, wanted * 2);
+    into->room = 0;
+    head_ = into;
+  }
+  for (const seq until = begin_ + wanted; into->start + into->room != until;) {
+    block* const from = into->next;
+    const seq at = into->start + into->room;
+    const auto offset = static_cast<std::uint32_t>(at - from->start);
+    const auto n = std::min(static_cast<std::uint32_t>(until - at), from->room - offset);
+    std::memcpy(into->bytes() + into->room, from->bytes() + offset, n);
+    into->room += n;
+    if (offset + n != from->room)
+      continue;
+    into->next = from->next; // all of its bytes lie in `into`
+    if (tail_ == from)
+      tail_ = into;
+    give_back(from);
+  }
 }
 
 void receive_buffer::clear() noexcept {

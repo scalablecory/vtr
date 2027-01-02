@@ -11,7 +11,8 @@
 Every layer, from TCP to the program, receives with the same three operations: wait until
 something is there, look at it where it lies, consume it. Consuming opens the protocol's
 window, and the window is the only backpressure. The counterpart for writing is 0293 (the
-levels) and 0294 (the room). Nothing of it is built, and no code here was compiled.
+levels) and 0294 (the room). How much of it is built stands in
+[the plan](../../plan/adhoc/phase-16-receiving.md).
 
 ## Context
 
@@ -86,6 +87,9 @@ for (;;) {
   waiting would be for ever; it is said at once. A connection that broke throws, as every
   failure does (0096), once no more than `beyond` are left. Canceling is local and loses
   nothing. What is there is told before all else: also after a cancel, an end or a reset.
+  - TCP says `full` up to a segment and a step of its scale before the window is full: an
+    opening that small is not told (item 4), so a reader who consumed one byte of a full
+    window and waits for the next would wait for ever.
 - **3. `data()` is the first piece that lies together.** Bytes in several buffers come one
   piece after the other. It stays valid until the reader's next `consume()` or `wait()`,
   **whatever the layer does meanwhile**, also while the reader awaits something else: the

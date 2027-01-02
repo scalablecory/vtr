@@ -1,6 +1,9 @@
 // netstack_ipv6_test: TCP over IPv6; SYN cookies and the connection index (see
 // ipv6_test.hpp).
 #include "ipv6_test.hpp"
+#include "receive_fixture.hpp"
+
+#include <memory>
 
 // --- TCP over IPv6 ---------------------------------------------------------------------------
 
@@ -124,6 +127,11 @@ task<void> connect4(net::stack& st, io::ipv4_endpoint to, io::result<net::tcp_st
   }
 }
 } // namespace
+
+TEST_CASE("netstack-ipv6: TCP over IPv6 passes the receive contract") {
+  CHECK(passes_receive_contract(
+      [] { return std::make_unique<receive_fixture<stream6_fixture>>(23); }));
+}
 
 TEST_CASE("netstack-ipv6: TCP over IPv6 passes the stream contract") {
   stream6_fixture f(21);

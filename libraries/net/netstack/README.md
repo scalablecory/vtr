@@ -156,6 +156,8 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
   ports, output, the connection index and the timer heap.
 - `src/stack_streams.cpp`: binding and listening, `tcp_stream`, `tcp_listener` and
   connect.
+- `src/stack_receive.cpp`: `tcp_stream` as an `io::receive_stream` (`wait`, `data`,
+  `consume`, `take`), linked only by a call of it.
 - `src/stack_changes.cpp`: `tcp_stream::changed`, which waits for what the stack does next
   with a connection, linked only by a call of it.
 - `src/stack_udp.cpp`: UDP send (one body, `send_as`, that `send_to` and `send_from`
@@ -789,7 +791,8 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
   `io::write` and `io::flush` hold), `netstack_full_card_test` (14: what a UDP socket and
   a ping say when the card refuses, what TCP keeps, and who waits for an IPv4 neighbor),
   `netstack_held_memory_test` (4: the buffers of 1,000 connections that do nothing, and
-  how long a send buffer is held),
+  how long a send buffer is held), `netstack_receive_test` (4: the receive contract, also
+  with losses, and the stream contract over it),
   `netstack_orphan_test` (2), `netstack_unpinged_test` (6), `netstack_ipv4_test`,
   `netstack_ipv6_test` (with their `_minimal_cubic` builds, the TCP features off),
   `netstack_tso_test`, `netstack_known_frame_test` (5, each frame held against what

@@ -8,7 +8,7 @@
 namespace {
 
 constexpr std::uint32_t buffer = 256;
-constexpr std::uint32_t in_each = buffer - 4 * sizeof(void*); // the head of each: four words
+constexpr std::uint32_t in_each = buffer - 3 * sizeof(void*) - 16; // the head of each
 
 // The number of buffers that are lent.
 std::size_t held(const buffer_pool& pool) { return pool.in_use(); }
@@ -223,6 +223,149 @@ TEST_CASE("tcp: whatever order, overlap and reading, the stream is whole and its
   }
   CHECK(gaps > 1000u);      // it was behind gaps
   CHECK(forgotten > 1000u); // and had a range too many
+}
+
+TEST_CASE("tcp: what is looked at stays, and is right, whatever comes, is gathered or is taken") {
+  std::mt19937_64 dice(12);
+  const auto upto = [&](std::uint32_t n) { return static_cast<std::uint32_t>(dice() % (n + 1)); };
+  std::uint64_t large = 0, in_front = 0, over_gaps = 0;
+  for (int run = 0; run < 300; ++run) {
+    const std::uint32_t window = 200 + upto(8000);
+    receiver r(receiving(window), run % 2 == 0, static_cast<std::uint32_t>(0u - upto(20'000)));
+    const auto is_stream = [&](std::span<const std::byte> piece, std::uint32_t at) {
+      return std::ranges::equal(piece, std::span(r.all).subspan(at, piece.size()));
+    };
+    struct taken {
+      lease bytes;
+      std::uint32_t at;
+    };
+    std::vector<taken> kept;
+    std::uint32_t read = 0;
+    std::span<const std::byte> looked_at;
+    for (int step = 0; step < 400; ++step) {
+      const auto there = static_cast<std::uint32_t>(r.conn.readable_bytes());
+      const std::uint32_t next = read + there;
+      REQUIRE(is_stream(looked_at, read)); // whatever came since
+      switch (upto(6)) {
+      case 0: {
+        const std::uint32_t beyond = upto(1) == 0 ? upto(there + 10) : upto(40);
+        const auto before = r.conn.first_readable();
+        r.conn.gather(beyond);
+        looked_at = r.conn.first_readable();
+        REQUIRE(is_stream(looked_at, read));
+        REQUIRE(looked_at.size() == there || looked_at.size() > beyond);
+        REQUIRE((before.size() != there && before.size() <= beyond) ||
+                looked_at.data() == before.data()); // nothing moves that lies together
+        large += looked_at.size() > in_each;
+        in_front += looked_at.size() > before.size() && looked_at.size() < there;
+        over_gaps += looked_at.size() > before.size() && r.conn.unread();
+        break;
+      }
+      case 1:
+      case 2: {
+        const std::size_t first = r.conn.first_readable().size();
+        const std::uint32_t n = upto(2) == 0 ? static_cast<std::uint32_t>(first)
+                                             : upto(static_cast<std::uint32_t>(first));
+        if (upto(3) == 0 && n != 0) {
+          kept.push_back({r.conn.take(n), read});
+          if (kept.size() > 5)
+            kept.erase(kept.begin() + upto(4));
+        } else {
+          r.conn.consume(n);
+        }
+        read += n;
+        looked_at = r.conn.first_readable();
+        REQUIRE(is_stream(looked_at, read));
+        r.answer();
+        break;
+      }
+      case 3: {
+        const std::uint32_t n = upto(there);
+        REQUIRE(r.reads(read, n));
+        read += n;
+        looked_at = {};
+        r.answer();
+        break;
+      }
+      default: {
+        const std::uint32_t at = upto(2) == 0 ? next : next - std::min(next, 50u) + upto(window);
+        r.send(at, upto(upto(3) == 0 ? 1 : 1400));
+      }
+      }
+      for (const taken& lent : kept)
+        REQUIRE(is_stream(lent.bytes.bytes(), lent.at));
+      // The gathered buffer, those that it lies over, and the leases'.
+      REQUIRE(held(r.pool) <= window / in_each + 4 + kept.size());
+      REQUIRE(!(kept.empty() && !r.conn.unread() && held(r.pool) != 0));
+    }
+    r.conn.abort();
+    REQUIRE(held(r.pool) <= kept.size());
+    for (const taken& lent : kept)
+      REQUIRE(is_stream(lent.bytes.bytes(), lent.at));
+    kept.clear();
+    REQUIRE(held(r.pool) == 0u);
+  }
+  CHECK(large > 1000u);   // in a buffer from the pages
+  CHECK(in_front > 300u); // a part of what there was
+  CHECK(over_gaps > 1000u);
+}
+
+TEST_CASE("tcp: a message that is looked at after each segment is not copied from its start") {
+  receiver r(receiving(60'000));
+  const std::byte* lay = nullptr;
+  int moves = 0;
+  for (std::uint32_t at = 0; at < 50'000; at += 500) {
+    r.send(at, 500);
+    r.conn.gather(at);
+    const auto all = r.conn.first_readable();
+    REQUIRE(all.size() == (at == 0 ? in_each : at + 500)); // more than `at`
+    moves += all.data() != lay;
+    lay = all.data();
+  }
+  CHECK(moves <= 12); // it moves when its room has to double
+  CHECK(std::ranges::equal(r.conn.first_readable(), std::span(r.all).first(50'000)));
+}
+
+TEST_CASE("tcp: what may lie unread is the window, less than a step of its scale short") {
+  for (const std::uint32_t largest : {8192u, 1u << 26, 1u << 30}) {
+    tcp::config cfg = receiving(largest);
+    cfg.quickack = true;
+    receiver r(cfg);
+    const std::uint32_t step = 1u << r.conn.receive_shift();
+    std::uint32_t at = 500;
+    r.send(0, at);
+    for (;;) { // the stranger fills what it is told
+      const std::uint32_t told = std::uint32_t{r.last->window} << r.conn.receive_shift();
+      const std::uint32_t n = std::min(told, 500u);
+      if (n == 0)
+        break;
+      const std::size_t most = r.conn.most_unread();
+      CHECK(most + step > at + told); // no wait ends with "full" while much can come
+      r.send(at, n);
+      at += n;
+      CHECK(r.conn.most_unread() >= most); // what was promised stays so
+      REQUIRE(at < (2u << 20));
+    }
+    CHECK_EQ(r.conn.readable_bytes(), at);
+    CHECK_EQ(r.conn.most_unread(), at);
+  }
+}
+
+TEST_CASE("tcp: consuming or taking more than lies together stops the program") {
+  for (const bool takes : {false, true}) {
+    const auto [died, said] = testing::panics_with([&] {
+      receiver r;
+      r.send(0, 1000); // in several buffers
+      const std::size_t more = r.conn.first_readable().size() + 1;
+      if (takes)
+        (void)r.conn.take(more);
+      else
+        r.conn.consume(more);
+    });
+    CHECK(died);
+    CHECK(said.find(takes ? "bytes <= piece.size()" : "bytes <= first().size()") !=
+          std::string::npos);
+  }
 }
 
 TEST_CASE("tcp: the window grows for a reader that keeps up over a long way, and holds little") {
