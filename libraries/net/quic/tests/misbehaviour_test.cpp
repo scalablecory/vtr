@@ -802,6 +802,7 @@ TEST_CASE("quic exhaustion: without ACKs the window ends what is sent, and probe
       time::seconds(30));
   CHECK(!h.stalled);
   CHECK(h.client.statistics().pto_count > 3);
+  CHECK(h.client.unsent(id) > 32'768u - 2 * 12'000u); // of a full ring: one window went, and probes
   drop = false;
   REQUIRE(h.run_until([&] { return up.pump(); }, time::seconds(120)));
   CHECK(up.got == up.data);
