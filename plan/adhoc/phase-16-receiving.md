@@ -70,8 +70,8 @@ or built; the decision record comes first (the next free number), with an
       tables in `libraries/io/async-io/tests/README.md`. From 16 KiB to the window that
       follows, an upload at 20 ms on 1 Gbit/s goes from 0.73 to 98.73 MB/s (the best fixed
       window: 106.34 with 4 MiB). It changed items 14 to 16 of the record.
-  - [ ] The same trial over vtr's own TCP, whose losses, ACKs and recovery the model only
-        imitates: with step 2.
+  - [x] The same trial over vtr's own TCP (`tcp_upload_trial`): at 20 ms on 1 Gbit/s
+        104.40 MB/s, where a window of 16 KiB gives 0.72, at 150 ms 48.93 against 0.10.
   - [ ] An upload at 150 ms on 1 Gbit/s takes the first second and more to grow from 64
         KiB: 30.75 MB/s over 100 MB, where a fixed 64 MiB gives 43.74. To be looked at
         when a real upload asks for it.
@@ -83,15 +83,21 @@ or built; the decision record comes first (the next free number), with an
         `tcp_test_send_ring.cpp`. hello_web's code: +464 bytes on x86-64, +0 on Arm.
     - [ ] It costs 142 instructions for each answer that is acknowledged before the next
           (the pool's take and give): 17,554.4 became 17,838.9 for a request of 120 bytes
-          and an answer of 300 at both ends with the simulated wire, +1.6 %. To be counted
-          again over HTTP in an image, when the receiving half is there.
+          and an answer of 300 at both ends with the simulated wire, +1.6 %. Over HTTP/1.1
+          (a kept GET, server, client and wire) 21,800.9 became 22,091.1, +1.3 %.
     - [x] Its nine mutation entries ran, all killed. Of the reader's remarks: waves of
           buffers keep their memory in the page heap (0113, 1.85 us for a request and its
           answer with 500 connections in step, where it was 5.6); who waits on a connection
           whose IPv6 address is gone is woken; no card delivers a frame before its transmit
           returns, and `transmit_fn` says that none may.
-  - [ ] Receiving: each connection still holds its receive ring for life (16,384,000 bytes
-        in the same test; in hello_web 128 KiB each, `web_host::tcp_rx`).
+  - [x] Receiving: bytes that nobody waits for lie in buffers of a pool, packed, one list
+        in the order of their numbers, and go back when read (`tcp::receive_buffer`,
+        `tcp_test_received.cpp`). 1,000 quiet or half-open connections hold 0 bytes of
+        them (16,384,000 before). hello_web held 128 KiB for each connection only so that
+        a window scale was in use; it says nothing now. No frame more leaves. Code:
+        hello_web +1,856 bytes on x86-64, +2,048 on Arm.
+    - [ ] The kept GET above costs 185 instructions more: 22,276.5, +0.8 %.
+    - [ ] The mutation entries of the receiving half, after its reader.
 - [ ] 0297 step 3: the contract, its suite, and the adapter.
 - [ ] 0297 steps 4 to 6: TLS and HTTP/1.1; HTTP/2, QUIC and HTTP/3; PostgreSQL's column as
       a stream, memcached, DNS and the clients, and the old reads go.

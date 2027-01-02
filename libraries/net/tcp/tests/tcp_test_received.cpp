@@ -260,6 +260,21 @@ TEST_CASE("tcp: without a limit the scale is 14, and a shut window opens again b
   CHECK_EQ(r.last->window, 4u);
 }
 
+TEST_CASE("tcp: what is read is told in a segment of its own when it adds one to the window") {
+  for (const std::uint32_t sent : {500u, 1000u}) { // the stranger takes 536 bytes at most
+    tcp::config cfg = receiving(8192);
+    cfg.quickack = true;
+    receiver r(cfg);
+    for (std::uint32_t at = 0; at < sent; at += 500)
+      r.send(at, 500);
+    CHECK_EQ(r.last->window, 8192 - sent);
+    CHECK(r.reads(0, sent));
+    CHECK_EQ(r.answer(), sent == 1000 ? 1 : 0);
+    r.send(sent, 500); // its acknowledgment tells it in any case
+    CHECK_EQ(r.last->window, 7692u);
+  }
+}
+
 TEST_CASE("tcp: an urgent mark counts from the next byte to read, also after a waiting reader") {
   receiver r;
   std::byte room[100];

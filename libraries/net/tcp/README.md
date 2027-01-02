@@ -85,7 +85,8 @@ reader can come, as do `reset` and the destructor.
 The window is `io::receive_window`'s (decision 0297): it begins at 64 KiB and follows what
 the program reads in a round trip, up to `config::largest_window`, by default TCP's own
 limit of 1 GiB. The window scale that is offered is the largest window's. Reading opens
-the window, and the next `next_output` says so to the peer when it is worth a segment.
+the window, and the next `next_output` says so to the peer, in a segment of its own only
+when the window is then a segment, or half, larger than the last one said.
 
 The send ring is the caller's memory, a span or one that comes and goes:
 `reset(rx, send_bytes, ...)` takes only its size, `lend_send_ring` its memory before a
@@ -357,6 +358,10 @@ back to the ordinary handshake.
 `tcp_orphan_test` (`tests/tcp_orphan_test.cpp`, 5 cases) uses the existing TCP wire
 harness for pending and late in-order/out-of-order data at application CLOSE, reset
 delivery, ordinary half-close, duplicate/out-of-window payload and ACK/FIN controls.
+
+`tcp_upload_trial` (`tests/tcp_upload_trial.cpp`, 1 case) uploads over lines of 100 Mbit/s
+and 1 Gbit/s at 1, 20 and 150 ms, with and without losses; its table is in
+`tests/README.md`.
 
 `tcp_test` (`tests/tcp_test_*.cpp`) runs two connections over a simulated wire with
 virtual time: loss, reordering, wraparound, zero windows, window scaling, Nagle, the ACK

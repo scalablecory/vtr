@@ -50,19 +50,52 @@ with it; it goes back with the last acknowledgment, other memory serves the next
 lent write doesn't hold it, a reset connection gives it back; and a write without it
 panics.
 
-`tcp_test_received.cpp` (11 cases) holds the buffers of what nobody has read, and the
+`tcp_test_received.cpp` (12 cases) holds the buffers of what nobody has read, and the
 window. 300 random runs of segments in any order, overlapping, beside and behind each
 other, with reads in between, give the stream that was sent, never more buffers than the
 window and two more hold, and none when nothing is unread. Single bytes are packed, one
 byte in each buffer's stretch holds four buffers, and a waiting reader's bytes none. Each
 end of a connection gives them back, and keeps what can still be read. The window grows to
-over 1 MB for a reader that keeps up at 50 ms, and stays at 64 KiB for one that stops; a
-pool without memory ends the program.
+over 1 MB for a reader that keeps up at 50 ms, and stays at 64 KiB for one that stops.
+What is read is told in a segment of its own only when it adds one to the window. A pool
+without memory ends the program.
 
 `tcp_test_packets.cpp` holds the cases of `packet.hpp`, `make_first_numbers` and
 `limited_connection` (decision 0240): two connections that talk through whole packets of
 either family, with data that lies in the buffer already and with a device's checksums, and
 a visitor who sends a byte now and then, forever.
+
+## tcp_upload_trial
+
+Uploads in virtual time over a line that carries so many bits in a second, vtr's TCP at
+both ends, a sender that is never the limit and a reader that reads at once: MB/s with a
+largest window of 16 KiB and without a limit, and the most MB of receive buffers held at
+once. Each run begins at 64 KiB and sends what the line carries in two seconds (in half a
+second with 1 % lost), so the first round trips count: at 150 ms without a loss they are
+the whole difference to the line's speed. With losses the sender's congestion window is
+the limit (RFC 5681: some 1.22 segments in a round trip over the root of the loss, 1.2
+MB/s at 150 ms and 0.01 %). Seed 7, 2027-01-01.
+
+| Line | Round trip | Lost | 16 KiB | Follows | Held, most |
+|---|---|---|---|---|---|
+| 100 Mbit/s | 1 ms | 0.00 % | 11.79 | 11.85 | 0.00 |
+| 100 Mbit/s | 1 ms | 0.01 % | 11.79 | 11.84 | 0.07 |
+| 100 Mbit/s | 1 ms | 1.00 % | 6.06 | 8.08 | 0.05 |
+| 100 Mbit/s | 20 ms | 0.00 % | 0.72 | 11.07 | 0.00 |
+| 100 Mbit/s | 20 ms | 0.01 % | 0.72 | 8.68 | 0.48 |
+| 100 Mbit/s | 20 ms | 1.00 % | 0.38 | 0.55 | 0.05 |
+| 100 Mbit/s | 150 ms | 0.00 % | 0.10 | 6.09 | 0.00 |
+| 100 Mbit/s | 150 ms | 0.01 % | 0.10 | 5.69 | 3.59 |
+| 100 Mbit/s | 150 ms | 1.00 % | 0.07 | 0.09 | 0.06 |
+| 1000 Mbit/s | 1 ms | 0.00 % | 14.29 | 118.30 | 0.00 |
+| 1000 Mbit/s | 1 ms | 0.01 % | 14.19 | 107.00 | 0.23 |
+| 1000 Mbit/s | 1 ms | 1.00 % | 7.64 | 10.32 | 0.05 |
+| 1000 Mbit/s | 20 ms | 0.00 % | 0.72 | 104.40 | 0.00 |
+| 1000 Mbit/s | 20 ms | 0.01 % | 0.72 | 8.42 | 2.22 |
+| 1000 Mbit/s | 20 ms | 1.00 % | 0.47 | 0.55 | 0.05 |
+| 1000 Mbit/s | 150 ms | 0.00 % | 0.10 | 48.93 | 0.00 |
+| 1000 Mbit/s | 150 ms | 0.01 % | 0.10 | 1.77 | 8.58 |
+| 1000 Mbit/s | 150 ms | 1.00 % | 0.07 | 0.08 | 0.06 |
 
 ## tcp_differential_netns
 

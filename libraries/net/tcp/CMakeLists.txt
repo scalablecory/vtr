@@ -26,6 +26,11 @@ set(tcp_test_sources
   tests/tcp_test_shut_window.cpp tests/tcp_test_send_ring.cpp tests/tcp_test_received.cpp)
 vtr_test(NAME tcp_test SOURCES ${tcp_test_sources} DEPS tcp)
 vtr_test(NAME tcp_orphan_test SOURCES tests/tcp_orphan_test.cpp DEPS tcp)
+# Uploads of 1.9 GB in virtual time; it prints the table of tests/README.md. Minutes of it
+# under a sanitizer would show nothing that tcp_test does not.
+if(NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize")
+  vtr_test(NAME tcp_upload_trial SOURCES tests/tcp_upload_trial.cpp DEPS tcp)
+endif()
 # The same cases against other builds: the library's source compiled into the test with
 # other switch values, so neither links vtr::tcp (a case whose feature is out drops out).
 # tcp_test_no_timestamps: without timestamps (SACK, ECN, RACK); tcp_test_no_rack: SACK

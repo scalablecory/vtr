@@ -235,18 +235,18 @@ and the NIC driver's object.
 What the pools hold once used is measured, not computed: `/metrics`' memory object
 (decision 0116 amendment A3) gives the system page heap's gauge and each pool's buffers,
 and `hello_web_qemu` prints them after its requests and 3 s idle; on kvm-x86_64,
-2026-12-22 (the `/metrics` request's own connection holds a `conn`, `resp`, `tcp rx` and
-`tcp tx` buffer):
+2027-01-01 (the `/metrics` request's own connection holds a `conn` and a `resp` buffer;
+its TCP buffers come with bytes that wait and go with them):
 
 | Pool | Stride | Held | Leased |
 |---|---|---|---|
-| page heap (all chunks) | 4,096 | 512 pages taken (2,048 KiB): 309 held, 202 free | |
-| `rx` (the NIC's receive buffers, posted) | 2,048 | 260 buffers, 532,480 bytes | 257 |
-| `tcp rx` | 131,072 | 1 buffer, 131,072 bytes | 1 |
-| `tcp tx` | 16,384 | 1 buffer, 16,384 bytes | 1 |
+| page heap (all chunks) | 4,096 | 512 pages taken (2,048 KiB): 389 held, 122 free | |
+| `rx` (the NIC's receive buffers, posted) | 2,048 | 264 buffers, 540,672 bytes | 257 |
+| `tcp rx` | 16,384 | 1 buffer, 16,384 bytes | 0 |
+| `tcp tx` | 16,384 | 1 buffer, 16,384 bytes | 0 |
 | `conn` | 16,384 | 1 buffer, 16,384 bytes | 1 |
 | `resp` | 4,096 | 4 buffers, 16,384 bytes | 1 |
-| `dhcp`, `tx`, `h3 datagrams`, `ntp dns`, `dhcp6`, `mdns` | 2,048 | 4 buffers, 8,192 bytes each | `mdns` and `h3 datagrams` (QUIC's receive) 1, the rest 0 |
+| `dhcp`, `tx`, `h3 datagrams`, `ntp dns`, `dhcp6`, `mdns` | 2,048 | 4 buffers, 8,192 bytes each | `mdns` 1, `h3 datagrams` (QUIC's receive) 2, the rest 0 |
 | `ntp` | 128 | 32 buffers, 4,096 bytes | 1 |
 | `reasm` | 9,216 | none | 0 |
 

@@ -154,9 +154,9 @@ in the file of its "Defined in" column) unless the row says otherwise.
   disk.
 - `native.hpp`: what the native-stack compositions share (Linux TAP, UEFI, the GEM kernel
   image, the Pi images through `rpi_app.hpp`, and the twins): the stack's table sizes
-  (`native_limits`: 32 connections, 4 listeners, 4 UDP sockets) and the TCP buffers
-  (receive 128 KiB, so connections advertise a window scale, here a shift of 2; send
-  16 KiB). That is 4.5 MiB of TCP memory.
+  (`native_limits`: 32 connections, 4 listeners, 4 UDP sockets) and the send
+  buffer of 16 KiB, held while a connection has bytes to send. Received bytes take 16 KiB
+  buffers of a pool until they are read.
 - `linux_common.hpp`: what the two Linux entry files share: argument parsing, the
   signal-driven stop and the stderr telemetry.
 - `report.hpp`: the counters of the libraries every composition links, as telemetry

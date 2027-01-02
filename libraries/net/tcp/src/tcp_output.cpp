@@ -13,17 +13,17 @@ std::uint32_t connection::receive_window() const noexcept {
 }
 
 // What was read since the last segment counts now: the edge may move with what leaves next. A
-// segment of its own (RFC 9293 3.8.6.2.2: by one of the peer's segments, or half the window)
-// only when the peer, which sees the window in steps of its scale, gets more by it.
+// segment of its own goes only when the window that it says, in steps of the scale, is larger
+// than the last by one segment or half the window (RFC 9293 3.8.6.2.2): else the next
+// acknowledgment tells it.
 void connection::open_window(time::instant now) noexcept {
   was_read_ = false;
   window_.consumed(rx_.begin().v, now, largest_window());
   if (state_ != state::established && state_ != state::fin_wait_1 && state_ != state::fin_wait_2)
     return;
-  if (!window_.worth_telling((std::uint32_t{mss_} + 1) / 2))
-    return;
   const auto next = static_cast<std::uint32_t>(rx_.begin() + window_.window() - rcv_nxt_);
-  if (next >> rcv_shift_ << rcv_shift_ > rcv_wnd_advertised_)
+  if (next >> rcv_shift_ << rcv_shift_ >=
+      rcv_wnd_advertised_ + std::min<std::uint32_t>(mss_, window_.window() / 2))
     ack_now_ = true;
 }
 

@@ -900,6 +900,15 @@ each: http 8.2 (11.7 before quiet connections gave anything back), https 20.5 (3
 alternative was smaller chunks: more system calls for every program, and a header page for
 each.
 
+## Amendment (auto-accepted, 2027-01-01): item 8's buffers come with bytes
+
+Decision 0297 replaces item 8: a slot takes no buffer when it is made. The send buffer
+comes with the first byte that is copied and goes back when all is acknowledged; receive
+buffers come with the bytes that nobody waits for and go back when they are read.
+`tcp_rx_buffer` is gone, and what a stranger can make a connection hold is its window:
+the operator's line at boot counts `io::receive_window::first_window` for each. An empty
+pool ends the program (decision 0295).
+
 ## Consequences
 
 - An image's memory follows its load: idle, it holds the chunks its live objects touch;
