@@ -182,8 +182,9 @@ class ShopImage(unittest.TestCase):
         for name in ('frames_received', 'frames_sent', 'passes'):
             self.assertGreaterEqual(of_all(after, name) - of_all(before, name), 100, name)
         self.assertGreater(after[0], before[0])
-        # Each core's own: the same number for all would be that of one of them.
-        self.assertEqual(len({core['passes'] for core in after[1]}), cores, after)
+        # Each core's own: the same numbers for all would be those of one of them. One number
+        # alone can be equal by chance on two cores that only look for questions.
+        self.assertEqual(len({tuple(core.values()) for core in after[1]}), cores, after)
         for name in ('passes', 'sleeps', 'interrupts'):  # each core wakes to look for questions
             for was, now in zip(before[1], after[1], strict=True):
                 self.assertGreater(now[name], was[name], (name, before, after))
