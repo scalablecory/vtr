@@ -12,6 +12,7 @@
 #include <vtr/mdns/responder.hpp>
 #include <vtr/net/host_adapters.hpp>
 #include <vtr/net/legacy.hpp>
+#include <vtr/net/testing/full_card.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
@@ -761,26 +762,6 @@ TEST_CASE("mdns-sd: a goodbye within a second of our own answer is answered late
   }
 }
 
-TEST_CASE("mdns-sd: records that cannot be announced again for want of a buffer are when there "
-          "is one, a try each second") {
-  lab t;
-  REQUIRE(t.serving());
-  t.advance(seconds(3));
-  std::vector<lease> held;
-  for (lease l = t.pool.try_acquire(); !l.empty() && held.size() < 16; l = t.pool.try_acquire())
-    held.push_back(std::move(l));
-  REQUIRE(t.pool.try_acquire().empty());
-  const auto before = t.r->stats().send_failures;
-  CHECK(t.ask({.response = true, .answers = records_of_web(0)}, milliseconds(3500)).empty());
-  CHECK_EQ(t.r->stats().send_failures - before, 4u);
-  const std::size_t mark = t.q.got.size();
-  held.clear();
-  t.advance(seconds(5));
-  const auto rs = t.responses(mark);
-  CHECK_EQ(rs.size(), 2u);
-  CHECK(a_second_apart(rs));
-}
-
 TEST_CASE("mdns-sd: after a probe was answered, the next announcement waits a second from there "
           "(RFC 6762 6)") {
   lab t;
@@ -794,6 +775,25 @@ TEST_CASE("mdns-sd: after a probe was answered, the next announcement waits a se
   REQUIRE(rs.size() == 2u); // the defense, and the second announcement
   CHECK(rs[0].at - t.q.got[mark].at < milliseconds(50));
   CHECK(rs[1].at - rs[0].at >= seconds(1));
+}
+
+TEST_CASE("mdns-sd: records that the network card refuses to announce again are announced when it "
+          "has room, a try each second") {
+  lab t;
+  REQUIRE(t.serving());
+  t.advance(seconds(3));
+  const auto before = t.r->stats().send_failures;
+  std::size_t mark = 0;
+  {
+    const net::testing::full_card card(t.rh->net);
+    CHECK(t.ask({.response = true, .answers = records_of_web(0)}, milliseconds(3500)).empty());
+    CHECK_EQ(t.r->stats().send_failures - before, 4u);
+    mark = t.q.got.size();
+  }
+  t.advance(seconds(5));
+  const auto rs = t.responses(mark);
+  CHECK_EQ(rs.size(), 2u);
+  CHECK(a_second_apart(rs));
 }
 
 TEST_CASE("mdns-sd: goodbyes without an end get one announcement a second (RFC 6762 6)") {

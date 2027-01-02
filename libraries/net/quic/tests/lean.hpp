@@ -1,5 +1,5 @@
 // A pair whose connections have their memory on demand, and what the tests of that
-// (quic_on_demand_test, quic_short_of_rings_test) ask of a connection.
+// (quic_on_demand_test, quic_many_streams_test) ask of a connection.
 #pragma once
 
 #include <array>
@@ -17,7 +17,7 @@ using namespace vtr::quic;
 using namespace vtr::quic::testing;
 
 constexpr std::size_t ring = 8192;
-using lean = pooled_connection_storage<16, ring, 4096, 64>;
+using lean = pooled_connection_storage<ring, 4096>;
 using lean_harness = basic_harness<lean>;
 
 struct lean_pair : established<lean> {

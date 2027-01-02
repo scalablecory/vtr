@@ -82,8 +82,7 @@ missing file); `state_conflict` (`closed`) before `init()` succeeded or over a s
 controller; `invalid_argument` (`invalid_argument`) for a request the checks refuse. A
 failure leaves the card usable (a lost card is identified again by the next request), but
 for an exchange, which lasts until `init()` ("Status errors and lost cards").
-`out_of_space` when a coroutine frame is refused, from `init()` too; after one within a
-transfer the next request identifies the card again. Values: the bytes moved, `canceled`,
+Values: the bytes moved, `canceled`,
 and `no_buffer_space` while another request runs. `init()` keeps its `io::result<void>`
 until 13j's E9. `legacy::card` (`legacy.hpp`) gives the old form.
 
@@ -175,8 +174,8 @@ every error path (timeouts, CRC, status error bits, busy, removal, a controller 
 completes, cancellation), programming errors, and a card pulled and put back; and in
 `sd_high_speed_test.cpp` the switch, its refusals and failures, the contract at 50 MHz and
 the fall-back; in `sd_exchange_test.cpp` a card exchanged while idle, within the switch,
-within a write, and at any block of ten pages (500 seeds). `sd_refused_test`: requests
-whose coroutine frames are refused; `sd_frames`: the frames' sizes. `sd_volume_test`: a
+within a write, and at any block of ten pages (500 seeds). `sd_refused_test`: how many
+coroutine frames a transfer takes; `sd_frames`: their sizes. `sd_volume_test`: a
 FAT volume over either card, through `io::legacy_block_device`, one whose card is
 exchanged within a sync, a `fat::drive` that looks for either card by itself and tells the
 next one that is put in, and a locked card, which only a slot that obeys the switch

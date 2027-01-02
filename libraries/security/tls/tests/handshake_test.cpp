@@ -3,6 +3,7 @@
 // length field at 0, 1, its maximum and maximum + 1, the RFC 8446 4.2 rules (duplicates,
 // contexts, pre_shared_key last), and reassembly across and within records.
 #include "vectors.hpp"
+#include <algorithm>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -932,6 +933,35 @@ TEST_CASE("reassembly: a message larger than the storage is refused") {
   // The message completed in the storage was the record's last: the boundary is clean, as
   // a key change after a split Finished needs (5.1; RFC 8449's small records split it).
   CHECK(r3.check_boundary().has_value());
+}
+
+TEST_CASE("reassembly: another storage, but not in the middle of a message") {
+  const auto flight = server_flight();
+  std::byte first[1024], second[1024];
+  handshake_reader r(first);
+  bool error = false;
+  REQUIRE(r.push(std::span(flight).first(50)).has_value());
+  CHECK(!r.move_to(second)); // two that nobody has read
+  CHECK_EQ(drain(r, error).size(), 1u);
+  CHECK(!r.move_to(second)); // a part of the second
+  REQUIRE(r.push(std::span(flight).subspan(50)).has_value());
+  CHECK_EQ(drain(r, error).size(), 3u);
+  REQUIRE(r.move_to({}));
+  REQUIRE(r.push(std::span(flight).first(40)).has_value()); // one that is whole needs no storage
+  CHECK_EQ(drain(r, error).size(), 1u);
+  CHECK(!error);
+  REQUIRE(r.move_to(second));
+  std::ranges::fill(first, std::byte{0});
+  REQUIRE(r.push(std::span(flight).subspan(40, 200)).has_value());
+  CHECK_EQ(drain(r, error).size(), 0u);
+  REQUIRE(r.push(std::span(flight).subspan(240, 245)).has_value());
+  const auto split = r.next();
+  REQUIRE(split.has_value() && split->has_value());
+  CHECK((*split)->raw.data() == second);
+  CHECK(r.move_to(first)); // that one is read
+  handshake_reader none({});
+  REQUIRE(none.push(std::span(flight).first(20)).has_value());
+  CHECK(none.next().error() == alert::illegal_parameter);
 }
 
 TEST_CASE("reassembly: boundary checks and push before draining") {

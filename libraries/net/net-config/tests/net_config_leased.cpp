@@ -9,7 +9,6 @@
 #include <vtr/core/failure.hpp>
 #include <vtr/net_config/leased_address.hpp>
 #include <vtr/net_config/testing/office.hpp>
-#include <vtr/sim/memory.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
@@ -271,28 +270,6 @@ TEST_CASE("net-config: run() may run again, and asks from the start") {
   CHECK(t.address.now().address == addr(50));
   stop.request_cancel();
   CHECK(t.office.run_to_the_end());
-}
-
-TEST_CASE("net-config: a machine without memory for a message says so, and recovers") {
-  using pages = alloc::allocator_ref<sim::faulty_allocator<>>;
-  using address_type = net::basic_leased_address<pages>;
-  office office;
-  sim::faulty_allocator<> memory(7);
-  memory.fail_after = 0;
-  address_type address(office.machine, office.loop, {.seed = secret}, pages(memory));
-  address_history<address_type, address_state> heard;
-  io::cancel_source stop;
-  office.loop.spawn(heard.follow(address, office.loop, stop.token()));
-  office.run_for(seconds(10));
-  CHECK(address.now().trouble == address_trouble::no_buffer);
-  CHECK_EQ(office.dhcp.discovers, 0u);
-  CHECK(memory.refusals() < 20u); // it does not spin on the failure
-  memory.recover();
-  office.run_for(seconds(60));
-  CHECK(address.now().address == addr(50));
-  CHECK(address.now().trouble == address_trouble::none);
-  stop.request_cancel();
-  CHECK(office.run_to_the_end());
 }
 
 TEST_CASE("net-config: the host name is copied, and one that is not allowed is refused") {

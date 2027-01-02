@@ -264,7 +264,7 @@ private:
       .read_timeout = 5_min};
   http2::client_stats stats_;
   stream_type stream_;
-  std::optional<http2::client<stream_type, exec::executor, http2::connection_storage<100>>> client_;
+  std::optional<http2::client<stream_type, exec::executor>> client_;
 };
 
 // --- the counts ------------------------------------------------------------------------------
@@ -694,7 +694,7 @@ constexpr writers_counted tls_quiet_among_writes{{176, 37, 37, 39}, 2, 0, 13064,
 constexpr writers_counted busy_8_more{{176, 4, 8, 8}, 0, 6, 10424, 168, 0, 50};
 constexpr writers_counted busy_8_write{{176, 21, 21, 22}, 1, 0, 11656, 168, 0, 50};
 constexpr writers_counted busy_64_more{{450, 18, 49, 49}, 0, 48, 73472, 386, 50, 750};
-constexpr writers_counted busy_64_write{{1408, 22, 60, 61}, 1, 47, 82908, 1344, 0, 50};
+constexpr writers_counted busy_64_write{{1408, 22, 60, 60}, 0, 47, 82908, 1344, 0, 50};
 constexpr writers_counted clear_more{{176, 0, 21, 23}, 2, 0, 11194, 168, 0, 50};
 constexpr writers_counted clear_write{{176, 0, 21, 23}, 2, 0, 11194, 168, 0, 50};
 constexpr writers_counted clear_one_flushes{{176, 0, 21, 23}, 2, 0, 11194, 168, 0, 50};

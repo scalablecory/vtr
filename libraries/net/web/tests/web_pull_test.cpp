@@ -400,24 +400,6 @@ TEST_CASE("web pull: a body route chosen by Accept says Vary once, though matche
   CHECK_EQ(f.varies, 1u);
 }
 
-TEST_CASE("web pull: a body the arena's memory refuses is 413, the route not called") {
-  pull_fixture<8 * 1024> f;
-  seen s;
-  web::router<api, seen> r(s);
-  f.source->none = true;
-  scripted_reader declared{.pieces = {pattern(4000, 'a'), pattern(6000, 'b')}};
-  CHECK_EQ(f.send(r, "POST", declared, 10000).first, 413);
-  CHECK_EQ(declared.reads, 0u); // refused on its declared length, before reading
-  // A chunked body that outgrows its page: the run it needs is refused.
-  f.source->none = false;
-  f.source->max_live = 1;
-  scripted_reader chunked{.pieces = {pattern(4000, 'a'), pattern(6000, 'b')}};
-  CHECK_EQ(f.send(r, "POST", chunked, 0).first, 413);
-  CHECK(chunked.reads > 0u);
-  CHECK_EQ(s.posts, 0u);
-  CHECK_EQ(r.stats().refused, 2u); // 413 counts with the other refusals
-}
-
 TEST_CASE("web pull: a declared length over a route's json_limit is 413 before a byte is read") {
   pull_fixture<64 * 1024> f;
   seen s;

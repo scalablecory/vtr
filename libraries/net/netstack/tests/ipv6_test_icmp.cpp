@@ -381,22 +381,13 @@ TEST_CASE("netstack-ipv6: overlapping fragments discard the packet; malformed fr
 }
 
 TEST_CASE("netstack-ipv6: an incomplete packet times out after 60 s with time exceeded if its "
-          "first fragment came; a third packet evicts the oldest; an empty pool, no reassembly") {
+          "first fragment came; a third packet evicts the oldest") {
   fixed_buffer_pool<2048, 8> rpool;
   lab t;
   REQUIRE(t.link_local_up());
   introduce(t);
   const auto msg = echo_request(t, 1200);
   const auto m = std::span(msg);
-  {
-    // With the reassembly pool empty, fragments are dropped.
-    std::vector<vtr::lease> held;
-    for (auto l = t.h.reasm.try_acquire(); !l.empty(); l = t.h.reasm.try_acquire())
-      held.push_back(std::move(l));
-    t.peer.send(frag_frame(t, v6::next::icmp6, 0, true, 9, m.first(600)));
-    advance(t.n, milliseconds(1));
-    CHECK_EQ(t.h.net.ipv6_stats()->fragments_dropped, 1u);
-  }
   t.h.net.enable_reassembly(rpool);
   t.peer.send(frag_frame(t, v6::next::icmp6, 0, true, 10, m.first(600)));
   t.peer.send(frag_frame(t, v6::next::icmp6, 600, false, 11, m.subspan(600)));

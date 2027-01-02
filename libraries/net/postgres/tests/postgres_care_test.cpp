@@ -30,30 +30,6 @@ task<void> buy_and_wait(place& here, time::duration time) {
 
 // --- what is told of a write ------------------------------------------------------------------
 
-TEST_CASE("postgres: a write whose rows find no room in the arena is told as kept") {
-  run([](place& here) -> task<void> {
-    std::array<std::byte, 4> room;
-    alloc::arena small(room);
-    CHECK(co_await error_of(here.shop.all<std::int64_t>(small, add_order, std::int64_t{1})) ==
-          error::kept_unread);
-    CHECK(co_await error_of(here.shop.all<std::int64_t>(small, count_products)) ==
-          error::no_memory);
-    // In a transaction it is not kept yet, and will not be.
-    auto buy = co_await here.shop.begin();
-    CHECK(co_await error_of(buy.all<std::int64_t>(small, add_order, std::int64_t{2})) ==
-          error::no_memory);
-    CHECK(co_await error_of(buy.commit()) == error::transaction_failed);
-    CHECK_EQ(times(here, "commit"), 0u);
-    // With its commit on the way it is.
-    auto quick = co_await here.shop.begin();
-    outcome placed, kept;
-    co_await vtr::when_all(note(placed, quick.all<std::int64_t>(small, add_order, std::int64_t{3})),
-                           note(kept, quick.commit()));
-    CHECK(placed.failure == error::kept_unread);
-    CHECK(!kept.failure);
-  });
-}
-
 TEST_CASE("postgres: a procedure that fails outside of a transaction may have kept a part") {
   run([](place& here) -> task<void> {
     static constexpr char call[] = "call close_the_day($1)";

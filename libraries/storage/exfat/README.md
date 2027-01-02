@@ -307,12 +307,11 @@ the default pool (the deepest chain is a create in a growing directory: `open`,
 - **A dirty volume is read-only until repaired** (point 7): a composition that mounts
   for writing checks `needs_repair()` and runs `exfat::repair()`. After a cut mid-rename
   the file keeps one of its names, either one.
-- **A failed operation can leave the volume read-only until a repair.** A device error, or
-  a refused coroutine frame (`out_of_space`), can break a `rename`, or a `create` or
+- **A failed operation can leave the volume read-only until a repair.** A device error
+  can break a `rename`, or a `create` or
   `mkdir` that makes its directory grow, between its two entry sets (point 3). After an
   operation that failed, look at `needs_repair()`, and run `exfat::repair()`: no remount
-  is needed, and the file has one name after it, either one. A pool that has nothing left
-  refuses the operation's first frame, and that leaves nothing to repair.
+  is needed, and the file has one name after it, either one.
 - **After a failed flush, anything read may be gone**, file contents included, until the
   device is reopened or loses its power: it may go on showing writes that it lost, as
   Linux does for a file. So after `io` call `sync()` again a few times; `abandon()` before
@@ -415,8 +414,7 @@ replacing an existing name, TRIM.
   `exfat_mend_test`: sets whose checksum alone is wrong; the read-only mark and the times.
 - `exfat_torn_test`: every byte of a torn sector old or new, 2,000 draws a case.
   `fat_exfat_format_test`: a device that `fat` or `exfat` formats over the other's volume.
-- `exfat_step_test` (4 cases): each operation broken off at each step, by a refused frame
-  and by a failed request.
+- `exfat_step_test` (4 cases): each operation broken off at each step by a failed request.
 - `exfat_flush_test` (13 cases): points 12 and 13. Each write and flush of nine changes,
   a mount and an unmount fails in turn; what is then called saved survives a power cut,
   and a cut in the next try costs no other file.

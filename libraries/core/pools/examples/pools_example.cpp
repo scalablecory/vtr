@@ -11,8 +11,6 @@ int main() {
 
   for (const std::string_view text : {"Dear Anna,", "Dear Ben,", "Dear Chris,"}) {
     vtr::lease letter = envelopes.try_acquire();
-    if (!letter)
-      return 1; // the computer has no more memory
     letter.append(text);
     mailbox.push_back(std::move(letter));
   }

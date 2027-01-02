@@ -1,7 +1,7 @@
 // http3::server with an object for each request (`for_one`, server.hpp's header comment): every
-// call about a request goes to its own, it goes when the response is with QUIC, no block of memory
-// that is refused loses one, the end's two signals, and the refusals in the handler's words. Over
-// the simulator's datagram network, against the HTTP/3 test client.
+// call about a request goes to its own, it goes when the response is with QUIC, the end's two
+// signals, and the refusals in the handler's words. Over the simulator's datagram network, against
+// the HTTP/3 test client.
 #include "http3_server_scenario.hpp"
 
 #include <cstdint>
@@ -152,25 +152,6 @@ struct crossing {
   scenario<ferry, Frames> sc;
 };
 
-// A heap whose takes from the `at`-th on are refused, `count` of them.
-struct refusing_heap {
-  std::size_t out = 0, takes = 0, at = ~std::size_t{0}, count = 0, refused = 0;
-};
-void* refusing_take(void* ctx, std::size_t bytes, std::size_t align) noexcept {
-  auto& heap = *static_cast<refusing_heap*>(ctx);
-  const std::size_t n = heap.takes++;
-  if (n >= heap.at && n - heap.at < heap.count) {
-    ++heap.refused;
-    return nullptr;
-  }
-  heap.out += bytes;
-  return alloc::default_take(nullptr, bytes, align);
-}
-void refusing_give(void* ctx, void* block, std::size_t bytes, std::size_t align) noexcept {
-  static_cast<refusing_heap*>(ctx)->out -= bytes;
-  alloc::default_give(nullptr, block, bytes, align);
-}
-
 // The buffered kind, whose call returns nothing to await.
 struct counter {
   struct for_one {
@@ -220,48 +201,6 @@ struct whole_bodies {
 };
 
 } // namespace
-
-TEST_CASE("http3 for one: each block of memory refused in turn costs its own request alone, and "
-          "no object stays") {
-  for (const std::string_view path : {"/a", "/s/a", "/big", "/throw", "/s/throw"}) {
-    for (const std::size_t count : {std::size_t{1}, std::size_t{2}, std::size_t{8}}) {
-      std::size_t rounds = 0;
-      for (std::size_t n = 0;; ++n) {
-        REQUIRE(n < 200u);
-        refusing_heap heap;
-        crossing<> at;
-        at.sc.fx.memory.take = refusing_take;
-        at.sc.fx.memory.give = refusing_give;
-        at.sc.fx.memory.ctx = &heap;
-        at.sc.fx.memory.keep_spare = false;
-        const auto& first = at.ask("/first");
-        const auto& other = at.ask("/wait-100");
-        at.starts();
-        REQUIRE(at.gets(first));
-        heap.at = heap.takes + n;
-        heap.count = count;
-        const auto& one = at.ask(std::string(path), path == "/a" ? "with a body" : "");
-        REQUIRE(at.gets(one));
-        const std::size_t refused = heap.refused;
-        heap.count = 0;
-        REQUIRE(at.gets(other));
-        CHECK_EQ(other.status, 200u);
-        const auto& later = at.ask("/later");
-        REQUIRE(at.gets(later));
-        CHECK_EQ(later.status, 200u);
-        CHECK_EQ(later.response_body, "/later");
-        CHECK(one.reset || one.status == 503 || (one.status == 200) != path.ends_with("throw"));
-        REQUIRE(at.all_gone());
-        CHECK_EQ(at.seen.mistaken, 0);
-        CHECK_EQ(at.seen.made, static_cast<int>(at.seen.gone.size()));
-        if (refused == 0)
-          break;
-        ++rounds;
-      }
-      CHECK(rounds >= 3u);
-    }
-  }
-}
 
 TEST_CASE("http3 for one: requests that are open at once have an object each, and every call "
           "about one comes to its own") {

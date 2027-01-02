@@ -62,11 +62,10 @@ data toggles against its own reading of xHCI 1.2 and records every violation. A 
 - `usb`'s next-port contract (`vtr/usb/testing/next_port.hpp`) for two USB 2 root ports,
   two USB 3 ones, two ports of a hub, and a root and a hub port in both orders. The first
   enumeration ends at each request by a stall, an error, silence or a lost answer, of the
-  device or the hub, and at each turn by a device pulled out or exchanged for another, a
-  cancel or a refused frame; then the other port and the same one give their own devices,
-  on USB 2 with one device at address 0 at a time. After a refused frame behind a hub, or
-  a hub that breaks, one may stay there while a root port's is enumerated: these programs
-  have no `usb::shared_bus`.
+  device or the hub, and at each turn by a device pulled out or exchanged for another, or
+  a cancel; then the other port and the same one give their own devices, on USB 2 with one
+  device at address 0 at a time. After a hub that breaks, one may stay there while a root
+  port's is enumerated: these programs have no `usb::shared_bus`.
 - A device exchanged for another at super and high speed, before and after the driver has
   looked: a bulk OUT and a control request to the old one end in `not_connected` and the
   new one gets nothing. The model delivers by port and address, as a bus does.

@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Changed (decision 0295): an arena without memory ends the program, with `out of memory:
+  arena, <n> bytes`, and no call says no. `copy` returns a `std::string_view` and
+  `make_array` a `std::span<T>`; `arena_vector`'s `push_back`, `append` and `reserve`
+  return nothing; `make` and `allocate` are never null; `arena_allocator` throws nothing.
+  `arena_array` is gone. `arena_from` and `pages_from` refuse a heap with a limit when
+  they are compiled (`arena_heap`).
+- New hazard in the README: "A stranger who fills an arena of fixed size ends the
+  program."
 - New: `arena_allocator<T>`, by which the standard's containers take their memory from an
   arena, and `arena_std_vector<T>`, a `std::vector` with it: for elements that have a
   destructor, which `arena_vector` refuses.

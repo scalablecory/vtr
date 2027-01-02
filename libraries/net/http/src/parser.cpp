@@ -511,12 +511,12 @@ head_state response_parser::locate(std::span<const char> data, const limits& lim
       i != detail::not_found) {
     end_ = i + 4;
     if (end_ > lim.max_head)
-      return fail("response head too large");
+      return fail_over("response head too large");
     return head_state::complete;
   }
   scanned_ = data.size();
   if (scanned_ > lim.max_head)
-    return fail("response head too large");
+    return fail_over("response head too large");
   return head_state::incomplete;
 }
 
@@ -609,7 +609,7 @@ head_state response_parser::parse(std::string_view head, const limits& lim, bool
   std::size_t pos = line_end + 2;
   field* run = nullptr;
   if (!take_entries(entries, field_lines(head.substr(pos)), head.size(), lim.max_head, run))
-    return fail("response header fields too large");
+    return fail_over("response header fields too large");
   out.fields = run;
   for (;;) {
     const auto e = detail::find_crlf(head, pos);

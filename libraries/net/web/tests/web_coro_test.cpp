@@ -1,13 +1,15 @@
 // Coroutine handlers at the router (handler_task.hpp): what a table with a coroutine route
-// returns, when its handler runs, where its frame lives, what an arena without room, a
+// returns, when its handler runs, where its frame lives, what an arena without a memory, a
 // binding failure, a throw and a destroyed answer do. The answer is awaited by a test
 // coroutine standing in for the server; the handlers wait on a gate the test opens. The
 // server's side (the connection, its frames, a stop, an upstream fetch) is
 // web_serve_test.cpp.
 #include <coroutine>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -16,6 +18,7 @@
 #include <vtr/arena/testing/memory.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/router.hpp>
 
@@ -95,8 +98,6 @@ web::handler_task<std::string_view> item(app& a, web::arena& arena, std::uint32_
   const std::string text =
       std::to_string(id) + ":" + std::string(name) + ":" + std::string(q.value);
   char* out = static_cast<char*>(arena.allocate(text.size(), 1));
-  if (out == nullptr)
-    co_return "no room";
   std::memcpy(out, text.data(), text.size());
   co_return std::string_view(out, text.size());
 }
@@ -130,25 +131,16 @@ static_assert(std::same_as<decltype(std::declval<router_t&>()(std::declval<const
                            web::awaited_response>);
 
 // The arenas' memory (vtr/arena/testing/memory.hpp): without pages every allocation is a
-// take of its own, so `fail_at = k` fails the k-th.
+// take of its own.
 using memory_t = vtr::alloc::testing::test_memory;
 
 // One request through the router, held while its answer is awaited.
 struct in_flight {
-  // `held`: bytes the request's arena holds before the route runs, as a server's copy of
-  // the head does.
   in_flight(router_t& r, memory_t& source, vtr::buffer_pool& pool, std::string_view target,
-            vtr::io::cancel_token stop = {}, std::size_t held = 0)
-      : head(make_head(target)), arena(source), held_before(preload(arena, held)),
-        out(pool.try_acquire(http::response::header_room)), rs(out),
-        rq(head, {}, nullptr, arena, stop), answer(r(rq, rs)) {}
+            vtr::io::cancel_token stop = {})
+      : head(make_head(target)), arena(source), out(pool.try_acquire(http::response::header_room)),
+        rs(out), rq(head, {}, nullptr, arena, stop), answer(r(rq, rs)) {}
   in_flight(const in_flight&) = delete;
-
-  static std::size_t preload(vtr::alloc::arena& into, std::size_t bytes) {
-    if (bytes != 0)
-      REQUIRE(into.allocate(bytes) != nullptr);
-    return into.used();
-  }
 
   static http::request_head make_head(std::string_view target) {
     http::request_head h{};
@@ -178,7 +170,6 @@ struct in_flight {
 
   http::request_head head;
   vtr::alloc::arena arena;
-  std::size_t held_before; // what the arena held when the route ran
   vtr::lease out;
   http::response rs;
   http::request rq;
@@ -192,9 +183,8 @@ struct fixture {
   fixture()
       : memory(vtr::buffer_pool::memory_required(buffer_size, 4)), pool(memory, buffer_size, 4),
         source(std::make_unique<memory_t>()), router(state) {}
-  std::unique_ptr<in_flight> start(std::string_view target, vtr::io::cancel_token stop = {},
-                                   std::size_t held = 0) {
-    return std::make_unique<in_flight>(router, *source, pool, target, stop, held);
+  std::unique_ptr<in_flight> start(std::string_view target, vtr::io::cancel_token stop = {}) {
+    return std::make_unique<in_flight>(router, *source, pool, target, stop);
   }
   std::vector<std::byte> memory;
   vtr::buffer_pool pool;
@@ -251,71 +241,15 @@ TEST_CASE("web: a coroutine handler's frame larger than a page takes a run of it
   CHECK_EQ(f.source->memory().stats.runs_taken, 1u);
 }
 
-TEST_CASE("web: a memory that refuses a coroutine handler's frame answers 500 and runs nothing") {
+TEST_CASE("web: a coroutine handler that binds the request panics over an arena without a memory") {
   fixture f;
-  f.source->none = true;
-  auto x = f.start("/big");
-  CHECK(x->answer.await_ready());
-  CHECK_EQ(x->rs.status, 500);
-  CHECK_EQ(f.router.stats().no_room, 1u);
-  CHECK_EQ(x->used(), 0u); // rewound
-  CHECK_EQ(f.source->live, 0u);
-  x->drive();
-  CHECK(x->finished);
-  CHECK_EQ(f.state.runs, 0u);
-}
-
-TEST_CASE("web: a coroutine handler's frame that does not fit leaves what the request's arena "
-          "held before the route") {
-  // The head's copy is the arena's first take, the frame its second: the frame fails, and
-  // the arena is rewound to the head, not emptied.
-  fixture f;
-  f.source->fail_at = 2;
-  auto x = f.start("/slow", {}, 64);
-  REQUIRE(x->held_before >= 64u);
-  CHECK(x->answer.await_ready());
-  CHECK_EQ(x->rs.status, 500);
-  CHECK_EQ(f.router.stats().no_room, 1u);
-  CHECK_EQ(x->used(), x->held_before);
-  CHECK_EQ(f.state.runs, 0u);
-}
-
-TEST_CASE("web: a coroutine handler's frame or its arena apart that does not fit answers 500") {
-  // The frame is the arena's only allocation: it fails, and nothing is left in the arena.
-  {
-    fixture f;
-    f.source->fail_at = 1;
-    auto x = f.start("/slow");
-    CHECK(x->answer.await_ready());
-    CHECK_EQ(x->rs.status, 500);
-    CHECK_EQ(x->used(), 0u);
-    CHECK_EQ(f.source->live, 0u);
-    CHECK_EQ(f.state.runs, 0u);
-  }
-  // After two decoded values ("a b", then "x+y", each a run of its own): the frame fails,
-  // and the values go back with it.
-  {
-    fixture f;
-    f.source->fail_at = 3;
-    auto x = f.start("/item/42/a%20b?q=x%2By");
-    CHECK(x->answer.await_ready());
-    CHECK_EQ(x->rs.status, 500);
-    CHECK_EQ(f.source->takes, 3u);
-    CHECK_EQ(x->used(), 0u);
-    CHECK_EQ(f.source->live, 0u);
-    CHECK_EQ(f.state.runs, 0u);
-  }
-  // A handler that binds the request: its frame's arena (whose first block holds the
-  // frame_arena), then the frame.
-  for (std::size_t fail : {1u, 2u}) {
-    fixture f;
-    f.source->fail_at = fail;
-    auto x = f.start("/void");
-    CHECK(x->answer.await_ready());
-    CHECK_EQ(x->rs.status, 500);
-    CHECK_EQ(f.source->live, 0u);
-    CHECK_EQ(f.state.runs, 0u);
-  }
+  const http::request_head head = in_flight::make_head("/void");
+  alignas(std::max_align_t) std::byte room[4096];
+  vtr::alloc::arena arena((std::span<std::byte>(room)));
+  vtr::lease out = f.pool.try_acquire(http::response::header_room);
+  http::response rs(out);
+  const http::request rq(head, {}, nullptr, arena);
+  CHECK(vtr::testing::panics_saying("memory != nullptr", [&] { (void)f.router(rq, rs); }));
 }
 
 TEST_CASE(

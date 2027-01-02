@@ -144,12 +144,11 @@ void device_finishes(const Endpoint& from, const Endpoint& to) {
 // Two connections that talk only through whole packets.
 template <class Endpoint>
 void a_connection(const Endpoint& me, const Endpoint& peer, offload device) {
-  bytes memory(4 * 8192);
-  const auto part = [&](std::size_t i) { return std::span(memory).subspan(i * 8192, 8192); };
+  bytes client_sends(8192), server_sends(8192);
   tcp::connection client;
   tcp::limited_connection server;
-  client.reset(part(0), part(1), test_config());
-  server.reset(part(2), part(3), test_config());
+  client.reset(test_buffers(), client_sends, receiving(8192));
+  server.reset(test_buffers(), server_sends, receiving(8192));
   instant now{};
   client.open_active(random::key{1, 2}, me, peer, now);
   const bytes data = pattern(3001, 1);
@@ -187,15 +186,14 @@ void a_connection(const Endpoint& me, const Endpoint& peer, offload device) {
 // A server that says it is done, and a visitor. The harness has no limited connection, so this
 // one talks to a plain connection step by step, a tenth of a second at a time.
 struct visit {
-  bytes memory = bytes(4 * 4096);
+  bytes visitor_sends = bytes(4096), server_sends = bytes(4096);
   tcp::connection visitor;
   tcp::limited_connection server;
   instant now{};
 
   explicit visit(const tcp::config& cfg = test_config()) {
-    const auto part = [&](std::size_t i) { return std::span(memory).subspan(i * 4096, 4096); };
-    visitor.reset(part(0), part(1), cfg);
-    server.reset(part(2), part(3), cfg);
+    visitor.reset(test_buffers(), visitor_sends, receiving(4096, cfg));
+    server.reset(test_buffers(), server_sends, receiving(4096, cfg));
     visitor.open_active({1000}, now, 0);
     const auto syn = visitor.next_output(now);
     REQUIRE(syn.has_value());
@@ -294,9 +292,9 @@ TEST_CASE("tcp: two connections talk through whole packets, with and without a d
 }
 
 TEST_CASE("tcp: output that finds no room is taken back and sent again at once") {
-  bytes memory(2 * 4096), room(1500);
+  bytes sends(4096), room(1500);
   tcp::connection client;
-  client.reset(std::span(memory).first(4096), std::span(memory).last(4096), test_config());
+  client.reset(test_buffers(), sends, receiving(4096));
   client.open_active(random::key{1, 2}, a4, b4, {});
   const auto out = client.next_output({});
   REQUIRE(out.has_value());
@@ -379,17 +377,16 @@ TEST_CASE("tcp: first numbers depend on each end, the secret, and a clock of 4 m
 }
 
 TEST_CASE("tcp: a connection opened with a secret starts at its first numbers") {
-  bytes memory(2 * 4096);
+  bytes client_sends(4096), server_sends(4096);
   tcp::connection client;
-  client.reset(std::span(memory).first(4096), std::span(memory).last(4096), test_config());
+  client.reset(test_buffers(), client_sends, receiving(4096));
   const instant now = instant{} + seconds(3);
   client.open_active(random::key{1, 2}, a4, b4, now);
   const auto syn = client.next_output(now);
   REQUIRE(syn.has_value());
   CHECK(syn->seg.sequence == tcp::make_first_numbers({1, 2}, a4, b4, now).iss);
   tcp::connection server;
-  bytes other(2 * 4096);
-  server.reset(std::span(other).first(4096), std::span(other).last(4096), test_config());
+  server.reset(test_buffers(), server_sends, receiving(4096));
   server.open_passive(syn->seg, random::key{3, 4}, b4, a4, now);
   const auto answer = server.next_output(now);
   REQUIRE(answer.has_value());
@@ -494,12 +491,10 @@ TEST_CASE("tcp: of several limits the earliest stands, whichever call set it") {
 TEST_CASE("tcp: reset takes the limit and the close back") {
   visit v;
   v.server.close(v.now, seconds(1));
-  bytes memory(2 * 4096);
-  v.server.reset(std::span(memory).first(4096), std::span(memory).last(4096), test_config());
+  v.server.reset(test_buffers(), v.server_sends, receiving(4096));
   CHECK(!v.server.closing());
   CHECK(v.server.next_deadline() == instant::max());
-  v.visitor.reset(std::span(v.memory).first(4096), std::span(v.memory).subspan(4096, 4096),
-                  test_config());
+  v.visitor.reset(test_buffers(), v.visitor_sends, receiving(4096));
   v.visitor.open_active({1000}, v.now, 0);
   const auto syn = v.visitor.next_output(v.now);
   REQUIRE(syn.has_value());

@@ -6,13 +6,6 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 # io::packet_device over any usb::host_controller (phase 13b, decision 0081). Header-only.
 vtr_library(NAME lan95xx KIND driver HEADER_ONLY DEPS core buffer coro time async-io usb)
 vtr_test(NAME lan95xx_test SOURCES tests/lan95xx_test.cpp DEPS lan95xx executor pools simulation)
-vtr_test(NAME lan95xx_refused_test SOURCES tests/lan95xx_refused_test.cpp
-  DEPS lan95xx executor pools simulation allocators)
-if(TARGET lan95xx_refused_test)
-  # It brings a page source of its own (vtr/allocators/testing/refused_frames.hpp).
-  set_target_properties(lan95xx_refused_test PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
-  target_compile_definitions(lan95xx_refused_test PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
-endif()
 # The device's coroutine frames in lan95xx_test, as linux-gcc and linux-clang build it, against
 # tests/frames.json. Mirrored in libraries/platform/usb/CMakeLists.txt: change both.
 set(lan95xx_frames_key "")

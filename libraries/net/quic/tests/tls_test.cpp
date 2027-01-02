@@ -92,6 +92,7 @@ bool exchange(harness& h, std::size_t up_n, std::size_t down_n, duration limit) 
 
 TEST_CASE("quic tls: a TLS 1.3 handshake with a certificate, then 100 KB each way") {
   harness h;
+  h.ccfg->max_streams_bidi = 7;
   tls_pair<> t;
   t.attach(h);
   REQUIRE(h.handshake());
@@ -119,6 +120,7 @@ TEST_CASE("quic tls: over with_quic_option the session's machine is the TCP serv
   // A client takes the provider as QUIC only (with_quic over it).
   CHECK(tls::is_quic<tls_client_session<shared>::provider>);
   harness h;
+  h.ccfg->max_streams_bidi = 7;
   tls_pair<shared> t;
   t.attach(h);
   REQUIRE(h.handshake());

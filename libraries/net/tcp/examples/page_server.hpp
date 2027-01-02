@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/tcp/limited_connection.hpp>
 #include <vtr/tcp/packet.hpp>
 
@@ -40,7 +41,7 @@ public:
         return; // the place is taken: no answer, and the visitor's TCP soon asks again
       who_ = in->from;
       ended_ = 0;
-      visitor_.reset(received_, sending_, {}, &few_objections_);
+      visitor_.reset(received_, sending_, {.largest_window = 4096}, &few_objections_);
       visitor_.open_passive(in->segment, secret_, me_, who_, now);
       visitor_.give_up_at(now + seconds(20)); // too slow, or gone: the next one, please
     } else if (const auto no = tcp::refusal(in->segment)) {
@@ -77,7 +78,8 @@ private:
   ipv4_endpoint me_, who_;
   std::string_view page_; // it has to fit into sending_
   vtr::random::key secret_;
-  std::array<std::byte, 4096> received_, sending_;
+  vtr::paged_buffer_pool<> received_{4096}; // holds what came and is not read yet
+  std::array<std::byte, 4096> sending_;
   std::array<std::byte, 1500> room_;
   tcp::challenge_limiter few_objections_; // ten answers a second to forged resets
   tcp::limited_connection visitor_;

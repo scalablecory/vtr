@@ -1,7 +1,5 @@
 // The report of a shop's day: two questions at once, one that has only a moment, and rows that stay
 // when their answer has gone.
-#include <array>
-#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -9,7 +7,7 @@
 #include <print>
 #include <span>
 #include <string_view>
-#include <vtr/arena/arena.hpp>
+#include <vtr/arena/arena_from.hpp>
 #include <vtr/core/output.hpp>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/io/within.hpp>
@@ -36,8 +34,7 @@ task<std::span<const std::string_view>> sold_out(postgres::database& shop, alloc
 // guide: report
 task<void> report(auto& net, postgres::database_config where) {
   postgres::database shop(net, where);
-  alignas(std::max_align_t) std::array<std::byte, 4096> room;
-  alloc::arena notes(room); // a web server has one for each request
+  auto notes = alloc::arena_from(alloc::default_heap); // a web server has one for each request
 
   // Both are asked before the first is answered.
   const auto [day, gone] = co_await vtr::when_all(

@@ -96,22 +96,16 @@ TEST_CASE("pools: a Debug build lends no old bytes and no address of the free li
 #endif
 }
 
-TEST_CASE("pools: an exhausted pool returns an empty lease and counts the failure") {
-  vtr::fixed_buffer_pool<64, 2> pool;
+TEST_CASE("pools: a fixed pool without a buffer left ends the program") {
+  vtr::fixed_buffer_pool<100, 2> pool;
   auto a = pool.try_acquire();
   auto b = pool.try_acquire();
   REQUIRE(a && b);
-  CHECK_EQ(pool.stats().acquire_failures, 0u);
-  auto c = pool.try_acquire();
-  CHECK(!c);
-  CHECK(c.empty());
-  auto d = pool.try_acquire();
-  CHECK(!d);
-  CHECK_EQ(pool.stats().acquire_failures, 2u);
+  CHECK(vtr::testing::panics_saying("out of memory: buffer pool, 100 bytes",
+                                    [&] { (void)pool.try_acquire(); }));
   a.reset();
-  auto e = pool.try_acquire(); // a released buffer can be taken again
-  CHECK(e);
-  CHECK_EQ(pool.stats().acquire_failures, 2u);
+  auto c = pool.try_acquire(); // a released buffer can be taken again
+  CHECK(c);
 }
 
 TEST_CASE("pools: a lease starts empty after the requested headroom") {

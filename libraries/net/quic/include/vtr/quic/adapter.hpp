@@ -6,7 +6,8 @@
 // on the connections that something happens to, not on how many there are.
 //
 // A datagram that the socket fails to send (no route, a refusal that ICMP reports, which
-// anybody can forge) is lost, as on the way, and counted in driver_stats::socket_errors: its
+// anybody can forge, or, from an io::whole_datagram_socket, one that is too large for the link)
+// is lost, as on the way, and counted in driver_stats::socket_errors: its
 // connection sends it again by its own timer, and nobody waits for it. After a failed receive
 // the next one is begun 1 ms later, doubling to 1 s (to 16 ms when the socket had no room);
 // what ICMP reports of an earlier datagram takes no wait the first time and 1 ms after that.
@@ -49,6 +50,7 @@
 #include <span>
 #include <type_traits>
 #include <utility>
+#include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
@@ -56,6 +58,7 @@
 #include <vtr/io/rounds.hpp>
 #include <vtr/io/sends_together.hpp>
 #include <vtr/io/timer.hpp>
+#include <vtr/io/whole_datagrams.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/quic/connection.hpp>
 #include <vtr/quic/detail/backlog.hpp>
@@ -220,7 +223,8 @@ private:
   // Sends one datagram. Its value: whether the socket took it, and when not, whether the next may
   // go: not without a buffer in the socket, or after `stop` (held). One that failed for another
   // reason is lost, which concerns only its own connection. It is no endless loop: a lost
-  // datagram counts as sent, so the congestion window ends it.
+  // datagram counts as sent, so the congestion window ends it. Of a probe of the path's size that
+  // is lost it says yes: nothing of a stream was in it.
   enum class taken : std::uint8_t { yes, lost, held };
   class sending;
   // Waits for a datagram until `at` (or a wake()); with the pool empty, receives into the
@@ -251,6 +255,7 @@ private:
   io::cancel_source* waiting_ = nullptr;
   bool woken_ = false;    // the next wait ends at once
   bool all_ = false;      // server: every connection has a turn
+  bool asks_ = false;     // next_datagram's last one is a probe; for the `sending` made of it
   bool reported_ = false; // the last receive failed with what ICMP says (rest)
   // No receive begins before it (rest), and how long the next failure moves it.
   time::instant receive_at_ = time::instant::min();

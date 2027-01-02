@@ -146,7 +146,7 @@ would, and its memory comes back when the device lets go of it.
 
 ### Errors
 - All: `invalid_argument` (`no_room`; `not_aligned` on blocks; `small_page` in flash);
-  `out_of_space` (`no_buffer_space`) without memory; `state_conflict` (`foreign`,
+  `state_conflict` (`foreign`,
   `other_version`); `malformed_data` (`damaged`) when both copies are there and neither is
   whole; `io_failure` (`io_failure`) when one cannot be read and the other is not whole;
   and what the device throws. What the device returns as a value (`canceled`,
@@ -232,7 +232,6 @@ erase unit, and a type with pointers.
   (linux-aarch64), with each step cut still.
 - `kept_search_two`, `kept_search_three`, `kept_search_skip_same`: the search; the last
   one has to lose.
-- `kept_refused_test`: no memory for a call.
 - `kept_fuzz`: any bytes in the place. What is refused stays as it was, and `claim()` and
   a save work after everything.
 - Mutation specs: `tests/mutations.json`, each killed by the test it names.

@@ -1,19 +1,25 @@
-// The HTTP/2 connection state machine (RFC 9113), sans-I/O, for either role, over caller
-// storage (decision 0048). Every limit is a config value or a storage size. The one
-// allocation is the decoder's dynamic table, which grows from the heap as the peer fills
-// it, up to header_table_size (storage_view::memory); a refusal ends the connection with
-// COMPRESSION_ERROR, counted in table_refusals.
+// The HTTP/2 connection state machine (RFC 9113), sans-I/O, for either role (decision 0048).
+// Every limit is a config value, and streams have none unless one is configured.
+//
+// Memory: a connection that has no stream holds this object and its tables of HPACK, no more.
+// Each open stream has a record of its own (some 160 octets), from its HEADERS to its end, and
+// each that we reset a smaller one until the peer must have read of it. A field block that comes
+// in several frames has room from its first to its last, and a decoded list from its block's end
+// until release_fields() or the connection's end. All of it is taken from `memory` when it is
+// needed, by default from the pool that all connections of a core share (alloc::default_take),
+// which gives back to one what another has just given back.
 //
 // Input: the caller feeds received bytes to receive(); it consumes whole frames (and, for a
 // server, the client preface first) and returns at most one event per call, with what it
 // consumed. DATA payloads and decoded fields in an event are borrowed: from the input
-// (DATA) and from the connection's decode buffer (fields), valid until the next receive().
+// (DATA) and from the decoded list's room (fields), valid until the next receive() or
+// release_fields().
 // A caller whose buffer holds max_frame_size + 9 octets always has a whole frame to give.
 // One with a smaller buffer (at least min_full_input) says when it is full (`in_full`):
 // a frame longer than the input is then taken in pieces as its octets arrive, its header
 // checked first. DATA's payload comes as several data events (END_STREAM with the last; the
 // windows and Content-Length are charged for the whole frame at its start), a field block
-// fragment is copied into the block storage, SETTINGS is applied entry by entry (its
+// fragment is copied into the block's room, SETTINGS is applied entry by entry (its
 // acknowledgement owed after the last), GOAWAY's debug data and an unknown type's payload
 // are dropped, and a PRIORITY_UPDATE whose value is longer than the input is ignored once
 // its stream is checked (a priority signal is a hint: RFC 9218 2). PING, RST_STREAM,
@@ -38,13 +44,17 @@
 // A stream error queues RST_STREAM and returns a stream_error event naming the stream.
 //
 // Abuse limits (decision 0048), each counted in `stats` and ending the connection with
-// ENHANCE_YOUR_CALM unless noted: field blocks over the block storage (COMPRESSION_ERROR)
+// ENHANCE_YOUR_CALM unless noted: field blocks over max_field_block (COMPRESSION_ERROR)
 // or over max_continuations frames; lists over max_header_list_size are decoded, dropped and
 // reported (`too_large`); resets of unfinished streams past reset_budget, the peer's and
 // those its frames make a server send (CVE-2025-8671); owed PING and SETTINGS answers and
 // RST_STREAM frames past their bounds; control frames past control_frame_budget without
-// progress. Work per frame is linear in its length, plus the open streams for SETTINGS and
-// GOAWAY, and for a new stream after a PRIORITY that named one not open.
+// progress; walks over all open streams that the peer has not paid for (walks_free).
+//
+// Work: for a frame its length, and of the open streams those on the way to the one it names
+// (core's id_tree.hpp: at most 31, mostly the logarithm of their number), also for next_stream()
+// and for what it leads to. Two frames change every open stream and walk over them all, because
+// the protocol says so: a SETTINGS that changes the initial window, and a server's GOAWAY.
 #pragma once
 
 #include <array>
@@ -53,11 +63,13 @@
 #include <expected>
 #include <span>
 #include <string_view>
+#include <vtr/core/id_tree.hpp>
+#include <vtr/core/intrusive.hpp>
 #include <vtr/http/parser.hpp>
-#include <vtr/http2/detail/stream_places.hpp>
 #include <vtr/http2/frame.hpp>
 #include <vtr/http2/hpack.hpp>
 #include <vtr/http2/priority.hpp>
+#include <vtr/time/timer_heap.hpp>
 
 namespace vtr::http2 {
 
@@ -68,17 +80,22 @@ inline constexpr std::uint32_t no_limit = ~std::uint32_t{0}; // config's max_con
 struct config {
   role side = role::server;
   // Advertised in our SETTINGS and enforced.
-  // Our decoder's table: its storage grows to it as the peer fills it (storage_view::memory).
+  // Our decoder's table: its storage grows to it as the peer fills it.
   std::uint32_t header_table_size = 4096;
   std::uint32_t initial_window_size = default_window;
   std::uint32_t max_frame_size = min_max_frame_size;
-  std::uint32_t max_header_list_size = 16384; // also the decode buffer's field bytes
-  // Streams open at once. With `no_limit` the storage's places are the limit, and it is
-  // announced; so it is when it has fewer places than this. A client's own streams count too.
-  // A connection uses 65,534 places at most.
+  // The octets of a field section, each field counted as its name, its value and 32 (RFC 9113
+  // 6.5.2).
+  std::uint32_t max_header_list_size = 16384;
+  // Streams open at once; with `no_limit` as many as the peer opens, and our SETTINGS say
+  // nothing of it. A client's own streams count too.
   std::uint32_t max_concurrent_streams = no_limit;
   // The connection-level receive window, opened with a WINDOW_UPDATE at the start.
   std::uint32_t connection_window = 1u << 20;
+  // Our encoder's dynamic table, whose storage grows to it as fields are sent; 0: none.
+  std::uint32_t encoder_table_size = 0;
+  // Octets of one field block, as it comes (HEADERS with its CONTINUATION frames).
+  std::uint32_t max_field_block = 16384;
   // Abuse limits (decision 0048).
   std::uint32_t max_continuations = 32; // CONTINUATION frames per field block
   // Server: resets of the peer's unfinished streams, its own and those its frames make us
@@ -90,14 +107,14 @@ struct config {
 
   // Refuses settings outside RFC 9113 6.5.2's ranges (an initial window over 2^31 - 1, a
   // frame size outside 2^14 to 2^24 - 1), a connection window under the initial 65,535 or
-  // over 2^31 - 1, a header list size of 0, no streams, and a budget of 0 for control frames,
-  // PINGs or SETTINGS acknowledgements (the first would end any connection). A connection built
+  // over 2^31 - 1, a header list size or field block of 0, no streams, and a budget of 0 for
+  // control frames, PINGs or SETTINGS acknowledgements (the first would end any). One built
   // with an invalid config starts failed (counted in connection_errors) and writes nothing,
   // not even its SETTINGS.
   [[nodiscard]] constexpr bool valid() const noexcept {
     return initial_window_size <= max_window && max_frame_size >= min_max_frame_size &&
            max_frame_size <= max_max_frame_size && connection_window >= default_window &&
-           connection_window <= max_window && max_header_list_size > 0 &&
+           connection_window <= max_window && max_header_list_size > 0 && max_field_block > 0 &&
            max_concurrent_streams > 0 && control_frame_budget > 0 && max_pending_pings > 0 &&
            max_pending_settings_acks > 0;
   }
@@ -107,10 +124,11 @@ struct stats {
   std::uint64_t frames_received = 0, streams_opened = 0, streams_refused = 0, resets_received = 0,
                 resets_sent = 0, stream_errors = 0, connection_errors = 0,
                 too_large_lists = 0, // field lists over max_header_list_size (431 or reset)
-      oversized_blocks = 0,          // field blocks over the block storage
+      oversized_blocks = 0,          // field blocks over max_field_block
       continuation_floods = 0,       // more than max_continuations in a block
       rapid_resets = 0,              // reset_budget exhausted
       control_floods = 0,            // control_frame_budget exhausted
+      walk_floods = 0,               // walks_free exhausted, and too few streams ended
       ping_floods = 0, settings_floods = 0, reset_floods = 0, // owed answers past bounds
       ignored_frames = 0, // on streams we reset, or above our GOAWAY
       table_refusals = 0; // the decoder's table refused storage (COMPRESSION_ERROR)
@@ -123,8 +141,10 @@ enum class stream_state : std::uint8_t {
   half_closed_remote, // the peer sent END_STREAM
 };
 
-// One entry of the stream table. Free when id == 0.
-struct stream_slot {
+// A stream that is open, or that has only a priority yet. The connection's own are the links: as a
+// timer_node it stands in a line (src/connection_lines.cpp), which is ordered by `when`, and as a
+// list_hook among the streams whose WINDOW_UPDATE is due.
+struct stream_record : time::timer_node, list_hook {
   std::uint32_t id = 0;
   stream_state state = stream_state::open;
   bool headers_received = false; // the initial (final, for a client) field section
@@ -132,63 +152,52 @@ struct stream_slot {
   bool want_end = false;      // set_pending: END_STREAM after the pending bytes
   bool response_done = false; // server: we sent END_STREAM (for the reset budget)
   bool head_request = false;  // client: a HEAD request (its response has no content)
-  priority prio{};            // changes only while the stream is in no line
-  // The connection's own: its neighbors in the line of streams that can send (connection.cpp's
-  // lines), each a place counted from 1; `after` is 0 in no line.
-  std::uint16_t after = 0, before = 0;
-  std::int64_t send_window = 0; // may go negative after a SETTINGS change (6.9.2)
-  std::int64_t recv_window = 0;
+  priority prio{};
+  std::uint8_t line = 0;          // the connection's own: in which it stands, when it is armed()
   std::uint32_t recv_unacked = 0; // consumed and not yet returned by WINDOW_UPDATE
-  std::uint16_t next = 0;         // the connection's own: detail/stream_places.hpp's chain
+  std::int64_t send_window = 0;   // may go negative after a SETTINGS change (6.9.2)
+  std::int64_t recv_window = 0;
   std::uint64_t content_length = 0, data_received = 0;
-  std::uint64_t pending = 0; // bytes the caller wants to send (scheduling)
-  std::uint64_t served = 0;  // round-robin order among incremental streams
+  std::uint64_t pending = 0;    // bytes the caller wants to send (scheduling)
+  std::uint64_t served = 0;     // round-robin order among incremental streams
+  stream_record* below[2] = {}; // the connection's own (core's id_tree)
 };
 
 // The RST_STREAM frames owed past which receive() stops before the next frame (the header
 // comment, "Owed answers and reading").
 inline constexpr std::uint32_t resets_owed_bound = 16;
 
-// A stream we reset: its ID and the code sent (or owed).
+// How many streams that we have reset are remembered before the peer is asked whether it has read
+// that (a PING, whose answer comes after what it had sent before). Few clients get there. So many
+// RST_STREAM frames owed, when the peer's frame asks for one more, end the connection.
+inline constexpr std::uint32_t resets_before_ping = 100;
+// The newest stay remembered also after the answer: a client of several threads may send a frame
+// on one of them after the thread that answered. They don't count for the question.
+inline constexpr std::uint32_t resets_kept = 116;
+// For a peer that does not answer the PING: with resets_kept + resets_before_ping more than it may
+// have streams, or than this when that is without a limit, the oldest is forgotten.
+inline constexpr std::uint32_t resets_most = 65536;
+
+// What the peer can have us do to every open stream (the header comment, "Work"): so often for
+// nothing, and then only for as many streams that have ended as the walk goes over. One over no
+// more than walk_unpaid streams is a frame like any other.
+inline constexpr std::uint32_t walks_free = 16;
+inline constexpr std::uint32_t walk_unpaid = 100;
+
+// The streams that have only a priority yet. Of more nothing is kept (RFC 9218 2: it is a hint).
+inline constexpr std::uint32_t only_prioritized_most = 1000;
+
+// How many streams a client opens before the server's SETTINGS have said how many it may: what the
+// RFC asks a server to permit at least (RFC 9113 6.5.2).
+inline constexpr std::uint32_t streams_before_settings = 100;
+
+// A stream that we reset: what is in flight on it is no error (RFC 9113 5.1).
 struct reset_record {
-  std::uint32_t stream = 0; // 0: unused
+  std::uint32_t id = 0; // 0: a later reset of the same stream has its own record
+  bool owed = true;     // its RST_STREAM is not written yet
   error_code code = error_code::no_error;
-};
-
-// The connection's storage, as spans (connection_storage below provides them). The
-// decoder's dynamic table is not here: it grows from `memory` (below) as the peer fills it.
-struct storage_view {
-  std::span<stream_slot> streams; // a place for each open stream: at most so many are open
-  std::span<char> encoder_table;  // empty: our encoder uses no dynamic table
-  std::span<hpack::dynamic_table::slot> encoder_slots;
-  std::span<std::byte> block;    // one field block's fragments
-  std::span<char> decoded;       // the fields of one decoded list: max_header_list_size
-  std::span<http::field> fields; // fields of one decoded list
-  // The streams we reset last, those whose RST_STREAM is owed among them: at least
-  // streams.size() + resets_owed_bound, so that every stream the peer may still count as
-  // open is remembered (RFC 9113 5.1; the connection starts failed with fewer).
-  std::span<reset_record> resets;
-  // The decoder's dynamic table takes its storage here as the peer fills it, up to
-  // config.header_table_size (`take` and `give`; the pages are not used). Null: the
-  // general heap (alloc::default_take). Must outlive the connection.
-  alloc::page_supply* memory = nullptr;
-};
-
-template <std::uint32_t MaxStreams = 100, std::uint32_t EncoderTable = 0,
-          std::uint32_t MaxBlock = 16384, std::uint32_t MaxList = 16384,
-          std::uint32_t MaxFields = 100>
-struct connection_storage {
-  static constexpr std::uint32_t max_streams = MaxStreams;
-  std::array<stream_slot, MaxStreams> streams{};
-  std::array<char, EncoderTable> encoder_table;
-  std::array<hpack::dynamic_table::slot, EncoderTable / 32> encoder_slots;
-  std::array<std::byte, MaxBlock> block;
-  std::array<char, MaxList> decoded;
-  std::array<http::field, MaxFields> fields;
-  std::array<reset_record, MaxStreams + resets_owed_bound> resets{};
-  storage_view view() noexcept {
-    return {streams, encoder_table, encoder_slots, block, decoded, fields, resets};
-  }
+  reset_record* next = nullptr; // the one reset after it
+  reset_record* below[2] = {};  // core's id_tree
 };
 
 enum class event_kind : std::uint8_t {
@@ -256,11 +265,13 @@ struct connection_test_access; // defined by the tests alone: their reach into s
 
 class connection {
 public:
-  // A connection whose config is not valid(), or whose storage has fewer `resets` than
-  // its streams and resets_owed_bound, starts failed.
-  connection(const config& cfg, storage_view st, stats& s) noexcept;
+  // A connection whose config is not valid() starts failed. `memory` (its `take` and `give`; the
+  // pages are not used) gives all that the connection needs while it lasts; null: the default
+  // heap. All three must outlive the connection.
+  connection(const config& cfg, stats& s, alloc::page_supply* memory = nullptr) noexcept;
   connection(const connection&) = delete;
   connection& operator=(const connection&) = delete;
+  ~connection();
 
   // --- input --------------------------------------------------------------------------
   // The fewest octets of input a caller that says `in_full` gives: a frame header and
@@ -270,6 +281,14 @@ public:
   // frame longer than it is taken in pieces (the header comment, "Input"). Without it a
   // frame is taken only whole.
   receive_result receive(std::span<const std::byte> in, bool in_full = false) noexcept;
+  // The fields of the last event are done with: their room goes back (some 32 KiB with the
+  // default max_header_list_size). Without this the connection keeps it for the next list.
+  void release_fields() noexcept {
+    if (list_ != nullptr)
+      give_list();
+  }
+  // Whether the last event's fields still have their room.
+  [[nodiscard]] bool holds_fields() const noexcept { return list_ != nullptr; }
   // While `hold`, receive() stops before each HEADERS that opens a stream, and so before all
   // that comes after it: for a server that has no room for a request yet, and will soon.
   void hold_new_streams(bool hold) noexcept { hold_new_streams_ = hold; }
@@ -318,7 +337,7 @@ public:
   // The stream to send DATA on next: the most urgent; within one urgency the lowest
   // non-incremental ID and the incremental ones round robin, alternating between the two
   // kinds so neither starves. 0 when nothing can be sent (windows closed, nothing pending).
-  // It looks at the streams that can send, not at all, and mostly at one.
+  // It looks at four streams at most.
   [[nodiscard]] std::uint32_t next_stream() const noexcept;
 
   // --- state ----------------------------------------------------------------------------
@@ -335,11 +354,10 @@ public:
   [[nodiscard]] bool shutting_down() const noexcept { return goaway_first_ || going_away(); }
   [[nodiscard]] bool peer_going_away() const noexcept { return peer_goaway_; }
   [[nodiscard]] std::uint32_t active_streams() const noexcept;
-  // The most streams the peer may have open at once: what our SETTINGS announce.
-  [[nodiscard]] std::uint32_t stream_limit() const noexcept {
-    return static_cast<std::uint32_t>(st_.streams.size());
-  }
-  [[nodiscard]] const stream_slot* find(std::uint32_t stream) const noexcept;
+  // The most streams the peer may have open at once (config::max_concurrent_streams).
+  [[nodiscard]] std::uint32_t stream_limit() const noexcept { return cfg_->max_concurrent_streams; }
+  // The record of an open stream, valid until it ends; null when it isn't open.
+  [[nodiscard]] const stream_record* find(std::uint32_t stream) const noexcept;
   [[nodiscard]] std::int64_t send_window(std::uint32_t stream) const noexcept;
   [[nodiscard]] std::int64_t connection_send_window() const noexcept { return conn_send_; }
   [[nodiscard]] std::uint32_t peer_max_frame_size() const noexcept { return peer_max_frame_; }
@@ -354,25 +372,27 @@ public:
 
 private:
   friend struct connection_test_access; // the last stream IDs without 2^30 requests first
-  // The places that a stream may be in; those behind them are empty. A connection with one stream
-  // at a time so reads the memory of one place and not of all.
-  [[nodiscard]] std::span<stream_slot> places() const noexcept {
-    return st_.streams.first(places_used_);
-  }
-  stream_slot* slot(std::uint32_t id) noexcept { return ids_.find(st_.streams.data(), id); }
-  stream_slot* new_slot(std::uint32_t id) noexcept;
-  void close(stream_slot& s) noexcept;
-  // Its place is free from here on. Whatever ends a stream goes through here.
-  void empty(stream_slot& s) noexcept;
+  // All memory but that of HPACK's tables, which take it from memory_ themselves.
+  [[nodiscard]] void* take(std::size_t bytes) noexcept;
+  void give(void* block, std::size_t bytes) noexcept;
+  void give_block() noexcept;
+  void give_list() noexcept;
+  // A record for stream `id`, which is open from here on; null at the limit on streams.
+  stream_record* begin_stream(std::uint32_t id) noexcept;
+  void close(stream_record& s) noexcept;
+  // Ends the stream: its record goes. Whatever ends one comes here.
+  void drop(stream_record& s) noexcept;
   // The lines of streams that can send (src/connection_lines.cpp). line_up() puts a stream into
-  // its line or takes it out, after each change of what it has to send, its window or its state.
-  void line_up(stream_slot& s) noexcept;
-  void enter_line(stream_slot& s) noexcept;
-  void leave_line(stream_slot& s) noexcept;
-  [[nodiscard]] stream_slot& at(std::uint32_t place) const noexcept {
-    return st_.streams[place - 1];
+  // its line or takes it out, after each change of what it has to send, its window, its priority
+  // or its state.
+  void line_up(stream_record& s) noexcept;
+  void enter_line(stream_record& s, unsigned line, std::int64_t place) noexcept;
+  void leave_line(stream_record& s) noexcept;
+  [[nodiscard]] stream_record* first_of(unsigned line) const noexcept {
+    return static_cast<stream_record*>(lines_[line].first());
   }
-  [[nodiscard]] const stream_slot* first_of(unsigned line) const noexcept;
+  // Puts the stream among those whose WINDOW_UPDATE is due, when it is.
+  void owe_window(stream_record& s) noexcept;
   [[nodiscard]] bool peer_initiated(std::uint32_t id) const noexcept;
   [[nodiscard]] bool idle(std::uint32_t id) const noexcept;
   [[nodiscard]] bool recently_reset(std::uint32_t id) const noexcept;
@@ -381,10 +401,14 @@ private:
   void set_local_window(std::uint32_t size) noexcept;
   event fail(error_code e) noexcept;
   event stream_fail(std::uint32_t id, error_code e) noexcept;
-  // Records the reset in the ring, its RST_STREAM owed; false (nothing recorded) when the
-  // ring holds nothing but owed ones.
-  bool queue_reset(std::uint32_t id, error_code e) noexcept;
+  // Records the reset, its RST_STREAM owed (one that is owed already is not owed twice).
+  void owe_reset(std::uint32_t id, error_code e) noexcept;
+  void forget_oldest_reset() noexcept;
+  // The peer has answered our PING behind the resets: it has read those before it.
+  void resets_were_read() noexcept;
   bool spend_control() noexcept;
+  // Whether the peer may have us go over every open stream once more; pays for it.
+  bool may_walk() noexcept;
   void progress() noexcept { control_left_ = cfg_->control_frame_budget; }
 
   // Whether `h` may come now: the peer's first frame is its SETTINGS (3.4), and only
@@ -401,11 +425,11 @@ private:
   // A DATA frame's checks and flow control for its whole length, `data_size` octets of it
   // the payload without padding. `deliver` says whether its payload goes to the stream
   // (else it is dropped); the event is an error's, or none.
-  event start_data(const frame_header& h, std::size_t data_size, stream_slot*& to,
+  event start_data(const frame_header& h, std::size_t data_size, stream_record*& to,
                    bool& deliver) noexcept;
-  // The data event for `data` of stream `id` (`to`: its slot, or null once it is closed),
+  // The data event for `data` of stream `id` (`to`: its record, or null once it is closed),
   // ending the remote side with `end`.
-  event data_event(stream_slot* to, std::uint32_t id, std::span<const std::byte> data,
+  event data_event(stream_record* to, std::uint32_t id, std::span<const std::byte> data,
                    bool end) noexcept;
   event on_headers(const frame_header& h, std::span<const std::byte> p) noexcept;
   // A HEADERS frame's checks; its fragment's offset in the payload (`prefix`) and padding,
@@ -413,9 +437,15 @@ private:
   event start_headers(const frame_header& h, std::span<const std::byte> p, std::size_t& prefix,
                       std::size_t& pad) noexcept;
   event start_continuation(const frame_header& h) noexcept;
+  // Room for `octets` more of the block, and a copy of them into it.
+  void make_block_room(std::size_t octets) noexcept;
   void append_block(std::span<const std::byte> fragment) noexcept;
   event on_continuation(const frame_header& h, std::span<const std::byte> p) noexcept;
-  event on_block() noexcept;
+  // The gathered block is whole: decoded, and its room given back.
+  event on_gathered_block() noexcept;
+  // A whole block: its event, and the decoded list's room given back unless the event has it.
+  event on_block(std::span<const std::byte> block) noexcept;
+  event decode_block(std::span<const std::byte> block) noexcept;
   event on_priority(const frame_header& h, std::span<const std::byte> p) noexcept;
   event on_rst_stream(const frame_header& h, std::span<const std::byte> p) noexcept;
   event on_settings(const frame_header& h, std::span<const std::byte> p) noexcept;
@@ -431,19 +461,24 @@ private:
   event on_goaway(const frame_header& h, std::span<const std::byte> p) noexcept;
   event on_window_update(const frame_header& h, std::span<const std::byte> p) noexcept;
   event on_priority_update(const frame_header& h, std::span<const std::byte> p) noexcept;
-  event request_headers(stream_slot* s, std::uint32_t id, const hpack::decoded& d) noexcept;
-  event response_headers(stream_slot& s, const hpack::decoded& d) noexcept;
-  event trailer_headers(stream_slot& s, const hpack::decoded& d) noexcept;
+  // The decoded list's room, taken when there is none.
+  [[nodiscard]] std::span<http::field> list_fields() noexcept;
+  [[nodiscard]] std::span<char> list_text() noexcept;
+  event request_headers(stream_record* s, std::uint32_t id, const hpack::decoded& d) noexcept;
+  event response_headers(stream_record& s, const hpack::decoded& d) noexcept;
+  event trailer_headers(stream_record& s, const hpack::decoded& d) noexcept;
   bool join_cookies(std::size_t& count) noexcept;
-  void end_remote(stream_slot& s) noexcept;
-  void end_local(stream_slot& s) noexcept;
+  // The peer, or we, have sent the stream's end: `s` is gone when both have.
+  void end_remote(stream_record& s) noexcept;
+  void end_local(stream_record& s) noexcept;
   std::expected<std::size_t, send_error> encode_block(std::uint32_t stream, const header_list& h,
                                                       bool end_stream,
                                                       std::span<std::byte> out) noexcept;
 
   const config* cfg_;
-  storage_view st_;
+  alloc::page_supply* memory_;
   stats* stats_;
+  id_tree<stream_record> streams_; // with those that have only a priority
   hpack::dynamic_table dec_table_, enc_table_;
   hpack::decoder dec_;
   hpack::encoder enc_;
@@ -464,16 +499,19 @@ private:
   std::uint32_t local_initial_window_ = default_window;
   std::uint32_t peer_initial_window_ = default_window;
   std::uint32_t peer_max_frame_ = min_max_frame_size;
-  std::uint32_t peer_max_streams_ = 0xffffffff;
+  std::uint32_t peer_max_streams_ = streams_before_settings;
   std::uint32_t settings_unacked_ = 0; // our SETTINGS frames not yet acknowledged
   std::uint32_t reset_left_, control_left_;
+  // may_walk's: the walks for nothing that are left, and the streams that have ended and paid for
+  // none yet (at most no_limit).
+  std::uint32_t walks_left_ = walks_free, streams_ended_ = 0;
   std::uint64_t served_counter_ = 0;
   std::uint8_t prefer_incremental_ = 0; // per urgency, alternation (bit per level)
-  bool windows_owed_ = false;           // a stream's WINDOW_UPDATE is due
-  // Two lines for each urgency, the streams that are not incremental and those that are: a bit
-  // for each line that holds any, and its first place (from 1; stale without the bit).
-  std::uint16_t lines_ = 0;
-  std::array<std::uint16_t, 16> line_first_{};
+  // Four lines of streams that can send, and that of those that have only a priority yet, by
+  // their ID (src/connection_lines.cpp).
+  static constexpr unsigned only_prioritized = 4;
+  std::array<time::timer_heap, 5> lines_{};
+  intrusive_list<stream_record> windows_owed_; // whose WINDOW_UPDATE is due
 
   // A frame taken in pieces (receive's in_full), set by start_piece and taken down by
   // take_piece: which kind of payload, the frame's header, its octets still to come and,
@@ -491,22 +529,25 @@ private:
   bool in_block_ = false;
   std::uint32_t block_stream_ = 0, block_size_ = 0, continuations_ = 0;
   bool block_end_stream_ = false, block_self_dependent_ = false;
+  std::uint32_t block_room_ = 0; // octets at block_, which holds block_size_
+  std::byte* block_ = nullptr;   // only while a block is gathered from several pieces
+  // The last decoded list: its fields, then their text. Null once it is released.
+  std::byte* list_ = nullptr;
 
   // Owed control frames.
   bool settings_owed_ = true, conn_window_owed_ = false;
   std::uint32_t settings_acks_owed_ = 0;
   std::array<std::array<std::byte, 8>, 8> pings_{};
   std::uint32_t pings_owed_ = 0;
-  // The streams we reset (st_.resets, a ring): the newest at reset_next_ - 1, and the
-  // oldest resets_owed_ of those before reset_next_ still owe their RST_STREAM. A frame in
-  // flight on one is processed minimally (5.1): the ring holds at least every stream the
-  // peer may count as open, and a reset is overwritten only after the ring's size of later
-  // ones, so the peer has read its RST_STREAM before it could open the stream that pushed
-  // it out.
-  std::uint32_t reset_next_ = 0, resets_owed_ = 0;
-  std::uint32_t places_used_ = 0;      // of st_.streams (places); only new_slot changes it
-  std::uint32_t only_prioritized_ = 0; // places in state idle_prioritized
-  detail::stream_places ids_;          // of st_.streams; changed by new_slot and empty
+  // The streams that we reset, a chain of resets_held_ from the oldest to the newest. The last
+  // resets_owed_ of them, from reset_owed_first_ on, still owe their RST_STREAM. A frame in flight
+  // on one is processed minimally (5.1), and only what a peer sent before it read the RST_STREAM
+  // can be in flight: so of the oldest resets_asked_, which stood before the last PING of ours,
+  // all but the newest resets_kept go when its answer comes.
+  id_tree<reset_record> resets_;
+  reset_record *reset_first_ = nullptr, *reset_last_ = nullptr, *reset_owed_first_ = nullptr;
+  std::uint32_t resets_held_ = 0, resets_owed_ = 0, resets_asked_ = 0;
+  enum class asking : std::uint8_t { no, owed, sent } reset_ping_ = asking::no;
   // receive() stopped for owed answers and the caller has not written since: the next
   // receive() takes the frame (control_due).
   bool held_ = false;
@@ -522,6 +563,10 @@ private:
   static constexpr std::byte goaway_ping[8] = {std::byte{'g'}, std::byte{'o'}, std::byte{'a'},
                                                std::byte{'w'}, std::byte{'a'}, std::byte{'y'},
                                                std::byte{'0'}, std::byte{'1'}};
+  // That of the PING behind our RST_STREAM frames (resets_asked_).
+  static constexpr std::byte reset_ping[8] = {std::byte{'r'}, std::byte{'e'}, std::byte{'s'},
+                                              std::byte{'e'}, std::byte{'t'}, std::byte{'s'},
+                                              std::byte{'0'}, std::byte{'1'}};
   void final_goaway() noexcept;
   // Streams that ended recently: a HEADERS on one is STREAM_CLOSED (5.1); on an ID never
   // used below the last, PROTOCOL_ERROR (5.1.1).

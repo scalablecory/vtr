@@ -95,20 +95,16 @@ limited (RFC 8415 14.1): a token bucket of `config::rate_limit` (20) per
 
 ### Errors
 No failure of the network or of a server ends `run`: it goes on trying, and `client_stats`
-counts what it met. An empty pool (`send_no_buffer`, `receive_no_buffer`), a pool of
-buffers that are too short (`send_short_buffer`), a send that the socket refused
-(`send_errors`) and a failed receive (`receive_errors`) each wait out the attempt's time,
-so none becomes a loop. `no_addresses` counts the servers' answers without an address that
-the client can use, and `ignored` every message that it passed over. `releases` counts
-each Release that was sent, the repeated ones too. `parse` returns nullopt for what is no
-server message: a value, because a peer chooses how often it comes.
+counts what it met. A pool of buffers that are too short (`send_short_buffer`), a send
+that the socket refused (`send_errors`) and a failed receive (`receive_errors`) each wait
+out the attempt's time, so none becomes a loop. `no_addresses` counts the servers' answers
+without an address that the client can use, and `ignored` every message that it passed
+over. `releases` counts each Release that was sent, the repeated ones too. `parse` returns
+nullopt for what is no server message: a value, because a peer chooses how often it comes.
 
 An address that the host does not take (the stack's table is full, or IPv6 is off) is
 released and not declined, for no neighbor uses it: `address_refused`. The client then
 waits `failure_wait` and solicits again.
-
-A refused coroutine frame leaves `run` as `out_of_space` (`no_space`), after the host's
-`unbind` if an address was bound. No Release is sent then. `run` can be called again.
 
 ## Limits and frames
 - One address; three DNS servers; Request tried 10 times, Decline and Release 4,
@@ -152,16 +148,16 @@ stored leases across restarts (the client always solicits), the domain search li
 (option 24). More than `max_dns_servers` (3) DNS servers (the rest are dropped).
 
 ## Verification
-`tests/dhcp6_test.cpp` (42 cases): scripted servers on the native stack over a simulated
+`tests/dhcp6_test.cpp` (41 cases): scripted servers on the native stack over a simulated
 segment and a raw router port sending advertisements. Bind and renew, the Solicit's timing
 and backoff, preference, SOL_MAX_RT, ignored Advertises, DAD and Decline, an exhausted
 Request, Renew to Rebind, expiry, NoBinding, withdrawal, a Reply without our IA, addresses
 no host may be given, the information mode, flags arriving late, Confirm on link return,
-`start_over`, Release, stops and reruns, an empty pool, short buffers, a full address
+`start_over`, Release, stops and reruns, short buffers, a full address
 table, a network card that refuses, a socket whose every operation fails, and the frames,
-whose sizes `dhcp6_frames` checks. `tests/dhcp6_sweep_test.cpp` (20 cases): a stop, a
-link's return, `start_over` or an empty pool at each step of the client's time, a stop at
-each 10 ms of a slow link, how long a stop waits for a Reply, each frame refused, a server
+whose sizes `dhcp6_frames` checks. `tests/dhcp6_sweep_test.cpp` (18 cases): a stop, a
+link's return or `start_over` at each step of the client's time, a stop at
+each 10 ms of a slow link, how long a stop waits for a Reply, a server
 that insists on a used address, a year; and the Release and the Decline, lost, answered
 late or not at all, interrupted, and limited. `tests/dhcp6_codec_test.cpp` (4 cases): what
 `parse` refuses. `dhcp6_message_fuzz` fuzzes the parser and a build check. The examples

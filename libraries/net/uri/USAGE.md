@@ -316,8 +316,8 @@ the result. The same server is not always the same site: with `example.com/~ann/
 ## Find the file for a request
 
 The names in a path come from a stranger, too. Here the path is split at its real slashes,
-each name is decoded, and only a harmless one gets through. It decodes into a room of its
-own, which a program without a heap does everywhere:
+each name is decoded, and only a harmless one gets through. It decodes into an
+[arena](../../core/arena/USAGE.md) that grows, as the stranger decides how long a name is:
 
 <!-- example: examples/uri_files.cpp#files -->
 ```cpp
@@ -342,9 +342,8 @@ std::optional<std::string> file_for(std::string_view folder, std::string_view ta
   if (path.empty() || path.back() == '/')
     path += path.empty() ? "/index.html" : "index.html";
   std::string file(folder);
+  auto arena = vtr::alloc::arena_from(vtr::alloc::default_heap);
   for (const std::string_view raw : uri::path_segments(path)) {
-    std::byte room[256]; // enough for an escaped name of 150 letters
-    vtr::alloc::arena arena(room);
     const auto name = uri::decode(raw, arena);
     if (!name || !plain_name(*name))
       return std::nullopt;
@@ -384,10 +383,11 @@ a server.
 **Without a heap,** there is no `site`: `resolve_same_origin(home, link)`, which it calls,
 `encode`, `decode`, `normalize` and `resolve` take an [arena](../../core/arena/USAGE.md)
 as their last argument, and give a `std::string_view` into it. **When `encode` or `decode`
-has nothing to change, it is a view of the text that you gave,** so both have to stay.
-Else you get a `uri::outcome`: `no_room`, `malformed`, or from `decode` `invalid_escape`.
-They are in `<vtr/uri/percent.hpp>`, `encode.hpp`, `normalize.hpp` and `origin.hpp`, whose
-comments say how much each takes. Then link `vtr::arena`, too.
+has nothing to change, it is a view of the text that you gave,** so both have to stay. For
+a text that breaks the standard you get a `uri::outcome`: `malformed`, or from `decode`
+`invalid_escape`. Use an arena that grows: one that is full ends the program. They are in
+`<vtr/uri/percent.hpp>`, `encode.hpp`, `normalize.hpp` and `origin.hpp`, whose comments
+say how much each takes. Then link `vtr::arena`, too.
 
 ## When it goes wrong
 
@@ -405,7 +405,6 @@ comments say how much each takes. Then link `vtr::arena`, too.
 | `vtr::invalid_argument` from `with_path` | a name that is empty, `.` or `..`, which cannot stand in a path |
 | `vtr::malformed_data` from `with_host` | the address is none, or names no server: `resolve` a link such as `/logo.png` first |
 | `vtr::invalid_argument` from `with_host` | the new host is none; an IPv6 address needs its brackets |
-| `outcome::no_room`, with an arena | it is too small; give back what `resolve_same_origin` took of it before, with a [mark](../../core/arena/USAGE.md) |
 
 Refused are, among others, a space, a `\`, an `é` that is not written as `%C3%A9`, and
 `[`, `]`, `|` or `{` in a path or a query. Browsers take most of these, so a link that

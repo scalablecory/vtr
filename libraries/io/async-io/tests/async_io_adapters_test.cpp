@@ -229,20 +229,6 @@ TEST_CASE("async-io byte_stream_as_stream: a read takes a source buffer; the end
   CHECK_EQ(pool.available(), 4u);
 }
 
-TEST_CASE("async-io byte_stream_as_stream: an empty source is no_buffer_space, a value") {
-  vtr::fixed_buffer_pool<64, 1> pool;
-  as_stream s(scripted{}, pool);
-  vtr::lease held = pool.try_acquire();
-  ended starved, later;
-  vtr::start_detached(read_of(s, {}, starved));
-  CHECK(starved.done && starved.value == error::no_buffer_space);
-  held.reset();
-  vtr::start_detached(read_of(s, {}, later)); // the read flag was cleared
-  s.inner().feed("x");
-  s.inner().poll();
-  CHECK_EQ(later.bytes, std::string("x"));
-}
-
 TEST_CASE("async-io byte_stream_as_stream: a canceled read loses nothing") {
   vtr::fixed_buffer_pool<64, 4> pool;
   as_stream s(scripted{}, pool);
@@ -303,12 +289,6 @@ TEST_CASE("async-io byte_stream_as_stream: completed unawaited reads release the
     CHECK(completed.await_ready());
   }
   CHECK_EQ(pool.available(), 1u);
-  vtr::lease held = pool.try_acquire();
-  {
-    auto starved = s.read();
-    CHECK(starved.await_ready());
-  }
-  held.reset();
   ended next;
   vtr::start_detached(read_of(s, {}, next));
   s.inner().feed("reused");
@@ -469,8 +449,6 @@ public:
                                            cancel_token token = {}) {
     if constexpr (Mode == 1)
       throw native_marker{73};
-    if constexpr (Mode == 2)
-      throw std::bad_alloc{};
     return {*state_, bytes, mode, token};
   }
 
@@ -672,15 +650,15 @@ TEST_CASE("async-io stream_as_byte_stream: synchronous shutdown and native issue
     s.shutdown_write();
   }
   {
-    stream_as_byte_stream<immediate_shutdown_stream<2>> s{immediate_shutdown_stream<2>(state)};
+    stream_as_byte_stream<immediate_shutdown_stream<1>> s{immediate_shutdown_stream<1>(state)};
     s.shutdown_write();
     auto failed = s.write(pool.try_acquire());
     CHECK(failed.await_ready());
     bool observed = false;
     try {
       (void)failed.await_resume();
-    } catch (const std::bad_alloc&) {
-      observed = true;
+    } catch (const native_marker& failure) {
+      observed = failure.value == 73;
     }
     CHECK(observed);
     s.shutdown_write();

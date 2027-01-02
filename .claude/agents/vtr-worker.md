@@ -331,7 +331,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   end while they wait, and an answer that comes too late. So has a new call that waits for
   room or an acknowledgment, also in a proposal: which event wakes it, and can that event always still come? Where one of many
   waits in a shared loop, the table has a row for each state of the *others* (ready, with
-  input at the socket, with output on its way), and the first test has one of each.
+  input at the socket, with output on its way), and the first test has one of each. So has a
+  send that may be refused (who waits behind it?), and a mark on a shared object is tried
+  against each later event on it (a second flush, a cut write, a reset).
 - A proposal that is shortened keeps each open question, as a row under "What is not known".
   One that sets a limit works it out with the smallest thing that a program can ask for too
   (12 bytes from a buffer of 4 KiB); one that adds a writer to a stream lists all who write
@@ -932,6 +934,9 @@ On the Windows PC (`uname -r` says `microsoft`):
 Before `check.py done`, for which you fetch and merge `origin/main` directly before (main
 gains checks and conventions while you work):
 
+- run the mutation entries that have no verdict yet: a survivor that `done` finds can be a
+  fault, whose repair costs every preset again. One that has not run is no evidence, and a
+  report says so;
 - read a decision record's promises against the diff before you write its Evidence;
 - `git status --short --ignored`: no ignored file that the work needs, no stray output;
 - while you develop, not after the merge, the checks that the brief names (its QEMU test,
@@ -945,7 +950,9 @@ gains checks and conventions while you work):
   uses of what your branch removed: call it clean only when the tests ran on that merge.
   A hazard's title in a README that the rename changed is named in the CHANGELOG. After a
   changed signature, compile every caller that `git grep` finds, fuzz targets and
-  benchmarks too: `done` doesn't build those of other components.
+  benchmarks too: `done` doesn't build those of other components. After a changed *meaning*
+  (a call that no longer says no) nothing fails to compile: before the first repair, grep
+  for every caller that tests the answer, in `fuzz/` too.
 
 Then `tools/check.py done`, as "Limits that always hold" says ("The end").
 

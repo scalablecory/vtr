@@ -22,12 +22,12 @@ struct build_size {
   std::size_t bytes;
 };
 constexpr build_size connection_sizes[] = {
-    {1, 1, 1, 1, 0, 0, 1488}, // the default (tcp_test)
-    {0, 0, 0, 0, 0, 0, 848},  // every feature off (tcp_test_minimal)
-    {0, 1, 1, 1, 0, 0, 1432}, // tcp_test_no_timestamps
-    {1, 1, 1, 0, 0, 0, 1000}, // tcp_test_no_rack
-    {1, 1, 1, 1, 1, 0, 1536}, // tcp_test_cubic
-    {1, 1, 1, 1, 0, 1, 1528}, // tcp_test_pacing
+    {1, 1, 1, 1, 0, 0, 1448}, // the default (tcp_test)
+    {0, 0, 0, 0, 0, 0, 944},  // every feature off (tcp_test_minimal)
+    {0, 1, 1, 1, 0, 0, 1400}, // tcp_test_no_timestamps
+    {1, 1, 1, 0, 0, 0, 1088}, // tcp_test_no_rack
+    {1, 1, 1, 1, 1, 0, 1496}, // tcp_test_cubic
+    {1, 1, 1, 1, 0, 1, 1488}, // tcp_test_pacing
 };
 } // namespace
 
@@ -108,11 +108,11 @@ TEST_CASE("tcp: on an interface MTU under 576 no segment exceeds it (RFC 9293 3.
   // The host sets config::mss from its interface: MTU 300 (a DHCP option 26 may give 68
   // to 575) leaves 260. A peer that sends no MSS option would get 536, and an ICMP path
   // MTU is floored at 536: both are bounded by what this interface carries.
-  std::vector<std::byte> mem(4 * 4096);
-  tcp::config cfg = test_config();
+  std::vector<std::byte> sends(4096);
+  tcp::config cfg = receiving(4096);
   cfg.mss = 260;
   tcp::connection c;
-  c.reset({mem.data(), 4096}, {mem.data() + 4096, 4096}, cfg);
+  c.reset(test_buffers(), sends, cfg);
   tcp::segment syn;
   syn.sequence = tcp::seq{100};
   syn.flags = tcp::flag::syn;
@@ -853,8 +853,8 @@ TEST_CASE("tcp: reset forgets a previous connection's lent spans; the lender rec
   for (std::uint16_t t = 0; t < 8; ++t)
     CHECK(h.c[0].write_external(e, t));
   CHECK(!h.c[0].external_room());
-  std::vector<std::byte> mem(16384);
-  h.c[0].reset({mem.data(), 8192}, {mem.data() + 8192, 8192}, test_config(), nullptr);
+  std::vector<std::byte> sends(8192);
+  h.c[0].reset(h.buffers, sends, test_config(), nullptr);
   CHECK(!h.c[0].take_released());
   CHECK_EQ(h.c[0].unsent_or_unacked(), 0u);
   CHECK(h.c[0].write_external(e, 0) == false); // closed: a reset connection takes no data

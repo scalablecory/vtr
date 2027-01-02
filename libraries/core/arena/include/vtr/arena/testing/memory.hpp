@@ -1,11 +1,10 @@
-// Fault injection for code that takes an alloc::arena (decision 0114 item 6): a
-// page_supply whose heap counts blocks, fails the k-th take, refuses every take, refuses a
-// take while `max_live` blocks are out, and poisons a block with 0xdd before freeing it.
+// A heap for tests of code that takes an alloc::arena (decision 0114 item 6): a page_supply
+// that counts the blocks that are out, and poisons a block with 0xdd before freeing it. One
+// that it refuses (`fail_at`, `none`, `max_live`) ends the program, in the arena.
 //
 // With no pool and `page_bytes` 0 (the default here) no request fits a page, so every
-// allocation of one byte or more is a run of its own: the k-th take is the k-th
-// allocation, and `fail_at = k` fails exactly that site. A clean run's `takes` is the
-// number of sites. Hosted or freestanding: blocks come from the global aligned operator new.
+// allocation of one byte or more is a run of its own, and `takes` is the number of
+// allocations. Hosted or freestanding: blocks come from the global aligned operator new.
 #pragma once
 
 #include <cstddef>
@@ -16,7 +15,7 @@
 
 namespace vtr::alloc::testing {
 
-// A page_supply over a counting, failing, poisoning heap. Neither copied nor moved: the
+// A page_supply over a counting, poisoning heap. Neither copied nor moved: the
 // memory points at it. Every arena over it must be released before it is destroyed.
 class test_memory {
 public:

@@ -4,6 +4,35 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed (decision 0295): without memory the program ends, with a line that names the
+  source and the bytes, where allocators returned `nullptr`, containers on `std_allocator`
+  threw `std::bad_alloc`, and callers looked at each block. Only an allocator with a limit
+  can refuse: it has `can_refuse`, and a container over it throws `out_of_space`. An
+  allocator of your own that returned `nullptr` calls `vtr::out_of_memory`, or says
+  `can_refuse`. An alignment that is no power of two panics.
+- New: `vtr/allocators/new_or_crash.hpp`, `new` for a hosted program that ends when memory
+  is out.
+- New: `try_allocate` of `free_list_heap` and `first_of`, for who has another heap to ask.
+- Removed: `testing/refuse_nth.hpp`, `testing/refused_frames.hpp` and
+  `testing/refusing_pages.hpp`, with `vtr_test`'s `REFUSES_NTH`: the default pool and the
+  system's pages can't refuse.
+- Removed: `pool_stats::failures`, `chunk_heap_stats::refusals`, and `allow()` and
+  `refused()` of `testing::counting`. `default_pool::prepare_cpu` returns nothing.
+- Known hazards (README): "What a stranger can make large ends the program" and "A
+  container over a limit may throw `out_of_space`", which takes the place of the one about
+  `std::bad_alloc`.
+- Changed: in a hosted program free page runs of 16 KiB and more give their memory back to
+  the system when more than 64 of a size are free (fewer above 64 KiB), also while other
+  runs hold their chunk. An image has no code for it. A program with a page source of its
+  own defines a third function, `cool_system_pages`, which may do nothing. Runs that lost
+  their memory and are taken again may stay from then on (at most 64 MiB of a size) until
+  a while of other frees shows that no such wave comes.
+- Changed: freeing the last run of a chunk walks the free runs only when a chunk goes
+  back, not when it is or becomes the spare: 0.01 us beside 10,000 free runs of 64 KiB,
+  where it was 194 us.
+Usage guide unchanged: nothing that a program calls has changed, and none sets how long
+runs stay warm.
+
 - New: AddressSanitizer reports a use of a block that went back to `default_pool`, a
   coroutine's frame above all, and a block freed twice. The pool takes its memory in large
   chunks, so it saw neither. Images are the same to the byte.

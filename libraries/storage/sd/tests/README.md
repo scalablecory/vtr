@@ -50,12 +50,8 @@ card checks the controller's clock and timing against its own speed at every com
 
 ## sd_refused_test
 
-`tests/sd_refused_test.cpp`, over both card classes: `init()`, reads, writes and flushes,
-of a card that is there and of one that was pulled and put back, each run again and again
-with the default pool emptied one turn of the loop later, until it ends first, so every
-coroutine frame taken on the way is refused once. The buffers are back, no command broke a
-card rule, and the block written before reads as it did. A transfer takes one frame with
-Clang.
+`tests/sd_refused_test.cpp`, over both card classes: a read, a write and a flush take one
+frame each with Clang, and more with GCC.
 
 `sd_frames` holds the frames of `sd_test` to `frames.json`.
 

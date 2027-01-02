@@ -1,7 +1,6 @@
-// A response with rooms (vtr/http/room.hpp, decision 0294) over HTTP/1.1 when memory is short or
-// its handler changes its mind: each coroutine frame refused in its turn, from before the handler
-// starts; a pool that others empty in the middle of an answer; two buffers for everything; a status
-// that changes between the writes. Over simulated streams with a virtual clock.
+// A response with rooms (vtr/http/room.hpp, decision 0294) over HTTP/1.1 when its handler changes
+// its mind: a status that changes between the writes, a room asked for before it is chosen. Over
+// simulated streams with a virtual clock.
 #include "rooms_below.hpp"
 #include "rooms_twin.hpp"
 #include <optional>
@@ -80,37 +79,6 @@ struct short_site {
     }
     co_return true;
   }
-  // A handler that has a room and goes on writing into it; the test takes the pool's others.
-  task<bool> long_ones(std::string_view path, auto& out) {
-    if (path.starts_with("/in-hand")) {
-      if (path == "/in-hand-declared")
-        out.content_length = 1 + 1 + 15 + 16 + 17 + 255 + 1100;
-      auto buf = co_await out.send_room();
-      put(out, buf, "h", io::flush);
-      co_await pause(milliseconds(5));
-      for (const std::size_t size : {1, 15, 16, 17, 255, 1100}) {
-        put(out, buf, sized(size, 'a'), size == 17 ? io::flush : io::more);
-        buf.consume(1); // a gap: neighbors become one slice
-        if (size == 16 || size == 255)
-          co_await pause(milliseconds(1));
-      }
-      flushed = co_await out.flush();
-    } else if (path == "/both") { // a room for slices, and one for text, before anything went
-      auto buf = co_await out.send_room();
-      put(out, buf, "slice ");
-      for (int i = 0; i < 20; ++i) {
-        wrote += sized(300, 'A');
-        if (!co_await out.write(std::string_view(sized(300, 'A'))))
-          co_return true;
-        if (buf.size() >= 10)
-          put(out, buf, "slice ");
-      }
-      flushed = co_await out.flush();
-    } else {
-      co_return false;
-    }
-    co_return true;
-  }
 
   // Handlers that choose their status after they have asked for room.
   task<void> says_404(auto& out) {
@@ -135,15 +103,6 @@ struct short_site {
       out.status = 404;
       put(out, first, "no");
       put(out, second, "ne");
-    } else if (path == "/head-then-two") { // asks for the head with a room in hand, then another
-      auto first = co_await out.send_room();
-      co_await pause(milliseconds(1));
-      (void)co_await out.write(std::string_view(), io::write);
-      auto second = co_await out.send_room();
-      if (!second)
-        co_return true;
-      put(out, first, "fi");
-      put(out, second, "ne");
     } else if (path == "/late-waits") { // looks for it in a database first
       co_await pause(milliseconds(2));
       co_await says_404(out);
@@ -154,31 +113,6 @@ struct short_site {
     }
     co_return true;
   }
-  // Text in short pieces, with a pause behind each, beside a room that stays in hand.
-  task<bool> pieces(std::string_view path, auto& out) {
-    if (path == "/full") {
-      auto buf = co_await out.send_room();
-      put(out, buf, sized(3500, 'a'));
-      co_return true;
-    }
-    if (path != "/pieces")
-      co_return false;
-    auto buf = co_await out.send_room();
-    for (int i = 0; i < 3; ++i) { // copied behind the head, in the other buffer: over a segment
-      put(out, buf, sized(900, 'a'));
-      buf.consume(1);
-    }
-    co_await pause(milliseconds(1));
-    for (int i = 0; i < 30; ++i) {
-      wrote += sized(50, 'A');
-      if (!co_await out.write(std::string_view(sized(50, 'A')), io::write))
-        co_return true;
-      co_await pause(milliseconds(1));
-    }
-    put(out, buf, "slice ");
-    flushed = co_await out.flush();
-    co_return true;
-  }
 
   task<void> stream(const http::request_head& head, auto& in, http::room_stream auto& out) {
     const std::string path(head.target);
@@ -186,15 +120,11 @@ struct short_site {
     if (!known)
       known = co_await late_status(path, in, out);
     if (!known)
-      known = co_await pieces(path, out);
-    if (!known)
       known = co_await waits(path, out);
-    if (!known)
-      known = co_await long_ones(path, out);
     if (!known) {
       auto buf = co_await out.send_room();
       if (buf)
-        put(out, buf, "small");
+        put(out, buf, path == "/full" ? sized(3500, 'a') : "small");
     }
     ++returned;
   }
@@ -297,156 +227,31 @@ TEST_CASE("http rooms: trailers that fit a buffer are sent") {
   CHECK(s.trailers == "x-long: " + std::string(3800, 't') + "\n");
 }
 
-TEST_CASE(
-    "http rooms: when any frame is refused, the client has the answer or a page that says so, "
-    "and the answer in front of it") {
-  const auto ready = [](auto&) {};
-  int pages = 0;
-  const std::size_t alone = each_refused<short_site>(
-      get("/small"), ready, [](auto&, const wire_answer& s) { return s.ended; },
-      [&](const wire_answer& s, bool refused) {
-        pages += s.status == 503;
-        CHECK(!s.reset);
-        CHECK(s.status == 200 || (refused && (s.status == 503 || s.status == 500)));
-        CHECK(s.status != 200 || s.got == "small");
-      });
-  CHECK(alone > 0);
-  CHECK(pages > 0);
-  const auto second = [](const wire_answer& s) { return answer_bytes::looked_at(s.behind); };
-  const std::size_t behind = each_refused<short_mixed>(
-      get("/plain") + get("/small"), ready,
-      [&](auto&, const wire_answer& s) { return s.ended && second(s).ended; },
-      [&](const wire_answer& s, bool refused) {
-        CHECK(!s.reset);
-        CHECK(s.got == "plain" || (refused && s.status >= 500));
-        if (s.status == 200) {
-          const answer_bytes next = second(s);
-          CHECK(next.ended);
-          CHECK(next.status == 200 || (refused && (next.status == 503 || next.status == 500)));
-        }
-      });
-  CHECK(behind > 0);
-}
-
 TEST_CASE("http rooms: a handler that threw is answered with its 500 when the request's body then "
           "fails, as with text") {
   throws_before_its_body<throws_rooms>();
   throws_before_its_body<throws_text>();
 }
 
-TEST_CASE("http rooms: a refused frame before the handler starts, and then a body that fails") {
-  const auto ready = [](auto& f) { f.cfg.body_timeout = seconds(1); };
-  const auto closed = [](auto&, const wire_answer& s) { return s.closed; };
-  for (const std::string_view rest :
-       {"Content-Length: 50\r\n\r\nonly this", "Transfer-Encoding: chunked\r\n\r\nzz\r\n"}) {
-    const std::size_t count =
-        each_refused<short_mixed>("POST /small HTTP/1.1\r\nHost: a\r\n" + std::string(rest), ready,
-                                  closed, [](const wire_answer& s, bool) { CHECK(s.status != 0); });
-    CHECK(count > 0);
-  }
-  // A client that goes in the middle of its body.
-  const std::size_t count = each_refused<short_mixed>(
-      "POST /small HTTP/1.1\r\nHost: a\r\nContent-Length: 50\r\n\r\nonly this", ready,
-      [](auto& f, const wire_answer& s) {
-        if (s.status != 0)
-          f.hangs_up();
-        return false;
-      },
-      [](const wire_answer&, bool) {});
-  CHECK(count > 0);
-}
-
-TEST_CASE("http rooms: an answer that has begun ends whole without another buffer, while its "
-          "handler has one") {
-  for (const auto& [path, version] :
-       {std::pair{"/in-hand", "1.1"}, {"/in-hand", "1.0"}, {"/in-hand-declared", "1.1"}}) {
-    site f(ends::options{});
-    wire_answer& s = f.send(get(path, version));
-    REQUIRE(f.until([&] { return s.got == "h"; }));
-    std::vector<lease> others; // slow clients have all the rest
-    while (others.size() < 8 && f.held() < 8)
-      others.push_back(f.resp_pool.try_acquire());
-    CHECK_EQ(f.held(), 8u);
-    REQUIRE(f.until([&] { return s.ended; }));
-    CHECK(!s.reset);
-    CHECK(f.h.flushed);
-    CHECK(s.got == f.h.wrote);
-    others.clear();
-    f.pass(milliseconds(1));
-    CHECK_EQ(f.held(), 0u);
-  }
-}
-
-// Takes buffers of the server's until `left` are free.
-template <class Twin>
-std::vector<lease> leaves(Twin& f, std::uint32_t left) {
-  std::vector<lease> others;
-  while (f.held() + left < 8)
-    others.push_back(f.resp_pool.try_acquire());
-  return others;
-}
-
-TEST_CASE("http rooms: two buffers are enough for a handler that writes slices and text") {
-  for (const char* const path : {"/both", "/pieces"}) {
-    site f(ends::options{});
-    const auto others = leaves(f, 2);
-    wire_answer& s = f.ask(path);
-    REQUIRE(f.until([&] { return s.ended; }));
-    CHECK(!s.reset);
-    CHECK_EQ(s.status, 200);
-    CHECK(s.got == f.h.wrote);
-  }
-}
-
-TEST_CASE("http rooms: two buffers are enough on the native TCP stack too, which keeps what it is "
-          "given until the client has acknowledged it") {
-  for (const char* const path : {"/both", "/pieces"}) {
-    over_http1_of<4096, 1, false, native_below>::twin<short_site> f(ends::options{});
-    const auto others = leaves(f, 2);
-    auto& s = f.ask(path);
-    REQUIRE(f.until([&] { return s.ended; }));
-    CHECK(!s.reset);
-    CHECK_EQ(s.status, 200);
-    CHECK(s.got == f.h.wrote);
-  }
-}
-
-TEST_CASE("http rooms: a second room waits for a head that is asked for, which needs the last "
-          "buffer, and for an earlier answer before it") {
-  for (const bool behind : {false, true}) {
-    over_http1_of<4096>::twin<short_mixed> f({.takes = 250, .latency = milliseconds(10)});
-    const auto others = leaves(f, 2);
-    wire_answer& s = f.send((behind ? get("/plain-full") : "") + get("/head-then-two"));
-    const auto last = [&] { return behind ? answer_bytes::looked_at(s.behind) : answer_bytes(s); };
-    REQUIRE(f.until([&] { return s.closed || (s.ended && last().ended); }));
-    CHECK_EQ(last().status, 200);
-    CHECK_EQ(last().got, "fine");
-  }
-}
-
 TEST_CASE("http rooms: a room asked for before the status is chosen sends no head") {
-  for (const std::uint32_t left : {1u, 2u, 3u}) {
+  {
     site f(ends::options{});
-    const auto others = leaves(f, left);
     wire_answer& s = f.ask("/late-two");
     REQUIRE(f.until([&] { return s.ended; }));
-    CHECK_EQ(s.status, left == 3 ? 404 : 503);
+    CHECK_EQ(s.status, 404);
   }
-  for (const std::uint32_t left : {1u, 2u}) { // while `100 Continue` is on its way
-    site f({.takes = 5, .latency = milliseconds(10)});
-    const auto others = leaves(f, left);
-    wire_answer& s = f.send("POST /late-reads HTTP/1.1\r\nHost: a\r\nContent-Length: 2\r\n"
-                            "Expect: 100-continue\r\n\r\n");
-    REQUIRE(f.until([&] { return s.continues == 1; }));
-    f.also(s, "ok");
-    REQUIRE(f.until([&] { return s.ended; }));
-    CHECK_EQ(s.status, left == 2 ? 404 : 503);
-  }
+  // While `100 Continue` is on its way.
+  site f({.takes = 5, .latency = milliseconds(10)});
+  wire_answer& s = f.send("POST /late-reads HTTP/1.1\r\nHost: a\r\nContent-Length: 2\r\n"
+                          "Expect: 100-continue\r\n\r\n");
+  REQUIRE(f.until([&] { return s.continues == 1; }));
+  f.also(s, "ok");
+  REQUIRE(f.until([&] { return s.ended; }));
+  CHECK_EQ(s.status, 404);
 }
 
 TEST_CASE("http rooms: a room asked for while an earlier answer is on its way sends no head") {
   over_http1_of<4096>::twin<short_mixed> f({.takes = 250, .latency = milliseconds(10)});
-  const auto others = leaves(f, 2);
   wire_answer& s = f.send(get("/plain-full") + get("/late-waits"));
   const auto second = [&] { return answer_bytes::looked_at(s.behind); };
   REQUIRE(f.until([&] { return s.closed || (s.ended && second().ended); }));
@@ -466,33 +271,4 @@ TEST_CASE("http rooms: an answer that was held has a write_timeout of its own") 
   CHECK_EQ(s.got.size(), 3500u);
   CHECK_EQ(second().got.size(), 3500u);
   CHECK(f.now() - instant{} > seconds(1)); // both together
-}
-
-TEST_CASE("http rooms: over TLS, whose write has a frame of its own, a refused frame is answered "
-          "too") {
-  const auto ready = [](auto&) {};
-  int pages = 0, silent = 0;
-  const std::size_t count = each_refused<short_site, secure_below>(
-      get("/small"), ready, [](auto&, const auto& s) { return s.ended; },
-      [&](const auto& s, bool refused) {
-        pages += s.status == 503;
-        silent += s.status == 0;
-        CHECK(refused ? s.status == 0 || s.status >= 500 || s.got == "small" : s.got == "small");
-      });
-  CHECK(count > 0);
-  CHECK(pages > 0);
-  CHECK(silent <= 2); // two frames start what sends TLS's records, without which it has ended
-  // An answer that was held for this one can go with the refused write: then the connection ends,
-  // for the page would be taken for that answer.
-  const auto second = [](const auto& s) { return answer_bytes::looked_at(s.behind); };
-  int pages_behind = 0;
-  CHECK(each_refused<short_mixed, secure_below>(
-            get("/plain") + get("/late-waits"), ready,
-            [&](auto&, const auto& s) { return s.ended && second(s).ended; },
-            [&](const auto& s, bool refused) {
-              CHECK(s.status != 503);
-              CHECK(s.got == "plain" || refused);
-              pages_behind += second(s).status == 503;
-            }) > 0);
-  CHECK(pages_behind > 0);
 }

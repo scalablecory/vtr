@@ -167,35 +167,33 @@ the files' clusters free. With the bitmap's own cluster free the card does not m
 
 ## exfat_step_test
 
-`tests/exfat_step_test.cpp`, with `vtr/allocators/testing/refuse_nth.hpp`: an operation is
-run again and again, broken off at its first step, its second and so on: the n-th
-coroutine frame refused, the n-th request failed, alone or with all later ones.
+`tests/exfat_step_test.cpp`: an operation is run again and again, with its first request
+failed, its second and so on, alone or with all later ones.
 
 - A rename, in a directory with room and in one that has to grow: afterwards the file has
   one name, or the volume asks for a repair, which needs no remount and leaves one. Before
-  the cure, frames 21 to 24 (GCC) and requests 2 and 3 (any compiler) left two names on a
-  volume that took writes, and the survivor of a `remove` read the next file's bytes.
+  the cure, requests 2 and 3 left two names on a volume that took writes, and the survivor
+  of a `remove` read the next file's bytes.
 - The same file grows after the broken-off rename, and the power fails at each write of
   that, eight draws each: a repair finds one name, with every synced byte.
 - A mount works when it is called again.
-- Every operation: the volume takes a new file (after a repair if it asks for one), no file
-  has another's bytes, and `repair()` leaves nothing. What stays, over both ways of a fault
-  (steps, repairs asked for, lost, long), `/d` with room or, for the four that add an entry
-  set, without:
+- Every operation: the volume takes a new file (after a repair if it asks for one), no
+  file has another's bytes, and `repair()` leaves nothing. What stays, over both ways of a
+  fault, `/d` with room or, for the four that add an entry set, without:
 
-| Operation | GCC frames | Clang frames | Requests, GCC |
-|---|---|---|---|
-| create, `/d` full | 90, 8, 36, 0 | 28, 2, 6, 0 | 24, 18, 0, 0 |
-| mkdir | 36, 0, 4, 0 | 14, 0, 0, 0 | 2, 0, 0, 0 |
-| mkdir, `/d` full | 104, 8, 40, 0 | 32, 2, 6, 0 | 26, 18, 0, 0 |
-| mkdir, 255 letters, `/d` full | 170, 16, 102, 22 | 48, 4, 22, 2 | 54, 36, 1, 0 |
-| rename | 56, 8, 0, 0 | 22, 2, 0, 0 | 10, 8, 0, 0 |
-| rename, `/d` full | 120, 20, 36, 0 | 36, 4, 6, 0 | 34, 28, 0, 0 |
-| append | 108, 0, 72, 58 | 32, 0, 12, 8 | 24, 0, 18, 18 |
-| truncate, shorter | 70, 0, 32, 34 | 30, 0, 10, 10 | 12, 0, 9, 9 |
-| truncate, longer | 120, 0, 86, 72 | 24, 0, 4, 0 | 6, 0, 0, 0 |
-| open that empties | 60, 0, 28, 0 | 22, 0, 6, 0 | 8, 0, 6, 0 |
-| remove | 54, 0, 28, 0 | 20, 0, 6, 0 | 8, 0, 6, 0 |
+| Operation | Steps | Repairs asked for | Lost | Long |
+|---|---|---|---|---|
+| create, `/d` full | 24 | 18 | 0 | 0 |
+| mkdir | 2 | 0 | 0 | 0 |
+| mkdir, `/d` full | 26 | 18 | 0 | 0 |
+| mkdir, 255 letters, `/d` full | 54 | 36 | 1 | 0 |
+| rename | 10 | 8 | 0 | 0 |
+| rename, `/d` full | 34 | 28 | 0 | 0 |
+| append | 24 | 0 | 18 | 18 |
+| truncate, shorter | 12 | 0 | 9 | 9 |
+| truncate, longer | 6 | 0 | 0 | 0 |
+| open that empties | 8 | 0 | 6 | 0 |
+| remove | 8 | 0 | 6 | 0 |
 
 `lost`: a cluster that no file has; `long`: a chain longer than its file.
 

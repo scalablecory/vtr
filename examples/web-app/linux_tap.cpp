@@ -18,6 +18,7 @@
 namespace tls_files = vtr::web::linux_host;
 #endif
 
+#include <vtr/allocators/new_or_crash.hpp>
 #include <vtr/dhcp/dhcp.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/net/device.hpp>
@@ -40,7 +41,7 @@ paged_buffer_pool<> tx_pool{2048};
 paged_buffer_pool<> reasm_pool{9216};
 paged_buffer_pool<> rx_pool{2048};
 constexpr int rx_reads = 4; // receive loops, each with one read in flight
-net::tcp_buffer_pools<> tcp_buffers{native_tcp_rx, native_tcp_tx};
+net::tcp_buffer_pools<> tcp_buffers{native_tcp_tx};
 
 // The lease (address and server) in a small file, so a restart confirms it with
 // INIT-REBOOT instead of discovering again. Without --lease-file nothing is stored.

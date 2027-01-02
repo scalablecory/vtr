@@ -154,8 +154,10 @@ private:
                                             .max_body = std::numeric_limits<std::uint64_t>::max()};
 
   std::size_t head(std::span<char> bytes) noexcept {
-    // The head's fields, 32 bytes for each. A head with more than fit is refused as broken.
-    alignas(16) std::array<std::byte, 4096> room;
+    // The head's fields, 32 bytes for each. They count towards max_head, so they always fit.
+    alignas(vtr::alloc::arena::fast_align)
+        std::array<std::byte, vtr::alloc::arena::header_bytes + head_room>
+            room;
     vtr::alloc::arena entries{std::span<std::byte>(room)};
     vtr::http::response_head head;
     const auto state = parser_.feed(bytes, limits, false, head, entries);

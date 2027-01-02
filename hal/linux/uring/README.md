@@ -22,6 +22,8 @@ Footprint gate: `uring_footprint`, `m1_footprint_linux`, `m1_footprint_tap`
 - A TCP stream under decision 0054's contract (`io::stream`), receiving through a
   provided-buffer ring (decision 0053), so an idle connection holds no buffer; beside the
   byte-stream sockets, which are unchanged.
+- A TCP stream, in both families, that receives by wait, look and consume (decision 0297)
+  through such a ring.
 - A doorbell any thread rings to wake the core that owns a ring (decision 0029).
 - A TAP as a packet device, plain or with the kernel's segmentation offload.
 - A file or block device as an `io::block_device` (decision 0051).
@@ -33,7 +35,8 @@ an `io::ipv6_endpoint`, `udp6_socket`, `udp6_socket_source`, `tcp6_stream_source
 `vtr/uring/multishot.hpp` (`multishot_listener`, one multishot accept request with a
 queue bounded by the connection limit), `vtr/uring/buffer_ring.hpp` (`buffer_ring`),
 `vtr/uring/exchange.hpp`
-(`tcp_exchange_stream`), `vtr/uring/doorbell.hpp` (`doorbell`),
+(`tcp_exchange_stream`), `vtr/uring/receive.hpp` (`tcp_receive_stream`,
+`tcp6_receive_stream`), `vtr/uring/doorbell.hpp` (`doorbell`),
 `vtr/uring/tap.hpp` (`tap_device`, `segmenting_tap_device`), `vtr/uring/block.hpp`
 (`block_file`). Each header opens with its contract.
 
@@ -68,6 +71,11 @@ selects it (the M1 TAP image keeps `tap_device`).
   refilled as readers release them, and its config and counts.
 - `include/vtr/uring/exchange.hpp`: `tcp_exchange_stream`, a TCP socket under the
   `io::stream` contract, and its operation policies.
+- `include/vtr/uring/receive.hpp`, `src/receive.cpp`: `tcp_receive_stream` and
+  `tcp6_receive_stream`, a TCP socket as an `io::receive_stream` over `receive_buffers`,
+  and its wait.
+- `include/vtr/uring/receive_buffers.hpp`, `src/receive_buffers.cpp`: `receive_buffers`,
+  the `buffer_ring` of those streams, which keeps the line of who found no buffer.
 - `include/vtr/uring/tap.hpp`: `tap_device` and `segmenting_tap_device`, a TAP as a
   packet device.
 - `include/vtr/uring/block.hpp`: `block_file`, a file or block device as an
@@ -80,6 +88,8 @@ selects it (the M1 TAP image keeps `tap_device`).
   (`net_linux_descriptors_test`).
 - `include/vtr/uring/waiting.hpp`, `src/waiting.cpp`: the UDP sockets' `receive_waiting`
   (`io::waiting_datagram_socket`), by recvmmsg(2): up to 16 datagrams for one system call.
+- `include/vtr/uring/never_fragment.hpp`, `src/never_fragment.cpp`: the UDP sockets'
+  `never_fragment` (`io::whole_datagram_socket`), for a descriptor.
 - `include/vtr/uring/ring_counts.hpp`: `ring_counts`, the system calls by reason and the
   operations by kind, for a program that compiles `src/ring.cpp` itself with
   `VTR_URING_COUNTS` and defines `counts_of_this_thread()`. The library has none of it.
@@ -130,6 +140,28 @@ and its last operation in the kernel ended; a write's bytes stay the writer's an
 from where they are. A received buffer is the reader's lease and goes back into the
 `buffer_ring` when dropped. The `buffer_ring` must outlive its streams, their operations
 and its leases (destroying it with a lease out panics), and the ring the buffer ring.
+
+A `tcp_receive_stream` keeps what it received until the reader consumes it, each buffer
+with a count of its holders: the stream, the leases of `take()`, an operation that writes
+behind its bytes. The last one gives it back. Its state lives until the kernel's last
+operation has ended. The `receive_buffers` outlive the open stream and every lease (else
+they panic); a closed stream's last operation may end after them.
+
+### What lies where when a reader is slow
+
+A `tcp_receive_stream` has a receive in the kernel only while somebody waits, so what
+nobody asked for stays in the kernel's socket buffer, and a slow reader bounds what we
+hold: `wait(beyond)` leaves at most `beyond` bytes and one receive more with the stream,
+and never more than its `most_unread` (1 MiB unless the program says otherwise). `full`
+says that `beyond` is as large as that. The memory follows the bytes and not the segments
+in which they came: two buffers at most, or one block with room for as much again as lies
+in it, or for 64 KiB where a fast sender fills what it is offered; twice that for the
+moment in which a block is replaced. With the kernel's buffer (`net.ipv4.tcp_rmem`,
+often up to 6 MiB, which Linux sizes itself) that is all that a peer can have sent and
+nobody read.
+
+The peer's window is the kernel's: it opens as bytes are received out of the socket
+buffer, which a wait does. `consume()` gives the buffer back and opens nothing by itself.
 
 ### Cancellation
 
@@ -246,6 +278,18 @@ closed `tcp_stream`. `buffer_ring`'s constructor throws `invalid_argument` (a ba
 `spare` buffers), `state_conflict` (`exists`, the group id taken) or `io_failure`,
 everything it took given back first.
 
+The kernel tells a reset or a time-out to one operation only; when that was a write, a
+receive after it would look like the peer's end. The ring keeps it (`ring::lost`), so
+every stream's read or wait fails with it, as often as it is asked. A peer that had ended
+its output and then timed out a write is called lost too.
+
+`tcp_receive_stream`'s `wait` throws and says what `vtr/io/receive_stream.hpp` has, and
+`out_of_space` (`no_buffer_space`) when the kernel takes no operation now; nothing that
+came is lost by a throw. Making one throws `state_conflict` (`closed`) or
+`invalid_argument` (a buffer ring whose `headroom` is below
+`io::received_pieces::head_size`, a `most_unread` of 0 or over 1 GiB), and the socket
+stays the caller's. Its writes throw as `tcp_stream`'s.
+
 The TAP devices are converted (`io::packet_device`'s comment, `vtr/io/packet.hpp`). A
 receive throws from its awaiter's `await_resume`, the lease back in its pool first:
 `io_failure` for a failed read (`EBADFD` once the interface was deleted under the
@@ -292,12 +336,28 @@ back into the kernel's ring while it holds fewer than twice `spare` (and fewer t
 steady load takes nothing from the pool per receive. Its costs are an mmapped ring of 16
 bytes per slot (`entries`, registered with the kernel), a directory of one pointer per 64
 ids (doubled as ids are used), and a block of 64 small records (`new[]`) for each 64
-buffer ids it has used (`ids()`), kept until the ring goes. When the pool gives none (out
-of memory) or `max_ids` buffers are out, a receive that finds the ring empty ends its read
-`no_buffer_space` at once (counted in `exchange_stats::no_buffer` and
-`buffer_ring_stats::refusals`); the data stays in the socket for the next read. A
-`tcp_exchange_stream` allocates its state (`new`) when made; it holds no buffer while no
-data waits for its reader, and a receive or send uses one ring slot while in flight.
+buffer ids it has used (`ids()`), kept until the ring goes. When `max_ids` buffers are
+out, a receive that finds the ring empty ends its read `no_buffer_space` at once (counted
+in `exchange_stats::no_buffer` and `buffer_ring_stats::refusals`); the data stays in the
+socket for the next read. A `tcp_exchange_stream` allocates its state (`new`) when made;
+it holds no buffer while no data waits for its reader, and a receive or send uses one ring
+slot while in flight.
+
+A `tcp_receive_stream` takes its state (184 bytes) from the general heap, and one
+ring slot while somebody waits; who waits for a first byte holds no buffer. 1,000
+connections that had sent five bytes each and then were quiet held 1,012 bytes each of the
+process (clang, x86-64, the coroutine that reads included), where a `tcp_stream`'s read
+into a 4 KiB buffer held 5,026. Bytes that a wait wants together are copied into a block
+from the ring's page source, as soon as they lie in two buffers; what comes next goes
+behind them. An upload of 10 MB over loopback, whose reader always leaves 10 bytes, took
+158 receives.
+
+When no buffer is left and the pool's allocator has reached its limit, a wait that has
+something to receive stands in line. Each buffer that a reader gives back is lent to the
+first, so nobody who comes later overtakes it. A wait with nothing to receive stays out of
+the line, and an end or a reset is told without a buffer. What goes back to the pool by
+another way (a writer's buffer from `source()`, a `tcp_exchange_stream`'s on the same
+ring) tells nobody: each in the line looks for that once a second.
 
 ## Limits and frames
 
@@ -347,6 +407,8 @@ data waits for its reader, and a receive or send uses one ring slot while in fli
   lease and its slot stay taken until the stream is closed and the peer goes. After a
   failed zero-copy send the lease comes back empty (details under "Not supported").
 
+- **`consume()` opens no window by itself** on a `tcp_receive_stream`. A program that
+  consumes and doesn't wait again leaves the peer where the kernel's buffer stopped it.
 - **An exchange stream's operation that must end from an event waits for a ring slot.**
   A queued write canceled, and operations pending at close, end from the completion of a
   NOP the stream submits. When the ring's table cannot get memory for its slot, none is
@@ -402,6 +464,7 @@ data waits for its reader, and a receive or send uses one ring slot while in fli
 - Zero copy over a real NIC and registered buffers (which mainly serve zero-copy sends)
   are measured on phase 14's cloud hosts: this machine has no NIC to measure them on
   (loopback says nothing about either).
+- On `tcp_receive_stream`: multishot receives.
 - On `tcp_exchange_stream`: multishot and incremental receives (`IOU_PBUF_RING_INC`,
   the "adjacent" refill: the installed kernel header lacks the flag), several sends in
   flight (one at a time keeps their order), `MSG_MORE` for writes issued with `none`,
@@ -419,14 +482,14 @@ data waits for its reader, and a receive or send uses one ring slot while in fli
 Every socket, the TAP devices and `block_file` pass `async-io`'s shared contract suites
 (stream, datagram, clock, socket and stream sources, listener, packet, segmentation,
 block) over loopback, a TAP in a namespace and files: `uring_test`, `uring_ipv6_test`,
-`uring_multishot_test`, `uring_tap_netns`, `uring_block_test`, `uring_exchange_test`.
-`uring_levels_test` counts the system calls of each write level, `uring_counts_test` those
-of a loop's passes and sleeps, `uring_kernel_test` asks the kernel what a call returns
-that submits and sleeps, and `uring_descriptor_test` holds the descriptor-lifetime cases;
-the guide's three examples run against their outputs (`*_runs`), and `uring_footprint` is
-the footprint gate. Each test, with its case count, is in `tests/README.md`. Mutations:
-`tests/mutations.json`, each killed but those whose `why` says why they survive
-(`tests/README.md` lists them).
+`uring_multishot_test`, `uring_tap_netns`, `uring_block_test`, `uring_exchange_test`,
+`uring_receive_test`. `uring_levels_test` counts the system calls of each write level,
+`uring_counts_test` those of a loop's passes and sleeps, `uring_kernel_test` asks the
+kernel what a call returns that submits and sleeps, and `uring_descriptor_test` holds the
+descriptor-lifetime cases; the guide's three examples run against their outputs
+(`*_runs`), and `uring_footprint` is the footprint gate. Each test, with its case count,
+is in `tests/README.md`. Mutations: `tests/mutations.json`, each killed but those whose
+`why` says why they survive (`tests/README.md` lists them).
 
 ## Benchmarks
 

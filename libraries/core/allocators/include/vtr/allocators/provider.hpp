@@ -21,18 +21,28 @@ enum class alloc_error : std::uint8_t {
   bad_size,      // zero
 };
 
-// A backing-memory provider. Errors (decision 0096 item 4): nothing throws. allocate()
-// returns alloc_error: out_of_memory is exhaustion, a value (4.4: the caller answers it at
-// once, decision 0124); bad_size and bad_alignment, the caller's arguments refused, are values too.
-// deallocate() has no failure and is noexcept, which this concept requires (item 15:
-// memory goes back from destructors and during unwinding); giving back memory the provider
-// did not hand out is a contract violation and panics.
+// A backing-memory provider. Errors (decision 0096 item 4): nothing throws. allocate() returns
+// alloc_error: out_of_memory goes to the source of memory above, which ends the program
+// (vtr/core/out_of_memory.hpp, decision 0295) unless it has another provider to ask; bad_size and
+// bad_alignment, the caller's arguments refused, are values too. deallocate() has no failure and is
+// noexcept, which this concept requires (item 15: memory goes back from destructors and during
+// unwinding); giving back memory the provider did not hand out is a contract violation and panics.
 template <class P>
 concept memory_provider = requires(P& p, std::size_t n, std::size_t a, std::span<std::byte> s) {
   { p.allocate(n, a) } -> std::same_as<std::expected<std::span<std::byte>, alloc_error>>;
   { p.deallocate(s, a) } noexcept -> std::same_as<void>;
   { p.page_size() } -> std::same_as<std::size_t>;
 };
+
+// Whether P answers out_of_memory where it has none: false for one whose `static constexpr
+// bool answers_when_out` is, which lies over a source that ends the program itself.
+template <memory_provider P>
+inline constexpr bool answers_when_out = [] {
+  if constexpr (requires { P::answers_when_out; })
+    return P::answers_when_out;
+  else
+    return true;
+}();
 
 inline constexpr bool is_pow2(std::size_t a) noexcept { return a && !(a & (a - 1)); }
 inline constexpr std::size_t align_up(std::size_t v, std::size_t a) noexcept {

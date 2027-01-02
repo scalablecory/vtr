@@ -72,16 +72,10 @@ TEST_CASE("uri-text: encoding into an arena copies only what needs it") {
   room_for<16> room;
   alloc::arena arena(room.bytes);
   const std::string_view plain = "plain-text";
-  const auto same = uri::encode(plain, arena);
-  REQUIRE(same.has_value());
-  CHECK(same->data() == plain.data());
+  CHECK(uri::encode(plain, arena).data() == plain.data());
   CHECK_EQ(arena.used(), 0u);
-  const auto spaced = uri::encode("a b", arena, uri::plus::space);
-  REQUIRE(spaced.has_value());
-  CHECK_EQ(*spaced, "a+b"sv);
-  const auto full = uri::encode("\x01\x02\x03\x04\x05\x06", arena);
-  REQUIRE(!full.has_value());
-  CHECK(full.error() == uri::outcome::no_room);
+  CHECK_EQ(uri::encode("a b", arena, uri::plus::space), "a+b"sv);
+  CHECK_EQ(arena.used(), 3u); // exactly the encoded size
   std::array<char, 5> exact{};
   CHECK_EQ(uri::encoded_size("a/b"), 5u);
   CHECK_EQ(uri::encode_into("a/b", exact), 5u);

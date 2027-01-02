@@ -57,7 +57,7 @@ struct got_frame {
 // an encoder for requests (static only unless set up), and every stream's bytes. `Storage`
 // is both QUIC connections': its stream buffer is each stream's receive window and send
 // queue.
-template <class Storage = vtr::quic::connection_storage<32, 8192, 4096, 64>>
+template <class Storage = vtr::quic::connection_storage<32, 8192, 4096>>
 struct basic_fixture {
   explicit basic_fixture(h3::config cfg = {}, std::uint64_t seed = 1, qt::link_config link = {},
                          std::uint64_t client_capacity = 4096)
@@ -67,6 +67,7 @@ struct basic_fixture {
     net.scfg->max_streams_bidi = 12; // the lossy case's ten requests at once
     net.scfg->max_streams_uni = 8;   // the client's three, and the extra ones tests open
     net.ccfg->max_streams_uni = 4;
+    net.ccfg->max_streams_bidi = 1; // a server opens none: the client's rings are for its requests
     net.reconfigure_server();
     dec_table.emplace(dec_bytes, dec_slots);
     dec.emplace(*dec_table, scratch);

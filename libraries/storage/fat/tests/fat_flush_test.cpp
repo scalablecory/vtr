@@ -3,7 +3,6 @@
 // libraries/storage/exfat/tests/exfat_flush_test.cpp: change both.
 #include "harness.hpp"
 
-#include <vtr/allocators/testing/refuse_nth.hpp>
 #include <vtr/block/testing/failed_flush.hpp>
 
 #include <algorithm>
@@ -280,17 +279,6 @@ TEST_CASE("fat flush: one whose answer never came counts as failed, one never as
     disk_of<dropping> d(image());
     small_on<dropping> f(d);
     REQUIRE(f.mount());
-    REQUIRE(f.put("/new", contents(5, large ? 6000 : 300)));
-    for (std::size_t n = 1; n < 4; ++n) { // the frame of sync, and those it asks for
-      const refused_frames::refuse_nth refusal(n, refused_frames::refuse_nth::every_later);
-      try {
-        (void)f.sync();
-      } catch (const out_of_space&) {
-      }
-      if (refusal.refused() == 0)
-        break;
-    }
-    CHECK(!f.vol.writes_lost());
     REQUIRE(f.put("/new", contents(5, large ? 6000 : 300)));
     d.dev.drop_answers(true);
     bool thrown = false;

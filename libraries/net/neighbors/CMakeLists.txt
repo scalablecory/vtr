@@ -10,8 +10,6 @@ vtr_test(NAME neighbors_services_test
   SOURCES tests/neighbors_services.cpp tests/neighbors_book.cpp tests/neighbors_connect.cpp
           tests/neighbors_ears.cpp tests/neighbors_model.cpp
   DEPS neighbors network-testing web-client TIMEOUT 60)
-vtr_test(NAME neighbors_memory_test SOURCES tests/neighbors_memory_test.cpp DEPS neighbors
-  REFUSES_NTH)
 vtr_fuzz(NAME neighbors_services_fuzz SOURCES fuzz/services_fuzz.cpp DEPS neighbors
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 # Its printer is at the other end of a cable in a namespace: on Linux alone.

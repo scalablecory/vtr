@@ -32,15 +32,15 @@ inline void print(const io::testing::report& r) {
 struct stream_fixture {
   using stream_type = net::tcp_stream;
   explicit stream_fixture(std::uint64_t seed = 1, sim::link_config link = {},
-                          std::uint32_t rx_buffer = 8192, std::uint32_t tx_buffer = 8192)
+                          std::uint32_t largest_window = 8192, std::uint32_t tx_buffer = 8192)
       : n(seed, link) {
-    n.tcp_rx_buffer = rx_buffer;
+    n.tcp_largest_window = largest_window;
     n.tcp_tx_buffer = tx_buffer;
     n.add_host(1);
     n.add_host(2);
   }
-  // Declared first, destroyed last: a closed stream's connection can still hold an owned
-  // write's lease (until its bytes are acknowledged) when the test ends.
+  // Declared first, destroyed last: a run that did not finish leaves its streams open, whose
+  // connections hold what owned writes lent.
   fixed_buffer_pool<2048, 512> pool;
   sim_network n;
   std::uint16_t port = 7000;

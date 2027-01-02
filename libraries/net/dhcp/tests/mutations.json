@@ -326,14 +326,6 @@
  },
  {
   "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
-  "from": "    if (sent) { // or",
-  "to": "    if (sent || true) { // or",
-  "test": "dhcp_test",
-  "filter": "a release that could not be sent",
-  "why": "`releases` counts only what was sent, and the lease stays stored"
- },
- {
-  "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
   "from": "    auto r = co_await sock_->send_to(std::move(l), to);\n    if (!r.status)\n      ++stats_.send_errors;",
   "to": "    auto r = co_await sock_->send_to(std::move(l), to);\n    if (!r.status)\n      (void)0;",
   "test": "dhcp_test",
@@ -373,7 +365,6 @@
  {"file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp", "from": "  answer_until_ = {};\n  set_state(state::init);\n}", "to": "  answer_until_ = {};\n}", "test": "dhcp_test", "filter": "runs again after a stop starts as the first time", "why": "a run after one that had an address does not take up the old lease"},
  {"file": "libraries/net/dhcp/include/vtr/dhcp/dhcp.hpp", "from": " || (!bound_ && timers_->now() < answer_until_));", "to": ");", "test": "dhcp_test", "filter": "between a REQUEST and its", "why": "a stop between a REQUEST and its ACK leaves no lease at the server"},
  {"file": "libraries/net/dhcp/include/vtr/dhcp/dhcp.hpp", "from": "(!bound_ && timers_->now() < answer_until_)", "to": "(timers_->now() < answer_until_)", "test": "dhcp_test", "filter": "a stop while a bound address is confirmed", "why": "what is bound is released without an answer"},
- {"file": "libraries/net/dhcp/include/vtr/dhcp/dhcp.hpp", "from": "    if (!sent)\n      return;\n", "to": "    (void)sent;\n", "test": "dhcp_test", "filter": "whose REQUEST could not be sent", "why": "no answer comes to a REQUEST that did not go out"},
  {"file": "libraries/net/dhcp/include/vtr/dhcp/dhcp.hpp", "from": "    answer_until_ = request_sent_ + cfg_.initial_retransmit;", "to": "    answer_until_ = request_sent_ + cfg_.initial_retransmit * 2;", "test": "dhcp_test", "filter": "for initial_retransmit from when it was", "why": "the wait for an answer has a bound"},
  {"file": "libraries/net/dhcp/include/vtr/dhcp/dhcp.hpp", "from": "    answer_until_ = {};\n    set_state(state::init);", "to": "    set_state(state::init);", "test": "dhcp_test", "filter": "that is refused, or was, ends at once", "why": "after a NAK a stop has no answer to wait for"},
  {"file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp", "from": "  answer_until_ = {};\n  set_state(state::init);\n}", "to": "  set_state(state::init);\n}", "test": "dhcp_test", "filter": "a stop while a bound address is confirmed", "why": "a run's open REQUEST is not the next run's"},
@@ -386,6 +377,7 @@
  {"file": "libraries/net/dhcp/include/vtr/dhcp/dhcp.hpp", "from": "        host_->state_changed(from, s, address);", "to": "        host_->state_changed(s, s, address);", "test": "dhcp_test", "filter": "is told each state change once", "why": "the host hears the state left as well as the one entered"},
  {"file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp", "from": "          set_state(state::requesting, offered);", "to": "          set_state(state::requesting);", "test": "dhcp_test", "filter": "is told each state change once", "why": "requesting names the address offered, before it is leased"},
  {"file": "libraries/net/dhcp/include/vtr/dhcp/dhcp.hpp", "from": "      if (from != s)\n        host_->state_changed(from, s, address);", "to": "      if (true)\n        host_->state_changed(from, s, address);", "test": "dhcp_test", "filter": "a renewal sent again is no state change", "why": "a host hears a change, not a state set again to itself"},
+ {"file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp", "from": "    if (sent) { // or", "to": "    if (sent || true) { // or", "test": "dhcp_test", "filter": "a RELEASE that the network card refuses", "why": "`releases` counts only what was sent, and the lease stays stored"},
  {"file": "libraries/net/dhcp/include/vtr/dhcp/dhcp.hpp", "from": "        host_->waited();", "to": "        (void)0;", "test": "dhcp_test", "filter": "a host told what the client waits on", "why": "a state change ends the wait the host was told of"},
  {"file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp", "from": "      host_->waiting({.what = selecting ? wait::on::offer : wait::on::answer, .until = until});", "to": "      host_->waiting({.what = selecting ? wait::on::answer : wait::on::answer, .until = until});", "test": "dhcp_test", "filter": "a host told what the client waits on", "why": "while selecting the client waits for an offer"},
  {"file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp", "from": "    if constexpr (wait_host<Host>)\n      host_->waiting({.what = dhcp::wait::on::check_timer, .until = timers_->now() + wait});", "to": "    if constexpr (wait_host<Host>)\n      host_->waiting({.what = dhcp::wait::on::check_timer, .until = timers_->now() + wait + wait});", "test": "dhcp_test", "filter": "a host told what the client waits on", "why": "a probe's wait is told with the deadline of its timer"},

@@ -254,8 +254,8 @@ TEST_CASE("quic together: what comes while no buffer is left but those of the se
   // The pool has another user, which takes the others behind a turn that sends nothing.
   std::vector<vtr::lease> taken;
   h.log.on_told = [&] {
-    for (vtr::lease next; !(next = h.pool.try_acquire()).empty();)
-      taken.push_back(std::move(next));
+    while (h.pool.can_lend())
+      taken.push_back(h.pool.try_acquire());
   };
   h.serving->wake(h.guests[4]->server);
   h.run(a_moment);
@@ -302,12 +302,7 @@ TEST_CASE(
     "no place before it needed one") {
   hall h(6);
   h.begin();
-  const auto free = [&] {
-    std::vector<vtr::lease> all;
-    for (vtr::lease next; !(next = h.pool.try_acquire()).empty();)
-      all.push_back(std::move(next));
-    return all.size();
-  };
+  const auto free = [&] { return std::size_t{h.pool.available()}; };
   const std::size_t quiet = free();
   CHECK_EQ(quiet, 6u); // one is for what comes, one in reserve
   const unsigned made = h.frames.given;
@@ -430,26 +425,33 @@ TEST_CASE("quic together: a server that is destroyed with sends on their way lea
   h.run(time::milliseconds(1));
 }
 
-TEST_CASE("quic together: without memory for a place each datagram is sent and waited for") {
+TEST_CASE("quic together: a datagram that is too large for the link is a lost one, also where the "
+          "socket throws it, and the server goes on") {
   hall h(2);
   h.begin();
   h.log.told.clear();
-  h.frames.none = true;
   held_sends& sends = h.server_socket->sends;
   sends.holding = true;
   for (const auto& g : h.guests)
     hall::write_to(*g);
   h.serving->wake();
   h.run(a_moment);
-  REQUIRE(sends.held.size() == 1);
-  sends.end(0, io::error::network_unreachable);
+  REQUIRE(sends.held.size() == 2);
+  const std::uint64_t errors = h.stats.socket_errors;
+  sends.end(0, io::error::message_too_long, true); // a link of 1,400 octets, and a probe of 1,444
+  h.run(a_moment);
+  CHECK_EQ(h.stats.socket_errors, errors + 1);
+  CHECK_EQ(h.log.missed_some.size(), 1u);
+  sends.end(0);
+  h.run(a_moment);
+  CHECK_EQ(h.log.told.size(), 2u);
+  // And the next one goes.
+  hall::write_to(*h.guests[0]);
+  h.serving->wake();
   h.run(a_moment);
   REQUIRE(sends.held.size() == 1);
   sends.end(0);
   h.run(a_moment);
-  CHECK(sends.held.empty());
-  CHECK_EQ(h.log.missed_some.size(), 1u);
-  CHECK_EQ(h.log.told.size(), 2u);
 }
 
 TEST_CASE("quic together: what a send throws ends the server, which leaves the others' buffers to "

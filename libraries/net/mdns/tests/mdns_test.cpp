@@ -940,64 +940,6 @@ TEST_CASE("mdns: a failing socket is waited out, not spun on") {
   CHECK(vtr::testing::holds_in_child(waits, 20));
 }
 
-TEST_CASE("mdns: with no buffer for its receive at start the responder does not start, "
-          "counted, and holds nothing") {
-  sim_network n(1);
-  auto& st = n.add_host(2).net;
-  responder_host rh(n, st, "vtr");
-  std::vector<vtr::lease> held;
-  for (auto l = rh.pool.try_acquire(); !l.empty(); l = rh.pool.try_acquire()) {
-    REQUIRE(held.size() < 16); // the pool's size: it does not grow
-    held.push_back(std::move(l));
-  }
-  io::cancel_source stop;
-  const auto live = n.ex.stats().live_tasks;
-  n.ex.spawn(run_responder(*rh.r, stop.token()));
-  (void)n.run_until([] { return false; }, milliseconds(10));
-  CHECK_EQ(n.ex.stats().live_tasks, live); // returned at once: no task left, nothing waits
-  CHECK_EQ(rh.r->stats().no_buffer, 1u);
-  CHECK(rh.r->current() != mdns::state::serving);
-  CHECK_EQ(rh.r->stats().probes, 0u);
-  held.clear();
-  CHECK_EQ(rh.pool.available(), 16u);
-}
-
-namespace {
-// A serving responder whose pool is then emptied: its receive keeps its own buffer, so a
-// query is still received (its answer, with no buffer to send in, is not sent); once
-// memory is back the next query is answered.
-task<void> dry_pool(net3& t, bool* ok, std::uint64_t* received_dry) {
-  responder_host a(t.n, t.n.hosts[0]->net, "vtr");
-  t.n.ex.spawn(run_responder(*a.r, t.stop.token()));
-  auto legacy = net::legacy::udp_bind(t.n.hosts[1]->net, 0);
-  co_await t.n.ex.sleep_for(seconds(6));
-  const bool serving = a.r->current() == mdns::state::serving;
-  std::vector<vtr::lease> held;
-  for (auto l = a.pool.try_acquire(); !l.empty() && held.size() < 16; l = a.pool.try_acquire())
-    held.push_back(std::move(l));
-  const io::ipv4_endpoint g{mdns::group, mdns::port};
-  const auto before = a.r->stats().received;
-  answer dry, back;
-  co_await query(t.n, *legacy, "vtr.local", g, 1, dns::class_in, &dry);
-  *received_dry = a.r->stats().received - before;
-  held.clear();
-  co_await query(t.n, *legacy, "vtr.local", g, 2, dns::class_in, &back);
-  *ok = serving && !dry.got && back.got && back.id == 2;
-  t.stop.request_cancel();
-  co_await t.n.ex.sleep_for(milliseconds(10));
-}
-} // namespace
-
-TEST_CASE("mdns: with the pool dry a serving responder still receives on its own buffer, "
-          "and answers once memory is back") {
-  net3 t;
-  bool ok = false;
-  std::uint64_t received_dry = 0;
-  REQUIRE(t.n.run(dry_pool(t, &ok, &received_dry), seconds(30)));
-  CHECK(ok);
-  CHECK_EQ(received_dry, 1u);
-}
-
 TEST_CASE("mdns: link return probes and announces the name again") {
   net3 t;
   bool ok = false;

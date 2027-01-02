@@ -29,7 +29,7 @@ std::size_t remove_dot_segments(std::string_view path, std::span<char> out) noex
 // the base's is not treated as relative) and recomposed (5.3). `base` must be a URI (a
 // scheme); its fragment is ignored. The result takes at most base.size() + ref.size() + 3
 // bytes of `arena`. outcome::malformed when either does not parse or the base has no
-// scheme; outcome::no_room when the arena is full.
+// scheme.
 [[nodiscard]] std::expected<std::string_view, outcome>
 resolve(std::string_view base, std::string_view ref, alloc::arena& arena) noexcept;
 
@@ -44,7 +44,7 @@ resolve(std::string_view base, std::string_view ref, alloc::arena& arena) noexce
 //   - for http and https (6.2.3, RFC 9110 4.2.3): an empty path with an authority is "/",
 //     and an empty port or the scheme's default (80, 443) is removed.
 // The result takes at most text.size() + 3 bytes of `arena`. outcome::malformed when
-// `text` does not parse, outcome::no_room when the arena is full.
+// `text` does not parse.
 [[nodiscard]] std::expected<std::string_view, outcome> normalize(std::string_view text,
                                                                  alloc::arena& arena) noexcept;
 

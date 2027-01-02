@@ -5,6 +5,7 @@
 #include <linux/io_uring.h>
 #include <new>
 #include <sys/mman.h>
+#include <vtr/core/out_of_memory.hpp>
 #include <vtr/core/panic.hpp>
 
 namespace vtr::uring {
@@ -70,33 +71,40 @@ void buffer_ring::unwind() noexcept {
   shared_ = nullptr;
 }
 
-bool buffer_ring::grow_directory() noexcept {
+void buffer_ring::grow_directory() noexcept {
   const std::uint32_t size = directory_ == 0 ? 1 : directory_ * 2;
   entry** grown = new (std::nothrow) entry* [size] {};
   if (grown == nullptr)
-    return false;
+    vtr::out_of_memory("a buffer ring's directory", size * sizeof(entry*));
   for (std::uint32_t c = 0; c < directory_; ++c)
     grown[c] = chunks_[c];
   delete[] chunks_;
   chunks_ = grown;
   directory_ = size;
-  return true;
 }
 
 bool buffer_ring::grow() noexcept {
   if (stats_.ready >= cfg_.entries)
     return false; // the kernel's ring is full: a receive finds a buffer there
+  const std::uint32_t id = acquire();
+  if (id == no_id)
+    return false;
+  publish(static_cast<std::uint16_t>(id));
+  return true;
+}
+
+std::uint32_t buffer_ring::acquire() noexcept {
   std::uint32_t id = free_ids_;
   if (id == no_id) {
     if (minted_ == max_ids)
-      return false; // every id the kernel can name holds a buffer
-    if (minted_ / chunk_entries == directory_ && !grow_directory())
-      return false;
+      return no_id; // every id the kernel can name holds a buffer
+    if (minted_ / chunk_entries == directory_)
+      grow_directory();
     if (minted_ % chunk_entries == 0) {
       entry*& chunk = chunks_[minted_ / chunk_entries];
       chunk = new (std::nothrow) entry[chunk_entries];
       if (chunk == nullptr)
-        return false;
+        vtr::out_of_memory("a buffer ring's entries", chunk_entries * sizeof(entry));
     }
     id = minted_++;
     at(id) = {.owner = this, .id = static_cast<std::uint16_t>(id)};
@@ -108,7 +116,7 @@ bool buffer_ring::grow() noexcept {
   if (buffer.empty()) { // the id goes back on the free list
     e.next_free = free_ids_;
     free_ids_ = static_cast<std::uint16_t>(id);
-    return false;
+    return no_id;
   }
   const auto raw = buffer.detach();
   e.storage = raw.storage;
@@ -116,8 +124,7 @@ bool buffer_ring::grow() noexcept {
   e.ctx = raw.ctx;
   e.capacity = raw.capacity;
   ++stats_.acquired;
-  publish(static_cast<std::uint16_t>(id));
-  return true;
+  return id;
 }
 
 void buffer_ring::publish(std::uint16_t id) noexcept {
@@ -134,13 +141,18 @@ void buffer_ring::publish(std::uint16_t id) noexcept {
 }
 
 vtr::lease buffer_ring::take(std::uint16_t id, std::uint32_t size) noexcept {
+  return take_for(&recycle, id, size);
+}
+
+vtr::lease buffer_ring::take_for(vtr::release_fn returns, std::uint16_t id,
+                                 std::uint32_t size) noexcept {
   VTR_ASSERT(id < minted_);
   entry& e = at(id);
   VTR_ASSERT(e.storage != nullptr);
   ++stats_.taken;
   ++stats_.out;
   --stats_.ready;
-  vtr::lease buffer(e.storage, e.capacity, &recycle, &e);
+  vtr::lease buffer(e.storage, e.capacity, returns, &e);
   buffer.clear(cfg_.headroom);
   buffer.commit(size);
   if (stats_.ready < cfg_.spare)

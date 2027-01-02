@@ -1,6 +1,7 @@
 // paged_buffer_pool: growth by slabs, give-back with one spare, large buffers as slabs of
-// their own, a refusing allocator, and the panics of a bad release; over the hosted pages,
-// over a span provider and over a counting allocator that can refuse.
+// their own, an allocator with a limit and one without memory, and the panics of a bad
+// release; over the hosted pages, over a span provider and over a counting allocator that
+// can refuse.
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -30,8 +31,10 @@ struct ledger {
   std::vector<void*> runs;        // each take's address, in order
 };
 
-// An allocator over the hosted pages that records into a ledger and refuses on request.
+// An allocator over the hosted pages that records into a ledger and refuses on request, as
+// one at its limit does.
 struct counting {
+  static constexpr bool can_refuse = true;
   ledger* book;
   void* allocate(std::size_t bytes, std::size_t align) noexcept {
     if (book->refuse) {
@@ -39,13 +42,11 @@ struct counting {
       return nullptr;
     }
     void* p = vtr::alloc::pages::allocate(bytes, align);
-    if (p != nullptr) {
-      ++book->live;
-      ++book->takes;
-      book->live_bytes += bytes;
-      book->sizes.push_back(bytes);
-      book->runs.push_back(p);
-    }
+    ++book->live;
+    ++book->takes;
+    book->live_bytes += bytes;
+    book->sizes.push_back(bytes);
+    book->runs.push_back(p);
     return p;
   }
   void deallocate(void* p, std::size_t bytes, std::size_t align) noexcept {
@@ -62,7 +63,9 @@ struct over_provider {
   vtr::alloc::span_provider* provider;
   void* allocate(std::size_t bytes, std::size_t align) noexcept {
     auto got = provider->allocate(bytes, align);
-    return got ? got->data() : nullptr;
+    if (!got)
+      vtr::out_of_memory("the region", bytes);
+    return got->data();
   }
   void deallocate(void* p, std::size_t bytes, std::size_t align) noexcept {
     provider->deallocate({static_cast<std::byte*>(p), bytes}, align);
@@ -194,6 +197,21 @@ TEST_CASE("paged pools: the records of a pool's slabs do not overlap their state
     CHECK_EQ(pool.available(), n);
   }
   CHECK_EQ(book.live, 0u);
+}
+
+TEST_CASE("paged pools: can_lend() is false only when a fixed pool has lent every buffer") {
+  vtr::fixed_buffer_pool<64, 1> one;
+  CHECK(one.can_lend());
+  vtr::lease lent = one.try_acquire();
+  CHECK(!one.can_lend());
+  lent.reset();
+  CHECK(one.can_lend());
+
+  vtr::paged_buffer_pool<> growing(64);
+  CHECK(growing.can_lend()); // before its first slab
+  const auto slab = take(growing, growing.buffers_per_slab());
+  CHECK_EQ(growing.available(), 0u);
+  CHECK(growing.can_lend());
 }
 
 TEST_CASE("paged pools: the pool grows past its first slab and gives the slab back") {
@@ -369,7 +387,20 @@ TEST_CASE("paged pools: an acquire takes a slab with free buffers before a new o
   CHECK_EQ(book.takes, 3u);
 }
 
-TEST_CASE("paged pools: a refusing allocator is an empty lease, counted, then recovery") {
+TEST_CASE("paged pools: without memory for a slab the program ends") {
+  std::vector<std::byte> region(std::size_t{3} * 8192); // one slab and some, wherever it lies
+  vtr::alloc::span_provider provider(region);
+  vtr::paged_buffer_pool<over_provider> pool(2048, over_provider{&provider});
+  const auto first = take(pool, pool.buffers_per_slab());
+  CHECK(vtr::testing::panics_saying("out of memory: the region, 8192 bytes", [&] {
+    std::vector<vtr::lease> more;
+    for (int i = 0; i < 12; ++i)
+      more.push_back(pool.try_acquire());
+    survived();
+  }));
+}
+
+TEST_CASE("paged pools: a limit's refusal is an empty lease, counted, then recovery") {
   ledger book;
   counted_pool pool(2048, counting{&book});
   const std::uint32_t n = pool.buffers_per_slab();
@@ -397,42 +428,15 @@ TEST_CASE("paged pools: a refused large run is an empty lease and leaks nothing"
   {
     counted_pool pool(size, counting{&book});
     book.refuse = true;
+    const auto before = vtr::alloc::default_pool::stats();
     CHECK(!pool.try_acquire());
+    const auto after = vtr::alloc::default_pool::stats();
+    CHECK_EQ(after.allocations - after.frees, before.allocations - before.frees); // no record
     CHECK_EQ(pool.slabs().refusals, 1u);
     book.refuse = false;
     auto a = pool.try_acquire();
     REQUIRE(a);
     CHECK_EQ(book.live, 1u);
-  }
-  CHECK_EQ(book.live, 0u);
-}
-
-namespace {
-// An allocator over the hosted pages that refuses every run of `refused` bytes.
-struct refuses_size {
-  std::size_t refused;
-  ledger* book;
-  void* allocate(std::size_t bytes, std::size_t align) noexcept {
-    return bytes == refused ? nullptr : counting{book}.allocate(bytes, align);
-  }
-  void deallocate(void* p, std::size_t bytes, std::size_t align) noexcept {
-    counting{book}.deallocate(p, bytes, align);
-  }
-};
-} // namespace
-
-TEST_CASE("paged pools: a refused large run gives its record back") {
-  ledger book;
-  constexpr std::uint32_t size = 16 * 1024;
-  {
-    vtr::paged_buffer_pool<refuses_size> pool(size, refuses_size{size, &book});
-    const auto before = vtr::alloc::default_pool::stats();
-    CHECK(!pool.try_acquire());
-    const auto after = vtr::alloc::default_pool::stats();
-    CHECK_EQ(pool.slabs().refusals, 1u);
-    CHECK_EQ(after.allocations, before.allocations + 1); // the record, taken
-    CHECK_EQ(after.frees, before.frees + 1);             // and given back
-    CHECK_EQ(book.live, 0u);
   }
   CHECK_EQ(book.live, 0u);
 }

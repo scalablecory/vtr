@@ -189,6 +189,15 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   vtr_uefi_image(NAME paging_demo SOURCES ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/demo/paging_demo.cpp
     DEPS x86_64-uefi)
   vtr_qemu_test(NAME paging_qemu IMAGE paging_demo TIMEOUT 60 EXPECT "paging demo ok")
+  # An image without memory ends, and says what had none: the page heap, and a pool.
+  set(no_memory ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/tests/out_of_memory_demo.cpp)
+  vtr_uefi_image(NAME out_of_pages_demo SOURCES ${no_memory} DEPS x86_64-uefi pools)
+  vtr_qemu_test(NAME out_of_pages_qemu IMAGE out_of_pages_demo TIMEOUT 60
+    ARGS --expect-status 35 EXPECT "out of memory: page heap, 1048576 bytes")
+  vtr_uefi_image(NAME out_of_buffers_demo SOURCES ${no_memory} DEPS x86_64-uefi pools)
+  target_compile_definitions(out_of_buffers_demo PRIVATE OUT_OF_BUFFERS)
+  vtr_qemu_test(NAME out_of_buffers_qemu IMAGE out_of_buffers_demo TIMEOUT 60
+    ARGS --expect-status 35 EXPECT "out of memory: buffer pool, 2048 bytes")
   # The general heap under churn, and the page tables after it.
   vtr_uefi_image(NAME gheap_demo SOURCES ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/demo/gheap_demo.cpp
     DEPS x86_64-uefi gheap)

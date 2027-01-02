@@ -36,9 +36,9 @@
 
 namespace vtr::quic::testing {
 
-using small_storage = connection_storage<6, 1024, 1024, 16>;
+using small_storage = connection_storage<6, 1024, 1024>;
 // For more than 64 datagrams on their way.
-using large_storage = connection_storage<6, 131072, 1024, 128>;
+using large_storage = connection_storage<6, 131072, 1024>;
 
 // The simulator's socket, or a failure in its place.
 template <class Make>
@@ -145,6 +145,7 @@ struct failing_socket {
   }
 #endif
   void set_ttl(std::uint8_t) {}
+  bool never_fragment() noexcept { return true; } // the simulator's network cuts nothing
   [[nodiscard]] io::ipv4_endpoint local_endpoint() const noexcept { return real.local_endpoint(); }
 };
 
@@ -161,7 +162,7 @@ inline void held_send::await_suspend(std::coroutine_handle<> h) noexcept {
 }
 inline io::completion<std::size_t> held_send::await_resume() {
   if (throws)
-    vtr::raise<vtr::state_conflict>(vtr::errc::closed);
+    io::raise_failure(failure.value_or(io::error::closed));
   if (!failure && to.port() == on.bad_port)
     failure = on.sending;
   if (failure)
@@ -175,19 +176,18 @@ inline io::completion<std::size_t> held_send::await_resume() {
 }
 static_assert(io::together_datagram_socket<failing_socket> == (TURNS_TOGETHER != 0));
 
-// Can be told to have no memory for a coroutine.
-struct scarce_frames {
-  bool none = false;
+// The allocators' pool, which counts the frames that it gives.
+struct counted_frames {
   unsigned given = 0;
   void* allocate(std::size_t size, std::size_t alignment) noexcept {
-    given += !none;
-    return none ? nullptr : alloc::default_pool::allocate(size, alignment);
+    ++given;
+    return alloc::default_pool::allocate(size, alignment);
   }
   void deallocate(void* at, std::size_t size, std::size_t alignment) noexcept {
     alloc::default_pool::deallocate(at, size, alignment);
   }
 };
-using driver_t = driver<failing_socket, exec::executor, scarce_frames>;
+using driver_t = driver<failing_socket, exec::executor, counted_frames>;
 
 // A client and the server's connection of its slot.
 struct guest {
@@ -390,7 +390,7 @@ struct hall {
   std::optional<failing_socket> server_socket;
   std::optional<sim::legacy::datagram_socket> client_socket;
   driver_stats stats;
-  scarce_frames frames;
+  counted_frames frames;
   std::optional<driver_t> serving;
   turn_log log;
   io::cancel_source stop;

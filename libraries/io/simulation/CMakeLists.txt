@@ -10,15 +10,11 @@ vtr_library(NAME simulation KIND portable DEPS async-io allocators pools random 
 vtr_test(NAME simulation_contracts_test SOURCES tests/contracts_test.cpp DEPS simulation pools)
 vtr_test(NAME simulation_exchange_test SOURCES tests/simulation_exchange_test.cpp DEPS simulation pools)
 vtr_test(NAME simulation_pipe_test SOURCES tests/simulation_pipe_test.cpp DEPS simulation pools)
+vtr_test(NAME simulation_receive_test SOURCES tests/simulation_receive_test.cpp DEPS simulation pools)
 vtr_test(NAME simulation_lifetime_test SOURCES tests/lifetime_test.cpp DEPS simulation pools)
 vtr_test(NAME simulation_stop_sweep_test SOURCES tests/simulation_stop_sweep_test.cpp DEPS simulation executor netstack)
 vtr_test(NAME simulation_stall_test SOURCES tests/simulation_stall_test.cpp
   DEPS simulation executor netstack pools allocators)
-if(TARGET simulation_stall_test)
-  # It brings a page source of its own (vtr/allocators/testing/refused_frames.hpp).
-  set_target_properties(simulation_stall_test PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
-  target_compile_definitions(simulation_stall_test PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
-endif()
 vtr_test(NAME simulation_search_test SOURCES tests/simulation_search_test.cpp
   DEPS simulation executor pools)
 vtr_test(NAME simulation_asked_test SOURCES tests/simulation_asked_test.cpp

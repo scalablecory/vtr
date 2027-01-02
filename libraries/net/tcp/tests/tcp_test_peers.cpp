@@ -23,12 +23,12 @@ namespace {
 const std::byte zeros[65536]{};
 
 struct scripted {
-  std::vector<std::byte> mem = std::vector<std::byte>(4 * 8192);
+  std::vector<std::byte> sends = std::vector<std::byte>(8192);
   tcp::connection c;
   instant now{};
 
   explicit scripted(const tcp::config& cfg = test_config()) {
-    c.reset({mem.data(), 8192}, {mem.data() + 8192, 8192}, cfg);
+    c.reset(test_buffers(), sends, receiving(8192, cfg));
   }
   // What the connection sends now; payloads stand in as zeros of the right length.
   std::vector<tcp::segment> out() {
@@ -496,14 +496,14 @@ namespace {
 // its window: what remains is held for the persist timer.
 struct zero_window_sender {
   tcp::config cfg{};
-  std::vector<std::byte> rx = std::vector<std::byte>(8192), tx = std::vector<std::byte>(8192);
+  std::vector<std::byte> tx = std::vector<std::byte>(8192);
   tcp::connection c;
   instant now{};
   std::uint32_t acked = 0;
   explicit zero_window_sender(std::size_t n) {
     cfg.mss = 1000;
     cfg.nodelay = false; // a push is about what Nagle's algorithm holds
-    c.reset(rx, tx, cfg);
+    c.reset(test_buffers(), tx, receiving(8192, cfg));
     tcp::segment syn;
     syn.flags = tcp::flag::syn;
     syn.sequence = {100};
@@ -683,17 +683,17 @@ TEST_CASE("tcp: a FIN probe the host could not send goes again") {
 }
 
 namespace {
-// A passive connection with a 2000-byte receive ring that the peer has filled: our
+// A passive connection whose largest window is 2000 bytes, which the peer has filled: our
 // window is zero. Returns the peer's next sequence number.
 struct full_receiver {
   tcp::config cfg{};
-  std::vector<std::byte> rx = std::vector<std::byte>(2000), tx = std::vector<std::byte>(8192);
+  std::vector<std::byte> tx = std::vector<std::byte>(8192);
   std::vector<std::byte> data = std::vector<std::byte>(1000, std::byte{1});
   tcp::connection c;
   instant now{};
   full_receiver() {
     cfg.mss = 1000;
-    c.reset(rx, tx, cfg);
+    c.reset(test_buffers(), tx, receiving(2000, cfg));
     tcp::segment syn;
     syn.flags = tcp::flag::syn;
     syn.sequence = {100};

@@ -26,11 +26,13 @@
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/legacy.hpp>
+#include <vtr/io/whole_datagrams.hpp>
 #include <vtr/io/within.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/quic/adapter.hpp>
 #include <vtr/quic/connection_memory.hpp>
 #include <vtr/quic/endpoint.hpp>
+#include <vtr/quic/larger_datagrams.hpp>
 #include <vtr/quic/tls_adapter.hpp>
 #include <vtr/random/entropy.hpp>
 #include <vtr/time/time.hpp>
@@ -128,11 +130,21 @@ struct quic_socket<Network> {
       std::declval<const typename Network::listener_type&>()));
 };
 
+// The search of each connection for larger datagrams (web::h3).
+inline quic::larger_datagrams* make_search(void* at) noexcept {
+  return ::new (at) quic::larger_datagrams;
+}
+inline constexpr quic_places::behind a_search{sizeof(quic::larger_datagrams), &make_search};
+static_assert(std::is_trivially_destructible_v<quic::larger_datagrams>); // it goes with its place
+static_assert(alignof(quic::larger_datagrams) <= alignof(quic::connection)); // and lies behind it
+
 // HTTP/3 on one UDP port, from the server's start to its end; on several cores a core's part of it.
-template <class Network>
+// `Larger`: each connection asks for larger datagrams, where the socket can keep them whole.
+template <class Network, bool Larger>
 class quic_port {
 public:
   using socket_type = io::legacy_datagram_socket<typename quic_socket<Network>::type>;
+  static constexpr bool searches = Larger && io::whole_datagram_socket<socket_type>;
   static constexpr bool for_all = quic_socket<Network>::for_all; // cores share the port
   // After how long without an answer a client counts as gone: a telephone may be without its
   // network for less.
@@ -144,7 +156,8 @@ public:
   template <class Bind>
   quic_port(const web::limits& most, std::uint16_t port, Bind bind)
       : socket_(bind()), most_(most.connections),
-        requests_(std::min(most.requests_per_connection, quic_places::most_requests)),
+        requests_(most.requests_per_connection == no_limit ? quic::no_stream_limit
+                                                           : most.requests_per_connection),
         fields_(announce_h3(port, text_)) {}
   quic_port(const quic_port&) = delete;
   quic_port& operator=(const quic_port&) = delete;
@@ -233,7 +246,11 @@ public:
         handshakes(
             static_cast<std::uint32_t>(quic::handshake_memory(handshake_buffer(who.chain()))));
     quic::connection_pools shared(rings, handshakes);
-    quic_places places(tls, shared, all, most_, of_all());
+    const quic_places::behind* larger = nullptr;
+    if constexpr (searches)
+      if (socket_.never_fragment()) // in fragments a probe would arrive, and prove nothing
+        larger = &a_search;
+    quic_places places(tls, shared, all, most_, of_all(), larger);
     quic::config transport{
         .entropy = random::entropy_ref(net.entropy()), .static_key = key, .cpu = cpu};
     transport.max_streams_bidi = requests_;
@@ -383,7 +400,7 @@ private:
 
   socket_type socket_;
   unsigned most_;                 // web::limits::connections, with those over TCP
-  unsigned requests_;             // at once, of one connection
+  std::uint64_t requests_;        // at once, of one connection
   quic_places* places_ = nullptr; // while it serves
   bool awaited_ = false;
   struct no_others {};
@@ -393,8 +410,8 @@ private:
 };
 
 // The end of the option that secures the connections over TCP (`Secured`, vtr/web/https.hpp),
-// also with web::h2, with HTTP/3 beside it.
-template <class Secured>
+// also with web::h2, with HTTP/3 beside it. `Larger`: quic_port's.
+template <class Secured, bool Larger>
 class speaks_quic : public Secured {
   static_assert(!std::derived_from<Secured, in_the_clear>,
                 "web::h3: HTTP/3 is always encrypted, and needs a certificate; add web::https{}");
@@ -403,7 +420,7 @@ public:
   using Secured::Secured;
   static constexpr bool speaks_http3 = true;
   template <class Network>
-  using port_type = quic_port<Network>;
+  using port_type = quic_port<Network, Larger>;
   template <class Handler>
   using announced = announces<Handler>;
   template <class Front>
@@ -413,11 +430,11 @@ public:
 
   // Everything over UDP, for `server`. Throws: as quic_port::serve.
   template <class Server, class Network, class Tell>
-  vtr::task<void> serve_quic(Server& server, quic_port<Network>& port, Network& net, serving& all,
+  vtr::task<void> serve_quic(Server& server, port_type<Network>& port, Network& net, serving& all,
                              Tell tell) {
     const front_over_quic<Server> handler{
         &server, {.head = all.config.head_timeout, .body = all.config.body_timeout}};
-    if constexpr (quic_port<Network>::for_all)
+    if constexpr (port_type<Network>::for_all)
       return port.serve_with_others(net, this->who(), this->chance(), this->processor(), all,
                                     handler, tell);
     else

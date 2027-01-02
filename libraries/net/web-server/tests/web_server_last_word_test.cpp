@@ -2,7 +2,8 @@
 // the TCP of a net::machine and over TLS on it: the client reads nothing for a while, so the
 // answer's end still waits in TCP or in TLS when the handler has returned; and the client may have
 // asked again meanwhile, which nobody reads any more. (http_stop_test has every kind of handler,
-// over pipes that take each write at once.) And what the system may still write when a secure
+// over pipes that take each write at once.) The same when the client ends its side and the server
+// goes on, over HTTP/2 too. And what the system may still write when a secure
 // connection has gone.
 #include "two_machines.hpp"
 
@@ -14,6 +15,7 @@
 #include <utility>
 #include <vtr/allocators/pages.hpp>
 #include <vtr/http/server.hpp>
+#include <vtr/http2/server.hpp>
 #include <vtr/io/legacy.hpp>
 #include <vtr/io/stream_util.hpp>
 #include <vtr/io/testing/keeping_stream.hpp>
@@ -21,6 +23,8 @@
 #include <vtr/testing/testing.hpp>
 #include <vtr/tls/connect.hpp>
 #include <vtr/web/https.hpp>
+#include <vtr/web/routes.hpp>
+#include <vtr/web/serve.hpp>
 
 using namespace vtr;
 using two_machines::pair;
@@ -54,7 +58,14 @@ struct says_bye {
   }
 };
 
-task<void> serves(world& on, says_bye& says, bool secure) {
+struct asked {
+  std::size_t times = 1;                         // all before the stop, a second apart
+  time::duration reads_after = time::seconds(5); // the stop: past the connection's linger
+  bool ends_its_side = false;                    // the client, in place of the server's stop
+  bool http2 = false;                            // over TLS
+};
+
+task<void> serves(world& on, says_bye& says, bool secure, bool http2) {
   paged_buffer_pool<> requests(16384), answers(16384);
   http::server_config config;
   http::server_stats stats;
@@ -74,8 +85,15 @@ task<void> serves(world& on, says_bye& says, bool secure) {
     const auto line = end.open(std::move(*made));
     auto& state = line->state();
     REQUIRE(co_await state.handshake(on.stop.token()));
-    co_await http::serve_connection(io::legacy_stream(state.handle()), loop, requests, answers,
-                                    says, config, stats, on.ends.token());
+    if (http2) {
+      http2::server_config config2;
+      http2::server_stats stats2;
+      co_await http2::serve_connection(io::legacy_stream(state.handle()), loop, requests, answers,
+                                       says, config2, stats2, on.ends.token());
+    } else {
+      co_await http::serve_connection(io::legacy_stream(state.handle()), loop, requests, answers,
+                                      says, config, stats, on.ends.token());
+    }
     state.close();
     co_await state.quiesce();
   } else {
@@ -85,21 +103,27 @@ task<void> serves(world& on, says_bye& says, bool secure) {
   on.served = true;
 }
 
-struct asked {
-  std::size_t times = 1;                         // all before the stop, a second apart
-  time::duration reads_after = time::seconds(5); // the stop: past the connection's linger
-};
+// HTTP/2's preface, SETTINGS with streams' windows of 1 MiB, a WINDOW_UPDATE of the connection's by
+// as much, and a GET of / on stream 1.
+constexpr char asks_http2[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
+                              "\0\0\6\4\0\0\0\0\0\0\4\0\x10\0\0"
+                              "\0\0\4\x8\0\0\0\0\0\0\x10\0\0"
+                              "\0\0\6\1\5\0\0\0\1\x82\x87\x84\x41\1x";
 
 task<void> reads_late(world& on, auto& way, asked how, std::string& got) {
   paged_buffer_pool<> buffers(2048);
-  constexpr std::string_view text = "GET / HTTP/1.1\r\nHost: x\r\n\r\n";
+  const std::string_view text = how.http2 ? std::string_view(asks_http2, sizeof(asks_http2) - 1)
+                                          : "GET / HTTP/1.1\r\nHost: x\r\n\r\n";
   for (std::size_t i = 0; i < how.times; ++i) {
     lease some = buffers.try_acquire();
     std::ranges::copy(std::as_bytes(std::span(text)), some.append(text.size()).begin());
     (void)co_await io::write_all(way, std::move(some), {}, io::flush);
     (void)co_await on.client.loop().sleep_for(time::seconds(1));
   }
-  on.ends.request_cancel();
+  if (how.ends_its_side)
+    way.shutdown_write();
+  else
+    on.ends.request_cancel();
   (void)co_await on.client.loop().sleep_for(how.reads_after);
   try {
     while (true) {
@@ -137,8 +161,24 @@ void arrives(bool secure, std::size_t before, bool waits, asked how) {
   world here;
   says_bye says{&here, before, waits};
   std::string got;
-  here.run(serves(here, says, secure), asks(here, secure, how, got));
+  here.run(serves(here, says, secure, how.http2), asks(here, secure, how, got));
   CHECK(says.returned);
+  if (how.http2) {
+    std::size_t text = 0;
+    bool ended = false;
+    const auto at = [&got](std::size_t i) { return static_cast<unsigned char>(got[i]); };
+    for (std::size_t i = 0; i + 9 <= got.size();) { // each frame: its length, type and flags
+      const std::size_t size = std::size_t{at(i)} << 16 | std::size_t{at(i + 1)} << 8 | at(i + 2);
+      if (at(i + 3) == 0) {
+        text += std::min(size, got.size() - i - 9);
+        ended = ended || (at(i + 4) & 1) != 0;
+      }
+      i += 9 + size;
+    }
+    CHECK_EQ(text, before);
+    CHECK(ended);
+    return;
+  }
   CHECK_EQ(static_cast<std::size_t>(std::ranges::count(got, '#')), before);
   CHECK_EQ(got.find("bye\r\n") != std::string::npos, waits);
   CHECK(got.ends_with("\r\n0\r\n\r\n"));
@@ -193,6 +233,16 @@ TEST_CASE("web server last word: over TLS the end arrives of an answer that the 
     arrives(true, n, false, {});
 }
 
+TEST_CASE("web server last word: over TLS a client that has ended its side and reads late gets its "
+          "whole answer, over HTTP/1.1 and HTTP/2") {
+  // At the longest the last send isn't over when the client ends its side. HTTP/2's server takes
+  // that end for the client's leaving and finishes no answer whose handler still runs, so its
+  // longest is one that TCP, TLS and the connection hold together.
+  for (const bool http2 : {false, true})
+    for (std::size_t n = 24'000; n <= (http2 ? 48'000 : 80'000); n += 2000)
+      arrives(true, n, false, {.ends_its_side = true, .http2 = http2});
+}
+
 TEST_CASE("web server last word: over TCP it arrives though the client has asked again") {
   for (std::size_t n = stuck; n <= 180'000; n += 20'000) // at some the client's window is full
     arrives(false, n, true, {.times = 2});
@@ -200,4 +250,34 @@ TEST_CASE("web server last word: over TCP it arrives though the client has asked
 
 TEST_CASE("web server last word: over TLS it arrives though the client has asked again") {
   arrives(true, stuck, true, {.times = 2});
+}
+
+namespace {
+struct long_page {
+  std::string text;
+};
+std::string_view page(const long_page& it) { return it.text; }
+struct pages : web::routes<web::get<"/", page>> {};
+
+task<void> serves_pages(world& on, long_page& it) {
+  co_await web::serve<pages>(on.server, it, web::port{443}, web::from_everywhere{},
+                             on.ends.token());
+  on.served = true;
+}
+} // namespace
+
+TEST_CASE("web server last word: web::serve returns while a client has not acknowledged its "
+          "answer") {
+  // The client reads nothing until the server is gone, with the pools of its answers. What TCP
+  // had taken of a page comes then; of one that was not all written, the start.
+  for (std::size_t n = 20'000; n <= 180'000; n += 20'000) {
+    world here;
+    long_page it{std::string(n, '#')};
+    std::string got;
+    here.run(serves_pages(here, it), asks(here, false, {.reads_after = time::seconds(10)}, got));
+    CHECK(here.served);
+    const auto text = static_cast<std::size_t>(std::ranges::count(got, '#'));
+    if (n <= stuck)
+      CHECK_EQ(text, n);
+  }
 }

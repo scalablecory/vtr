@@ -30,11 +30,8 @@ bool server_connection::queue(quic::stream_id id, detail::byte_queue& q,
     encoder_written_ += bytes.size();
   if (q.empty()) {
     const auto w = to_quic(id, bytes, level);
-    if (!w) {
-      if (w.error() == quic::stream_error::no_memory)
-        fail(error_code::internal_error); // these streams are the connection's own
+    if (!w)
       return false;
-    }
     bytes = bytes.subspan(*w);
     if (bytes.empty())
       return true;
@@ -45,21 +42,18 @@ bool server_connection::queue(quic::stream_id id, detail::byte_queue& q,
   return false;
 }
 
-bool server_connection::flush(quic::stream_id id, detail::byte_queue& q, io::write_mode mode,
-                              std::uint64_t& out_taken) noexcept {
-  if (q.empty())
-    return true;
-  const auto w = to_quic(id, q.bytes(), mode);
-  if (!w)
-    return w.error() != quic::stream_error::no_memory;
-  q.consume(*w);
-  out_taken += *w;
-  return true;
+std::size_t server_connection::flush(quic::stream_id id, detail::byte_queue& q,
+                                     io::write_mode mode) noexcept {
+  const std::size_t taken = q.empty() ? 0 : to_quic(id, q.bytes(), mode).value_or(0);
+  q.consume(taken);
+  return taken;
 }
 
-bool server_connection::flush_out(stream_record& s) noexcept {
+void server_connection::flush_out(stream_record& s) noexcept {
   const io::write_level level = s.more ? io::more : io::flush;
-  return flush(s.id, s.out, s.out_fin ? io::flush | io::end : level, s.out_taken);
+  const std::size_t taken = flush(s.id, s.out, s.out_fin ? io::flush | io::end : level);
+  if (taken != 0 || (s.timed != timing::moved && s.timed != timing::unmoved))
+    moved(s);
 }
 
 void server_connection::send_now(quic::stream_id stream) noexcept {
@@ -69,22 +63,17 @@ void server_connection::send_now(quic::stream_id stream) noexcept {
     quic_->release_held();
 }
 
-void server_connection::flush_all() noexcept {
-  // No write here lacks a ring: a stream with bytes queued waits for room, and QUIC leaves the
-  // ring to a writer that waits until poll_event() tells it, after which this comes at once.
-  std::uint64_t taken = 0;
-  if (started_) {
-    (void)flush(control_, control_out_, io::flush, taken);
-    (void)flush(encoder_stream_, encoder_out_, io::flush, taken);
-    (void)flush(decoder_stream_, decoder_out_, io::flush, taken);
-  }
-  for (stream_record* s = streams_; s != nullptr;) {
-    stream_record* next = s->next;
-    if (!s->out.empty()) {
-      (void)flush_out(*s);
-      maybe_retire(*s);
-    }
-    s = next;
+// QUIC took less of `id`'s queue than there was, and has room now.
+void server_connection::on_writable(quic::stream_id id) noexcept {
+  if (quic::is_uni(id)) {
+    (void)flush(id,
+                id == control_          ? control_out_
+                : id == encoder_stream_ ? encoder_out_
+                                        : decoder_out_,
+                io::flush);
+  } else if (stream_record* const s = find(id); s != nullptr && !s->out.empty()) {
+    flush_out(*s);
+    maybe_retire(*s);
   }
 }
 
@@ -257,7 +246,8 @@ bool server_connection::encode_response(stream_record& s, std::uint16_t status,
     (void)s.out.append(body);
   s.out_fin = true;
   s.at = stream_record::phase::answered;
-  return flush_out(s);
+  flush_out(s);
+  return true;
 }
 
 bool server_connection::respond(quic::stream_id stream, std::uint16_t status,
@@ -298,16 +288,8 @@ bool server_connection::respond_head(quic::stream_id stream, std::uint16_t statu
   } else {
     s->at = stream_record::phase::responding;
   }
-  return send_out(*s);
-}
-
-// The caller's response, as far as it goes now. Without memory to send it the stream is
-// reset: what waits has nobody to wake it later.
-bool server_connection::send_out(stream_record& s) noexcept {
-  if (flush_out(s))
-    return true;
-  stream_error(s, error_code::internal_error);
-  return false;
+  flush_out(*s);
+  return true;
 }
 
 bool server_connection::respond_data(quic::stream_id stream, std::span<const std::byte> body,
@@ -333,8 +315,8 @@ bool server_connection::respond_data(quic::stream_id stream, std::span<const std
     s->at = stream_record::phase::answered;
   }
   if (!s->out.empty())
-    return send_out(*s);
-  if (end)
+    flush_out(*s);
+  else if (end)
     (void)quic_->write(s->id, {}, io::flush | io::end);
   return true;
 }
@@ -351,52 +333,13 @@ bool server_connection::respond_trailers(quic::stream_id stream,
     return false;
   s->out_fin = true;
   s->at = stream_record::phase::answered;
-  return send_out(*s);
+  flush_out(*s);
+  return true;
 }
 
 std::size_t server_connection::pending_output(quic::stream_id stream) const noexcept {
   const stream_record* s = find(stream);
   return s != nullptr ? s->out.size() : 0;
-}
-
-stall_sweep server_connection::expire_stalled(time::instant now, time::duration limit) noexcept {
-  stall_sweep sweep;
-  if (closed_)
-    return sweep;
-  stall_watched_ = true;
-  for (stream_record* s = streams_; s != nullptr;) {
-    stream_record* const next = s->next;
-    const bool request = s->kind == stream_record::role::request && !s->gone;
-    const std::uint64_t unacked = request ? quic_->unacknowledged(s->id) : 0;
-    if (!request || (s->out.empty() && unacked == 0)) {
-      s->stall_until = {}; // nothing waits on QUIC or the peer: no deadline
-      if (request && s->at == stream_record::phase::answered && !s->claimed)
-        maybe_retire(*s); // kept for its acknowledgment, which came
-      s = next;
-      continue;
-    }
-    if (s->stall_until == time::instant{} || s->out_taken != s->stall_mark ||
-        unacked != s->stall_unacked) {
-      s->stall_mark = s->out_taken; // started, or restarted by progress
-      s->stall_unacked = unacked;
-      s->stall_until = now + limit;
-    } else if (now >= s->stall_until) {
-      ++sweep.expired;
-      if (s->claimed) { // the caller's still: reset, kept until release()
-        s->stalled = true;
-        drop_claimed(*s);
-      } else {
-        (void)quic_->reset_stream(s->id, code(error_code::request_cancelled));
-        remove(s);
-      }
-      s = next;
-      continue;
-    }
-    if (s->stall_until != time::instant{} && s->stall_until < sweep.next)
-      sweep.next = s->stall_until;
-    s = next;
-  }
-  return sweep;
 }
 
 bool server_connection::response_ended(quic::stream_id stream) const noexcept {

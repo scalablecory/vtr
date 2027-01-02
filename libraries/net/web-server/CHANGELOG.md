@@ -4,6 +4,28 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Changed: a connection of HTTP/3 takes some 32 KiB where it was 125, and has as many
+  requests at once as its client asks for, each with its own memory, where it was 100 at
+  most: set `limits::requests_per_connection` for a bound.
+- **Fixed: on a `net::machine` the program ended with a panic when `web::serve` returned
+  while a client had not acknowledged its answer yet** (netstack gives the answers'
+  buffers back at the close now). Linux and Windows were not affected.
+- Changed: a connection of HTTP/2 holds some 5 KB more than one of HTTP/1.1 where it was
+  131 KB, and has as many requests at once as its client asks for, each with its own
+  memory, where it was told 100: set `limits::requests_per_connection` for a bound.
+- Changed: without memory the program ends (decision 0295), also when a handler throws a
+  `std::bad_alloc`: no 503, no closed connection, and no `out_of_space` from `serve`. The
+  guide's first program includes `vtr/allocators/new_or_crash.hpp`.
+- `web::h3` sends long answers in datagrams of 1,444 bytes where the path to the client
+  takes them and the network's socket never cuts one into fragments
+  (`io::whole_datagram_socket`: Linux and Windows). `web::h3_in_small_datagrams`, in its
+  place, keeps all at 1,200 and links nothing of the search.
+Usage guide unchanged: nobody has to choose, and nothing else of `web::h3` changes.
+- New: `times::quiet`, a second. A connection of HTTP/1.1 that nobody has asked anything
+  for so long gives its read buffer back, and over https 64 KiB of its pages, until
+  something comes. A secure connection has 72 KiB of pages while it is busy, 8 more.
+- Fixed: a server on every core whose handlers take no object of the program's did not
+  compile with GCC's `-Wunused-but-set-variable` as an error.
 - The server's end also closes a connection at once whose read for the next request began
   beside the handler of the last one, as `http`'s do now.
 Usage guide unchanged: "The end" there says so of every connection that waits.

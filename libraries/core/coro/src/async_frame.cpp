@@ -2,14 +2,17 @@
 // item 3): out of line and shared, so each handler carries a call rather than the
 // exception_ptr code, and throw-trace's capture can wrap it (`--wrap`). Its second name,
 // vtr_coro_store_exception, is the same code, which the capture leaves alone: the store into
-// a slot outside any header (a group child's).
+// a slot outside any header (a group child's). In a hosted program a std::bad_alloc is not
+// kept: it ends the program here (decision 0295).
 // With the full tier (items 4 and 5): each core's current frame, and the out-of-line part of a
 // task's await, which records where the awaiting coroutine waits.
 #include <cstdint>
 #include <exception>
+#include <vtr/core/bad_alloc.hpp>
 #include <vtr/coro/async_frame.hpp>
 
 extern "C" void vtr_coro_keep_exception(std::exception_ptr* slot) noexcept {
+  vtr::end_on_bad_alloc();
   *slot = std::current_exception();
 }
 

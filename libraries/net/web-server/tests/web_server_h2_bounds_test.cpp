@@ -450,21 +450,6 @@ TEST_CASE("web server h2: times::sending, for an answer that no window lets go")
   CHECK_EQ(how_many(frames_in(at.got[1]), frame_type::rst_stream), 1u);
 }
 
-TEST_CASE("web server h2: a request with HEAD that gets no memory is refused without content") {
-  struct words {
-    std::string_view answer_refusal(const web::refused&) const noexcept { return "our words"; }
-  };
-  static alloc::arena_memory none{};
-  none.take = [](void*, std::size_t, std::size_t) noexcept -> void* { return nullptr; };
-  for (const std::string_view method : {"HEAD", "GET"}) {
-    script = {{preface() + settings + request("/porch", 1, method)}, 1_s};
-    scene at;
-    play<api>(at, says_slowly, words{}, web::h2{}, web::arenas_from{none});
-    CHECK_EQ(how_many(frames_in(heard), frame_type::headers), 1u);
-    CHECK_EQ(has(heard, "our words"), method == "GET");
-  }
-}
-
 TEST_CASE("web server h2: a handler that fails is a 500, and a line for the user") {
   script = {{preface() + settings + request("/broken", 1)}, 1_s};
   scene at;

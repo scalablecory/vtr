@@ -309,7 +309,7 @@ TEST_CASE("m1-sim https: peers that read the server's flight slowly after it clo
   world_cfg c;
   c.seed = 53;
   c.attacker_hosts = peers_n;
-  c.attacker_rx_buffer = 32;
+  c.attacker_window = 32;
   c.lease_seconds = 3600;
   c.resolve_every = seconds(30);
   c.clients = {minutes(1), minutes(3), instant{seconds(30).ns}};
@@ -500,49 +500,6 @@ TEST_CASE("m1-sim https: a silent TLS connection is closed at the handshake dead
 }
 
 namespace {
-// A heap that refuses every block: the TLS slot an admitted connection asks for.
-void* refuse_take(void*, std::size_t, std::size_t) noexcept { return nullptr; }
-} // namespace
-
-// A TLS slot is taken from the heap when a connection is admitted and given back when it
-// ends (decision 0113): a refused slot closes the connection at once, its share of the
-// budget back and nothing held, and once the heap serves again a connection holds a slot
-// and gives it back when it closes.
-TEST_CASE("m1-sim https: a refused TLS slot closes the connection and leaks nothing") {
-  world_cfg c;
-  c.seed = 73;
-  c.attacker_hosts = 1;
-  c.resolve_every = seconds(30);
-  c.clients = {minutes(1), minutes(3), instant{seconds(30).ns}};
-  c.clients_per_host = 10;
-  sim_world w(c);
-  w.start();
-  w.run_for(minutes(2));
-  w.sh.paused = true;
-  w.sh.tls_paused = true;
-  w.run_for(minutes(1)); // the clients' sessions end
-  const auto& srv = w.app->tls->server;
-  REQUIRE(srv.budget().active[1] == 0u);
-  CHECK_EQ(srv.slots_in_use(), 0u); // every slot the sessions held came back
-  const auto refusals0 = srv.stats().slot_refusals;
-  auto& heap = w.app->service->arena_pages;
-  const auto take = heap.take;
-  heap.take = &refuse_take;
-  w.start_hogs(443, 1);
-  w.run_for(seconds(1)); // each connection is closed as it is admitted; the hog reconnects
-  heap.take = take;
-  CHECK(srv.stats().slot_refusals > refusals0);
-  CHECK_EQ(srv.slots_in_use(), 0u);
-  w.run_for(seconds(1)); // the hog's next connection holds a slot
-  CHECK_EQ(srv.slots_in_use(), 1u);
-  CHECK_EQ(srv.budget().active[1], 1u);
-  w.stop_hogs();
-  w.run_for(seconds(1));
-  CHECK_EQ(srv.slots_in_use(), 0u);
-  CHECK_EQ(srv.budget().active[1], 0u);
-}
-
-namespace {
 // Review M4R-9 (P10T-1 at M4's level): a client that completes the handshake, then asks
 // for KeyUpdates (update_requested) and never reads, so the server's answers fill the
 // client's receive window, the server's send ring and its TLS `out`; the server's read
@@ -566,7 +523,7 @@ task<void> key_update_flooder(network& n, net::stack& st, client_slot& sl,
   if (shaken) {
     ++*connected;
     // 1,100, or until nothing has left for a second. The answers, 26 bytes each, must be
-    // more than the client's receive window (512 bytes, attacker_rx_buffer), the server's
+    // more than the client's receive window (512 bytes, attacker_window), the server's
     // send ring (16 KiB) and its `out` (8 KiB) hold: about 965. At 600 the server's read
     // never waits and the mutation dropping P10T-1's token survives; at 1,100 it is killed.
     for (int i = 0, stuck = 0; i < 1100 && stuck < 100 && !stop.requested();) {
@@ -604,7 +561,7 @@ TEST_CASE("m1-sim https: clients that request KeyUpdates and never read do not h
   // Every HTTPS slot (24); under ASan, where a KeyUpdate costs about five times as much,
   // 3 of them (the same read waiting for room in `out`, in fewer connections).
   c.attacker_hosts = sanitized ? 3 : web_app::max_https_connections;
-  c.attacker_rx_buffer = 512; // a small window: fewer KeyUpdates fill the path
+  c.attacker_window = 512; // a small window: fewer KeyUpdates fill the path
   c.resolve_every = seconds(30);
   c.clients = {minutes(1), minutes(3), instant{seconds(30).ns}};
   // Plain clients beside the flood (100; 20 under ASan), HTTPS ones after it (40; 30).

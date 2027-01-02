@@ -263,8 +263,8 @@ def registered(target, today, there):
 
 def at_revision(target, folder, rev, preset):
     """The program `target` of the commit `rev`, with the files of today's `folder`, its tests, in
-    the place of its own. Built as CMake says: a link of our own would leave out what a test
-    asks of the libraries (REFUSES_NTH)."""
+    the place of its own. Built as CMake says: a link of our own would leave out what its
+    registration asks for."""
     import build_at  # Linux only
     out = os.path.join(ROOT, 'build', 'more_seeds', '%s-%s-at' % (preset, target))
     shutil.rmtree(out, ignore_errors=True)  # as in make()

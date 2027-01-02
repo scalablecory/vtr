@@ -220,10 +220,11 @@ awaiter in the caller's frame), and the coroutine frames from the default frame 
 bytes a visitor with Clang (`visitor`, with `answer` and `write_all` inside it, 856, and
 the scope's frame around it, 72), 1568 with GCC (88, 128 and 632 for the scope's,
 `visitor`'s and `answer`'s, and 720 more while `write_all` runs)
-(`tools/frames/frames.py list` on the example). Each connection leases a receive and a
-send buffer, 16 KiB each by default (`stack_config::tcp_rx_buffer`, `tcp_tx_buffer`;
-`sim_network` gives its hosts half that), from pools that take pages as connections open.
-The request and the page are 2 KiB leases from a pool that does the same.
+(`tools/frames/frames.py list` on the example). Each connection leases buffers of 16 KiB
+for what came and the program has not read, and one while something that it wrote is
+unacknowledged (`stack_config::tcp_tx_buffer`; `sim_network` gives its hosts half that),
+from pools that take pages as they are asked. A connection that waits holds neither. The
+request and the page are 2 KiB leases from a pool that does the same.
 
 A request longer than the lease, or a visitor too slow, gets no page: the board closes
 the stream, with a reset when bytes came that it did not read (the laptop's next read

@@ -4,10 +4,14 @@
 - Date: 2027-01-01
 - Phase: 16
 - Governs: `libraries/core/allocators/`, `libraries/core/pools/`, `libraries/core/coro/`,
-  `libraries/core/arena/`, `libraries/core/core/`, `libraries/io/async-io/`,
+  `libraries/core/arena/`, `libraries/core/core/`, `libraries/core/gheap/`,
+  `hal/linux/gheap-linux/`, `hal/linux/malloc-shim/`, `hal/windows/gheap-windows/`,
+  `libraries/io/async-io/`, `libraries/net/netstack/`, `libraries/net/tcp/`,
   `libraries/io/executor/`, `libraries/net/http/`, `libraries/net/http2/`,
   `libraries/net/http3/`, `libraries/net/quic/`, `libraries/net/web-server/`,
-  `hal/linux/uring/`, `hal/windows/iocp/`, `hal/windows/rio/`, `platforms/web-host/`,
+  `libraries/net/postgres/`, `libraries/net/uri/`, `libraries/net/web/`,
+  `libraries/net/web-json/`, `hal/linux/uring/`, `hal/windows/iocp/`, `hal/windows/rio/`,
+  `libraries/platform/usb/`, `platforms/web-host/`, `examples/web-app/`, `libraries/security/tls-stream/`,
   `plan/rules-memory.md`
 
 ## Context

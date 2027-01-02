@@ -29,12 +29,16 @@ vtr_test(NAME web_server_h3_gone_test SOURCES tests/web_server_h3_gone_test.cpp
   DEPS web-server tls-connect network-testing random)
 vtr_test(NAME web_server_h2c_test SOURCES tests/web_server_h2c_test.cpp
   DEPS web-server tls-connect network-testing random)
+vtr_test(NAME web_server_h2_rest_test SOURCES tests/web_server_h2_rest_test.cpp
+  DEPS web-server tls-connect network-testing random)
 vtr_test(NAME web_server_h2_bounds_test SOURCES tests/web_server_h2_bounds_test.cpp
   DEPS web-server network-testing random)
 vtr_test(NAME web_server_given_test SOURCES tests/web_server_given_test.cpp
   DEPS web-server web-client network-testing random x509)
 vtr_test(NAME web_server_cores_test SOURCES tests/web_server_cores_test.cpp
   DEPS web-server web-client tls-connect network-testing random sync)
+vtr_test(NAME web_server_quiet_test SOURCES tests/web_server_quiet_test.cpp
+  DEPS web-server tls-connect network-testing random sync)
 vtr_test(NAME web_server_name_test SOURCES tests/web_server_name_test.cpp
   DEPS web-server tls-connect network-testing random)
 vtr_test(NAME web_server_machine_test SOURCES tests/web_server_machine_test.cpp
@@ -91,30 +95,8 @@ if(TARGET web_server_https_test AND VTR_COMPILE_TESTS)
     endif()
   endforeach()
 endif()
-# Its page source is one that the test empties, so it is a program of its own.
-vtr_test(NAME web_server_memory_test SOURCES tests/web_server_memory_test.cpp
-  DEPS web-server network-testing tls-connect REFUSES_NTH)
-if(TARGET web_server_memory_test)
-  set_target_properties(web_server_memory_test PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
-  target_compile_definitions(web_server_memory_test PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
-endif()
-vtr_test(NAME web_server_h2_memory_test SOURCES tests/web_server_h2_memory_test.cpp
-  DEPS web-server network-testing REFUSES_NTH)
-vtr_test(NAME web_server_h3_memory_test SOURCES tests/web_server_h3_memory_test.cpp
-  DEPS web-server tls-connect network-testing random REFUSES_NTH)
 vtr_test(NAME web_server_h3_places_test SOURCES tests/web_server_h3_places_test.cpp
-  DEPS web-server tls-connect network-testing random REFUSES_NTH)
-foreach(test web_server_memory_test web_server_h2_memory_test web_server_h3_memory_test
-    web_server_h3_places_test)
-  if(TARGET ${test})
-    # throw-trace stays an archive: compiled in, its src/uncaught.cpp takes the place of
-    # coro's weak escaped_detached and needs the capture, which this program does not have. So
-    # does web's error page, whose object Windows' linker looks through though nobody calls it.
-    get_target_property(sources ${test} SOURCES)
-    list(FILTER sources EXCLUDE REGEX "/throw-trace/|/web/src/error_page[.]cpp$")
-    set_target_properties(${test} PROPERTIES SOURCES "${sources}")
-  endif()
-endforeach()
+  DEPS web-server tls-connect network-testing random)
 # Its client makes the system's resolver, and asks it nothing: the server has an address.
 vtr_test(NAME web_server_system_test SOURCES tests/web_server_system_test.cpp
   DEPS web-server web-client net-system ASKS_NAMES)

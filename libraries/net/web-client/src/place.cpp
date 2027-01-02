@@ -63,8 +63,6 @@ std::expected<place, error> place_of(std::string_view address, alloc::arena& wor
     return out;
   }
   auto* const made = static_cast<char*>(words.allocate(1 + query, 1));
-  if (made == nullptr)
-    return std::unexpected(error::no_memory);
   made[0] = '/';
   std::memcpy(made + 1, parts->query.data() - 1, query); // with its '?'
   out.target = {made, 1 + query};
@@ -140,8 +138,6 @@ int early_status(std::string_view text) noexcept {
 http::prepared_view image_of(std::span<const http::field> fields, going_along which,
                              alloc::arena& words) {
   const auto kept = words.make_array<http::field>(fields.size());
-  if (!kept)
-    raise_error(error::no_memory);
   std::size_t count = 0, size = 0;
   for (const http::field& each : fields) {
     if (one_of(each.name, not_the_programs) || !is_clean(each.value))
@@ -156,8 +152,6 @@ http::prepared_view image_of(std::span<const http::field> fields, going_along wh
   if (size > max_request_head)
     raise_error(error::request_too_large);
   auto* const room = static_cast<char*>(words.allocate(size + 1, 1));
-  if (room == nullptr)
-    raise_error(error::no_memory);
   const auto image =
       http::prepare_into(kept.first(count), {room, size}, http::prepared_for::request);
   if (!image)

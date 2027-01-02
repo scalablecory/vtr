@@ -1,10 +1,9 @@
-// What an endpoint finds its connections by: no memory for it, an ID that somebody has already,
+// What an endpoint finds its connections by: an ID that somebody has already,
 // and connections that move to another endpoint or outlive theirs.
 #include <array>
 #include <memory>
 #include <optional>
 #include <vector>
-#include <vtr/allocators/testing/refuse_nth.hpp>
 #include <vtr/quic/connection.hpp>
 #include <vtr/quic/endpoint.hpp>
 #include <vtr/quic/testing/fake_tls.hpp>
@@ -18,7 +17,6 @@ using namespace vtr;
 using namespace vtr::quic;
 using namespace vtr::quic::testing;
 using namespace quic_test;
-using vtr::refused_frames::refuse_nth;
 
 namespace {
 
@@ -108,57 +106,7 @@ struct rig {
   std::optional<endpoint> ep;
 };
 
-std::size_t ids_of(const connection& c) {
-  std::array<connection_id, max_local_cids + 1> ids;
-  return c.routing_cids(ids);
-}
-
 } // namespace
-
-TEST_CASE("quic endpoint: a client does not come in while there is no memory to find it by, and "
-          "does when there is") {
-  // Also when there is some again a moment later: it would have an ID of ours, but its next
-  // Initial would find nobody.
-  for (const std::size_t refusals : {refuse_nth::every_later, std::size_t{1}}) {
-    rig r;
-    client_side a(1);
-    std::array<std::byte, 1500> reply{};
-    auto d = r.initial(a);
-    auto again = d;
-    {
-      refuse_nth none(1, refusals);
-      const auto got = r.ep->receive(d, a.at, r.now, reply);
-      CHECK(none.refused() != 0);
-      CHECK(got.conn == nullptr);
-      CHECK(got.reply != 0); // a Retry, as when there is no slot
-      CHECK_EQ(r.ep->statistics().retries, 1u);
-      CHECK(r.first->state() == conn_state::idle);
-      CHECK(r.ep->consistent());
-    }
-    CHECK(r.ep->receive(again, a.at, r.now, reply).accepted);
-    CHECK(r.ep->consistent());
-  }
-}
-
-TEST_CASE("quic endpoint: a client does not come in when there is memory for an ID of ours and "
-          "none for its own first one") {
-  rig r;
-  client_side a(1), b(2);
-  r.client_cfg.active_connection_id_limit = 7; // the index begins with room for eight
-  REQUIRE(ids_of(r.come(a)) == 7);
-  std::array<std::byte, 1500> reply{};
-  auto d = r.initial(b);
-  auto again = d;
-  {
-    refuse_nth none(1, refuse_nth::every_later);
-    CHECK(r.ep->receive(d, b.at, r.now, reply).conn == nullptr);
-    CHECK(none.refused() != 0);
-  }
-  CHECK_EQ(r.ep->statistics().retries, 1u);
-  CHECK(r.second->state() == conn_state::idle);
-  CHECK(r.ep->consistent());
-  CHECK(r.ep->receive(again, b.at, r.now, reply).accepted);
-}
 
 TEST_CASE("quic endpoint: a first ID that comes again after its connection has closed leaves the "
           "old record") {
@@ -245,30 +193,6 @@ TEST_CASE("quic endpoint: a reset token refused because too many have it leaves 
   for (unsigned i = 0; i < detail::seat_owner::max_same_token; ++i)
     owner.remove_name(many, detail::name_kind::reset_token, token);
   CHECK(peer.h.ep->consistent()); // which counts the names, and knows of the refusal
-}
-
-TEST_CASE("quic endpoint: without memory for more IDs a connection has fewer, and works; it has "
-          "them when there is some again") {
-  rig r;
-  client_side a(1), b(2);
-  r.client_cfg.active_connection_id_limit = 4; // so there is room for the second one's first
-  REQUIRE(ids_of(r.come(a)) == 4);
-  r.client_cfg.active_connection_id_limit = max_local_cids;
-  connection* server = nullptr;
-  {
-    refuse_nth none(1, refuse_nth::every_later);
-    server = &r.come(b);
-    CHECK(none.refused() != 0);
-  }
-  CHECK(ids_of(*server) >= 1);
-  CHECK(ids_of(*server) < max_local_cids);
-  CHECK(r.ep->consistent());
-  REQUIRE(b.conn.ping());
-  auto d = r.next(b);
-  std::array<std::byte, 1500> reply{};
-  CHECK(r.ep->receive(d, b.at, r.now, reply).conn == server);
-  CHECK_EQ(ids_of(*server), max_local_cids);
-  CHECK(r.ep->consistent());
 }
 
 TEST_CASE("quic endpoint: an ID that another connection has is not given twice") {

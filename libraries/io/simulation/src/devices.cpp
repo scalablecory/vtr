@@ -6,6 +6,7 @@
 #include <exception>
 #include <utility>
 #include <vtr/core/panic.hpp>
+#include <vtr/sim/detail/arrived.hpp>
 
 namespace vtr::sim {
 
@@ -82,11 +83,15 @@ struct waiting_write {
 };
 
 struct stream_end final : endpoint {
-  io_backend* b = nullptr;
+  explicit stream_end(io_backend& backend) : b(&backend), rx(backend.received_counter()) {}
+  io_backend* b;
   stream_end* peer = nullptr;
   stream_config cfg;
-  std::deque<std::byte> rx;
+  arrived rx;
   std::deque<io::op_id> readers;
+  // The one wait() that waits, and how many bytes are not enough for it.
+  std::deque<io::op_id> waiter;
+  std::size_t beyond = 0;
   bool eof = false;        // peer's FIN delivered
   bool reset = false;      // peer's reset delivered (stream::abort): reads after the data fail
   bool closed = false;     // closed locally
@@ -113,6 +118,7 @@ struct stream_end final : endpoint {
                       " on stream " + std::to_string(tag),
                   promised_since);
     list_waiting(readers, *b, "read on stream " + std::to_string(tag), out);
+    list_waiting(waiter, *b, "wait on stream " + std::to_string(tag), out);
     for (const waiting_write& w : writers)
       if (const auto* s = b->table().lookup(w.id))
         append_wait(out, "write on stream " + std::to_string(tag), s->payload.since);
@@ -176,7 +182,7 @@ struct stream_end final : endpoint {
           end_writers(*to->peer, io::error::connection_reset);
           return;
         }
-        to->rx.insert(to->rx.end(), bytes.begin(), bytes.end());
+        to->rx.append(bytes);
         to->b->w().trace("stream.deliver", to->tag, bytes.size());
         serve_readers(*to);
       });
@@ -238,15 +244,71 @@ void serve_readers(stream_end& e) {
       e.b->complete_now(id, encode(io::error::connection_reset));
       continue;
     }
-    auto spare = s->buffer.spare();
-    std::size_t n = std::min(spare.size(), e.rx.size());
-    std::copy_n(e.rx.begin(), n, spare.begin());
-    e.rx.erase(e.rx.begin(), e.rx.begin() + static_cast<std::ptrdiff_t>(n));
+    const std::size_t n = e.rx.read(s->buffer.spare());
     s->buffer.commit(static_cast<std::uint32_t>(n));
     e.b->w().trace("stream.read", e.tag, n);
     e.has_read(n);
     e.b->complete_now(id, static_cast<std::int64_t>(n));
   }
+  if (!e.waiter.empty() && settled(&e, e.beyond)) {
+    const io::op_id id = e.waiter.front();
+    e.waiter.pop_front();
+    e.b->complete_now(id, 0);
+  }
+}
+
+bool settled(const stream_end* e, std::size_t beyond) noexcept {
+  return e == nullptr || e->closed || e->rx.size() > beyond || e->eof || e->reset ||
+         (e->cfg.capacity != 0 && e->cfg.capacity <= beyond);
+}
+
+io::arrival wait_says(stream_end* e, std::size_t beyond) {
+  if (e == nullptr || e->closed)
+    io::raise_failure(io::error::closed);
+  if (!settled(e, beyond))
+    return io::arrival::canceled;
+  const bool enough = e->rx.size() > beyond;
+  if (!enough && !e->eof && !e->reset)
+    return io::arrival::full;
+  if (e->rx.first().size() <= beyond)
+    e->rx.join();
+  if (enough)
+    return io::arrival::data;
+  if (e->reset) // the end that a closing peer sends after its reset is not one
+    io::raise_failure(io::error::connection_reset);
+  return io::arrival::ended;
+}
+
+std::span<const std::byte> first_arrived(const stream_end* e) noexcept {
+  return e == nullptr ? std::span<const std::byte>{} : e->rx.first();
+}
+
+void consume_arrived(stream_end* e, std::size_t count) noexcept {
+  VTR_ASSERT(count <= first_arrived(e).size()); // more was consumed than data() shows
+  if (count == 0)
+    return;
+  e->rx.consume(count);
+  e->has_read(count);
+}
+
+vtr::lease take_arrived(stream_end* e, std::size_t count) noexcept {
+  VTR_ASSERT(count != 0 && count <= first_arrived(e).size()); // more was taken than data() shows
+  vtr::lease given = e->rx.take(count);
+  e->has_read(count);
+  return given;
+}
+
+io::result<bool> stream_wait_ops::submit(io_backend& b, table_type::slot& s, const params_type& p) {
+  VTR_ASSERT(p.end->waiter.empty() && p.end->readers.empty()); // one reader at a time
+  s.payload.object = p.end;
+  p.end->beyond = p.beyond;
+  wait_in(p.end->waiter, b, s);
+  return false;
+}
+
+void stream_wait_ops::cancel(io_backend& b, table_type::slot& s) {
+  static_cast<stream_end*>(s.payload.object)->waiter.clear();
+  b.complete_later(b.table().id_of(s), encode(io::error::canceled));
 }
 
 // Sends what waits, as far as there is room. The writers go on in events of their own.
@@ -282,9 +344,8 @@ void end_writers(stream_end& e, io::error why) {
 }
 
 std::pair<stream_end*, stream_end*> make_stream_ends(io_backend& b, stream_config cfg) {
-  auto* x = b.make<stream_end>();
-  auto* y = b.make<stream_end>();
-  x->b = y->b = &b;
+  auto* x = b.make<stream_end>(b);
+  auto* y = b.make<stream_end>(b);
   x->peer = y;
   y->peer = x;
   x->cfg = y->cfg = cfg;
@@ -313,10 +374,7 @@ io::result<bool> stream_read_ops::submit(io_backend& b, table_type::slot& s, str
       s.result = encode(io::error::connection_reset);
       return true;
     }
-    auto spare = s.buffer.spare();
-    std::size_t n = std::min(spare.size(), e->rx.size());
-    std::copy_n(e->rx.begin(), n, spare.begin());
-    e->rx.erase(e->rx.begin(), e->rx.begin() + static_cast<std::ptrdiff_t>(n));
+    const std::size_t n = e->rx.read(s.buffer.spare());
     s.buffer.commit(static_cast<std::uint32_t>(n));
     s.result = static_cast<std::int64_t>(n);
     b.w().trace("stream.read.inline", e->tag, n);
@@ -452,11 +510,12 @@ void abort_stream(io_backend* b, stream_end*& e) noexcept {
   if (!e)
     return;
   // The reset follows what was already written. The EOF close() schedules comes after it
-  // and is never seen: a reset end's reads fail once its data is read.
+  // and is never seen: a reset end's reads fail once its data is read. After an EOF that was
+  // seen, all had arrived, and the reset takes nothing away: only the peer's writes fail.
   stream_end* p = e->peer;
   e->held.clear();
   e->deliver([p] {
-    p->reset = true;
+    p->reset = !p->eof;
     serve_readers(*p);
   });
   close_stream(b, e);
@@ -472,11 +531,13 @@ void close_stream(io_backend* b, stream_end*& e) noexcept {
   if (e->cfg.capacity != 0) // nobody will read what the peer's writes wait to send
     e->deliver([p = e->peer] { end_writers(*p, io::error::connection_reset); });
   // Pending reads on a closed stream finish with error::closed (a converted stream's
-  // awaiter throws it as state_conflict).
+  // awaiter throws it as state_conflict). A wait sees it by itself.
   auto readers = std::move(e->readers);
   e->readers.clear();
   for (auto id : readers)
     b->complete_later(id, encode(io::error::closed));
+  for (const io::op_id id : std::exchange(e->waiter, {}))
+    b->complete_later(id, 0);
   e = nullptr;
 }
 

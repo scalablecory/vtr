@@ -205,8 +205,10 @@ class Choice:
                  self.steps[it.key] not in MUST}
         self.kept = len(again)
         self.due = order([it for it in due if it.key not in again], self.steps)
+        priced = self.due[:PRICED] + [  # those of MUST are picked however many there are
+            it for it in self.due[PRICED:] if self.steps[it.key] in MUST]
         for preset, h in self.h.items():
-            self.work.update(h.work([it for it in self.due[:PRICED] if it.preset == preset]))
+            self.work.update(h.work([it for it in priced if it.preset == preset]))
         self.late = [history.Item(history.entry_key(root, m, GCC), 'mutation', GCC,
                                   '%s#%d' % (s, i), spec=s, index=i, entry=m)
                      for s, i, m in self.unjudged(root, base)]

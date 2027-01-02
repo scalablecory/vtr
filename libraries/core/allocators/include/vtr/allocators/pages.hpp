@@ -38,7 +38,8 @@
 //   - Hosted under AddressSanitizer or ThreadSanitizer, while VTR_ALLOC_SANITIZERS_TAKE_NEW
 //     is 1: aligned ::operator new and delete, so the sanitizers see every run.
 // Synchronized when hosted or VTR_ALLOC_MAX_CPUS > 1; otherwise no atomic instruction.
-// Pages are always at least page aligned.
+// Pages are always at least page aligned. Where there are none left, the program ends with
+// "out of memory: page heap" and the bytes of the run (allocator.hpp).
 #pragma once
 
 #include <bit>
@@ -49,6 +50,7 @@
 #include <type_traits>
 #include <vtr/allocators/allocator.hpp>
 #include <vtr/allocators/provider.hpp>
+#include <vtr/core/out_of_memory.hpp>
 #include <vtr/core/panic.hpp>
 #if VTR_ALLOC_PAGE_CHUNK_BYTES > 0 // chunk_heap.hpp is for 64-bit targets
 #include <vtr/allocators/chunk_heap.hpp>
@@ -87,10 +89,10 @@ class page_heap {
   static constexpr std::size_t max_pages = index_mask - 1;
 
 public:
-  // Runs of 1 to 2^(orders-1) pages are tracked; larger requests fail.
+  // Runs of 1 to 2^(orders-1) pages are tracked; for larger ones there is never memory.
   static constexpr unsigned orders = sizeof(word) == 8 ? 32 : 20;
 
-  constexpr page_heap() noexcept = default; // empty: every allocation fails until init
+  constexpr page_heap() noexcept = default; // empty: no memory until init
   explicit page_heap(std::span<std::byte> region) noexcept { init(region); }
   page_heap(const page_heap&) = delete;
   page_heap& operator=(const page_heap&) = delete;
@@ -115,10 +117,9 @@ public:
     pages_ = total - table_pages;
   }
 
-  // Tracked: a run of 2^order_of(n, align) pages aligned to its size, or nullptr.
+  // Tracked: a run of 2^order_of(n, align) pages aligned to its size.
   void* allocate(std::size_t n, std::size_t align = natural) noexcept {
-    if (!valid_alignment(align))
-      return nullptr;
+    VTR_ASSERT(valid_alignment(align));
     return allocate_order(order_of(n, align));
   }
   void deallocate(void* p, std::size_t n, std::size_t align = natural) noexcept {
@@ -127,14 +128,16 @@ public:
 
   // The same, with the order computed by the caller (at compile time: pages::allocate<>).
   void* allocate_order(unsigned o) noexcept {
-    if (o >= orders)
-      return nullptr;
-    const word i = pop(o);
-    if (i != no_page)
-      return page(i);
-    const std::size_t run = std::size_t{1} << o;
-    const word f = fresh(run, run);
-    return f == no_page ? nullptr : page(f);
+    if (o < orders) {
+      const word i = pop(o);
+      if (i != no_page)
+        return page(i);
+      const std::size_t run = std::size_t{1} << o;
+      const word f = fresh(run, run);
+      if (f != no_page)
+        return page(f);
+    }
+    out_of_memory("page heap", page_order_bytes(o));
   }
   void deallocate_order(void* p, unsigned o) noexcept {
     if (!p)
@@ -145,16 +148,19 @@ public:
   }
 
   // Untracked: ceil(n / page) fresh pages aligned to `align` (a power of two; at least a
-  // page), or nullptr.
+  // page).
   void* allocate_untracked(std::size_t n, std::size_t align = page_bytes) noexcept {
+    VTR_ASSERT(valid_alignment(align));
     if (n == 0)
       n = 1;
-    if (!valid_alignment(align) || n > max_pages * page_bytes)
-      return nullptr;
-    const std::size_t count = (n + page_bytes - 1) / page_bytes;
-    const std::size_t align_pages = align <= page_bytes ? 1 : align / page_bytes;
-    const word f = fresh(count, align_pages);
-    return f == no_page ? nullptr : page(f);
+    if (n <= max_pages * page_bytes) {
+      const std::size_t count = (n + page_bytes - 1) / page_bytes;
+      const std::size_t align_pages = align <= page_bytes ? 1 : align / page_bytes;
+      const word f = fresh(count, align_pages);
+      if (f != no_page)
+        return page(f);
+    }
+    out_of_memory("page heap", n);
   }
 
   [[nodiscard]] static constexpr std::size_t page_size() noexcept { return page_bytes; }
@@ -262,6 +268,11 @@ private:
 // only by the system page heap, under its lock: neither needs a lock of its own.
 void* take_system_chunks(std::size_t bytes, std::size_t align) noexcept;
 void give_system_chunks(void* chunks, std::size_t bytes) noexcept;
+// Hosted programs only: the third one, a cooling_source's (chunk_heap.hpp). It takes the memory
+// of free pages back, and they stay usable, with zeros in them or what was there before: who
+// takes a run finds anything in it, as in one that was never cooled. It may do nothing. Called
+// without the lock.
+void cool_system_pages(void* pages, std::size_t bytes) noexcept;
 
 // The system page source as a chunk_source.
 struct system_chunks {
@@ -269,6 +280,9 @@ struct system_chunks {
     return take_system_chunks(bytes, align);
   }
   static void give(void* chunks, std::size_t bytes) noexcept { give_system_chunks(chunks, bytes); }
+#if __STDC_HOSTED__ // in an image nobody else could use the memory
+  static void cool(void* pages, std::size_t bytes) noexcept { cool_system_pages(pages, bytes); }
+#endif
 };
 
 #if !VTR_ALLOC_PAGES_FROM_NEW
@@ -309,10 +323,11 @@ inline void install_system_pages(std::span<std::byte> region) noexcept {
 struct pages {
   [[nodiscard]] static constexpr std::size_t page_size() noexcept { return page_bytes; }
   static void* allocate(std::size_t n, std::size_t align = natural) noexcept {
-    if (!valid_alignment(align) || n > max_request || align > max_request)
-      return nullptr;
+    VTR_ASSERT(valid_alignment(align));
+    if (n > max_request || align > max_request) [[unlikely]]
+      out_of_memory("page heap", n > align ? n : align);
 #if VTR_ALLOC_PAGES_FROM_NEW
-    return ::operator new(round(n), std::align_val_t{page_align(align)}, std::nothrow);
+    return from_new(round(n), page_align(align));
 #else
     return system_page_heap().allocate(n, align);
 #endif
@@ -329,16 +344,13 @@ struct pages {
   template <std::size_t Size, std::size_t Align = natural>
   static void* allocate() noexcept {
     static_assert(valid_alignment(Align));
-    if constexpr (Size > max_request || Align > max_request) {
-      return nullptr;
-    } else {
+    static_assert(Size <= max_request && Align <= max_request);
 #if VTR_ALLOC_PAGES_FROM_NEW
-      return ::operator new(round(Size), std::align_val_t{page_align(Align)}, std::nothrow);
+    return from_new(round(Size), page_align(Align));
 #else
-      constexpr unsigned o = page_order(Size, Align);
-      return system_page_heap().allocate_order(o);
+    constexpr unsigned o = page_order(Size, Align);
+    return system_page_heap().allocate_order(o);
 #endif
-    }
   }
   template <std::size_t Size, std::size_t Align = natural>
   static void deallocate(void* p) noexcept {
@@ -355,6 +367,15 @@ struct pages {
   friend constexpr bool operator==(pages, pages) noexcept { return true; }
 
 private:
+  friend struct untracked_pages;
+#if VTR_ALLOC_PAGES_FROM_NEW
+  static void* from_new(std::size_t bytes, std::size_t align) noexcept {
+    void* const run = ::operator new(bytes, std::align_val_t{align}, std::nothrow);
+    if (run == nullptr)
+      out_of_memory("page heap", bytes);
+    return run;
+  }
+#endif
   static constexpr std::size_t round(std::size_t n) noexcept {
     return n == 0 ? page_bytes : align_up(n, page_bytes);
   }
@@ -368,14 +389,14 @@ private:
 struct untracked_pages {
   [[nodiscard]] static constexpr std::size_t page_size() noexcept { return page_bytes; }
   static void* allocate(std::size_t n, std::size_t align = page_bytes) noexcept {
-    if (!valid_alignment(align) || n > max_request || align > max_request)
-      return nullptr;
+    VTR_ASSERT(valid_alignment(align));
+    if (n > max_request || align > max_request) [[unlikely]]
+      out_of_memory("page heap", n > align ? n : align);
     if (align < page_bytes)
       align = page_bytes;
 #if VTR_ALLOC_PAGES_FROM_NEW
     // Never deleted: the per-CPU state that holds these keeps them reachable.
-    return ::operator new(n == 0 ? page_bytes : align_up(n, page_bytes), std::align_val_t{align},
-                          std::nothrow);
+    return pages::from_new(pages::round(n), align);
 #else
     return system_page_heap().allocate_untracked(n, align);
 #endif
@@ -386,19 +407,18 @@ struct untracked_pages {
 // than the platform provider's chunk that a caller takes from a provider, such as a
 // device's DMA ring or a display's cells, so it takes a run of pages rather than a whole
 // chunk. On a no-OS host the pages are identity mapped and a run is contiguous, as the
-// platform provider's memory is. Errors as the concept says: bad_size, bad_alignment,
-// out_of_memory (values). deallocate takes the span and alignment allocate was given.
+// platform provider's memory is. Errors, as values: bad_size and bad_alignment; where there is
+// no memory the page heap ends the program. deallocate takes the span and alignment allocate
+// was given.
 struct pages_provider {
+  static constexpr bool answers_when_out = false; // provider.hpp
   static std::expected<std::span<std::byte>, alloc_error> allocate(std::size_t bytes,
                                                                    std::size_t align) noexcept {
     if (bytes == 0)
       return std::unexpected(alloc_error::bad_size);
     if (!is_pow2(align))
       return std::unexpected(alloc_error::bad_alignment);
-    void* p = pages::allocate(bytes, align);
-    if (!p)
-      return std::unexpected(alloc_error::out_of_memory);
-    return std::span<std::byte>(static_cast<std::byte*>(p), bytes);
+    return std::span<std::byte>(static_cast<std::byte*>(pages::allocate(bytes, align)), bytes);
   }
   static void deallocate(std::span<std::byte> run, std::size_t align) noexcept {
     pages::deallocate(run.data(), run.size(), align);

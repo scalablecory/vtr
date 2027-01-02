@@ -173,9 +173,8 @@ public:
   // For a server that has one socket for all its clients: `on` holds `bytes` of the datagrams that
   // come while the program is busy, each counted as the 2 KiB of its frame; a new socket holds
   // eight. It can be somewhat more than `bytes`: 4.3 MiB for 4 of datagrams of 2,020 bytes, and a
-  // datagram put together from fragments takes up to 128 KiB. The memory is taken as they come, and
-  // only while there is enough for the rest of the machine (udp_socket::hold_datagrams). Empty, or
-  // a line for a person when there is none.
+  // datagram put together from fragments takes up to 128 KiB. The memory is taken as they come
+  // (udp_socket::hold_datagrams). Empty, or a line for a person when the socket is closed.
   [[nodiscard]] std::string_view hold_datagrams(socket_type& on, std::size_t bytes,
                                                 std::span<char> room = {}) noexcept;
   [[nodiscard]] resolver_type resolver() { return resolver_type(*this); }

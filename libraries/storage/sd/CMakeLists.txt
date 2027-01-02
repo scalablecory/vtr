@@ -15,9 +15,7 @@ vtr_test(NAME sd_table_test SOURCES tests/sd_table_test.cpp
 vtr_test(NAME sd_refused_test SOURCES tests/sd_refused_test.cpp
   DEPS sd executor pools simulation allocators)
 if(TARGET sd_refused_test)
-  # It brings a page source of its own, in place of the build's, and the default pool has to
-  # use that one under the sanitizers as well.
-  set_target_properties(sd_refused_test PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
+  # It counts what the default pool gives, under the sanitizers too.
   target_compile_definitions(sd_refused_test PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
 endif()
 # The card's coroutine frames in sd_test, as linux-gcc and linux-clang build it, against

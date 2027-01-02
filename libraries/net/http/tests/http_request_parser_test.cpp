@@ -239,25 +239,38 @@ TEST_CASE("request parser: several faults give head_parser's first by its order,
   }
 }
 
-TEST_CASE("request parser: the entries' room decides as head_parser's: none, short, exact") {
+TEST_CASE("request parser: whatever the arena's first room, the answer is head_parser's") {
   const std::string_view good = "GET / HTTP/1.1\r\nHost: a\r\nA: 1\r\nB: 2\r\n\r\n";
   const std::string_view bad = "GET / HTTP/1.1\r\nHost: a\r\nA: \x01\r\nB: 2\r\n\r\n";
   for (std::size_t entries = 0; entries <= 4; ++entries) {
     const std::size_t room = entries * sizeof(http::field);
     CHECK(agrees(good, default_head, room));
     CHECK(agrees(bad, default_head, room));
-    CHECK_EQ(parse_whole(good, default_head, room).status, entries < 3 ? 431 : 0);
-    CHECK_EQ(parse_whole(bad, default_head, room).status, entries < 3 ? 431 : 400);
+    CHECK_EQ(parse_whole(good, default_head, room).status, 0);
+    CHECK_EQ(parse_whole(bad, default_head, room).status, 400);
   }
 }
 
-TEST_CASE("request parser: the entries' budget counts a block's room not yet filled") {
-  // 512 bytes after the request line: the first block takes eight entries, all the arena
-  // holds. The bad field's budget check needs three, which the block already has.
-  std::string bad = "GET / HTTP/1.1\r\nHost: a\r\nA: \x01\r\nB: 2\r\n\r\n";
-  bad.append(512 - (bad.size() - 16), 'x');
-  CHECK_EQ(parse_whole(bad, default_head, 8 * sizeof(http::field)).status, 400);
-  CHECK(agrees(bad, default_head, 8 * sizeof(http::field)));
+TEST_CASE("request parser: a head with a bad field counts an entry for each of its lines") {
+  const std::string_view bad = "GET / HTTP/1.1\r\nHost: a\r\nA: \x01\r\nB: 2\r\n\r\n";
+  const std::size_t exact = bad.size() + 3 * http::field_entry_bytes;
+  CHECK_EQ(parse_whole(bad, static_cast<std::uint32_t>(exact), 0).status, 400);
+  CHECK_EQ(parse_whole(bad, static_cast<std::uint32_t>(exact - 1), 0).status, 431);
+}
+
+TEST_CASE("request parser: the entries grow in place while they are the arena's newest") {
+  std::string text = "GET / HTTP/1.1\r\nHost: a\r\n";
+  for (int i = 0; i < 40; ++i)
+    text += "A: 1\r\n";
+  text += "\r\n";
+  http::fuzzing::exact_arena arena(64 * sizeof(http::field));
+  http::request_head h;
+  http::request_parser p(h, {.max_head = 8192}, arena.arena());
+  parse::position at;
+  const std::span<const char> whole(text);
+  REQUIRE(p.feed({&whole, 1}, at) == parse::status::done);
+  CHECK_EQ(h.field_count, 41u);
+  CHECK_EQ(arena.arena().used(), 64 * sizeof(http::field));
 }
 
 TEST_CASE("request parser: the parser fuzz corpus parses as head_parser parses it") {
@@ -411,20 +424,6 @@ TEST_CASE("request parser: a token's copy grows in place while it is the arena's
   const std::size_t grown = used_for(250) - used_for(60);
   CHECK(grown >= 198);
   CHECK(grown < 300);
-}
-
-TEST_CASE("request parser: a token's copy the arena cannot hold refuses the head") {
-  // Room for the entries but not for a 100-byte value's copy: 431, not a crash or a cut
-  // value.
-  const std::string text = "GET / HTTP/1.1\r\nHost: h\r\nX: " + std::string(100, 'v') + "\r\n\r\n";
-  const separate_buffers buffers(text, {text.find('v') + 50});
-  http::fuzzing::exact_arena arena(2 * sizeof(http::field) + 32);
-  http::request_head h;
-  http::request_parser p(h, {.max_head = 1024}, arena.arena());
-  parse::position at;
-  REQUIRE(p.feed(buffers.spans, at) == parse::status::failed);
-  CHECK_EQ(p.error().status, 431);
-  CHECK_EQ(std::string(p.error().reason), std::string("request head too large"));
 }
 
 TEST_CASE("request parser: the entries move to a new block when a copy follows the old one") {

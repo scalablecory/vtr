@@ -47,4 +47,16 @@ void give_system_chunks(void* p, std::size_t bytes) noexcept {
   reuse = p;
 }
 
+// The pages lose their memory and stay committed: their commit charge isn't given back, so a later
+// use of them can't be refused and needs no call. MEM_RESET says that what they hold is not worth
+// keeping, and an unlock of pages that nobody locked takes them from the process, which it calls a
+// failure. DiscardVirtualMemory does both in one call that takes 45 times as long. A free may be
+// between a call of the program's and its look at the last error.
+void cool_system_pages(void* pages, std::size_t bytes) noexcept {
+  const DWORD kept = ::GetLastError();
+  VTR_ASSERT(::VirtualAlloc(pages, bytes, MEM_RESET, PAGE_READWRITE) != nullptr);
+  (void)::VirtualUnlock(pages, bytes);
+  ::SetLastError(kept);
+}
+
 } // namespace vtr::alloc

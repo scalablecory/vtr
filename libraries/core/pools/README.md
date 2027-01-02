@@ -5,25 +5,26 @@ Status: preview (0.4.0). Decision 0113 (items 7 and 9).
 Names: target `vtr::pools`, include `<vtr/pools/...>`, namespace `vtr`.
 
 Buffers and objects of one size, lent out and given back by themselves. A buffer is lent
-as a `lease` ([buffer](../buffer/README.md)), an object as a `pool_ptr`; "none left" is an
-empty one. Freestanding and header-only, for one core. [USAGE.md](USAGE.md) shows it in
-use.
+as a `lease` ([buffer](../buffer/README.md)), an object as a `pool_ptr`. Freestanding and
+header-only, for one core. [USAGE.md](USAGE.md) shows it in use.
 
 - `buffer_pool` over the caller's memory, or `fixed_buffer_pool<Size, Count>` with its
-  own. `try_acquire(headroom)` returns a lease, or an empty one when exhausted.
+  own. `try_acquire(headroom)` returns a lease, `available()` says how many are left, and
+  `can_lend()` whether one is left or the pool grows.
 - `paged_buffer_pool<A>`: a `buffer_pool` that takes nothing until used, grows by slabs
   from an allocator and gives empty ones back but for one spare. Code that takes a
   `buffer_pool&` (the stack, the drivers, an arena's memory) takes it unchanged.
 - `object_pool<T, A>`: objects built in place in the slots of a paged pool.
 - `constexpr` constructors, so that a pool with static storage needs no initializer.
-- Statistics: bytes reserved, live and cached, the high water, and refusals; `in_use()`
+- Statistics: bytes reserved, live and cached, the high water, and what a limit refused;
+  `in_use()`
   counts the buffers that are lent.
 - In a Debug build (CMake's `Debug`, which defines `VTR_DEBUG_FILL`), a buffer that comes
   back is overwritten with 0xdd (`fill_returned`), and so is the free list's node when a
   buffer is lent: old bytes do not pass for new ones. Other builds have none of it.
 
 API: `vtr/pools/buffer_pool.hpp`, `vtr/pools/paged_buffer_pool.hpp` (its `source()`
-reaches an allocator with state, which a test makes refuse), `vtr/pools/object_pool.hpp`.
+reaches an allocator with state), `vtr/pools/object_pool.hpp`.
 
 Examples: `examples/pools_example.cpp` (a pool that grows), `examples/pools_village.cpp`
 (a fixed number), `examples/pools_fireworks.cpp` (objects), `examples/pools_used.cpp` (old
@@ -56,10 +57,14 @@ gives every slab back.
 
 ### Errors
 
-The library throws nothing. Exhaustion is an empty lease or handle, counted in
-`stats().acquire_failures`. Releasing what was not leased, or destroying a pool with
-leases outstanding, panics. `object_pool::acquire` lets the constructor's exception
-through and gives the slot back first.
+**Without memory the program ends** (decision 0295): a pool over caller memory with every
+buffer lent says `out of memory: buffer pool, N bytes`, a growing one's allocator says it
+for itself. So a lease needs no look. Only a growing pool over an allocator with a limit
+(`alloc::limited`) refuses: an empty lease or handle, counted in
+`stats().acquire_failures` and `slabs().refusals`. The library throws nothing. Releasing
+what was not leased, or destroying a pool with leases outstanding, panics.
+`object_pool::acquire` lets the constructor's exception through and gives the slot back
+first.
 
 ### Concurrency
 
@@ -69,12 +74,11 @@ from any core.
 ### Allocation
 
 `buffer_pool` and `fixed_buffer_pool`: none after construction; capacity is fixed.
-Exhaustion is reported, never fatal.
 
 `object_pool<T, A>`: a `paged_buffer_pool<A>` of `sizeof(T)`-byte buffers, so what follows
 holds for it: nothing at construction, a slot of `sizeof(T)` rounded to 64 bytes, slabs
-taken on `acquire` and given back with one spare. A refusal is an empty handle with
-nothing constructed; a constructor that throws gives its slot back first.
+taken on `acquire` and given back with one spare. A limit's refusal is an empty handle
+with nothing constructed; a constructor that throws gives its slot back first.
 
 `paged_buffer_pool<A>`: nothing at construction. A slab is a run from `A` holding buffers
 and nothing else, sized to the stride (the buffer's size rounded to 64 bytes): a stride of
@@ -86,14 +90,12 @@ larger buffer is a slab of its own, a run of exactly its stride (a 128 KiB buffe
 bytes, one a buffer, are a record of `detail::slab_record_bytes` (112 on a 64-bit target)
 from `alloc::default_pool`, the program's bucketed pool, shared with everything else that
 allocates there; a record freed on another CPU goes back through that pool's cross-CPU
-inbox. An empty pool takes a slab on `try_acquire`; the default pool refusing the record
-or `A` refusing the run is an empty lease, counted in `acquire_failures` and
-`slab_stats::refusals`. A slab with no buffer leased goes back to `A` once the pool's
-other free buffers fill a slab; otherwise it is kept as the one spare, which a later
-release gives back under the same rule. A buffer that comes back while the current slab
-has none free is the next one lent, wherever it lies; until then its slab stays. An idle
-pool holds its current slab, at most that spare, and their records: a used pool of
-128-byte buffers keeps a page, one of 2 KiB buffers 8 KiB.
+inbox. An empty pool takes a slab on `try_acquire`. A slab with no buffer leased goes back
+to `A` once the pool's other free buffers fill a slab; otherwise it is kept as the one
+spare, which a later release gives back under the same rule. A buffer that comes back
+while the current slab has none free is the next one lent, wherever it lies; until then
+its slab stays. An idle pool holds its current slab, at most that spare, and their
+records: a used pool of 128-byte buffers keeps a page, one of 2 KiB buffers 8 KiB.
 
 ## Limits and frames
 
@@ -104,6 +106,9 @@ No coroutines, no frames.
 
 ## Known hazards
 
+- **An empty fixed pool ends the program.** When somebody else decides how many buffers
+  are out at once, as a stranger who sends packets does, ask `available()` before you take
+  one, or bound the work.
 - **A buffer comes back with its old bytes.** Nothing clears it, so an `append(n)` whose
   bytes are then not written shows, or sends, what the last borrower wrote. A buffer that
   nobody used yet starts with the free list's addresses. A Debug build overwrites both, to
@@ -136,14 +141,13 @@ No coroutines, no frames.
 
 [tests/README.md](tests/README.md) has the evidence, case by case.
 
-- `pools_test` (15 cases): exhaustion, reuse, accounting, a Debug build's overwriting, and
-  releases that panic.
-- `pools_object_test` (8 cases): growth, a refusing allocator, a throwing constructor.
-- `pools_paged_test` (30 cases): slab sizes, growth and give-back, buffers that go back in
-  random order, refusals, releases that panic.
+- `pools_test` (15 cases): an empty pool's end, reuse, accounting, a Debug build's
+  overwriting, and releases that panic.
+- `pools_object_test` (8 cases): growth, an allocator's limit, a throwing constructor.
+- `pools_paged_test` (31 cases): slab sizes, growth and give-back, buffers that go back in
+  random order, a limit, no memory, releases that panic.
 - The examples' output, compared line for line.
-- Mutations: `tests/mutations.json`, one of which survives by design.
-- `m1_sim_exhaustion` (the web app's twin) empties pools under load and checks recovery.
+- Mutations: `tests/mutations.json`.
 
 ## Benchmarks
 
@@ -161,10 +165,9 @@ fastest of 5 runs under the machine lock, 1-minute load 0.95 to 0.98
 | `object_pool` acquire and release (the current slab has room) | 5.2 |
 | `object_pool`, any of 100,000 objects of 20 bytes goes back, another is made | 50.5 |
 | `new`, the same | 18.8 |
-| try_acquire on an exhausted pool | 1.9 |
 
 The rows of 6 ns and less are good to about 1 ns: on other days the same benchmarks
-measured 4.4, 4.7, 5.7 and 1.3.
+measured 4.4, 4.7 and 5.7.
 
 With 1000 objects of 20 bytes alive, any of which goes back, `object_pool` takes 9 to 14
 ns and `new` 9 to 10. The loop around the pool decides where in that range it is: this

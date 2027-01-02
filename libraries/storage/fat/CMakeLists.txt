@@ -22,8 +22,8 @@ if(CMAKE_CROSSCOMPILING_EMULATOR AND TARGET fat_torn_test) # fewer draws, within
   target_compile_definitions(fat_torn_test PRIVATE FAT_TESTS_EMULATED)
 endif()
 vtr_test(NAME fat_rename_test SOURCES tests/fat_rename_test.cpp DEPS fat block)
-vtr_test(NAME fat_step_test SOURCES tests/fat_step_test.cpp DEPS fat block REFUSES_NTH)
-vtr_test(NAME fat_flush_test SOURCES tests/fat_flush_test.cpp DEPS fat block REFUSES_NTH)
+vtr_test(NAME fat_step_test SOURCES tests/fat_step_test.cpp DEPS fat block)
+vtr_test(NAME fat_flush_test SOURCES tests/fat_flush_test.cpp DEPS fat block)
 vtr_test(NAME fat_unreadable_test SOURCES tests/fat_unreadable_test.cpp
   DEPS fat block simulation)
 vtr_test(NAME fat_copies_test SOURCES tests/fat_copies_test.cpp DEPS fat block)

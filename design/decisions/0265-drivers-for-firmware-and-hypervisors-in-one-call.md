@@ -502,7 +502,7 @@ the same code to the byte. Its Hyper-V variant has the repaired drivers, and is 
   -80, `.data` and `.bss` +0. `netvsc::stop` grew by 672 bytes, and the slots of an offer
   table are now made by one loop, which saves 1,942.
 - What holds the promises of items 5 to 10: `hyperv_guest_test`,
-  `hyperv_guest_memory_test`, `hyperv_kept_adapter_test`, `hyperv_shutdown_test` and
+  `hyperv_kept_adapter_test`, `hyperv_shutdown_test` and
   `hyperv_vmbus_loss_test`, with a mutation for each in `guest_mutations.json` and the
   specs beside it. All of it on the simulated host; the bus also on QEMU's.
 - A real Hyper-V, that of Windows 11 (2026-12-26, two images, one run each). `run` came

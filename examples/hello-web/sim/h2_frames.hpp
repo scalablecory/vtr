@@ -113,8 +113,7 @@ task<void> h2_frames(net::stack& client, Tls& tls_side, Endpoint to, std::vector
     cfg.side = http2::role::client;
     cfg.initial_window_size = stream_window;
     http2::stats st;
-    auto store = std::make_unique<http2::connection_storage<>>();
-    http2::connection c(cfg, store->view(), st);
+    http2::connection c(cfg, st);
     std::vector<std::byte> sent(65536), in(65536);
     std::size_t used = c.write_control(sent); // the preface and SETTINGS
     for (const h2_get& g : gets) {

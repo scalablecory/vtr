@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstring>
 #include <exception>
+#include <new>
 #include <string>
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/task.hpp>
@@ -124,10 +125,16 @@ vtr::task<int> (*volatile make_framed_ptr)(vtr::testing::counting_frames&, bool*
 
 vtr::task<void> awaits_int(vtr::task<int> t, int* out) { *out = co_await std::move(t); }
 
+// As a container of the standard library does when the heap is full.
+vtr::task<void> finds_no_memory() {
+  throw std::bad_alloc();
+  co_return;
+}
+
 } // namespace
 
-TEST_CASE("coro: a frame its allocator refuses throws out_of_space from the call, before the "
-          "body runs, and the next call is served") {
+TEST_CASE("coro: a frame past its allocator's limit throws out_of_space from the call, before "
+          "the body runs, and the next call is served") {
   vtr::testing::counting_frames frames;
   frames.refusals = 1;
   bool ran = false;
@@ -219,6 +226,17 @@ TEST_CASE("coro: destroying a coroutine whose when_all keeps a child's exception
   CHECK(!later_ended);
   CHECK(!resumed);
   CHECK_EQ(code, 0);
+}
+
+TEST_CASE("coro: a bad_alloc that leaves a coroutine ends the program there, hook or not") {
+  const auto [died, text] = panics_with([] {
+    recording_hook h;
+    h.on_done = &hook_done;
+    h.on_failure = &hook_failure;
+    vtr::start_detached(finds_no_memory(), &h);
+  });
+  CHECK(died);
+  CHECK(text.find("out of memory: operator new") != std::string::npos);
 }
 
 TEST_CASE("coro: a detached task's exception goes to its hook, before on_done") {

@@ -9,7 +9,7 @@
 //   - Indexes: a page is named by its index from a base fixed at the first chunk's
 //     install, chunk aligned and half the 32-bit index range below that chunk (0 if lower):
 //     every chunk within 8 TiB of the first is served, lower ones included; Source giving
-//     one outside that window is a refusal (the chunk goes back at once). A run's chunk is
+//     one outside that window counts as none (the chunk goes back at once). A run's chunk is
 //     its index rounded down to the chunk's pages; its link is in that chunk's table.
 //   - Growth: a run comes from its order's free stack, else from the current chunk's bump
 //     (a compare-and-swap, as page_heap's), else the heap takes a chunk from Source under
@@ -20,22 +20,41 @@
 //   - Large runs: a tracked run of more than half a chunk, and an untracked request of
 //     more than half a chunk (in size or alignment), go to Source directly, under the lock;
 //     a tracked one goes back to Source on deallocate.
-//   - Give-back: deallocate lowers the chunk's held count, then pushes the run. A count
-//     that reaches 0 tries to give the chunk back under the lock: it takes every order's
-//     stack (one read-modify-write each, which bumps the head's tag) and counts the
-//     chunk's pages found. All of them found means no one holds or is popping any: then,
-//     if the heap holds another wholly free chunk (its spare, checked the same way), the
-//     chunk's runs are dropped and the chunk goes back to Source; otherwise it becomes the
-//     spare. Every other run goes back on its stack, as one chain per order. A pop that
-//     raced the take finds its stack empty and takes fresh pages (a transient overdraw).
+//   - Give-back: deallocate lowers the chunk's held count, then pushes the run. Who lowers
+//     it to 0 pushes under the lock and looks at the chunk: where the heap has no other
+//     chunk that nobody holds a page of (its spare), the chunk becomes the spare. Else it
+//     can go back: the heap takes every order's stack (one read-modify-write each, which
+//     bumps the head's tag) and counts the chunk's pages found. All of them found means no
+//     one is popping or pushing any: its runs are dropped and it goes back to Source. Every
+//     other run goes back on its stack, as one chain per order. A pop that raced the take
+//     finds its stack empty and takes fresh pages (a transient overdraw). When another
+//     thread has lowered the count and not pushed its run yet, or is putting warm runs back,
+//     the chunk isn't found whole and stays, until a run of it is used and freed again: that
+//     is a chunk for each such race at most, and its runs serve the next allocations.
 //     A pop that read a head before the take may read a link in a chunk already given
 //     back; its compare-and-swap then fails on the tag, so Source must leave a chunk it
 //     took back readable (hosted: the pages are released, not unmapped). The current
 //     chunk (the bump's) is never given back; an empty one may be the spare.
+//   - Cold runs: where Source can take memory back from under a free run (cooling_source), free
+//     runs of 16 KiB and more are warm or cold. Cold ones have no memory until somebody writes to
+//     them: they were never used, or Source has cooled them. An allocation takes a warm one first.
+//     A few of each size stay warm (warm_runs), so that a load that is steady cools nothing; a
+//     deallocate that makes them a quarter more cools what is over, 32 at most, neighbors in one
+//     call. It pops those first, so nobody else can have a run that is being cooled, and no lock is
+//     held meanwhile; the warm_runs freed last are popped before them and put back.
+//   - Waves: a load that takes hundreds of runs, frees them and takes them again would have them
+//     cooled and faulted in at every wave. So as many as lost their memory, by themselves or with
+//     their chunk, and are taken again may stay warm the next time (warm_counts::more, at most
+//     most_waves bytes of them), and while there are more no chunk goes back for a free of that
+//     order. One burst is thus given back at once, and a wave keeps its memory from the second
+//     time on. After twice as many frees as runs may stay, no more may stay than the load used in
+//     that time: the most warm ones there were less the fewest. A program that frees nothing more
+//     keeps them: the heap has no clock.
 //   - The lock: a spin lock serializing Source's calls (take and give back) and the
 //     give-back's walk of the stacks; never held in an interrupt handler or across a
 //     co_await, and nothing under it allocates. With `local` it compiles to nothing.
-//   Running out is a null pointer (Source refusing; decision 0113 item 1), never a panic.
+//   Where Source has no chunk the program ends, once the lock is free again: the panic may
+//   print, and what prints may want pages.
 //   Pointers are 64 bits wide (the index takes 32 bits of a head, the tag 32).
 // provider_chunks<P>: a Source over a memory_provider (a test's span_provider, a
 //   platform's region_provider).
@@ -50,6 +69,7 @@
 #include <type_traits>
 #include <vtr/allocators/allocator.hpp>
 #include <vtr/allocators/provider.hpp>
+#include <vtr/core/out_of_memory.hpp>
 #include <vtr/core/panic.hpp>
 
 namespace vtr::alloc {
@@ -63,6 +83,13 @@ template <class S>
 concept chunk_source = requires(S& s, void* p, std::size_t n) {
   { s.take(n, n) } noexcept -> std::same_as<void*>;
   { s.give(p, n) } noexcept -> std::same_as<void>;
+};
+// One that can also take the memory of free pages back while their chunk stays: after cool(p,
+// bytes) they can be read and written as before, and what they held is lost. Called without the
+// heap's lock, by several threads at once, for pages that nobody else has.
+template <class S>
+concept cooling_source = chunk_source<S> && requires(S& s, void* p, std::size_t n) {
+  { s.cool(p, n) } noexcept -> std::same_as<void>;
 };
 
 // A chunk_source over a provider, which must outlive it.
@@ -87,7 +114,6 @@ private:
 struct chunk_heap_stats {
   std::size_t chunks = 0;     // chunks held now (the large runs not counted)
   std::size_t given_back = 0; // chunks given back to Source since construction
-  std::size_t refusals = 0;   // takes Source refused (or answered outside the index window)
 };
 
 // Where the pages of the chunks a chunk_page_heap holds are now (chunk_page_heap::gauge), in
@@ -118,16 +144,30 @@ public:
   // up to `orders` - 1 from Source directly.
   static constexpr unsigned chunk_orders = static_cast<unsigned>(std::bit_width(chunk_pages)) - 1;
   static constexpr unsigned orders = 32;
+  // Whether runs of this order are warm or cold.
+  [[nodiscard]] static constexpr bool cools(unsigned order) noexcept {
+    return cooling_source<Source> && order >= 2 && order < chunk_orders;
+  }
+  // How many free runs of an order that cools stay warm: 64, and no more than 4 MiB of them, but
+  // four of any size. What 64 cost a server whose 2,000 secure connections are busy for a second
+  // and quiet for two, again and again, on Linux: 0.4 % of a processor, and 1.1 % when all others
+  // are busy. Both are computed, from counted calls and page faults and the price of each.
+  [[nodiscard]] static constexpr unsigned warm_runs(unsigned order) noexcept {
+    const std::size_t fit = (std::size_t{4} << 20) / (page_bytes << order);
+    return fit < 4 ? 4 : fit > 64 ? 64 : static_cast<unsigned>(fit);
+  }
+
+  // The most that waves keep warm of one order beyond warm_runs, in bytes.
+  static constexpr std::size_t most_waves = std::size_t{64} << 20;
 
   constexpr chunk_page_heap() noexcept = default; // Source default constructed
   explicit chunk_page_heap(Source source) noexcept : source_(source) {}
   chunk_page_heap(const chunk_page_heap&) = delete;
   chunk_page_heap& operator=(const chunk_page_heap&) = delete;
 
-  // Tracked: a run of 2^page_order(bytes, align) pages aligned to its size, or nullptr.
+  // Tracked: a run of 2^page_order(bytes, align) pages aligned to its size.
   void* allocate(std::size_t bytes, std::size_t align = natural) noexcept {
-    if (!valid_alignment(align))
-      return nullptr;
+    VTR_ASSERT(valid_alignment(align));
     return allocate_order(page_order(bytes, align));
   }
   // `run` and the size and alignment given to allocate.
@@ -136,31 +176,30 @@ public:
   }
   // The same, with the order computed by the caller.
   void* allocate_order(unsigned order) noexcept {
-    if (order >= orders)
-      return nullptr;
+    if (order >= orders) [[unlikely]]
+      out_of_memory("page heap", page_order_bytes(order));
     const std::size_t run = std::size_t{1} << order;
     if (order >= chunk_orders)
       return take_direct(run * page_bytes, run * page_bytes);
-    word i = pop(order);
+    word i = pop_free(order);
     if (i == no_page)
       i = fresh(run, run);
     if (i == no_page)
       i = grow(order, run, run);
-    if (i == no_page)
-      return nullptr;
+    if (i == no_page) [[unlikely]]
+      out_of_memory("page heap", run * page_bytes);
     header_of(i).held.fetch_add(static_cast<std::uint32_t>(run), std::memory_order_relaxed);
     return page(i);
   }
   void deallocate_order(void* run, unsigned order) noexcept;
 
   // Untracked: ceil(bytes / page) pages aligned to `align` (a power of two; at least a
-  // page), never given back, or nullptr. Their chunk is never given back either.
+  // page), never given back. Their chunk is never given back either.
   void* allocate_untracked(std::size_t bytes, std::size_t align = page_bytes) noexcept;
 
   [[nodiscard]] static constexpr std::size_t page_size() noexcept { return page_bytes; }
   [[nodiscard]] chunk_heap_stats stats() const noexcept {
-    return {chunks_.load(std::memory_order_relaxed), given_back_.load(std::memory_order_relaxed),
-            refusals_.load(std::memory_order_relaxed)};
+    return {chunks_.load(std::memory_order_relaxed), given_back_.load(std::memory_order_relaxed)};
   }
   // The pages taken, held and free now, read on demand: a walk of the free stacks (a page
   // count, bounded by the pages held in chunks), nothing counted on allocate or free. Exact
@@ -230,6 +269,52 @@ private:
       w = static_cast<std::uint32_t>(next);
   }
 
+  // The free stacks: one for each order, whose runs are warm where the order cools, and then one of
+  // cold runs for each order.
+  static constexpr unsigned stacks = cooling_source<Source> ? 2 * chunk_orders : chunk_orders;
+  [[nodiscard]] static constexpr unsigned order_of(unsigned stack) noexcept {
+    return stack % chunk_orders;
+  }
+  // How many runs each warm stack has; for a moment wrong, and then also negative, while another
+  // thread pushes or pops.
+  struct warm_counts {
+    using count = typename Sync::template atomic<std::int32_t>;
+    count of[chunk_orders]{};
+    // Waves (this header's comment): how many may stay warm beyond warm_runs; how many lost
+    // their memory and were not taken again yet; the fewest and the most warm ones since the last
+    // look; and the frees since then, counted while `more` isn't 0. Threads that write at once may
+    // lose a step: it is a matter of when, not of whose a run is.
+    count more[chunk_orders]{}, lost[chunk_orders]{}, least[chunk_orders]{},
+        highest[chunk_orders]{}, frees[chunk_orders]{};
+  };
+  struct no_counts {};
+
+  // A free run of the order, a warm one first.
+  word pop_free(unsigned order) noexcept {
+    const word i = pop(order);
+    if constexpr (cooling_source<Source>) {
+      if (cools(order)) {
+        if (i == no_page) {
+          const word cold = pop(order + chunk_orders);
+          if (cold != no_page)
+            taken_again(order, 1);
+          return cold;
+        }
+        const int left = warm_.of[order].fetch_sub(1, std::memory_order_relaxed) - 1;
+        if (left < warm_.least[order].load(std::memory_order_relaxed))
+          warm_.least[order].store(left, std::memory_order_relaxed);
+      }
+    }
+    return i;
+  }
+  void taken_again(unsigned order, int runs) noexcept
+    requires cooling_source<Source>;
+  void look_at_waves(unsigned order, int warm) noexcept
+    requires cooling_source<Source>;
+  void cool_surplus(unsigned order, unsigned surplus) noexcept
+    requires cooling_source<Source>;
+
+  // Of stack `o`, as push and take_all.
   word pop(unsigned o) noexcept;
   void push(unsigned o, word i) noexcept { push_chain(o, i, i); }
   void push_chain(unsigned o, word first, word last) noexcept;
@@ -250,10 +335,10 @@ private:
   // The bump: the current chunk's next fresh page (index; at least the chunk's first + 1,
   // at most its first + chunk_pages), or 0 before the first install.
   typename Sync::template atomic<word> bump_{0};
-  typename Sync::template atomic<word> heads_[chunk_orders]{};
+  typename Sync::template atomic<word> heads_[stacks]{};
+  [[no_unique_address]] std::conditional_t<cooling_source<Source>, warm_counts, no_counts> warm_{};
   typename Sync::template atomic<std::size_t> chunks_{0};
   typename Sync::template atomic<std::size_t> given_back_{0};
-  typename Sync::template atomic<std::size_t> refusals_{0};
 };
 
 } // namespace vtr::alloc

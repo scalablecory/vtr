@@ -370,27 +370,4 @@ TEST_CASE("spi_nor: a read during a long erase waits for one unit of it") {
   CHECK(read_at - start < time::milliseconds(60));
 }
 
-TEST_CASE("spi_nor: with no buffer left an operation says so at once") {
-  auto f = fixture::opened();
-  std::vector<lease> held;
-  for (int i = 0; i < 4; ++i)
-    held.push_back(f->bounce.try_acquire());
-  const auto both = [](fixture& fx, bool& ok) -> task<void> {
-    const auto erased = co_await fx.dev.erase(0, 4096);
-    auto programmed = co_await fx.dev.program(0, ops::filled(fx, 16));
-    auto got = co_await fx.dev.read(0, 16, fx.buffer());
-    const auto opened = co_await fx.dev.open();
-    ok = !erased && erased.error() == io::error::no_buffer_space && !programmed.status &&
-         programmed.status.error() == io::error::no_buffer_space &&
-         programmed.buffer.size() == 16 && !got.status &&
-         got.status.error() == io::error::no_buffer_space && !got.buffer.empty() && !opened &&
-         opened.error() == io::error::no_buffer_space;
-  };
-  bool ok = false;
-  REQUIRE(f->run(both(*f, ok)));
-  CHECK(ok);
-  held.clear();
-  CHECK(f->erase(0, 4096).completed);
-}
-
 } // namespace

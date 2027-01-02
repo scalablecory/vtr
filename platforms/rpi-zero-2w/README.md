@@ -76,7 +76,7 @@ hub (see `platforms/rpi-3b`), TLS (no TLS image for this board yet), IPv6.
 - Footprint gate `rpi_zero_2w_footprint`.
 - Simulated twin `m1_sim_rpi_zero_2w` (the image's composition over the DWC2 register
   model, with fixed seeds): bring-up, the fault matrix, `_stats`, `_idle`, `_long`, the
-  driver-path shortages and `_usb_loss`.
+  full transmit path and `_usb_loss`.
 - What each test checks, and how the twin differs from the image, is in
   `tests/README.md`.
 

@@ -42,14 +42,13 @@ one. With `torn_blocks_fail()` a torn sector fails its reads, with all of its bl
 until each is written; a later write in the cache hides that, and a cut that loses the
 write shows it.
 
-## block_simple_test, block_refused_test
+## block_simple_test
 
 `tests/block_simple_test.cpp`: `write`, `read` and `flush` over transfer limits,
 alignments and odd addresses, with bytes that do not fit, each failure thrown, a full
 queue, and a task destroyed on its way, whose request keeps its pages; `slice_of`;
 `simulated_disk` through the contract, with 3000 requests at once and 2000 writes that
-were not flushed. `tests/block_refused_test.cpp`: with one page of memory the pieces are
-smaller, and without any nothing is written.
+were not flushed.
 
 ## block_cuts_test
 

@@ -66,8 +66,7 @@ public:
     http2::config cfg;
     cfg.side = http2::role::client;
     http2::stats stats;
-    http2::connection_storage<> storage;
-    http2::connection client(cfg, storage.view(), stats);
+    http2::connection client(cfg, stats);
     lease out = client_buffers_.try_acquire();
     const http::field pseudo[] = {
         {":method", "GET"}, {":scheme", "http"}, {":path", path}, {":authority", "h"}};

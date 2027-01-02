@@ -5,9 +5,10 @@
 // object_pool<T, A = alloc::pages> takes nothing until the first acquire. Its slabs, their
 // records from alloc::default_pool, the growth and the give-back with one spare are the
 // paged pool's: a slot is sizeof(T) rounded up to buffer_pool::alignment (64 bytes), so a
-// page of A holds 64 / ceil(sizeof(T) / 64) of them at least and a slab four at least. When
-// A or the default pool refuses, acquire returns an empty handle and constructs nothing
-// (counted in stats().acquire_failures): running out is a value (decision 0113 item 1).
+// page of A holds 64 / ceil(sizeof(T) / 64) of them at least and a slab four at least.
+// Without memory the program ends (decision 0295). When A has a limit (alloc::limited) and
+// it is reached, acquire returns an empty handle and constructs nothing (counted in
+// stats().acquire_failures).
 //
 // Ownership: a pool_ptr destroys its object and gives its slot back when reset or destroyed;
 // it must not outlive its pool, and every object must be destroyed before the pool is (the
@@ -85,14 +86,15 @@ public:
   object_pool& operator=(const object_pool&) = delete;
 
   // Constructs a T from `args` in a free slot, growing by a slab when none is free; an
-  // empty handle, with nothing constructed, when A or the default pool refuses. Throws
-  // what T's constructor throws, after giving the slot back.
+  // empty handle, with nothing constructed, only when A has a limit and it is reached.
+  // Throws what T's constructor throws, after giving the slot back.
   template <class... Args>
   [[nodiscard]] pool_ptr<T>
   acquire(Args&&... args) noexcept(std::is_nothrow_constructible_v<T, Args...>) {
     lease slot = slots_.try_acquire();
-    if (slot.empty())
-      return {};
+    if constexpr (alloc::can_refuse<A>)
+      if (slot.empty())
+        return {};
     T* object = ::new (static_cast<void*>(slot.storage())) T(std::forward<Args>(args)...);
     const lease::raw parts = slot.detach();
     return pool_ptr<T>(object, parts.release, parts.ctx);
@@ -105,7 +107,7 @@ public:
   [[nodiscard]] const slab_stats& slabs() const noexcept { return slots_.slabs(); }
   // Slots in one slab.
   [[nodiscard]] std::uint32_t slots_per_slab() const noexcept { return slots_.buffers_per_slab(); }
-  // The allocator the pool takes from, for a test that switches a stateful one (to refuse).
+  // The allocator the pool takes from.
   [[nodiscard]] A& source() noexcept { return slots_.source(); }
 
 private:

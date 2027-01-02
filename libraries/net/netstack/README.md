@@ -67,7 +67,7 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
 - `include/vtr/net/stack_config.hpp`: `stack_config`, `tcp_pools`, `stack_limits`,
   `stack_protocols` and `ipv6_config`.
 - `include/vtr/net/tcp_buffer_pools.hpp`: `tcp_buffer_pools<A>`, a stack's receive and
-  send `paged_buffer_pool`s over a page source, which every composition hands its stack.
+  send `paged_buffer_pool`s over one page source, which every composition hands its stack.
 - `include/vtr/net/detail/held_buffer.hpp`: `held_buffer`, a connection's leased buffer
   kept as a lease's parts.
 - `include/vtr/net/detail/longer_queue.hpp`: `datagram`, one that waits for its reader, and
@@ -156,6 +156,8 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
   ports, output, the connection index and the timer heap.
 - `src/stack_streams.cpp`: binding and listening, `tcp_stream`, `tcp_listener` and
   connect.
+- `src/stack_receive.cpp`: `tcp_stream` as an `io::receive_stream` (`wait`, `data`,
+  `consume`, `take`), linked only by a call of it.
 - `src/stack_changes.cpp`: `tcp_stream::changed`, which waits for what the stack does next
   with a connection, linked only by a call of it.
 - `src/stack_udp.cpp`: UDP send (one body, `send_as`, that `send_to` and `send_from`
@@ -180,31 +182,32 @@ them.
 
 ## Ownership, cancellation, allocation
 
-The stack owns connection, listener and socket slots (counts from `stack_limits`) and,
-while a connection's slot is taken, the receive and send buffers it leased from the
-`tcp_pools` (which outlive it; the stack's destructor returns those still held). Handles
-are (index, generation) pairs; operations on a handle whose slot was reused fail with
-`error::closed` (a TCP stream's throw it as `state_conflict`, below). A closed stream
-finishes its connection in the background (FIN, TIME-WAIT); when every slot is busy,
-TIME-WAIT slots are reused, then closed ones waiting only on FINs, then a closed one whose
-peer has stopped answering (its data or FIN timed out at least once, or a zero-window
-probe went unanswered) is reset and its slot reused (`stack_stats::tcp_orphans_reset`,
-decision 0064): a peer that vanishes after our FIN cannot hold the table for the minutes
-its retransmissions take. A closed one whose peer still answers, however slowly, is reset
-only once it has been closed longer than the application's
-`stack_config::tcp_orphan_drain_limit` (decision 0065; none by default, so a zero window
-the peer answers may stay as long as it likes, RFC 9293 MUST-37). After these goes the
-oldest half-open connection. Last comes a client that waits to be accepted: the longest
-waiting one of the listener with the most, by a reset, and only if more wait there than at
-the newcomer's own listener. So a port whose program does not accept cannot keep the other
-ports from serving, and an accepted connection is never taken (`tcp_syn_evicted` counts
-both). The same order runs when a buffer or a slot chunk is refused. With SYN cookies, a
-SYN that finds no place gets a cookie and resets nothing; the cookie's ACK may.
+The stack owns connection, listener and socket slots (counts from `stack_limits`) and, for
+each connection, the buffers of what came and is not read, and the send buffer if
+something copied is unacknowledged, that it leased from the `tcp_pools` (which outlive it;
+the stack's destructor returns those still held). Handles are (index, generation) pairs;
+operations on a handle whose slot was reused fail with `error::closed` (a TCP stream's
+throw it as `state_conflict`, below). A closed stream finishes its connection in the
+background (FIN, TIME-WAIT); when every slot is busy, TIME-WAIT slots are reused, then
+closed ones waiting only on FINs, then a closed one whose peer has stopped answering (its
+data or FIN timed out at least once, or a zero-window probe went unanswered) is reset and
+its slot reused (`stack_stats::tcp_orphans_reset`, decision 0064): a peer that vanishes
+after our FIN cannot hold the table for the minutes its retransmissions take. A closed one
+whose peer still answers, however slowly, is reset only once it has been closed longer
+than the application's `stack_config::tcp_orphan_drain_limit` (decision 0065; none by
+default, so a zero window the peer answers may stay as long as it likes, RFC 9293
+MUST-37). After these goes the oldest half-open connection. Last comes a client that waits
+to be accepted: the longest waiting one of the listener with the most, by a reset, and
+only if more wait there than at the newcomer's own listener. So a port whose program does
+not accept cannot keep the other ports from serving, and an accepted connection is never
+taken (`tcp_syn_evicted` counts both). The same order runs when a slot chunk is refused.
+With SYN cookies, a SYN that finds no place gets a cookie and resets nothing; the cookie's
+ACK may.
 
 Received UDP datagrams keep their receive frame lease until read (8 per socket). A TCP
 read that waits lends its lease's spare region to the connection, so in-order data
-arriving meanwhile skips the receive ring (`stack_stats::tcp_direct_bytes`). Bytes that
-reach the ring between that delivery and the read's resumption go into the same read.
+arriving meanwhile takes no receive buffer (`stack_stats::tcp_direct_bytes`). Bytes that
+reach one between that delivery and the read's resumption go into the same read.
 Destroying a read that already took data loses that data with its lease, as for any
 abandoned read. `write_gather(lease)` (`io::gather_write_stream`) copies a gather table's
 ranges into the send ring in order, as far as it has room. `write_owned(lease)`
@@ -214,8 +217,10 @@ retransmissions included, until the peer acknowledged it. The write waits until
 `tcp::connection::owned_room` admits it: ring room for a copy, or for a lent lease what
 waits unsent is less than a segment (decision 0117 amendment A1), so a reader that stops
 reading holds one unsent lease plus what its window took, and a stream of small flushes
-(an event stream's) holds none in flight. Closing or resetting the connection releases
-them.
+(an event stream's) holds none in flight. Once `close()`, `abort()` or the stream's
+destructor has returned, the stack holds no lease of the caller's, so a pool may end with
+the program's last stream: what a close finds lent and not acknowledged is copied into
+pages of the stack's own and sent from there.
 
 ### When a write leaves
 
@@ -377,7 +382,7 @@ One run at construction, the tables', from the `protocol_stack`'s page source (g
 by its destructor). With TCP the connection slots come from the same source in chunks of
 up to 32 slots (with an IPv6 stack's addresses for them), one page run each (65,408 bytes
 for 32 IPv6 slots of hello_web's, which `stack_tables.cpp` asserts stay within 64 KiB: a
-slot holds its two buffers as a lease's parts, 24 bytes each, not as 40-byte leases): a
+slot holds its send buffer as a lease's parts, 24 bytes, not as a 40-byte lease): a
 chunk is taken when no held chunk has a free slot, and the next poll gives back every
 wholly free chunk but the lowest, so an idle stack holds its run and at most one chunk. A
 chunk the source refuses is a full table: a SYN gets a cookie or is dropped
@@ -392,21 +397,26 @@ reclaim and eviction candidates, the connections waiting to be accepted and thos
 output is blocked are in intrusive lists, and an open's port is checked against the
 4-tuple index.
 
-Each connection leases a receive and a send buffer (`stack_config::tcp_rx_buffer` and
-`tcp_tx_buffer` bytes) from the `tcp_pools` the composition passes (decision 0113 item 8)
-when its slot is taken and returns them when the slot is freed; a `paged_buffer_pool`
-over the page source holds only what open connections lease, and `tcp_buffer_pools<A>` is
-the two of them, sized from the configuration. A pool that refuses is exhaustion, as a
-full table is: a SYN is answered with a cookie, or without SYN cookies takes a place back
-as above. When nobody gives way, a SYN is dropped (`tcp_syn_dropped`) and an open ends
-with `no_buffer_space`. A cookie's returning ACK that finds no slot or buffer then is
-dropped and counted in `tcp_syn_dropped` too; the cookie stays valid for the client's
-retransmission. The pools must outlive the stack and hold buffers of at least those sizes
+Each connection leases its buffers from the `tcp_pools` the composition passes (decision
+0113 item 8): receive buffers for what came and is not read, given back as it is read, and
+a send buffer (`tcp_tx_buffer`) from the first byte that a write copies until all that was
+copied is acknowledged or the connection has ended (decision 0297). So a quiet connection,
+a half-open one and one in TIME-WAIT hold no buffer. Nobody can make a connection hold
+more input than its window and a few buffers: the window is 64 KiB at first and grows for
+a program that reads what comes, up to `tcp.largest_window`, nearly 64 MiB unless it is
+set. A closed stream's unread input goes at once. Of the send buffer, one that the
+program closed holds it until the peer has all, and one whose peer acknowledges nothing
+until the retransmissions give up. A `paged_buffer_pool` over the page source holds only
+what is leased, and `tcp_buffer_pools<A>` is the two of them. When the table is full and
+nobody gives way, a SYN is dropped (`tcp_syn_dropped`) and an open ends with
+`no_buffer_space`. A cookie's returning ACK that finds no slot then is dropped and counted
+in `tcp_syn_dropped` too; the cookie stays valid for the client's retransmission. The
+pools must outlive the stack, and the send pool's buffers hold `tcp_tx_buffer` bytes
 (asserted); a stack without TCP takes `{}`.
 
 Transmit frames come from a caller-supplied pool; reassembly buffers from another
 (optional) one, held until the datagram completes, is read, or times out (30 s). When TCP
-output finds the transmit pool empty or the device refusing frames, every connection's
+output finds the device refusing frames, every connection's
 output waits for one retry (local backpressure, not loss): after 1 ms, doubling after each
 retry that is blocked again up to 64 ms, back to 1 ms once output flows
 (`detail::tx_retry_delay`, `tx_retry_max_delay`; counted in `tcp_output_blocked`). Who
@@ -426,24 +436,16 @@ awaiters and take none; `receive_loop` is one frame per attached device, for the
 life (344 bytes with Clang and 592 with GCC in `netstack_sensor`, `tools/frames/frames.py
 list`). A server's coroutines are the program's: in `netstack_first` a visitor costs 928
 bytes of frames with Clang and 1568 with GCC, from the default frame pool. Each
-connection's two buffers are 16 KiB each by default (`net::default_tcp_buffer`).
+connection's buffers are 16 KiB each by default (`net::default_tcp_buffer`), and it has
+them only while bytes lie in them.
 
 A UDP socket holds 8 datagrams until its program reads them; more are dropped and counted
 (`udp_queue_drops`). A server with one socket for all its clients asks for more
 (`hold_datagrams`), without a ceiling in the stack: their bytes are copied into blocks of
 32 KiB from a page source, some 20 full datagrams each, taken as they come and given back
-as they are read, and the frame that each came in is free at once. A block is taken only
-while the source has room for others besides, 64 KiB in runs of each size from 4 to 64
-KiB. So a flood, at whatever number of sockets, leaves frames for the network card, the
-slots of a stack's first connections (one run of 64 KiB) and the buffers of two of them.
-It is room for a few more, not for as many as the limits allow: a stack takes such a run
-for its first connection, its 33rd and so on, and of several stacks over one page source
-one gets it. A larger request than 64 KiB is not looked after. The first such check cuts
-the runs, some 320 KiB in all: they stay free, each for requests of its size. The blocks
-do too when all is read, since the page heap neither cuts nor joins free runs: until a
-chunk of 2 MiB is wholly free and goes back, fewer new connections find memory than
-before the flood. With less than some 350 KiB free (a microcontroller) a socket holds
-eight; after a refusal it asks for memory again once its program has read. What a datagram
+as they are read, and the frame that each came in is free at once. A flood can fill
+all that was asked for, at every such socket at once, and the machine has to have that
+memory: without it the program ends (decision 0295). What a datagram
 takes is its bytes and what is left at the end of its block, so 2,048 datagrams of 2,020
 bytes (15 to a block) take 4.3 MiB; one of more than 32 KiB has a block of its own, of 64
 or 128 KiB.
@@ -732,8 +734,8 @@ DHCPv6 is the `dhcp6` library, attached through `net::dhcp6_host_adapter`.
 
 - **Window scaling without PAWS** (tcp README). Off the interface's subnet, a window
   above 65535 bytes needs timestamps. Scaling and timestamps are offered to every peer.
-  A peer that declines timestamps gets at most 65535 bytes of window, whatever
-  `tcp_rx_buffer` is, which limits its throughput to about 64 KiB per round trip. In a
+  A peer that declines timestamps gets at most 65535 bytes of window, however fast the
+  program reads, which limits its throughput to about 64 KiB per round trip. In a
   build without timestamps (`VTR_TCP_TIMESTAMPS=0`, decision 0042), off-link peers are
   not offered scaling at all. On-link connections scale either way. Test:
   `netstack_ipv4_test` "off the local link, window scaling comes with timestamps".
@@ -785,13 +787,15 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
 
 ## Verification
 
-- `netstack_test` (86 cases), `netstack_levels_test` (21: which bytes `io::more`,
-  `io::write` and `io::flush` hold), `netstack_full_card_test` (13: what a UDP socket and
+- `netstack_test` (85 cases), `netstack_levels_test` (20: which bytes `io::more`,
+  `io::write` and `io::flush` hold), `netstack_full_card_test` (14: what a UDP socket and
   a ping say when the card refuses, what TCP keeps, and who waits for an IPv4 neighbor),
+  `netstack_held_memory_test` (4: the buffers of 1,000 connections that do nothing, and
+  how long a send buffer is held), `netstack_receive_test` (8: the receive contract, also
+  with losses, the stream contract over it, and what the stack's own ends leave there),
   `netstack_orphan_test` (2), `netstack_unpinged_test` (6), `netstack_ipv4_test`,
   `netstack_ipv6_test` (with their `_minimal_cubic` builds, the TCP features off),
-  `netstack_udp_memory_test` (2: full UDP sockets leave memory to a connection and to the
-  card), `netstack_tso_test`, `netstack_known_frame_test` (5, each frame held against what
+  `netstack_tso_test`, `netstack_known_frame_test` (5, each frame held against what
   the stack then does with it), `netstack_receive_spread_test` (14: Microsoft's published
   hashes, any key and input against the plain way, and how even a drawn key is),
   `netstack_connect_from_test` (4: a connection's port by the core that opens it) and

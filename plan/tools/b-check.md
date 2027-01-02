@@ -8,6 +8,22 @@
   - [ ] A C++ twin that counts them in one of several tests of one program is not found by
     this: only the test with the shortest name of that program is picked. (Tools batch 26,
     2026-12-28.)
+- [ ] **B106.** `check.py test` prints a panic's message as the first line of a failed
+  test. (QUIC's streams from a pool, self-review, 2027-01-02.)
+- [ ] **B105.** `precheck` of a library that gained a destructor or a static links the
+  32-bit probe first (`freestanding_link_probe` on qemu-cortex-m and qemu-riscv32). (TCP's
+  buffers from the pool, self-review, 2027-01-02.)
+- [ ] **B102.** `done` says of a failed test whether main prints the same, by running that
+  program from main's build where there is one; and `gate --presets P --only tests` counts
+  the components that it skipped in its last line. (Quiet connection and larger QUIC
+  datagrams self-reviews, 2027-01-01.)
+- [ ] **B103.** `tools/probe.py` with two revisions of a library that has sources, over the
+  same seeds: the time for each seed, and how many end sooner, later and alike. (Larger
+  QUIC datagrams self-review, 2027-01-01.)
+- [ ] **B104.** `check.py test --changed-sources -p PRESET` runs the tests whose own files
+  changed, `--never-ran` those without a result on this branch; and `done` prints a batch
+  that is too wide for it in pieces, each under ten minutes, where it left out 1,309 tests
+  of 69 components. (Out of memory self-review, 2027-01-01.)
 - [ ] **B66.** `done` names its skipped tests with their reasons, and a skip for want of a
   curl with HTTP/3 names `VTR_CURL_H3`; `probe.py --like T --link L` has L's include
   folders too, or its help says that it has not. (12r every core HTTP/2 self-review,

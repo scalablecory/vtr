@@ -14,8 +14,8 @@ using namespace h2t;
 namespace {
 
 // The helpers below mirror http2_connection_test.cpp's: change both.
-using server = endpoint<connection_storage<8>>;
-using client = endpoint<connection_storage<8>>;
+using server = endpoint;
+using client = endpoint;
 
 // A server (`srv`) past the preface and the SETTINGS exchange with its scripted client
 // (`from`).
@@ -262,9 +262,9 @@ TEST_CASE("h2 client: after its GOAWAY a client still reads the frames of its st
 
 TEST_CASE("h2 abuse: RST_STREAM frames owed past their bound end the connection") {
   // Reading stops at resets_owed_bound owed; an endpoint that reads on without writing them
-  // fails once the reset ring (8 streams + resets_owed_bound) holds nothing but owed ones.
-  constexpr int ring = 8 + static_cast<int>(resets_owed_bound);
-  for (const int n : {ring, ring + 1}) {
+  // fails at one more than resets_before_ping.
+  constexpr int most = static_cast<int>(resets_before_ping);
+  for (const int n : {most, most + 1}) {
     ready r;
     for (int i = 0; i < n; ++i) {
       const auto id = static_cast<std::uint32_t>(2 * i + 1);
@@ -272,8 +272,8 @@ TEST_CASE("h2 abuse: RST_STREAM frames owed past their bound end the connection"
       r.from.window_update(id, 0); // a stream error each, its RST_STREAM owed: none written
     }
     const outcome o = run(r);
-    CHECK_EQ(conn_error(o, error_code::enhance_your_calm), n == ring + 1);
-    CHECK_EQ(r.srv.counts.reset_floods, n == ring + 1 ? 1u : 0u);
+    CHECK_EQ(conn_error(o, error_code::enhance_your_calm), n == most + 1);
+    CHECK_EQ(r.srv.counts.reset_floods, n == most + 1 ? 1u : 0u);
     CHECK(r.srv.control_stops > 0u); // receive() stopped for them first
   }
 }
@@ -392,9 +392,31 @@ TEST_CASE("h2 hpack: before our smaller header_table_size is acknowledged, a pee
   CHECK_EQ(srv.fields[1].size(), 2u);
 }
 
+TEST_CASE("h2 client: it opens a hundred streams before the server's SETTINGS, and more when they "
+          "name no limit") {
+  config cfg = client::make(role::client);
+  cfg.max_concurrent_streams = no_limit;
+  client cl(cfg);
+  std::vector<std::byte> b(65536);
+  cl.c.write_control(b);
+  const field pseudo[] = {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}};
+  std::uint32_t id = 0;
+  for (std::uint32_t k = 0; k < 100; ++k)
+    REQUIRE(cl.c.write_request({pseudo, {}, {}}, false, b, id).has_value());
+  const auto over = cl.c.write_request({pseudo, {}, {}}, false, b, id);
+  REQUIRE(!over);
+  CHECK(over.error() == send_error::refused);
+  peer unlimited;
+  unlimited.settings();
+  cl.feed(unlimited.bytes);
+  CHECK(cl.c.write_request({pseudo, {}, {}}, false, b, id).has_value());
+}
+
 TEST_CASE("h2 streams: DATA in flight on each of 40 open streams the server reset at once is "
           "ignored (RFC 9113 5.1), the connection kept") {
-  endpoint<connection_storage<40>> srv;
+  config forty = server::make(role::server);
+  forty.max_concurrent_streams = 40;
+  server srv(forty);
   peer from;
   from.preface();
   from.settings();
@@ -410,74 +432,85 @@ TEST_CASE("h2 streams: DATA in flight on each of 40 open streams the server rese
     srv.out(); // written at once: no more than the core's bound of owed resets
   }
   REQUIRE(!srv.c.failed());
-  REQUIRE(40u > 32u);              // more streams reset at once than the core remembers
   from.data(1, "in flight", true); // sent before the client saw the reset
   srv.feed(from);
   CHECK(!srv.c.failed());
   CHECK_EQ(srv.counts.ignored_frames, 1u);
 }
 
-TEST_CASE("h2 streams: a stream we reset is remembered until streams + resets_owed_bound later "
-          "resets, then its DATA is STREAM_CLOSED") {
-  constexpr std::uint32_t ring = 8 + resets_owed_bound; // connection_storage<8>'s
-  for (const std::uint32_t later : {ring - 1, ring}) {
-    ready r;
-    std::uint32_t next = 1;
-    // Stream 1, then `later` more, each opened with a body to come and reset NO_ERROR,
-    // eight at a time (the table's size), every RST_STREAM written.
-    for (std::uint32_t done = 0; done < later + 1;) {
-      const std::uint32_t round = std::min<std::uint32_t>(8, later + 1 - done);
-      for (std::uint32_t i = 0; i < round; ++i)
-        r.from.get(next + 2 * i, "/u", false);
-      REQUIRE(r.srv.feed(r.from).size() == round);
-      for (std::uint32_t i = 0; i < round; ++i)
-        r.srv.c.reset(next + 2 * i, error_code::no_error);
-      r.srv.out();
-      next += 2 * round;
-      done += round;
-    }
-    REQUIRE(!r.srv.c.failed());
-    r.from.data(1, "late", true);
-    const outcome o = run(r);
-    CHECK_EQ(r.srv.c.failed(), later == ring);
-    CHECK_EQ(conn_error(o, error_code::stream_closed), later == ring);
-    CHECK_EQ(r.srv.counts.ignored_frames, later == ring ? 0u : 1u);
-  }
-}
-
 namespace {
-// A heap that refuses every take.
-struct refusing_heap {
-  std::size_t refused = 0;
-  vtr::alloc::page_supply memory;
-  refusing_heap() {
-    memory.ctx = this;
-    memory.take = [](void* ctx, std::size_t, std::size_t) noexcept -> void* {
-      ++static_cast<refusing_heap*>(ctx)->refused;
-      return nullptr;
-    };
+// `count` streams from `next` on, each opened with a body to come and reset NO_ERROR, eight at a
+// time (the limit), every RST_STREAM written. What was written beside them.
+std::vector<frame> resets(ready& r, std::uint32_t& next, std::uint32_t count) {
+  std::vector<frame> others;
+  while (count != 0) {
+    const std::uint32_t round = std::min<std::uint32_t>(8, count);
+    for (std::uint32_t i = 0; i < round; ++i)
+      r.from.get(next + 2 * i, "/u", false);
+    REQUIRE(r.srv.feed(r.from).size() == round);
+    for (std::uint32_t i = 0; i < round; ++i)
+      r.srv.c.reset(next + 2 * i, error_code::no_error);
+    for (frame& f : r.srv.out())
+      if (f.h.type != frame_type::rst_stream)
+        others.push_back(std::move(f));
+    next += 2 * round;
+    count -= round;
   }
-};
+  return others;
+}
+// What DATA on the long-gone `stream` does.
+bool is_forgotten(ready& r, std::uint32_t stream) {
+  const std::uint64_t before = r.srv.counts.ignored_frames;
+  r.from.data(stream, "late", true);
+  const bool closed = conn_error(run(r), error_code::stream_closed);
+  CHECK_EQ(r.srv.counts.ignored_frames, before + (closed ? 0u : 1u));
+  return closed;
+}
 } // namespace
 
-TEST_CASE("h2 hpack: a decoder table refused its storage ends the connection with "
-          "COMPRESSION_ERROR, counted; a block that inserts nothing is decoded") {
-  for (const bool insert : {false, true}) {
-    refusing_heap heap;
-    server srv(server::make(role::server), [&](storage_view& v) { v.memory = &heap.memory; });
-    peer from;
-    from.preface();
-    from.settings();
-    // GET, http, /, and :authority "e" with (insert) or without incremental indexing.
-    from.frame_of(frame_type::headers,
-                  static_cast<std::uint8_t>(flags::end_headers | flags::end_stream), 1,
-                  bytes({0x82, 0x86, 0x84, insert ? 0x41 : 0x01, 0x01, 'e'}));
-    const auto ev = srv.feed(from);
-    const outcome o = failure_of(ev);
-    CHECK_EQ(conn_error(o, error_code::compression_error), insert);
-    CHECK_EQ(srv.counts.table_refusals, insert ? 1u : 0u);
-    CHECK_EQ(heap.refused, insert ? 1u : 0u);
-    CHECK_EQ(srv.heads.size(), insert ? 0u : 1u);
+TEST_CASE("h2 streams: past resets_kept + resets_before_ping streams that we reset the peer is "
+          "asked, and at its answer all but the newest resets_kept are forgotten") {
+  for (const bool newest_gone : {false, true}) {
+    ready r;
+    std::uint32_t next = 1;
+    CHECK(resets(r, next, resets_kept + resets_before_ping).empty());
+    const std::vector<frame> asked = resets(r, next, 1);
+    REQUIRE(asked.size() == 1u);
+    CHECK(asked[0].h.type == frame_type::ping);
+    CHECK_EQ(asked[0].h.flags & flags::ack, 0);
+    CHECK(!is_forgotten(r, 1));        // whoever has not answered may have sent it before
+    CHECK(resets(r, next, 7).empty()); // after the question: these are not meant by it
+    r.from.ping(9, true);              // not ours
+    (void)r.srv.feed(r.from);
+    CHECK(!is_forgotten(r, 1));
+    r.from.frame_of(frame_type::ping, flags::ack, 0, asked[0].payload);
+    (void)r.srv.feed(r.from);
+    CHECK(r.srv.out().empty()); // and isn't asked again for those that stay
+    // Those that it was asked about, but for what resets_kept keeps with the 7 after them.
+    const std::uint32_t gone = resets_before_ping + 1 + 7;
+    CHECK_EQ(is_forgotten(r, 1 + 2 * (newest_gone ? gone - 1 : gone)), newest_gone);
+  }
+  // More than resets_kept after the question: the answer says nothing of them.
+  ready r;
+  std::uint32_t next = 1;
+  const std::vector<frame> asked = resets(r, next, resets_kept + resets_before_ping + 1);
+  REQUIRE(asked.size() == 1u);
+  const std::uint32_t after = next;
+  CHECK(resets(r, next, resets_kept + 1).empty());
+  r.from.frame_of(frame_type::ping, flags::ack, 0, asked[0].payload);
+  (void)r.srv.feed(r.from);
+  CHECK(!is_forgotten(r, after));
+}
+
+TEST_CASE("h2 streams: of a peer that does not answer that question, a reset stream is remembered "
+          "for max_concurrent_streams + resets_kept + resets_before_ping later ones") {
+  constexpr std::uint32_t most = 8 + resets_kept + resets_before_ping;
+  for (const std::uint32_t later : {most - 1, most}) {
+    ready r;
+    std::uint32_t next = 1;
+    (void)resets(r, next, later + 1);
+    REQUIRE(!r.srv.c.failed());
+    CHECK_EQ(is_forgotten(r, 1), later == most);
   }
 }
 
@@ -552,15 +585,4 @@ TEST_CASE("h2 input: hold_new_streams stops before a HEADERS that opens a stream
   REQUIRE(after.size() == 1u);
   CHECK_EQ(after[0].stream, 3u);
   CHECK(r.srv.in.empty());
-}
-
-TEST_CASE("h2 storage: a view with fewer resets than its streams and resets_owed_bound starts "
-          "failed, one with as many runs") {
-  for (const std::size_t cut : {std::size_t{1}, std::size_t{0}}) {
-    server srv(server::make(role::server), [&](storage_view& v) {
-      v.resets = v.resets.first(v.streams.size() + resets_owed_bound - cut);
-    });
-    CHECK_EQ(srv.c.failed(), cut == 1);
-    CHECK_EQ(srv.counts.connection_errors, cut == 1 ? 1u : 0u);
-  }
 }

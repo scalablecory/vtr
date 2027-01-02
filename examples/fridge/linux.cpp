@@ -2,6 +2,7 @@
 #include "fridge.hpp"
 
 #include <cstdio>
+#include <vtr/allocators/new_or_crash.hpp>
 #include <vtr/net/system_network.hpp>
 
 // guide: system

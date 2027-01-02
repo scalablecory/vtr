@@ -95,6 +95,7 @@ public:
   ~buffer_ring();
 
   [[nodiscard]] std::uint16_t group() const noexcept { return cfg_.group; }
+  [[nodiscard]] std::uint32_t headroom() const noexcept { return cfg_.headroom; }
   [[nodiscard]] ring& owner() const noexcept { return *ring_; }
   // The pool the buffers come from (a stream's buffers(): where writes are best sent from).
   [[nodiscard]] vtr::buffer_pool& source() const noexcept { return *source_; }
@@ -119,7 +120,7 @@ public:
   // the read ends with no_buffer_space.
   [[nodiscard]] bool refill(std::uint64_t seen) noexcept;
 
-private:
+protected: // for receive_buffers
   // One buffer id: its storage as the pool lent it (null while the id holds no buffer).
   struct entry {
     buffer_ring* owner = nullptr;
@@ -134,15 +135,19 @@ private:
   static constexpr std::uint16_t no_id = 0xFFFF;     // the free list's end (max_ids)
 
   static void recycle(void* ctx, std::byte* storage) noexcept;
+  // take(), with what its lease calls at its end: recycle, or what calls that.
+  vtr::lease take_for(vtr::release_fn returns, std::uint16_t id, std::uint32_t size) noexcept;
   entry& at(std::uint32_t id) const noexcept {
     return chunks_[id / chunk_entries][id % chunk_entries];
   }
-  // Takes a buffer from the pool under a free id and publishes it. False when the kernel's
-  // ring is full, the pool gives none, max_ids are out, or a block of entries (or a larger
-  // directory of them) cannot be allocated.
-  bool grow() noexcept;
-  // Doubles the directory of blocks. False when the allocation fails.
-  bool grow_directory() noexcept;
+  // Takes a buffer from the pool under a free id, which it returns; no_id when the pool gives
+  // none (its allocator's limit), or max_ids are out.
+  std::uint32_t acquire() noexcept;
+  // The same, published. False when there is none, or the kernel's ring is full. Out of line:
+  // three functions call it.
+  [[gnu::noinline]] bool grow() noexcept;
+  // Doubles the directory of blocks.
+  void grow_directory() noexcept;
   // Adds buffer `id` at the ring's tail and publishes it to the kernel.
   void publish(std::uint16_t id) noexcept;
   void unwind() noexcept; // releases what the constructor took

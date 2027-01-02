@@ -27,8 +27,8 @@ namespace vtr::http2 {
 
 // What send_room() returns. It has a frame only when it waits. Its await throws out_of_space
 // when that frame is refused, and the response has failed then, as with a refused buffer.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-class server_connection<Stream, Timers, Handler, Storage>::response_stream::room_awaiter {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+class server_connection<Stream, Timers, Handler>::response_stream::room_awaiter {
 public:
   static constexpr bool enters_async_frames = true; // the wait's task leaves and enters them
   explicit room_awaiter(response_stream& out) noexcept : out_(&out) {}
@@ -58,23 +58,20 @@ private:
   decltype(std::declval<waiting>().operator co_await()) waiter_{};
 };
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-bool server_connection<Stream, Timers, Handler, Storage>::response_stream::takes_no_more()
-    const noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+bool server_connection<Stream, Timers, Handler>::response_stream::takes_no_more() const noexcept {
   return failed_ || finished_ || c_->body.rooms.closed();
 }
 
 // A response without a body whose head is about to go: the list ends with it. Should the status get
 // a body before that, the slices that are sent then call who waits; with none nobody would.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-bool server_connection<Stream, Timers, Handler, Storage>::response_stream::nobody_reads()
-    const noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+bool server_connection<Stream, Timers, Handler>::response_stream::nobody_reads() const noexcept {
   return dropped() && rooms().due() && (c_->head_request || !rooms().empty());
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-http::room
-server_connection<Stream, Timers, Handler, Storage>::response_stream::next_room() noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+http::room server_connection<Stream, Timers, Handler>::response_stream::next_room() noexcept {
   if (takes_no_more())
     return {};
   http::room lent;
@@ -88,9 +85,8 @@ server_connection<Stream, Timers, Handler, Storage>::response_stream::next_room(
 // Four buffers are on their way: waits until one is sent. All that they hold is written, and a
 // second buffer makes the list due, so it needs no act of a writer. Nobody reads the body: waits
 // until the head has gone.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-vtr::task<http::room>
-server_connection<Stream, Timers, Handler, Storage>::response_stream::wait_for_room() {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+vtr::task<http::room> server_connection<Stream, Timers, Handler>::response_stream::wait_for_room() {
   {
     http::detail::room_waiter turn(rooms());
     io::cancel_source woken;
@@ -111,8 +107,8 @@ server_connection<Stream, Timers, Handler, Storage>::response_stream::wait_for_r
 
 // flush(): asks, and waits until the loop has taken what is written (the head has gone, and the
 // connection sends the slices as the client's windows let it).
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-vtr::task<bool> server_connection<Stream, Timers, Handler, Storage>::response_stream::hand_over() {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+vtr::task<bool> server_connection<Stream, Timers, Handler>::response_stream::hand_over() {
   if (!rooms().closed()) {
     ask_to_send();
     http::detail::room_waiter taken(rooms(), http::detail::room_line::going);
@@ -126,22 +122,22 @@ vtr::task<bool> server_connection<Stream, Timers, Handler, Storage>::response_st
   co_return !failed_; // what closes the list says whether anything was lost (shut_writer)
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-void server_connection<Stream, Timers, Handler, Storage>::response_stream::give_up() noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+void server_connection<Stream, Timers, Handler>::response_stream::give_up() noexcept {
   c_->body.reset = true; // a response that cannot go on is reset, not left cut short
   s_->tell(*c_);
   (void)fail();
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-void server_connection<Stream, Timers, Handler, Storage>::response_stream::ask_to_send() noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+void server_connection<Stream, Timers, Handler>::response_stream::ask_to_send() noexcept {
   rooms().ask();
   s_->hurry();
   s_->tell(*c_);
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-bool server_connection<Stream, Timers, Handler, Storage>::response_stream::put(
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+bool server_connection<Stream, Timers, Handler>::response_stream::put(
     http::slice piece, io::write_level level) noexcept {
   const std::size_t size = piece.size();
   if (!rooms().claim(piece))
@@ -159,8 +155,8 @@ bool server_connection<Stream, Timers, Handler, Storage>::response_stream::put(
   return true;
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-bool server_connection<Stream, Timers, Handler, Storage>::response_stream::write(
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+bool server_connection<Stream, Timers, Handler>::response_stream::write(
     http::slice&& piece, io::write_level level) noexcept
   requires(roomy)
 {
@@ -172,8 +168,8 @@ bool server_connection<Stream, Timers, Handler, Storage>::response_stream::write
 
 // Text goes into a room of the response's own, so it has its place among the slices and waits as
 // they do.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-vtr::task<bool> server_connection<Stream, Timers, Handler, Storage>::response_stream::put_text(
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+vtr::task<bool> server_connection<Stream, Timers, Handler>::response_stream::put_text(
     std::span<const std::byte> data) {
   while (!data.empty()) {
     if (text_.size() == 0) {
@@ -192,8 +188,8 @@ vtr::task<bool> server_connection<Stream, Timers, Handler, Storage>::response_st
   co_return !failed_;
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-bool server_connection<Stream, Timers, Handler, Storage>::take_slices(stream_ctx& c) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+bool server_connection<Stream, Timers, Handler>::take_slices(stream_ctx& c) noexcept {
   pulled_state& q = c.body;
   if (!q.posting && !q.held && !q.rooms.due())
     return true;
@@ -215,14 +211,14 @@ bool server_connection<Stream, Timers, Handler, Storage>::take_slices(stream_ctx
     q.end_after = true;
     keep_trailers(c);
   }
-  c_->set_pending(c.id, left, q.end_after);
+  to_send(c, left, q.end_after);
   if (ends)
     took(q, false);
   return true;
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-void server_connection<Stream, Timers, Handler, Storage>::next_piece(stream_ctx& c) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+void server_connection<Stream, Timers, Handler>::next_piece(stream_ctx& c) noexcept {
   if (c.resp.size() != 0)
     return;
   c.resp.reset();

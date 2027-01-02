@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Changed (decision 0295): a request's arena without memory ends the program. The 500 for
+  a decoded value or a coroutine's frame that did not fit, and the 413 for a body that did
+  not, are gone, and `router_stats::no_room` with them. A route's `json_limit` and the
+  server's `max_body` are what bounds a body. The usage guide says so.
 - An events route's code is there once for each version of HTTP, where one event and a list
   of them had a function each: 4,528 bytes less in `hello_web` for x86-64.
   Usage guide unchanged: nothing that a handler calls changed.

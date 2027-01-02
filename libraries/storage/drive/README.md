@@ -103,9 +103,8 @@ A `listing` has pages of its own from `alloc::pages`, and is good when the drive
 
 An open drive has memory from `alloc::pages`: the volume's sectors, and 4096 bytes. That
 is two pages at blocks of 512 bytes, and nine at 4096; with exFAT it is two more, for its
-table of letters. A repair takes two bits for each
-cluster while it runs, 488 KB for a card of 32 GB. `erase_and_format()` takes 64 KB if it
-can get them, and else works with what it has. The default pool gives the coroutine
+table of letters. A repair takes two bits for each cluster while it runs, 488 KB for a
+card of 32 GB. `erase_and_format()` takes 64 KB. The default pool gives the coroutine
 frames.
 
 ### Errors
@@ -117,7 +116,7 @@ frames.
   volume's `not_found`, `exists` and `read_only`.
 - `malformed_data`: `lost_table`, `first_copy_damaged`, `changed`, `beyond_repair`; a
   damaged table or volume.
-- `out_of_space`: a full volume, and `no_buffer_space` without memory.
+- `out_of_space`: a full volume.
 - `invalid_argument`: every other code, among them a disk that holds something else, and
   `may_hold_files`, which only `erase_and_format()` throws, and `not_as_shown`, from
   `erase_partition()` alone.
@@ -247,7 +246,7 @@ what a failed flush lost.
 - **A second program with a file of the same name.** The name in `.ours` is all that tells
   whose a card is. Take one that no other program gives a file.
 - **A first use that is broken off can ask for `repair()`.** The volume is marked before
-  the `.ours` file is on it. A pull, a cut, a failed unmount or a refused frame between
+  the `.ours` file is on it. A pull, a cut or a failed unmount between
   the two leaves a card that looks like a stranger's: every later write says
   `needs_repair`, until a person says `repair()`. A card that `erase_and_format()` made
   has the file from the start. For any other, `append(ours, "")` when the card is put in
@@ -379,8 +378,8 @@ tests are the same cases over exFAT.
 - `drive_bad_days_test` (4 cases): `sim::search`es over what can happen to a card for some
   days, held against what the program was told; a card with another owner before; one that
   is exchanged for a copy of it; a disk whose flush lies.
-- `drive_step_test` (8 cases): each call broken off at each frame. `drive_refused_test` (5
-  cases): no pages, and none kept.
+- `drive_calls_test` (2 cases): every call once. `drive_refused_test` (4 cases): no pages
+  kept, but for memory that a device may still write to.
 - `drive_sweep_test` (3 cases): random calls against a model, with the power cut, a write
   torn, or requests that fail.
 - `drive_fuzz`: any disk, `drive_exfat_fuzz`: a damaged one. What only reads writes nothing,

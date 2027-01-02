@@ -15,7 +15,7 @@ unsynchronized replies, and the requests it does not answer (replies, broadcasts
 0 and 5, short, port 0, no UTC); the rate limit (8 at once, one kiss, silence, one more
 after 2 s, another kiss after 10 s); then client against server in the simulator (a 1.5 s
 offset over a symmetric path exactly; with jitter, within half the delay over five seeds),
-no server (three timeouts), no buffer (attempts waited out, not spun), forged replies from
+no server (three timeouts), forged replies from
 another address and with a wrong nonce ignored, a RATE kiss ending a query, `run()` held
 to 15 s, ended by DENY, backing off on RATE (sends at 0, 32, 96 s: each kiss lengthens the
 next pause), and an unsynchronized server refused; a query canceled mid-attempt is

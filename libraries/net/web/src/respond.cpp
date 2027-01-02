@@ -173,18 +173,15 @@ void write_location(http::response& rs, std::string_view location) noexcept {
   write_status(rs, 500);
 }
 
-bool write_allow(http::response& rs, std::uint32_t bits, std::span<const std::string_view> methods,
+void write_allow(http::response& rs, std::uint32_t bits, std::span<const std::string_view> methods,
                  alloc::arena& arena) noexcept {
   std::size_t size = 0;
   for (std::size_t i = 0; i < methods.size(); ++i)
     if (bits & (std::uint32_t{1} << i))
       size += methods[i].size() + 2;
-  if (size == 0)
-    return false;
+  VTR_ASSERT(size != 0);
   size -= 2; // no ", " after the last
   char* out = static_cast<char*>(arena.allocate(size, 1));
-  if (out == nullptr)
-    return false;
   std::size_t at = 0;
   for (std::size_t i = 0; i < methods.size(); ++i) {
     if (!(bits & (std::uint32_t{1} << i)))
@@ -196,7 +193,7 @@ bool write_allow(http::response& rs, std::uint32_t bits, std::span<const std::st
     std::memcpy(out + at, methods[i].data(), methods[i].size());
     at += methods[i].size();
   }
-  return rs.add_field("Allow", {out, size});
+  (void)rs.add_field("Allow", {out, size}); // the first field added: there is room
 }
 
 void use_text_head(http::response& rs, std::span<const http::prepared_view> heads) noexcept {

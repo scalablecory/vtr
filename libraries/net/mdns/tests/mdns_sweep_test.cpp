@@ -194,22 +194,6 @@ TEST_CASE("mdns: a link that returns at any moment leaves the name known, and on
   CHECK_EQ(r.failure, std::string());
 }
 
-TEST_CASE("mdns: a responder without a buffer for three seconds from any moment serves after") {
-  std::vector<lease> held;
-  const auto r = net::testing::sweep_events(
-      [] { return std::make_unique<named_world>(false); }, plan,
-      [&](named_world& world) {
-        held.clear();
-        for (lease next = world.host.pool.try_acquire(); !next.empty();
-             next = world.host.pool.try_acquire()) {
-          held.push_back(std::move(next));
-          VTR_ASSERT(held.size() <= 8);
-        }
-        world.net.w.at(world.net.w.now() + seconds(3), [&held] { held.clear(); });
-      });
-  CHECK_EQ(r.failure, std::string());
-}
-
 namespace {
 task<void> run_and_catch(named_world& world, io::cancel_token stop, bool* ended, bool* threw) {
   *ended = *threw = false;
@@ -223,35 +207,6 @@ task<void> run_and_catch(named_world& world, io::cancel_token stop, bool* ended,
   *ended = true;
 }
 } // namespace
-
-TEST_CASE("mdns: a frame refused, whichever it is, ends the run, and the responder runs again") {
-  bool refused = true;
-  std::size_t nth = 0;
-  for (; refused; ++nth) {
-    REQUIRE(nth < 200);
-    named_world world(false);
-    world.host.frames.refuse_after = nth;
-    world.host.frames.refusals = 1;
-    io::cancel_source stop;
-    bool ended = false, threw = false;
-    world.net.ex.spawn(run_and_catch(world, stop.token(), &ended, &threw));
-    world.wait(seconds(5));
-    refused = world.host.frames.refused != 0;
-    CHECK_EQ(threw, refused);
-    CHECK_EQ(ended, refused);
-    if (refused) {
-      CHECK_EQ(world.host.frames.in_use(), 0u);
-      CHECK_EQ(world.host.pool.available(), 8u);
-      world.net.ex.spawn(run_and_catch(world, stop.token(), &ended, &threw));
-      world.wait(seconds(5));
-      CHECK_EQ(world.works(), std::string());
-    }
-    stop.request_cancel();
-    world.wait(milliseconds(10));
-    CHECK(ended);
-  }
-  CHECK(nth >= 2);
-}
 
 namespace {
 // Queries for box.local's address from `st`, `pause` apart, to the group.

@@ -10,6 +10,18 @@ using namespace internal;
 namespace {
 template <class Slot>
 slot_kind kind_of(const Slot& c, std::uint8_t& out_silent) noexcept; // below classify
+
+// `bytes`, copied into pages of their own. The lease's context is their end, which gives the
+// size back.
+vtr::lease copy_in_pages(std::span<const std::byte> bytes) noexcept {
+  auto* const room = static_cast<std::byte*>(alloc::pages::allocate(bytes.size()));
+  __builtin_memcpy(room, bytes.data(), bytes.size());
+  const auto give_back = [](void* end, std::byte* storage) noexcept {
+    const auto size = static_cast<std::size_t>(static_cast<std::byte*>(end) - storage);
+    alloc::pages::deallocate(storage, size);
+  };
+  return {room, static_cast<std::uint32_t>(bytes.size()), give_back, room + bytes.size()};
+}
 } // namespace
 
 tcp::config stack::tcp_config_for(io::ipv4_address peer) const noexcept {
@@ -53,17 +65,7 @@ std::optional<std::uint32_t> stack::free_conn(const tcp::config& tc) noexcept {
   if (!taken)
     return std::nullopt;
   const std::uint32_t i = *taken;
-  lease rx = tcp_pools_.rx->try_acquire();
-  lease tx = rx ? tcp_pools_.tx->try_acquire() : lease{};
-  if (!tx) {
-    // No trim to arrange: the chunk is as it was, or the new one taken for this slot, a
-    // spare, is the only chunk this leaves wholly free.
-    conns_.release(i);
-    return std::nullopt;
-  }
   auto& c = conns_[i];
-  c.rx_buffer.take(std::move(rx));
-  c.tx_buffer.take(std::move(tx));
   c.index = i;
   c.in_use = true;
   c.attached = false;
@@ -72,8 +74,7 @@ std::optional<std::uint32_t> stack::free_conn(const tcp::config& tc) noexcept {
   c.ttl = 0;
   c.v6 = false;
   c.listener = -1;
-  c.c.reset({c.rx_buffer.storage, cfg_.tcp_rx_buffer}, {c.tx_buffer.storage, cfg_.tcp_tx_buffer},
-            tc, &challenge_);
+  c.c.reset(*tcp_pools_.rx, std::size_t{cfg_.tcp_tx_buffer}, tc, &challenge_);
   c.opened = clock_.now();
   return i;
 }
@@ -510,12 +511,17 @@ void stack::after_change(conn_slot& c) noexcept {
     c.lent[*t].reset();
   const auto& connection = c.c;
   const bool dead = connection.finished();
-  if (c.reader && (connection.sunk() > 0 || connection.readable_bytes() > 0 || connection.eof() ||
-                   connection.error() || dead)) {
-    // TCP readers are registered only by tcp_stream::read_awaiter (also for IPv6).
+  if (c.reader) {
+    // TCP readers are registered only by tcp_stream's read_awaiter and wait_awaiter (also for
+    // IPv6), and only the latter's waits for more than a byte.
     auto& reader = static_cast<detail::read_wait_node&>(*c.reader);
-    reader.received = c.c.take_sunk(); // withdraw before a detached slot can be released
-    wake(c.reader);
+    if (connection.sunk() > 0 || connection.readable_bytes() > reader.beyond || connection.eof() ||
+        connection.error() || dead ||
+        (reader.beyond != 0 &&
+         static_cast<detail::look_wait_node&>(reader).too_many(connection, reader.beyond))) {
+      reader.received = c.c.take_sunk(); // withdraw before a detached slot can be released
+      wake(c.reader);
+    }
   }
   if (c.writer) {
     if (connection.error() || !connection.can_write()) {
@@ -528,6 +534,8 @@ void stack::after_change(conn_slot& c) noexcept {
       wake(c.writer);
     }
   }
+  if (c.c.return_send_ring()) // after the waiting writer, which would only take it again
+    c.tx_buffer.reset();
   if (c.connector && (connection.established_once() || dead))
     wake(c.connector);
   // A connection that ends before accept() takes it gives its slot and buffers back here.
@@ -583,8 +591,8 @@ void stack::release_conn(conn_slot& c) noexcept {
   leave_output_list(c);
   for (auto& l : c.lent)
     l.reset();
-  c.rx_buffer.reset(); // back to the pools: a slot not in use reads neither
-  c.tx_buffer.reset();
+  c.c.drop_unread();   // of a connection that ended before its reader came
+  c.tx_buffer.reset(); // after_change had it back with the last byte, or as the connection ended
   add_tcp(closed_tcp_, c.c.stats());
   ++stats_.tcp_closed;
   if (const auto e = c.c.error()) {
@@ -770,6 +778,11 @@ void stack::detach_conn(handle_id id, bool abortive) noexcept {
     slot->opened = clock_.now();     // from now on: when it was closed (the drain limit's start)
   }
   flush_conn(*slot);
+  // What is lent and not acknowledged goes on from the stack's own memory: the caller's pools
+  // may end with the stream.
+  connection.move_external([slot](std::uint16_t token, std::span<const std::byte> unsent) {
+    return (slot->lent[token] = copy_in_pages(unsent)).storage();
+  });
   after_change(*slot);
 }
 

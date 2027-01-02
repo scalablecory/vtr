@@ -48,15 +48,15 @@ wipes its memory at once, 19 MiB in 1 to 3 ms.
 
 - `keeper(...)` throws `invalid_argument` for a cost that is not enough
   (`crypto::error::cost_too_low`), is more than a check takes
-  (`crypto::error::cost_too_high`) or is not valid, `std::bad_alloc` when the page heap
-  has not the memory, and `out_of_space` when the caller's is too small.
+  (`crypto::error::cost_too_high`) or is not valid, and `out_of_space` when the caller's
+  is too small.
 - `keep(...)` throws from the call `invalid_argument` for an empty password
   (`crypto::error::empty_passphrase`), and `io_failure` when the source of chance gives
   nothing.
 - `check(...)` throws from the call `malformed_data` for a kept text that is no such line
   (`crypto::error::not_a_kept_password`) or asks for too much
-  (`crypto::error::kept_too_costly`). The await throws `std::bad_alloc` when the line
-  needs more memory than the keeper has and there is none; the next in the line goes on.
+  (`crypto::error::kept_too_costly`). A line that
+  needs more memory than the keeper has takes it from the page heap.
 
 A wrong password, a name that nobody has and a stop are values. After a throw the keeper
 is as it was. The library catches nothing.
@@ -122,8 +122,8 @@ refused, not checked.
   a stop and a destruction at each turn, with the memory looked at; the frame of an ended
   task searched for the password's 64 bytes; a time limit; what an older line costs; the
   refusals.
-- `passwords_memory_test` (3 cases): a page heap that refuses, at the start and at a login
-  whose line needs more, and that is not asked when the keeper was given enough.
+- `passwords_memory_test` (1 case): the page heap is not asked at a login when the keeper
+  was given enough.
 - `passwords_club_test` (4 cases): the guide's `opens_for`, with a member who takes
   another password, leaves, or whose name somebody else takes, at each turn of a login.
 - `passwords_refused_*`: a check in a race, `has_value()`, and an answer that becomes a

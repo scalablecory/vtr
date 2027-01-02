@@ -60,6 +60,8 @@ record layer, adapter or X.509 code, so no TLS per-connection state either.
   still has a read that nobody waits for.
 - `include/vtr/tls_stream/stream_pages.hpp`: `stream_pages`, a connection in one block of
   pages, wiped when it goes.
+- `include/vtr/tls_stream/resting_pages.hpp`: `resting_pages`, the same for a server with
+  very many connections: the large buffers go back while nobody sends anything.
 - `include/vtr/tls_stream/detail/stream_state.hpp`: the state's bodies (part of
   `stream.hpp`).
 
@@ -78,6 +80,18 @@ destroyed while it waited. `in` then has to stay until that read has ended, whic
 `input_owner` beside it tells (`stream_buffers::owner`). `stream_pages` does that for a
 connection in a block of pages: keys and plaintext are wiped when the connection goes,
 `in` when the read has ended, and then the pages go back.
+
+**A stream can rest** when its buffers are in `resting_pages`: 64 KiB of its 72 go back,
+wiped, at `rest()`, and the next bytes that come take them again. Whoever reads the stream
+decides when it is quiet, ends its read, and calls it; `can_rest()` says before whether
+that would cut anything: output that the peer hasn't taken, a record or a handshake
+message that has begun, text that nobody has read (memory: decision 0295). What is written
+to a stream that rests goes out in records of some 60 bytes; from the next bytes that come
+on they are large again. Of the large buffers `in` and `out` are wiped as far as they were
+used, so that no page gets memory for it, and the two with text and messages whole; what a
+transport read that failed left in `in` stays there, records that nobody has opened. At
+the connection's end all is wiped at once but an `in` that the system may still write
+into.
 
 Cancellation: a read's token cancels its transport read (the stream stays usable, as the
 contract requires). A write's token, while the write waits for the transport, cancels the
@@ -99,14 +113,9 @@ that floods KeyUpdate requests and never reads holds a connection only until the
 timeout.
 
 Frames: the state's coroutines take their frames from `Frames` (decision 0040, the default
-pool by default); each pump start also takes a starter frame from the default pool. When a
-frame of the pump is refused (memory is out), the stream is broken and its operations
-throw `out_of_space` (`no_space`): what was queued is never sent, and the transport's
-output ends. A read or write that is refused a frame of its own throws the same and took
-nothing, and the stream goes on. A write that waits for the pump takes no frame for that.
-A read that waits for room in `out` does, and an operation of the transport: when either
-is refused, the read throws `out_of_space`, and the stream goes on. Whoever gives up
-then after an `io::more` calls `abort()`, not `close()`.
+pool by default); each pump start also takes a starter frame from the default pool.
+Without memory for one the program ends (decision 0295). A write that waits for the pump
+takes no frame for that.
 
 ### Errors
 
@@ -173,7 +182,12 @@ pool (a borrowed view is not touched after the throw); the values are its outcom
   `stream_buffers::owner` who holds `in` has to keep it until the transport has ended the
   read, which nothing tells.
 - **close() without a shutdown ends like an abort**: the peer sees the transport end
-  without close_notify. The HTTP server shuts down first unless it aborts.
+  without close_notify. It also drops what the transport hasn't taken yet, which TCP's own
+  close would still send: `plain` and `out`, the bytes of a write with `io::write` that
+  has returned among them, and the close_notify of a `shutdown_write()` just before. So
+  the last thing before `close()` is an awaited write with `io::flush` or `io::end` (of no
+  bytes will do): when it returns, nothing is left here. That wait is as long as the peer
+  makes it, so give it a token with a limit, as the HTTP servers do.
 - **A promise that nobody keeps stands for good.** What was written with `io::more` waits
   without a limit, and the peer with it, until a write without it (of no bytes will do),
   an `io::end` or `shutdown_write()`; `close()` drops it. `held_plaintext()` counts it.
@@ -206,8 +220,9 @@ inside the first read or write (the composition runs `handshake()` and bounds it
   lets go of it, below TLS too, and what doesn't: a new key, a canceled write.
 - `tls_stream_abandoned_test` (2 cases): a stream that goes while the system has a read of
   its transport; what is wiped then, and when its pages go back.
-- `tls_stream_refused_test`: each frame of a connection's life refused in its turn; that
-  connection fails, without a panic or an endless wait.
+- `tls_stream_resting_test` (13 cases): when a stream gives its large buffers back, and
+  what keeps them; the next record of any size in any pieces, a KeyUpdate, what is written
+  meanwhile, and its end; that nothing is left in them, nor in the small ones at the end.
 - `hello_web_delivery`, `hello_web_events_h2_twin`, `hello_web_events_twin`
   (`examples/hello-web`): the hook's observer, the event log's request ends over TLS, and
   the handshake's and a split record's waits.

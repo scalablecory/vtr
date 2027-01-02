@@ -3,7 +3,6 @@
 #include <array>
 #include <memory>
 #include <string>
-#include <vtr/allocators/testing/refused_frames.hpp>
 #include <vtr/dwc2/dwc2.hpp>
 #include <vtr/dwc2/testing/sim_dwc2.hpp>
 #include <vtr/exec/executor.hpp>
@@ -51,8 +50,7 @@ struct bed {
 };
 
 std::string contract(usb::testing::sockets_part part) {
-  return usb::testing::sockets_contract<refused_frames::emptied_pool>(
-      [] { return std::make_unique<bed>(); }, part);
+  return usb::testing::sockets_contract([] { return std::make_unique<bed>(); }, part);
 }
 
 } // namespace
@@ -66,7 +64,4 @@ TEST_CASE("dwc2 sockets: a hub that breaks at one of its requests") {
 }
 TEST_CASE("dwc2 sockets: a stop and a halt at any moment") {
   CHECK_EQ(contract(usb::testing::sockets_part::stop), std::string());
-}
-TEST_CASE("dwc2 sockets: no memory for a task at any turn") {
-  CHECK_EQ(contract(usb::testing::sockets_part::no_frames), std::string());
 }

@@ -408,7 +408,7 @@ void deliver_until(stream_fixture& f, std::size_t want, Count count) {
   }
   CHECK_EQ(count(), want);
 }
-// A read of `right` given "hello" straight into its lease, then " world" in the receive ring
+// A read of `right` given "hello" straight into its lease, then " world" in a receive buffer
 // before it resumes. `room` is the lease's spare bytes; `end` runs just before the resume.
 template <class End>
 void resume_after_both(stream_fixture& f, net::tcp_stream& left, net::tcp_stream& right,
@@ -436,7 +436,7 @@ void resume_after_both(stream_fixture& f, net::tcp_stream& left, net::tcp_stream
 }
 } // namespace
 
-TEST_CASE("netstack: one read takes the bytes in its lease and those in the receive ring") {
+TEST_CASE("netstack: one read takes the bytes in its lease and those received after them") {
   stream_fixture f;
   net::tcp_stream left, right;
   REQUIRE(f.run(connect_for_close(f, left, right)));
@@ -841,24 +841,14 @@ TEST_CASE("netstack: zero window is held open by persist probes") {
 }
 
 namespace {
-// Sends `total` bytes from host 0 to host 1. `hold_frames`: host 0's transmit pool is
-// empty for the first 50 ms of the transfer; `tells`: and its stack is told when it is not any
-// more. Records when the receiver had everything.
-task<void> transfer(sim_network& n, std::size_t total, bool hold_frames, instant* done_at,
-                    instant* started, bool tells = false) {
+// Sends `total` bytes from host 0 to host 1. Records when the receiver had everything.
+task<void> transfer(sim_network& n, std::size_t total, instant* done_at, instant* started) {
   auto& a = n.hosts[0]->net;
   auto& b = n.hosts[1]->net;
   auto l = b.tcp_listen(80);
   net::tcp_stream client, server;
   co_await when_all(stream_fixture::do_accept(l, &server),
                     stream_fixture::do_connect(a, {addr(2), 80}, &client));
-  std::vector<lease> held;
-  if (hold_frames) {
-    // The frame pool grows from the host's pages: refused, its free frames are all it has.
-    n.hosts[0]->pages.fail_after = 0;
-    for (lease f = n.hosts[0]->tx.try_acquire(); !f.empty(); f = n.hosts[0]->tx.try_acquire())
-      held.push_back(std::move(f));
-  }
   fixed_buffer_pool<2048, 64> pool;
   *started = n.ex.now();
   std::size_t sent = 0;
@@ -871,13 +861,6 @@ task<void> transfer(sim_network& n, std::size_t total, bool hold_frames, instant
       co_return;
     sent += *w.status;
   }
-  if (hold_frames) {
-    co_await n.ex.sleep_for(milliseconds(50));
-    held.clear();
-    n.hosts[0]->pages.recover();
-    if (tells)
-      a.retry_output();
-  }
   std::size_t got = 0;
   while (got < total) {
     auto r = co_await server.read(pool.try_acquire());
@@ -889,38 +872,6 @@ task<void> transfer(sim_network& n, std::size_t total, bool hold_frames, instant
 }
 } // namespace
 
-TEST_CASE("netstack: TCP output waits for a frame instead of losing the segment") {
-  // With no transmit frame the segment used to be taken from the connection and dropped,
-  // so the data waited for the retransmission timer (1 s) and cwnd collapsed.
-  sim_network n(6);
-  n.add_host(1);
-  n.add_host(2);
-  instant done = instant::max(), started{};
-  REQUIRE(n.run(transfer(n, 4000, true, &done, &started), seconds(30)));
-  REQUIRE(done != instant::max());
-  const auto& st = n.hosts[0]->net.stats();
-  CHECK(st.tcp_output_blocked > 0u);
-  CHECK(done - started < milliseconds(200)); // the 50 ms hold, then at once
-  CHECK_EQ(st.tcp_rto_expiries, 0u);
-  CHECK_EQ(st.tcp_retransmissions, 0u);
-}
-
-TEST_CASE("netstack: blocked TCP output that is told to try again goes at the next poll") {
-  time::duration took[2];
-  for (const bool tells : {false, true}) {
-    sim_network n(6);
-    n.add_host(1);
-    n.add_host(2);
-    n.hosts[0]->net.retry_output(); // nothing is blocked, and nothing becomes due
-    instant done = instant::max(), started{};
-    REQUIRE(n.run(transfer(n, 4000, true, &done, &started, tells), seconds(30)));
-    REQUIRE(done != instant::max());
-    took[tells ? 1 : 0] = done - started;
-  }
-  CHECK(took[0] > milliseconds(60)); // its pauses grow: at 1, 3, 7, 15, 31 and 63 ms
-  CHECK(took[1] < milliseconds(51)); // the 50 ms without a frame, and the way there
-}
-
 TEST_CASE("netstack: segments a full device queue refuses go back to the connection") {
   // A device that holds two frames in flight: a burst is refused past the second frame.
   sim::link_config link;
@@ -931,7 +882,7 @@ TEST_CASE("netstack: segments a full device queue refuses go back to the connect
   n.add_host(2);
   instant done = instant::max(), started{};
   // Within the receive window: the test reads only after writing everything.
-  REQUIRE(n.run(transfer(n, 12000, false, &done, &started), seconds(60)));
+  REQUIRE(n.run(transfer(n, 12000, &done, &started), seconds(60)));
   REQUIRE(done != instant::max());
   const auto& st = n.hosts[0]->net.stats();
   CHECK(st.tcp_segments_refused > 0u);

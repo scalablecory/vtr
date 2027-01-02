@@ -1,11 +1,12 @@
 // arena_from and pages_from (decision 0251 items 2 and 3): each source, what follows an empty
 // pool, a heap with state and one without, and what does not compile.
 #include <cstddef>
-#include <cstdint>
+#include <cstring>
 #include <memory>
 #include <new>
 #include <type_traits>
 #include <vtr/allocators/allocator.hpp>
+#include <vtr/allocators/limited.hpp>
 #include <vtr/arena/arena.hpp>
 #include <vtr/arena/arena_from.hpp>
 #include <vtr/pools/buffer_pool.hpp>
@@ -17,6 +18,7 @@
 namespace alloc = vtr::alloc;
 using alloc::arena;
 using vtr::testing::panics;
+using vtr::testing::panics_saying;
 
 namespace {
 
@@ -45,9 +47,8 @@ void counted_give(counts& c, void* block, std::size_t bytes, std::size_t align) 
 // A heap with state: found through the reference that pages_from keeps.
 struct counting_heap {
   counts seen;
-  std::size_t most = SIZE_MAX; // refuse a larger block
   void* allocate(std::size_t bytes, std::size_t align) noexcept {
-    return bytes > most ? nullptr : counted_take(seen, bytes, align);
+    return counted_take(seen, bytes, align);
   }
   void deallocate(void* block, std::size_t bytes, std::size_t align) noexcept {
     counted_give(seen, block, bytes, align);
@@ -66,12 +67,9 @@ struct shared_heap {
 };
 static_assert(alloc::is_stateless<shared_heap> && !alloc::is_stateless<counting_heap>);
 
-// How many pieces of `bytes` the arena gives before it refuses, 100 at most.
-int pieces(arena& a, std::size_t bytes) {
-  int given = 0;
-  while (given < 100 && a.allocate(bytes) != nullptr)
-    ++given;
-  return given;
+void take_pieces(arena& a, int count, std::size_t bytes) {
+  for (int i = 0; i < count; ++i)
+    std::memset(a.allocate(bytes), i, bytes);
 }
 
 template <class... From>
@@ -99,19 +97,36 @@ static_assert(!std::is_copy_constructible_v<alloc::standalone_arena> &&
 
 } // namespace
 
-TEST_CASE("arena_from: with `only`, the pool's pages are all there is") {
+TEST_CASE("arena_from: with `only`, the pool's pages are all there is, and past them the program "
+          "ends") {
   vtr::fixed_buffer_pool<1024, 2> pool;
   {
     auto a = alloc::arena_from(pool, alloc::only);
-    CHECK(a.allocate(1025) == nullptr); // larger than a page
-    CHECK_EQ(pool.in_use(), 0u);
-    CHECK_EQ(pieces(a, 400), 4); // two a page
+    // Larger than a page, with both pages free.
+    CHECK(panics_saying("out of memory: arena, 1025 bytes", [&] { (void)a.allocate(1025); }));
+    take_pieces(a, 4, 400); // two a page
     CHECK_EQ(pool.in_use(), 2u);
     CHECK_EQ(a.memory()->stats.pages_taken, 2u);
     CHECK_EQ(a.memory()->stats.runs_taken, 0u);
-    CHECK_EQ(a.memory()->stats.refusals, 2u);
+    CHECK(panics_saying("out of memory: arena, 400 bytes", [&] { (void)a.allocate(400); }));
   }
   CHECK_EQ(pool.in_use(), 0u);
+}
+
+TEST_CASE("arena_from: what follows a growing pool at its limit is the heap") {
+  using limit = alloc::limited<alloc::pages>;
+  limit memory(alloc::page_bytes);
+  vtr::paged_buffer_pool<limit&> pool(1024, memory);
+  auto a = alloc::arena_from(pool, alloc::then_heap);
+  take_pieces(a, 100, 900); // one a page
+  CHECK(pool.in_use() > 0u && pool.in_use() < 100u);
+  CHECK_EQ(a.memory()->stats.runs_taken, 100u - pool.in_use());
+}
+
+TEST_CASE("arena_from: a heap with a limit is none for an arena") {
+  using limit = alloc::limited<alloc::pages>;
+  CHECK(!feeds<limit&>);
+  CHECK(!feeds<vtr::buffer_pool&, limit&>);
 }
 
 TEST_CASE("arena_from: with `then_heap`, what the pool cannot give is the default heap's") {
@@ -120,10 +135,9 @@ TEST_CASE("arena_from: with `then_heap`, what the pool cannot give is the defaul
   CHECK(a.allocate(5000) != nullptr);
   CHECK_EQ(a.memory()->stats.runs_taken, 1u);
   CHECK_EQ(pool.in_use(), 0u);
-  CHECK_EQ(pieces(a, 400), 100);
+  take_pieces(a, 100, 400);
   CHECK_EQ(a.memory()->stats.pages_taken, 2u);
   CHECK_EQ(a.memory()->stats.runs_taken, 49u); // 96 pieces, two a page, and the large one
-  CHECK_EQ(a.memory()->stats.refusals, 0u);
   CHECK(a.memory()->take == &alloc::default_take);
   a.release();
   CHECK_EQ(pool.in_use(), 0u);
@@ -144,9 +158,6 @@ TEST_CASE("arena_from: an empty pool's small pieces share pages from the heap") 
     a.release();
     CHECK_EQ(heap.seen.out, 0); // to the heap, not kept as a spare
     CHECK_EQ(pool.in_use(), 1u);
-    heap.most = 1000; // no page there either: a block of the piece's size
-    REQUIRE(a.allocate(16) != nullptr);
-    CHECK_EQ(heap.seen.last_bytes, header + 16);
   }
   CHECK_EQ(heap.seen.out, 0);
   CHECK_EQ(heap.seen.out_bytes, 0u);
@@ -157,7 +168,7 @@ TEST_CASE("arena_from: a heap of the caller's follows the pool, with state or wi
   counting_heap heap;
   {
     auto a = alloc::arena_from(pool, heap);
-    CHECK_EQ(pieces(a, 900), 100);
+    take_pieces(a, 100, 900);
     CHECK_EQ(pool.in_use(), 1u);
     CHECK_EQ(heap.seen.out, 99);
     CHECK_EQ(heap.seen.last_bytes, 1024u); // one a page
@@ -169,7 +180,7 @@ TEST_CASE("arena_from: a heap of the caller's follows the pool, with state or wi
   shared_heap::seen = {};
   {
     auto a = alloc::arena_from(pool, shared_heap{});
-    CHECK_EQ(pieces(a, 900), 100);
+    take_pieces(a, 100, 900);
     CHECK_EQ(pool.in_use(), 1u);
     CHECK_EQ(shared_heap::seen.out, 99);
   }
@@ -233,7 +244,8 @@ TEST_CASE("arena_from: a heap alone gives pages, of the size asked for, and larg
   }
   CHECK_EQ(shared_heap::seen.out, 0);
   auto a = alloc::arena_from(alloc::default_heap);
-  CHECK_EQ(pieces(a, 5000), 100);
+  take_pieces(a, 100, 5000);
+  CHECK_EQ(a.memory()->stats.runs_taken, 100u);
 }
 
 TEST_CASE("pages_from: arenas over one supply share its spare page and its counts") {
@@ -259,7 +271,7 @@ TEST_CASE("pages_from: a pool whose buffers the arena's header fills panics") {
   CHECK(panics([&] { (void)alloc::pages_from(small, shared_heap{}); }));
   auto a = alloc::arena_from(enough, alloc::only);
   CHECK(a.allocate(16) != nullptr);
-  CHECK(a.allocate(1) == nullptr);
+  CHECK_EQ(enough.in_use(), 1u);
 }
 
 TEST_CASE("arena_from: the arena is an alloc::arena, and an object's bytes can be its room") {
@@ -267,7 +279,8 @@ TEST_CASE("arena_from: the arena is an alloc::arena, and an object's bytes can b
   const auto object = objects.acquire();
   REQUIRE(static_cast<bool>(object));
   arena in_object(object->bytes);
-  CHECK(pieces(in_object, 1000) >= 4);
+  take_pieces(in_object, 4, 1000);
+  CHECK_EQ(in_object.held(), sizeof(page));
   counting_heap heap;
   auto a = alloc::arena_from(heap);
   arena& as_arena = a;

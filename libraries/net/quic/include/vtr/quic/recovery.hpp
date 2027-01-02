@@ -53,6 +53,9 @@ class new_reno {
 public:
   explicit new_reno(std::size_t max_datagram = 1200) noexcept { reset(max_datagram); }
   void reset(std::size_t max_datagram) noexcept;
+  // Datagrams of another size from now on. The window stays as many bytes (RFC 8899 3); its steps
+  // and its minimum follow.
+  void set_datagram(std::size_t octets) noexcept { mds_ = octets; }
 
   [[nodiscard]] std::uint64_t window() const noexcept { return cwnd_; }
   [[nodiscard]] std::uint64_t ssthresh() const noexcept { return ssthresh_; }

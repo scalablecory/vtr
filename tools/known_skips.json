@@ -30,7 +30,7 @@
       {"test": "^primes_runs$", "preset": "^windows-clang$",
        "reason": "^Windows refuses a connection after two seconds",
        "why": "the example has ended before Windows says that nobody answers"},
-      {"test": "^http3_server_many_test$", "preset": "^windows-clang$",
+      {"test": "^http3_server_many_(together_)?test$", "preset": "^windows-clang$",
        "reason": "^no counter of instructions here$",
        "why": "a Windows program may not count its instructions"}
     ]

@@ -14,6 +14,8 @@
 #include <utility>
 #include <vtr/coro/task.hpp>
 #include <vtr/io/sends_together.hpp>
+#include <vtr/io/whole_datagrams.hpp>
+#include <vtr/uring/never_fragment.hpp>
 #include <vtr/uring/ring.hpp>
 #include <vtr/uring/waiting.hpp>
 
@@ -315,6 +317,8 @@ public:
   // kernel's defaults.
   // Throws: state_conflict (closed) on a closed socket; what setsockopt(2)'s errno maps to.
   void set_ttl(std::uint8_t ttl);
+  // io::whole_datagram_socket's.
+  bool never_fragment() noexcept { return uring::never_fragment(h_.fd()); }
   void close() noexcept { h_.close(); }
   [[nodiscard]] int fd() const noexcept { return h_.fd(); }
 
@@ -324,6 +328,7 @@ private:
 static_assert(io::datagram_socket<udp_socket>);
 static_assert(io::waiting_datagram_socket<udp_socket>);
 static_assert(io::together_datagram_socket<udp_socket>);
+static_assert(io::whole_datagram_socket<udp_socket>);
 
 // Fresh UDP sockets on ephemeral ports, one per DNS query (`dns::socket_source`). The kernel
 // picks each port at random (bind to port 0), so one query's port says nothing of the next

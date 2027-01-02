@@ -113,18 +113,6 @@ TEST_CASE("chip: a command takes its data along, or goes alone") {
   CHECK(b.settled());
 }
 
-TEST_CASE("chip: with no buffer to be had nothing is sent, and it says so") {
-  bench<1> b;
-  auto chip = b.chip();
-  {
-    const lease taken = b.pool.try_acquire();
-    CHECK_EQ(error_of(b.run(asks<2>(chip, 0))), error::no_buffer_space);
-    CHECK_EQ(error_of(b.run(tells(chip, 0))), error::no_buffer_space);
-    CHECK_EQ(b.bus.transactions(), 0u);
-  }
-  CHECK(b.run(asks<2>(chip, 0)).has_value());
-}
-
 TEST_CASE("chip: more bytes than a buffer holds are refused, and nothing is sent") {
   bench b;
   auto chip = b.chip();

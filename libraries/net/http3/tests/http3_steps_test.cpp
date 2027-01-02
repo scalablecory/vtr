@@ -1,7 +1,7 @@
 // A response in steps (connection.hpp: respond_head, respond_data, pending_output, release)
 // over quic's in-memory harness, against the scripted client of http3_fixture.hpp: the head
-// and DATA in pieces, names lowercased, a declared length, HEAD, a step the heap refuses
-// changing nothing, a peer's reset of a claimed request, and release before the end.
+// and DATA in pieces, names lowercased, a declared length, HEAD,
+// a peer's reset of a claimed request, and release before the end.
 #include <string>
 #include <vector>
 #include <vtr/testing/panics.hpp>
@@ -11,20 +11,6 @@
 using namespace http3_fixture;
 
 namespace {
-
-// A heap that refuses every take while `refusing`.
-struct switch_heap {
-  bool refusing = false;
-};
-void* switch_take(void* ctx, std::size_t bytes, std::size_t align) noexcept {
-  if (static_cast<switch_heap*>(ctx)->refusing)
-    return nullptr;
-  return vtr::alloc::default_take(nullptr, bytes, align);
-}
-void switch_give(void* ctx, void* block, std::size_t bytes, std::size_t align) noexcept {
-  (void)ctx;
-  vtr::alloc::default_give(nullptr, block, bytes, align);
-}
 
 std::size_t data_frames(const fixture& fx, stream_id id) {
   std::size_t n = 0;
@@ -138,43 +124,6 @@ TEST_CASE("http3 steps: out of order, a step is refused and the response is unch
   CHECK_EQ(r.body, std::string("ok"));
 }
 
-TEST_CASE("http3 steps: a step the heap refuses changes nothing, and the next one goes") {
-  fixture fx;
-  switch_heap heap;
-  fx.memory.take = switch_take;
-  fx.memory.give = switch_give;
-  fx.memory.ctx = &heap;
-  fx.memory.keep_spare = false;
-  REQUIRE(fx.start());
-  bool head_refused = false, data_refused = false;
-  std::uint64_t inserts_before = 0, inserts_after = 0;
-  fx.handler = [&](stream_id id) {
-    const vtr::http::field fields[] = {{"x-long", std::string_view("a-value-for-the-table")}};
-    inserts_before = fx.server->qpack_encoder().stats().inserts;
-    heap.refusing = true;
-    head_refused = !fx.server->respond_head(id, 200, fields);
-    inserts_after = fx.server->qpack_encoder().stats().inserts;
-    CHECK_EQ(fx.server->pending_output(id), 0u);
-    heap.refusing = false;
-    CHECK(fx.server->respond_head(id, 200, fields));
-    heap.refusing = true;
-    data_refused = !fx.server->respond_data(id, std::vector<std::byte>(70000), false);
-    heap.refusing = false;
-    CHECK(fx.server->respond_data(id, text("ok"), true));
-    fx.server->release(id);
-  };
-  const stream_id id = fx.get("/");
-  REQUIRE(fx.run([&] { return fx.fin[id]; }));
-  CHECK(head_refused);
-  CHECK(data_refused);
-  CHECK_EQ(inserts_after, inserts_before); // QPACK's table untouched by the refusal
-  auto r = fx.read_response(id);
-  CHECK_EQ(r.status, std::string("200"));
-  CHECK_EQ(r.fields["x-long"], std::string("a-value-for-the-table"));
-  CHECK_EQ(r.body, std::string("ok"));
-  CHECK(!fx.server->closed());
-}
-
 TEST_CASE("http3 steps: pending_output holds what QUIC has not taken, until it drains") {
   fixture fx;
   REQUIRE(fx.start());
@@ -283,34 +232,6 @@ TEST_CASE("http3 steps: no trailers, or no content, end the stream without a HEA
   CHECK_EQ(fx.read_response(b).status, std::string("204"));
 }
 
-TEST_CASE("http3 steps: trailers the heap refuses change nothing, and the next try goes") {
-  fixture fx;
-  switch_heap heap;
-  fx.memory.take = switch_take;
-  fx.memory.give = switch_give;
-  fx.memory.ctx = &heap;
-  fx.memory.keep_spare = false;
-  REQUIRE(fx.start());
-  bool refused = false, ended_refused = true;
-  fx.handler = [&](stream_id id) {
-    const vtr::http::field trailers[] = {{"x-checksum", "a-value-for-the-table"}};
-    CHECK(fx.server->respond_head(id, 200, {}));
-    heap.refusing = true;
-    refused = !fx.server->respond_trailers(id, trailers);
-    ended_refused = fx.server->response_ended(id);
-    heap.refusing = false;
-    CHECK(fx.server->respond_trailers(id, trailers));
-    fx.server->release(id);
-  };
-  const stream_id id = fx.get("/");
-  REQUIRE(fx.run([&] { return fx.fin[id]; }));
-  CHECK(refused);
-  CHECK(!ended_refused);
-  auto r = fx.read_response(id);
-  CHECK_EQ(r.trailers["x-checksum"], std::string("a-value-for-the-table"));
-  CHECK_EQ(r.trailer_sections, 1u);
-}
-
 namespace {
 
 // Answers one request with `status`, through respond_head (`head`) or respond, and returns
@@ -355,4 +276,26 @@ TEST_CASE("http3 steps: respond and respond_head panic on a status outside 200 t
   CHECK(refuses(100, false));
   CHECK(refuses(600, false));
   CHECK(refuses(1200, false));
+}
+
+TEST_CASE(
+    "http3 steps: a response that was on its way before the first look at the stall deadlines "
+    "has one from that look") {
+  fixture fx;
+  REQUIRE(fx.start());
+  bool answered = false;
+  fx.handler = [&](stream_id id) {
+    // Not released: the record stays.
+    (void)fx.server->respond_head(id, 200, {}, h3::server_connection::unknown_length, true);
+    answered = true;
+  };
+  const stream_id id = fx.get("/");
+  REQUIRE(fx.run([&] { return answered; }));
+  const auto looked = fx.net.now;
+  CHECK(fx.server->expire_stalled(looked, vtr::time::seconds(1)).next ==
+        looked + vtr::time::seconds(1));
+  // The client never hears of it: nobody runs the link.
+  CHECK_EQ(fx.server->expire_stalled(looked + vtr::time::seconds(1), vtr::time::seconds(1)).expired,
+           1u);
+  CHECK(!fx.fin[id]);
 }

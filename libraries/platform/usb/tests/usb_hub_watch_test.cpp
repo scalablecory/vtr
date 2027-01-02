@@ -573,61 +573,6 @@ TEST_CASE("usb: a hub that takes longer than a request's limit is still watched"
   CHECK(x.watch.stats().port_errors >= 1u);
 }
 
-task<void> starved(watch_bench& x, std::vector<lease>& held) {
-  co_await x.sleep(3000);
-  CHECK(x.sink.log.empty());
-  CHECK(x.driver.no_buffer() >= 8u);
-  CHECK(x.driver.no_buffer() <= 64u); // a wait between the tries
-  held.clear();
-  co_await x.sleep(1500);
-  CHECK(x.sink.log == "+2");
-  CHECK(!x.watch.polling());
-  while (x.bus.pool.available() > 0) // and once the endpoint is known
-    held.push_back(x.bus.pool.try_acquire());
-  x.hm.unplug(2);
-  co_await x.sleep(2000);
-  CHECK(x.sink.log == "+2");
-  held.clear();
-  co_await x.sleep(1000);
-}
-
-TEST_CASE("usb: with the hub's pool empty the watcher waits, and loses nothing") {
-  watch_bench x;
-  REQUIRE(x.up);
-  x.hm.plug(2, &x.bus.fn);
-  std::vector<lease> held;
-  while (x.bus.pool.available() > 0)
-    held.push_back(x.bus.pool.try_acquire());
-  REQUIRE(x.run(starved(x, held)));
-  CHECK(x.sink.log == "+2-2");
-  CHECK_EQ(x.watch.stats().port_errors, 0u);
-  CHECK(!x.watch.polling());
-}
-
-task<void> starved_reset(watch_bench& x, io::result<speed>& out) {
-  auto reset = [](watch_bench& on, io::result<speed>& o) -> task<void> {
-    o = co_await on.driver.reset_port(2, {});
-  };
-  auto hold = [](watch_bench& on) -> task<void> {
-    co_await on.sleep(5); // the reset has begun
-    std::vector<lease> held;
-    while (on.bus.pool.available() > 0)
-      held.push_back(on.bus.pool.try_acquire());
-    co_await on.sleep(35);
-  };
-  co_await when_all(reset(x, out), hold(x));
-}
-
-TEST_CASE("usb: a port reset goes on when a look at it finds the hub's pool empty") {
-  watch_bench x;
-  REQUIRE(x.up);
-  x.hm.plug(2, &x.bus.fn);
-  io::result<speed> s = std::unexpected(io::error::closed);
-  REQUIRE(x.bus.run(starved_reset(x, s)));
-  CHECK(s.has_value());
-  CHECK(x.driver.no_buffer() >= 2u);
-}
-
 task<void> hub_leaves(watch_bench& x) {
   co_await x.sleep(1000);
   CHECK(x.sink.log == "+1+3");

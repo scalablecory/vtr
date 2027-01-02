@@ -6,7 +6,6 @@
 #include <memory>
 #include <optional>
 #include <string>
-#include <vtr/allocators/testing/refused_frames.hpp>
 #include <vtr/usb/root_watch.hpp>
 #include <vtr/usb/testing/root_watch.hpp>
 
@@ -36,8 +35,7 @@ using watch_case = usb::testing::detail::watch_case<bed>;
 static_assert(sizeof(watch_case::watcher_type) <= 640);
 
 std::string holds(int runs) {
-  return usb::testing::root_watch_contract<refused_frames::emptied_pool>(
-      [] { return std::make_unique<bed>(); }, runs);
+  return usb::testing::root_watch_contract([] { return std::make_unique<bed>(); }, runs);
 }
 
 } // namespace

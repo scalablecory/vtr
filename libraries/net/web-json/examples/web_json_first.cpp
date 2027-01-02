@@ -7,6 +7,7 @@
 #include <print>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/http/server.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/uring/legacy.hpp>
 #include <vtr/web/router.hpp>
 
@@ -37,12 +38,12 @@ int main(int argc, char** argv) {
 
   vtr::uring::monotonic_clock clock;
   vtr::exec::executor executor{vtr::time::clock_ref(clock)};
-  static vtr::fixed_buffer_pool<16384, 64> requests;
-  static vtr::fixed_buffer_pool<4096, 64> answers;
+  vtr::paged_buffer_pool<> requests{16384};
+  vtr::paged_buffer_pool<> answers{4096};
   const vtr::http::server_config config;
   vtr::http::server_stats stats;
   vtr::io::cancel_source stop;
-  constexpr unsigned connections = 48; // fewer than the 64 buffers of `requests`
+  constexpr unsigned connections = 48;
   vtr::exec::run(executor,
                  vtr::http::serve(*listener, executor, executor, requests, answers, app, config,
                                   stats, connections, stop.token()),

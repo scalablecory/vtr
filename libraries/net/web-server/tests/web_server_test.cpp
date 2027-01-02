@@ -190,6 +190,7 @@ TEST_CASE("web server: limits and times that make no sense are refused before it
   refused(web::times{.body = 0_s}, web::serve_error::bad_times);
   refused(web::times{.sending = 0_s}, web::serve_error::bad_times);
   refused(web::times{.last_answers = 0_s - 1_s}, web::serve_error::bad_times);
+  refused(web::times{.quiet = 0_s - 1_s}, web::serve_error::bad_times);
 }
 
 TEST_CASE("web server: what is no name in web::called is refused before it listens") {

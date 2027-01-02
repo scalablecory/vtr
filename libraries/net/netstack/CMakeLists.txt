@@ -4,7 +4,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 set(netstack_sources src/stack.cpp src/stack_frames.cpp src/stack_input.cpp
   src/stack_protocols.cpp src/stack_igmp.cpp src/stack_tcp.cpp src/stack_streams.cpp src/stack_udp.cpp
-  src/stack_ipv6.cpp src/stack_nd6.cpp src/stack_mld6.cpp src/stack_output6.cpp
+  src/stack_receive.cpp src/stack_ipv6.cpp src/stack_nd6.cpp src/stack_mld6.cpp src/stack_output6.cpp
   src/stack_udp6.cpp src/stack_tcp6.cpp src/stack_reasm6.cpp src/stack_echo.cpp
   src/stack_readdress.cpp src/stack_readdress6.cpp src/stack_end_connections.cpp
   src/stack_ask_routers.cpp src/stack_changes.cpp src/known_frame.cpp
@@ -14,9 +14,13 @@ vtr_library(NAME netstack KIND portable DEPS core random coro time buffer pools 
 vtr_test(NAME netstack_test SOURCES tests/netstack_test.cpp tests/netstack_owned_test.cpp
   tests/netstack_watch_test.cpp tests/netstack_changed_test.cpp tests/netstack_shut_window_test.cpp
   DEPS netstack executor simulation TIMEOUT 300)
+vtr_test(NAME netstack_receive_test SOURCES tests/netstack_receive_test.cpp
+  DEPS netstack executor simulation)
 vtr_test(NAME netstack_orphan_test SOURCES tests/netstack_orphan_test.cpp
   DEPS netstack executor simulation)
 vtr_test(NAME netstack_levels_test SOURCES tests/netstack_levels_test.cpp
+  DEPS netstack executor simulation)
+vtr_test(NAME netstack_held_memory_test SOURCES tests/netstack_held_memory_test.cpp
   DEPS netstack executor simulation)
 vtr_test(NAME netstack_full_card_test SOURCES tests/netstack_full_card_test.cpp
   DEPS netstack executor simulation)
@@ -43,6 +47,7 @@ foreach(t IN ITEMS ipv4 ipv6)
     ${VTR_ROOT}/libraries/net/tcp/src/tcp.cpp ${VTR_ROOT}/libraries/net/tcp/src/tcp_input.cpp
     ${VTR_ROOT}/libraries/net/tcp/src/tcp_output.cpp ${VTR_ROOT}/libraries/net/tcp/src/tcp_timers.cpp
     ${VTR_ROOT}/libraries/net/tcp/src/tcp_recovery.cpp
+    ${VTR_ROOT}/libraries/net/tcp/src/receive_buffer.cpp
     DEPS core random coro time buffer pools allocators async-io ethernet ip udp executor simulation TIMEOUT 300)
   if(TARGET netstack_${t}_test_minimal_cubic)
     target_include_directories(netstack_${t}_test_minimal_cubic PRIVATE include
@@ -57,12 +62,6 @@ vtr_test(NAME netstack_receive_spread_test SOURCES tests/netstack_receive_spread
   DEPS netstack)
 vtr_test(NAME netstack_connect_from_test SOURCES tests/netstack_connect_from_test.cpp
   DEPS netstack executor simulation)
-vtr_test(NAME netstack_udp_memory_test SOURCES tests/netstack_udp_memory_test.cpp
-  DEPS netstack executor simulation)
-if(TARGET netstack_udp_memory_test) # its pages come from the test, under a limit
-  set_target_properties(netstack_udp_memory_test PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
-  target_compile_definitions(netstack_udp_memory_test PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
-endif()
 vtr_test(NAME netstack_known_frame_test SOURCES tests/netstack_known_frame_test.cpp
   DEPS netstack executor simulation)
 vtr_benchmark(NAME netstack_bench SOURCES benchmarks/netstack_bench.cpp DEPS netstack coro)

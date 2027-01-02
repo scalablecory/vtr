@@ -16,10 +16,16 @@
 #include <vtr/testing/testing.hpp>
 
 namespace vtr::http2 {
-// connection.hpp's friend: which kind has its turn at each urgency.
+// connection.hpp's friend: which kind has its turn at each urgency, and every stream that has a
+// record.
 struct connection_test_access {
   static bool incremental_is_next(const connection& c, unsigned urgency) {
     return ((c.prefer_incremental_ >> urgency) & 1u) != 0;
+  }
+  static std::vector<const stream_record*> streams(const connection& c) {
+    std::vector<const stream_record*> all;
+    c.streams_.for_each([&](const stream_record& s) { all.push_back(&s); });
+    return all;
   }
 };
 } // namespace vtr::http2
@@ -29,7 +35,8 @@ namespace {
 using namespace vtr;
 
 constexpr std::uint32_t most = 24; // streams at once
-using endpoint = h2t::endpoint<http2::connection_storage<most>>;
+using h2t::endpoint;
+using streams_now = std::vector<const http2::stream_record*>;
 
 // How often all runs together were where a mistake could show.
 struct seen {
@@ -43,14 +50,13 @@ struct seen {
 };
 
 // The plain way: every stream is asked whether it can send, and the best of each kind is kept.
-std::uint32_t plain_next(const http2::connection& c, std::span<const http2::stream_slot> streams,
-                         seen& counts) {
-  const http2::stream_slot* in_order[8] = {};
-  const http2::stream_slot* in_turn[8] = {};
+std::uint32_t plain_next(const http2::connection& c, const streams_now& streams, seen& counts) {
+  const http2::stream_record* in_order[8] = {};
+  const http2::stream_record* in_turn[8] = {};
   unsigned top = 8, waiting = 8, can_go = 0;
-  for (const http2::stream_slot& s : streams) {
-    if (s.id == 0 || (s.state != http2::stream_state::open &&
-                      s.state != http2::stream_state::half_closed_remote))
+  for (const http2::stream_record* const each : streams) {
+    const http2::stream_record& s = *each;
+    if (s.state != http2::stream_state::open && s.state != http2::stream_state::half_closed_remote)
       continue;
     const unsigned u = s.prio.urgency;
     if (s.pending > 0 && s.send_window > 0 && c.connection_send_window() <= 0)
@@ -92,12 +98,13 @@ struct run {
 
   std::uint32_t upto(std::uint32_t n) { return static_cast<std::uint32_t>(checks.dice().below(n)); }
   bool one_in(std::uint32_t n) { return upto(n) == 0; }
-  std::span<const http2::stream_slot> streams() { return is.st.view().streams; }
+  streams_now streams() { return http2::connection_test_access::streams(is.c); }
   // A stream that is open, 0 without one.
   std::uint32_t some() {
-    for (int tries = 0; tries < 40; ++tries)
-      if (const auto& s = streams()[upto(most)];
-          s.id != 0 && s.state != http2::stream_state::idle_prioritized)
+    const streams_now all = streams();
+    for (int tries = 0; tries < 40 && !all.empty(); ++tries)
+      if (const auto& s = *all[upto(static_cast<std::uint32_t>(all.size()))];
+          s.state != http2::stream_state::idle_prioritized)
         return s.id;
     return 0;
   }
@@ -135,9 +142,9 @@ struct run {
         client.goaway(upto(next), http2::error_code::no_error);
       return;
     }
-    // One that has not begun takes a place, and without a place it is an error.
-    const auto free = std::ranges::count(streams(), 0u, &http2::stream_slot::id);
-    const std::uint32_t id = free > 1 && one_in(3) ? next : some();
+    // For one that has not begun it is an error past the limit on streams.
+    const bool room = streams().size() + 1 < most;
+    const std::uint32_t id = room && one_in(3) ? next : some();
     if (id != 0)
       client.priority_update(0, id, priority());
   }
@@ -158,7 +165,7 @@ struct run {
     static const std::string body(4000, 'b');
     for (std::uint32_t i = upto(6); i != 0; --i) {
       const std::uint32_t id = one_in(8) ? some() : is.c.next_stream();
-      const http2::stream_slot* s = is.c.find(id);
+      const http2::stream_record* s = is.c.find(id);
       if (s == nullptr)
         return;
       // Seldom less than it has, or less room than that takes.
@@ -174,7 +181,7 @@ struct run {
     const std::uint32_t id = some();
     if (id == 0)
       return;
-    const http2::stream_slot* s = is.c.find(id);
+    const http2::stream_record* s = is.c.find(id);
     if (one_in(3))
       client.rst(id, http2::error_code::cancel);
     else if (one_in(2))
@@ -236,8 +243,14 @@ struct run {
   }
   seen* counts = nullptr;
   void look() {
-    const std::uint32_t expected = plain_next(is.c, streams(), *counts), got = is.c.next_stream();
+    const streams_now all = streams();
+    const std::uint32_t expected = plain_next(is.c, all, *counts), got = is.c.next_stream();
     checks.must(got == expected, "stream {} is next, not {}", expected, got);
+    const auto open = std::ranges::count_if(all, [](const http2::stream_record* s) {
+      return s->state != http2::stream_state::idle_prioritized;
+    });
+    checks.must(is.c.active_streams() == open, "{} streams are counted, {} open",
+                is.c.active_streams(), open);
   }
 };
 
@@ -245,6 +258,7 @@ void names_the_same(sim::trial& t, seen& counts) {
   const bool server = t.dice().below(4) != 0;
   http2::config c = endpoint::make(server ? http2::role::server : http2::role::client);
   c.reset_budget = c.control_frame_budget = 100'000; // the client does more than an honest one
+  c.max_concurrent_streams = most;
   const auto is = std::make_unique<endpoint>(c);
   const auto r = std::make_unique<run>(t, *is);
   r->counts = &counts;

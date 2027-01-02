@@ -77,22 +77,41 @@ bool server<Socket, Timers, Handler, Frames>::awaits_whole(
   }
 }
 
-// Gives back the requests whose handlers have returned and whose responses QUIC has taken.
+// The handler of `r` has returned: the request goes, now or once QUIC has its response.
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
+void server<Socket, Timers, Handler, Frames>::returned(run& r) noexcept {
+  session& s = *r.owner;
+  if (!s.live || s.h3.pending_output(r.id) == 0)
+    return drop_run(r);
+  r.own.returned = true;
+  s.written.waiting.push_back(r);
+}
+
+// Something happened on the stream `id`: gives back its request if it waited for that.
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
+void server<Socket, Timers, Handler, Frames>::drop_written(session& s,
+                                                           quic::stream_id id) noexcept {
+  if (s.written.waiting.empty())
+    return;
+  if (run* const r = s.runs.find(id);
+      r != nullptr && r->own.returned && s.h3.pending_output(id) == 0)
+    drop_run(*r);
+}
+
+// The same for all that wait.
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 void server<Socket, Timers, Handler, Frames>::drop_written(session& s) noexcept {
-  for (run* r = s.runs; r != nullptr;) {
-    run* const next = r->next;
-    if (r->own.returned && (!s.live || s.h3.pending_output(r->stream) == 0))
-      drop_run(*r);
-    r = next;
-  }
+  for (run& r : s.written.waiting)
+    if (!s.live || s.h3.pending_output(r.id) == 0)
+      drop_run(r);
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 void server<Socket, Timers, Handler, Frames>::stop_streams(session& s) noexcept {
-  for (run* r = s.runs; r != nullptr; r = r->next)
-    if (r->own.streams && r->stop != nullptr)
-      r->stop->request_cancel();
+  s.runs.for_each([](run& r) {
+    if (r.own.streams && r.stop != nullptr)
+      r.stop->request_cancel();
+  });
 }
 
 // refuse() for a request with a run: with the handler's words, if it has them and there is a
@@ -109,14 +128,14 @@ void server<Socket, Timers, Handler, Frames>::refuse_run(run& r, std::uint16_t s
         if (status == 503 && r.pull.stopped)
           why = "the server is stopping";
       handler_of(object_of(r))
-          .refusal_response(r.taken ? nullptr : r.owner->h3.request_head(r.stream), why, rs);
+          .refusal_response(r.taken ? nullptr : r.owner->h3.request_head(r.id), why, rs);
       // Neither is this answer's to send.
       if (rs.take_forwarded() || !http::detail::refuses(rs.status))
         rs.status = status;
-      return answer(*r.owner, r.stream, rs, page);
+      return answer(*r.owner, r.id, rs, page);
     }
   }
-  refuse(*r.owner, r.stream, status);
+  refuse(*r.owner, r.id, status);
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>

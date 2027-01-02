@@ -1,5 +1,6 @@
 // The stack's sockets: binding and listening, tcp_stream, tcp_listener and connect (split
 // from stack.cpp).
+#include <vtr/core/out_of_memory.hpp>
 #include <vtr/net/detail/stack_internal.hpp>
 
 namespace vtr::net {
@@ -232,7 +233,7 @@ bool tcp_stream::read_awaiter::await_suspend(std::coroutine_handle<> h) noexcept
   auto* c = s_->conn(id_);
   if (!s_->register_waiter(w_, c->reader, h, t_))
     return false;
-  c->c.offer_sink(l_.spare()); // in-order data skips the receive ring
+  c->c.offer_sink(l_.spare()); // in-order data skips the receive pool
   sink_offered_ = true;
   return true;
 }
@@ -300,18 +301,29 @@ std::size_t stack::write_now(conn_slot& c, vtr::lease& l, bool owned, io::write_
                              bool gather) noexcept {
   constexpr bool more = true; // for the connection: send_written decides what a tail waits for
   auto& k = c.c;
+  // The send ring comes with the first byte that is copied; after_change gives it back.
+  const auto copy = [&](std::span<const std::byte> bytes) noexcept {
+    if (!bytes.empty() && k.needs_send_ring()) {
+      vtr::lease ring = tcp_pools_.tx->try_acquire();
+      if (!ring)
+        out_of_memory("tcp send buffer", cfg_.tcp_tx_buffer);
+      c.tx_buffer.take(std::move(ring));
+      k.lend_send_ring(c.tx_buffer.storage);
+    }
+    return k.write(bytes, more);
+  };
   std::size_t n = 0;
   bool whole = true; // a flush or an end applies only once the whole region is taken
   if (gather) {
     const io::gather::table t = io::gather::read(l);
     for (std::uint32_t i = t.first; i < t.count && whole; ++i) {
-      const std::size_t m = k.write({t.r[i].data, t.r[i].size}, more);
+      const std::size_t m = copy({t.r[i].data, t.r[i].size});
       n += m;
       whole = m == t.r[i].size;
     }
   } else if (owned && l.size() > 0 && k.copies_owned(l.size())) {
-    n = k.write(l.bytes(), more); // all of it: owned_room() saw the ring's room
-    l.reset(); // copied: the buffer goes back now, as an owned write returns none
+    n = copy(l.bytes()); // all of it: owned_room() saw the ring's room
+    l.reset();           // copied: the buffer goes back now, as an owned write returns none
   } else if (owned && l.size() > 0) {
     n = l.size();
     std::uint16_t token = 0;
@@ -320,7 +332,7 @@ std::size_t stack::write_now(conn_slot& c, vtr::lease& l, bool owned, io::write_
     c.lent[token] = std::move(l);
     (void)k.write_external(c.lent[token].bytes(), token, more);
   } else {
-    n = k.write(l.bytes(), more);
+    n = copy(l.bytes());
     whole = n == l.size();
   }
   send_written(c, o, whole);

@@ -355,8 +355,7 @@ private:
     bool writer_owned = false; // the writer waits for a send range, not ring space
     // Leases lent to the send buffer, indexed by token.
     vtr::lease lent[tcp::send_buffer::max_ranges];
-    // Its receive and send buffers, from tcp_pools while it is taken (alloc_conn).
-    detail::held_buffer rx_buffer, tx_buffer;
+    detail::held_buffer tx_buffer;  // from tcp_pools, from write_now to after_change
     wait_node* connector = nullptr; // the connect that waits, and then tcp_stream::changed's
     // Its places in the stack's lists (classify, slot_list.hpp): `kind` and `silent` (none:
     // silent_lists) name its links' lists; `draining`: counted in slot_lists::draining.
@@ -920,7 +919,7 @@ private:
   void (*lost_hook_)(void*) noexcept = nullptr;
   void* lost_ctx_ = nullptr;
   intrusive_list<wait_node, wake_hook> wake_list_;
-  tcp_pools tcp_pools_; // the connections' buffers (alloc_conn leases, release_conn returns)
+  tcp_pools tcp_pools_; // the connections' buffers
   time::instant next_deadline_ = time::instant::max();
   // While set, TCP output waits for this retry instead of taking segments it may not be
   // able to send (no frame, or the device queue full).

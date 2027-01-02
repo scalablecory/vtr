@@ -14,6 +14,7 @@
 #include <sys/resource.h>
 #include <sys/signalfd.h>
 #include <unistd.h>
+#include <vtr/allocators/new_or_crash.hpp>
 #include <vtr/dns/resolv_conf.hpp>
 #include <vtr/random/getrandom.hpp>
 #include <vtr/web/app.hpp>

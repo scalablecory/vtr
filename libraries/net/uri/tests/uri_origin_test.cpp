@@ -87,14 +87,6 @@ TEST_CASE("uri-origin: a home without an origin keeps nothing") {
     CHECK(!uri::resolve_same_origin(bad, "/cart"));
 }
 
-TEST_CASE("uri-origin: a full arena is no refusal of the link") {
-  room_for<40> room; // for the address put together, not for its normal form
-  alloc::arena arena(room.bytes);
-  const auto got = uri::resolve_same_origin(home, "/cart", arena);
-  REQUIRE(!got.has_value());
-  CHECK(got.error() == uri::outcome::no_room);
-}
-
 TEST_CASE("uri-origin: scheme, host and port decide") {
   CHECK(uri::same_origin("http://a.example", "HTTP://A.EXAMPLE:80/x?y#z"));
   CHECK(uri::same_origin("http://a.example:8080/", "http://a.example:08080/b"));

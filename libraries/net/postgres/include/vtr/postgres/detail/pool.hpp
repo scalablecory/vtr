@@ -179,9 +179,6 @@ public:
   task<void> commit(line& in, std::uint32_t loan);
   // Undoes it, and waits until the server has let go of its locks, or `within`.
   task<void> undo(line& in, std::uint32_t loan);
-  // Throws what is to be said of a statement that ran and whose rows the program cannot take:
-  // `why` when nothing of it is kept or it only reads, else kept_unread.
-  [[noreturn]] static void rows_of_no_use(const question& what, error why);
 
   [[nodiscard]] database_stats stats() const noexcept;
 
@@ -277,6 +274,8 @@ private:
   static void look_at(line& in, std::uint32_t loan);
   asked put(line& on, const question& what);
   static bool undone(const question& what) noexcept;
+  // What is to be said of a statement that ran and whose rows the program cannot take: `why`
+  // when nothing of it is kept or it only reads, else kept_unread.
   static error why_no_use(const question& what, error why) noexcept;
   static std::optional<error> judge(const request& one, const question& what,
                                     bool may_repeat) noexcept;

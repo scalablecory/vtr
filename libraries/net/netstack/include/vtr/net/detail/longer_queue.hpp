@@ -35,53 +35,14 @@ inline constexpr std::uint32_t addresses_before = 32;
 
 // The datagrams that came after those in the slot, which is full while there are any here.
 struct longer_queue {
-  bool (*add)(longer_queue&,
-              const datagram&) noexcept;           // false: `most` are here, or memory is short
-  bool (*next)(longer_queue&, datagram&) noexcept; // moves the oldest out; false: none
-  void (*rest)(longer_queue&) noexcept;            // the slot is empty: gives its last blocks back
-  void (*end)(longer_queue&) noexcept;             // the same, and destroys it
-  std::size_t most = 0;                            // the socket's hold_datagrams sets it
+  bool (*add)(longer_queue&, const datagram&) noexcept; // false: `most` are here
+  bool (*next)(longer_queue&, datagram&) noexcept;      // moves the oldest out; false: none
+  void (*rest)(longer_queue&) noexcept; // the slot is empty: gives its last blocks back
+  void (*end)(longer_queue&) noexcept;  // the same, and destroys it
+  std::size_t most = 0;                 // the socket's hold_datagrams sets it
 };
 
-// Whether `source` has room for others: 64 KiB in runs of each size from a page to 64 KiB. What
-// others need (frames for the network card, buffers of connections, coroutine frames) are runs of
-// these sizes, and a page heap does not cut a free run into smaller ones, so one large run says
-// nothing of them. A request for more than 64 KiB is not looked after.
-//
-// It takes the runs of one size and gives them back, then those of the next. In a page heap each
-// stays a run of its size: so some 320 KiB in all lie ready for others and serve no larger
-// request, and each check after the first finds them again.
-//
-// While it holds the 64 KiB of one size, another core that asks for that size can be refused
-// though they come back a moment later. That needs a machine whose memory is all but out, and is
-// answered as memory that is out: a frame is lost, as on the way it can be, a SYN
-// gets a cookie or is dropped and comes again, an open ends with no_buffer_space, a coroutine
-// frame throws. A queue that was refused does not check again before its program reads, so a
-// flood cannot make that moment last.
-template <alloc::allocator A>
-bool room_for_others(A& source) noexcept {
-  constexpr std::size_t each = 64 * 1024;
-  struct run {
-    run* next;
-  };
-  bool enough = true;
-  for (std::size_t bytes = alloc::page_bytes; bytes <= each && enough; bytes *= 2) {
-    run* taken = nullptr;
-    for (std::size_t left = each; left != 0 && enough; left -= bytes) {
-      void* const got = source.allocate(bytes, alloc::page_bytes);
-      if (got != nullptr)
-        taken = ::new (got) run{taken};
-      else
-        enough = false;
-    }
-    while (taken != nullptr)
-      source.deallocate(std::exchange(taken, taken->next), bytes, alloc::page_bytes);
-  }
-  return enough;
-}
-
-// Over the pages of `A`. After each block that any of them takes there is room for others: so
-// for all queues of a machine together, whatever their number, their stack and their core.
+// Over the pages of `A`. What it takes is bounded by `most` alone.
 template <alloc::allocator A>
 class paged_queue : public longer_queue {
 public:
@@ -90,7 +51,7 @@ public:
 
   explicit paged_queue(A source) noexcept
       : longer_queue{&add_to, &next_of, &rest_of, &end_of}, source_(source) {}
-  // One in memory from `source`, which `end` gives back; null without memory.
+  // One in memory from `source`, which `end` gives back.
   static paged_queue* make(A source) noexcept { return alloc::create<paged_queue>(source, source); }
 
 private:
@@ -123,9 +84,8 @@ private:
     const auto payload = more.frame.bytes();
     const std::uint32_t before = more.v6 ? addresses_before : 0;
     const std::uint32_t room = room_of(before + payload.size());
-    if ((self.newest_ == nullptr || self.newest_->bytes - self.newest_->used < room) &&
-        !self.take_block(room))
-      return false;
+    if (self.newest_ == nullptr || self.newest_->bytes - self.newest_->used < room)
+      self.take_block(room);
     block& into = *self.newest_;
     std::byte* const place = into.at(into.used);
     ::new (place)
@@ -138,7 +98,6 @@ private:
   }
   static bool next_of(longer_queue& base, datagram& out) noexcept {
     auto& self = static_cast<paged_queue&>(base);
-    self.refused_ = false; // the program reads
     if (self.count_ == 0)
       return false;
     while (self.moving_->first == self.moving_->used)
@@ -178,34 +137,22 @@ private:
       from.home->drop_block();
   }
 
-  // Makes one the newest, with room for `room` bytes; false without memory for it and others.
-  bool take_block(std::uint32_t room) noexcept {
+  // Makes one the newest, with room for `room` bytes.
+  void take_block(std::uint32_t room) noexcept {
     const std::size_t bytes = begin + room > block_bytes ? begin + room : block_bytes;
     void* got = bytes == block_bytes ? std::exchange(spare_, nullptr) : nullptr;
-    if (got == nullptr) {
-      if (refused_)
-        return false;
-      refused_ = true;
+    if (got == nullptr)
       got = source_.allocate(bytes, alloc::page_bytes);
-      if (got == nullptr)
-        return false;
-      if (!room_for_others(source_)) {
-        source_.deallocate(got, bytes, alloc::page_bytes);
-        return false;
-      }
-      refused_ = false;
-    }
     block* const made =
         ::new (got) block{this, nullptr, static_cast<std::uint32_t>(bytes), begin, begin, 0};
     block* const last = std::exchange(newest_, made);
     if (last == nullptr) {
       oldest_ = moving_ = made;
-      return true;
+      return;
     }
     last->next = made;
     if (last->unread == 0) // all of it was read while it was the newest
       drop_block();
-    return true;
   }
   // Takes the oldest out, of which nothing is unread, and gives it back. One is kept for the next
   // take_block: a reader that stays just behind goes through a block for every few datagrams.
@@ -226,9 +173,6 @@ private:
   block *oldest_ = nullptr, *newest_ = nullptr;
   block* moving_ = nullptr; // the one that the next datagram comes from, or one before it
   block* spare_ = nullptr;  // an empty one, only while there is a newest
-  // No memory for a block when it was last asked for. Until the program reads nobody asks again:
-  // a flood would pay the whole check for each datagram that is dropped.
-  bool refused_ = false;
   [[no_unique_address]] A source_;
 };
 

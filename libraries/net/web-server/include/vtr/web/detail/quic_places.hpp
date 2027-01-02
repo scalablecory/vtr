@@ -47,10 +47,8 @@ namespace vtr::web::detail {
 
 class quic_places {
 public:
-  // What the peer may open: requests, and its control stream, QPACK's two and one to spare; ours
-  // are those three.
-  static constexpr unsigned most_requests = 100; // RFC 9114 6.1: no fewer
-  static constexpr unsigned one_way = 4, ours = 3;
+  // What the peer may open beside requests: its control stream, QPACK's two and one to spare.
+  static constexpr unsigned one_way = 4;
   using session = quic::tls_server_session<tls::default_provider, own_identity::signer, 4096,
                                            16384>; // a chain of web::from_files, whole
   // Handshakes at the same time that proved nothing, before each client has to.
@@ -61,11 +59,18 @@ public:
   // Free places that stay, beside a quarter of those in use; the others go back as clients come.
   static constexpr std::size_t kept_free = 32;
 
+  // What lies behind each place for its connection's search for larger datagrams. By this alone it
+  // is made, so a server that searches for none links nothing of it.
+  struct behind {
+    std::uint32_t size;
+    quic::larger_datagrams* (*make)(void* at) noexcept;
+  };
+
   // `most`: web::limits::connections. All arguments but that outlive it. Throws: out_of_space, when
   // there is not even memory for one place. `of_all`, for a server on every core: `most` is of all
-  // its cores together, and `may_go_on` and `turned` hear of each turn.
+  // its cores together, and `may_go_on` and `turned` hear of each turn. `larger` null: no search.
   quic_places(const session::config& tls, quic::connection_pools& pools, const serving& all,
-              unsigned most, server_of_all* of_all = nullptr);
+              unsigned most, server_of_all* of_all = nullptr, const behind* larger = nullptr);
   quic_places(const quic_places&) = delete;
   quic_places& operator=(const quic_places&) = delete;
   // After the endpoint.
@@ -98,11 +103,9 @@ public:
   [[nodiscard]] std::size_t short_at() const noexcept;
 
 private:
-  using storage = quic::lean_connection_storage<most_requests + one_way + ours, 64>;
   struct place {
-    place(quic::connection_pools& pools, lease in) noexcept
-        : conn(kept.memory(pools)), room(static_cast<lease&&>(in)) {}
-    storage kept;
+    place(quic::connection_pools& pools, lease in, quic::larger_datagrams* larger) noexcept
+        : conn(pools.memory(larger)), room(static_cast<lease&&>(in)) {}
     quic::connection conn;
     lease tls;           // its session, while the handshake lasts
     lease room;          // this object's own memory
@@ -142,6 +145,7 @@ private:
   const serving* all_;
   unsigned most_;
   server_of_all* of_all_;
+  const behind* larger_;
   paged_buffer_pool<> rooms_, sessions_;
   table table_;
   std::size_t used_ = 0, holes_ = 0;

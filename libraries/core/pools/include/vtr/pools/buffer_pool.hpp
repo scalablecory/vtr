@@ -7,8 +7,13 @@
 // pool) and reserved (total) bytes. Single-core: no synchronization.
 //
 // Growth: a pool constructed by a derived class has two function pointers, one called by
-// try_acquire when the free list is empty (it may refill the list) and one the leases call
+// try_acquire when the free list is empty (it refills the list) and one the leases call
 // to give a buffer back. A pool over caller memory has neither and never grows.
+//
+// No buffer left: the program ends, with the pool and the bytes in its last line (decision
+// 0295). Who works with a fixed number asks available() first, or bounds the work so that
+// there are enough. Only a pool that grows from an allocator with a limit (alloc::limited)
+// says no: its try_acquire gives an empty lease once the limit is reached.
 //
 // Ownership: the caller's memory must outlive the pool, and every lease must be released
 // before the pool is destroyed (the destructor asserts no live bytes). A release of a buffer
@@ -27,6 +32,7 @@
 #endif
 #include <span>
 #include <vtr/buffer/lease.hpp>
+#include <vtr/core/out_of_memory.hpp>
 #include <vtr/core/panic.hpp>
 
 namespace vtr {
@@ -48,7 +54,7 @@ struct pool_stats {
   std::size_t live_bytes = 0;       // buffers leased now
   std::size_t cached_bytes = 0;     // buffers free in the pool now
   std::size_t high_water_live = 0;  // the largest live_bytes seen
-  std::size_t acquire_failures = 0; // try_acquire calls that found the pool empty
+  std::size_t acquire_failures = 0; // try_acquire calls that the allocator's limit refused
 };
 
 // Hands out fixed-size buffers as leases (`vtr/buffer/lease.hpp`) from memory the caller
@@ -91,9 +97,9 @@ public:
   ~buffer_pool() { VTR_ASSERT(stats_.live_bytes == 0); }
 
   // A lease on one free buffer with its active region empty and placed `headroom` bytes
-  // into it; destroying the lease returns the buffer. An empty lease when exhausted, or
-  // when a growing pool's source refuses (counted in acquire_failures); the caller suspends
-  // before retrying.
+  // into it; destroying the lease returns the buffer. Without a buffer the program ends. An
+  // empty lease only from a pool over an allocator with a limit, once that is reached
+  // (counted in acquire_failures); the caller suspends before retrying.
   [[nodiscard]] lease try_acquire(std::uint32_t headroom = 0) noexcept {
     if (free_ == nullptr && !refill()) [[unlikely]]
       return {};
@@ -119,6 +125,9 @@ public:
   [[nodiscard]] std::uint32_t available() const noexcept {
     return static_cast<std::uint32_t>(stats_.cached_bytes / size_);
   }
+  // Whether a buffer is free or the pool grows: false where try_acquire would end the program
+  // because all buffers of a fixed pool are lent.
+  [[nodiscard]] bool can_lend() const noexcept { return free_ != nullptr || grow_ != nullptr; }
   // Buffers lent now: 0 when all have come back.
   [[nodiscard]] std::uint32_t in_use() const noexcept {
     return static_cast<std::uint32_t>(stats_.live_bytes / size_);
@@ -135,7 +144,7 @@ protected:
   static constexpr std::uint8_t free_state = 0xf0;
   static constexpr std::uint8_t leased_state = 0x1e;
   // Called by try_acquire with the free list empty: true when it put buffers on it, false
-  // (the list still empty) when it could not.
+  // (the list still empty) when its allocator's limit is reached.
   using grow_fn = bool (*)(buffer_pool& pool) noexcept;
 
   // A free buffer's first bytes: the next free buffer, the buffer's state byte, and the
@@ -178,9 +187,11 @@ protected:
   pool_stats stats_{};   // updated on every acquire and release
 
 private:
-  // The slow path of try_acquire: grows, or counts a failure.
+  // The slow path of try_acquire: grows, or counts what a limit refused.
   [[gnu::noinline]] bool refill() noexcept {
-    if (grow_ != nullptr && grow_(*this))
+    if (grow_ == nullptr)
+      out_of_memory("buffer pool", size_);
+    if (grow_(*this))
       return true;
     ++stats_.acquire_failures;
     return false;

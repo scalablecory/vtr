@@ -81,10 +81,9 @@ TEST_CASE("h2 prepared: run-time sets refuse what compile-time sets refuse") {
 }
 
 TEST_CASE("h2 prepared: a connection sends the image inside a response block") {
-  connection_storage<4> st;
   stats s;
   config c;
-  connection conn(c, st.view(), s);
+  connection conn(c, s);
   // Drive a request in: preface, SETTINGS, HEADERS (GET /).
   std::vector<std::byte> in;
   for (char ch : client_preface)

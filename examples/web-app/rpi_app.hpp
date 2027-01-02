@@ -44,7 +44,7 @@ struct no_extra_counters {
   void operator()(Emit&) const {}
 };
 
-// `Pages` is what the pools take slabs from: the system pages, or the twin's refusing ones
+// `Pages` is what the pools take slabs from: the system pages, or the twin's counted ones
 // (sim/host.hpp's twin_pages).
 template <class Host, class Extra = no_extra_counters, alloc::allocator Pages = alloc::pages>
 class composition {
@@ -136,7 +136,7 @@ public:
     }
   };
 
-  // `source`: what every pool takes its slabs from (the system pages; a twin's refusing
+  // `source`: what every pool takes its slabs from (the system pages; a twin's counted
   // ones), copied into each pool.
   composition(Host& host, exec::executor& executor, random::generator& generator, print_fn out,
               Extra more = {}, Pages source = {}) noexcept

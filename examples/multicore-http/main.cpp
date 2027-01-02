@@ -27,6 +27,7 @@
 #include <memory>
 #include <thread>
 #include <vector>
+#include <vtr/allocators/new_or_crash.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/scope.hpp>
 #include <vtr/topology/linux.hpp>

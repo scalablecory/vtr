@@ -112,11 +112,9 @@ loop. So the pass without a copy is possible, and not worth a change of `crypto`
     broken for good, as today.
   - An empty send ring begins again at its front, so small answers find room.
 - **Our TCP takes its send ring at the first byte, and gives it back** when all is
-  acknowledged, as QUIC does. A refusal moves from the SYN to the first write, which ends
-  with `no_buffer_space`: a peer sees a reset. Three places take the ring's size as 0
-  without one, and must take the configured size: `copies_owned` (`tcp.hpp:683`), a
-  writer's `await_ready` (`stack_streams.cpp:287`: it would wait with no wake), and
-  `stays()` of 0293's step 3.
+  acknowledged, as QUIC does: built (`phase-16-receiving.md`, 0297 step 2). Without
+  memory the program ends (decision 0295). `copies_owned`, a writer's `await_ready` and
+  `stays()` go by the configured size, whether or not the ring is there.
 - **Bytes that exist already keep the borrowed write,** which is awaited: under TLS as a
   piece, without TLS lent to TCP when longer than a segment.
 

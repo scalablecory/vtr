@@ -38,9 +38,9 @@ struct server<Socket, Timers, Handler, Frames>::session final : quic::connection
   server* self;
   quic::connection* quic; // null once not live
   server_connection h3;
-  run* runs = nullptr;     // this connection's handler tasks (an intrusive list)
-  std::size_t running = 0; // their number
-  bool live = true;        // false once its QUIC connection ended or was replaced
+  id_tree<run, quic::stream_id, 2> runs; // the requests that a handler has, by stream
+  std::size_t running = 0;               // how many of them have a task that has not ended
+  bool live = true;                      // false once its QUIC connection ended or was replaced
   io::ipv6_endpoint peer;
   detail::address_shares::share* share; // where it counts while live; null without that bound
   std::uint64_t counted = 0; // of h3's answered_here and stream_errors, what count_answers
@@ -70,14 +70,32 @@ struct server<Socket, Timers, Handler, Frames>::session final : quic::connection
   };
   struct no_rounds {};
   [[no_unique_address]] std::conditional_t<takes_rounds, round_part, no_rounds> round{};
+  // The responses whose handlers wait in flush(). packets_sent looks at them when one has nothing
+  // left but waits for the turn's end (`ends_turn`), a packet was refused and one waits for an
+  // acknowledgment (`missed`), or a stream's octets have gone (`frames`: QUIC's count at the last
+  // look).
+  struct flush_part {
+    intrusive_list<run, auto_unlink_hook> waiting;
+    std::uint64_t frames = 0;
+    bool ends_turn = false, missed = false;
+  };
+  struct no_flushes {};
+  [[no_unique_address]] std::conditional_t<streamed, flush_part, no_flushes> flushes{};
+  // Requests whose handler has returned, kept with their objects until QUIC has the response.
+  struct written_part {
+    intrusive_list<run, auto_unlink_hook> waiting;
+  };
+  struct no_written {};
+  [[no_unique_address]] std::conditional_t<one_each, written_part, no_written> written{};
 };
 
 // One request served by a task: what the task and the turns share.
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
-struct server<Socket, Timers, Handler, Frames>::run {
+struct server<Socket, Timers, Handler, Frames>::run : auto_unlink_hook {
+  run(session& of, quic::stream_id stream) noexcept : owner(&of), id(stream) {}
   session* owner;
-  quic::stream_id stream;
-  run* next = nullptr;
+  quic::stream_id id; // its stream
+  run* below[2] = {}; // session::runs
   std::coroutine_handle<> task{};
   bool gone = false;                    // the peer reset the stream, or the connection ended
   bool taken = false;                   // the handler took the request's arena (its head is gone)
@@ -100,7 +118,7 @@ struct server<Socket, Timers, Handler, Frames>::run {
   struct own_part {
     std::optional<one> object;
     bool streams = false;  // served by `stream`: a server's end asks it to stop at once
-    bool returned = false; // its handler has: the rest of its response goes out (drop_written)
+    bool returned = false; // it is in written_part::waiting
   };
   struct no_own {};
   [[no_unique_address]] std::conditional_t<one_each, own_part, no_own> own{};
@@ -276,8 +294,14 @@ void server<Socket, Timers, Handler, Frames>::on_turn(quic::connection& c) noexc
       if (state == nullptr)
         continue; // refused, and closed
     }
-    if (state != nullptr)
+    if (state != nullptr) {
       state->h3.on_quic_event(e);
+      if constexpr (streamed)
+        if (e.kind == quic::event_kind::writable)
+          wake_writer(*state, e.stream);
+      if constexpr (one_each)
+        drop_written(*state, e.stream);
+    }
   }
   if (state != nullptr) {
     if constexpr (streamed)
@@ -294,18 +318,16 @@ void server<Socket, Timers, Handler, Frames>::on_turn(quic::connection& c) noexc
         start(*state, ev.stream);
       else if (ev.kind == event_kind::reset)
         on_reset(*state, ev.stream);
-      else if (ev.kind == event_kind::body)
+      else if (ev.kind == event_kind::body) {
         wake_reader(*state, ev.stream);
-      else if (ev.kind == event_kind::stalled)
+        wake_writer(*state, ev.stream); // an error in the body ends the response too
+      } else if (ev.kind == event_kind::stalled)
         stop_run(*state, ev.stream);
       else if (ev.kind == event_kind::closed)
         close_session(*state);
     }
     count_answers(*state);
-    if constexpr (one_each)
-      drop_written(*state);
     if (state->live) {
-      wake_writers(*state);
       if (draining_) [[unlikely]]
         next = std::min(next, drain(*state));
       else if (cfg_->idle_timeout != time::duration{}) [[unlikely]]
@@ -543,13 +565,7 @@ void server<Socket, Timers, Handler, Frames>::close_session(session& s) noexcept
     shares_.give(*s.share);
     s.share = nullptr;
   }
-  for (run* r = s.runs; r != nullptr; r = r->next) {
-    r->gone = true;
-    if (r->stop != nullptr)
-      r->stop->request_cancel();
-    if (r->waiting != nullptr)
-      r->waiting->request_cancel();
-  }
+  s.runs.for_each([](run& r) { cut(r); });
   if constexpr (one_each)
     drop_written(s);
 }
@@ -574,16 +590,19 @@ void server<Socket, Timers, Handler, Frames>::on_reset(session& s, quic::stream_
 // the request at its end), else the request is released now.
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 void server<Socket, Timers, Handler, Frames>::stop_run(session& s, quic::stream_id id) noexcept {
-  for (run* r = s.runs; r != nullptr; r = r->next)
-    if (r->stream == id) {
-      r->gone = true;
-      if (r->stop != nullptr)
-        r->stop->request_cancel();
-      if (r->waiting != nullptr)
-        r->waiting->request_cancel();
-      return;
-    }
+  if (run* const r = s.runs.find(id))
+    return cut(*r);
   s.h3.release(id); // a request no task serves (answered already)
+}
+
+// The response of `r` can no longer go, or its connection has ended: its handler is asked to stop.
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
+void server<Socket, Timers, Handler, Frames>::cut(run& r) noexcept {
+  r.gone = true;
+  if (r.stop != nullptr)
+    r.stop->request_cancel();
+  if (r.waiting != nullptr)
+    r.waiting->request_cancel();
 }
 
 // Resets `s`'s stalled responses (stall_timeouts; a claimed one's handler is stopped when
@@ -593,6 +612,8 @@ time::instant server<Socket, Timers, Handler, Frames>::watch_stalls(session& s) 
   const stall_sweep sweep = s.h3.expire_stalled(timers_->now(), cfg_->stall_timeout);
   if (sweep.expired != 0) {
     stats_->stall_timeouts += sweep.expired;
+    if constexpr (one_each)
+      drop_written(s);
     wake(s); // the resets go out
   }
   return sweep.next;
@@ -742,7 +763,7 @@ void server<Socket, Timers, Handler, Frames>::start(session& s, quic::stream_id 
   }
   if constexpr (!tasked && one_each) {
     call_buffered(s, id, *head, body, *arena, object_of(*held));
-    held->own.returned = true; // this turn's end gives it back, or a later one's
+    returned(*held);
   } else if constexpr (!tasked) {
     call_buffered(s, id, *head, body, *arena, {});
   } else {
@@ -777,8 +798,8 @@ void server<Socket, Timers, Handler, Frames>::start(session& s, quic::stream_id 
       ++stats_->no_frame;
       if constexpr (one_each) {
         refuse_run(*held, 503);
-        held->own.returned = true; // this turn's end gives it back, or a later one's
-        return s.h3.release(id);
+        s.h3.release(id);
+        return returned(*held);
       } else {
         drop_run(*held);
         return refuse_unserved(s, id, 503);
@@ -798,20 +819,15 @@ auto server<Socket, Timers, Handler, Frames>::add_run(session& s, quic::stream_i
   void* at = memory_->take(memory_->ctx, sizeof(run), alignof(run));
   if (at == nullptr)
     return nullptr;
-  auto* r = new (at) run{.owner = &s, .stream = id};
-  r->next = s.runs;
-  s.runs = r;
+  auto* r = new (at) run(s, id);
+  s.runs.insert(*r);
   return r;
 }
 
 // Unlinks and frees a run whose task is gone (or never started).
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 void server<Socket, Timers, Handler, Frames>::drop_run(run& r) noexcept {
-  for (run** p = &r.owner->runs; *p != nullptr; p = &(*p)->next)
-    if (*p == &r) {
-      *p = r.next;
-      break;
-    }
+  r.owner->runs.erase(r);
   r.~run();
   memory_->give(memory_->ctx, &r, sizeof(run), alignof(run));
 }
@@ -822,13 +838,11 @@ void server<Socket, Timers, Handler, Frames>::drop_run(run& r) noexcept {
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 std::coroutine_handle<> server<Socket, Timers, Handler, Frames>::run_ended(run& r) noexcept {
   session& s = *r.owner;
-  s.h3.release(r.stream);
+  s.h3.release(r.id);
   const std::coroutine_handle<> task = r.task;
   if constexpr (one_each) {
     task.destroy(); // before the object, which the handler's own frame may refer to
-    r.own.returned = true;
-    if (!s.live || s.h3.pending_output(r.stream) == 0)
-      drop_run(r);
+    returned(r);
   } else {
     drop_run(r);
     task.destroy(); // the frame: its response and buffers go back
@@ -909,7 +923,7 @@ detail::request_run<Frames> server<Socket, Timers, Handler, Frames>::run_awaited
     if (refused != 0)
       self.refuse_run(r, refused);
     else
-      self.answer(*r.owner, r.stream, rs, rb);
+      self.answer(*r.owner, r.id, rs, rb);
   }
   co_await end_of_run{&self, &r};
 }

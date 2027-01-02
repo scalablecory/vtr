@@ -2,6 +2,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdio>
+#include <cstring>
 #include <vtr/arena/arena_from.hpp>
 
 using namespace vtr;
@@ -13,8 +14,7 @@ int main() {
   alloc::arena desk(table, &pages);
 
   for (int letter = 1; letter <= 3; ++letter) {
-    if (desk.allocate(400) == nullptr)
-      return 1; // the computer has no more memory
+    std::memset(desk.allocate(400), 'a' + letter, 400);
     std::printf("%d bytes used of %d\n", static_cast<int>(desk.used()),
                 static_cast<int>(desk.held()));
   }

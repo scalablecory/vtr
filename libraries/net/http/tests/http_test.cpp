@@ -884,20 +884,6 @@ TEST_CASE("http: trailers that do not fit with the last chunk go in another buff
         "X-A: " + v + "\r\nX-B: " + v + "\r\nX-C: " + v + "\r\nX-D: " + v + "\r\nX-E: e\r\n\r\n");
 }
 
-TEST_CASE("http: a response stream that cannot get a buffer fails, and stays failed") {
-  sfixture f;
-  f.h.resp = &f.resp_pool;
-  std::string reply;
-  REQUIRE(f.run(exchange(f,
-                         "GET /starve HTTP/1.1\r\nHost: a\r\n\r\n"
-                         "GET /after HTTP/1.1\r\nHost: a\r\n\r\n",
-                         &reply)));
-  CHECK_EQ(f.h.write_after_fail, 1);
-  CHECK(reply.find("before") != std::string::npos);
-  CHECK(reply.find("after") == std::string::npos); // the connection closed
-  CHECK_EQ(f.resp_pool.available(), 8u);
-}
-
 TEST_CASE("http: a streamed response to HEAD sends the head only") {
   sfixture f;
   std::string head;
@@ -1027,6 +1013,12 @@ task<void> exchange_counting(F& f, std::string text, std::string* reply,
 std::uint32_t total(const sim::legacy::stream::mode_counts& w) {
   return w.more + w.write + w.flush + w.ended;
 }
+// The sends of a connection that was to go on when its client ended: the last write has no bytes,
+// and ends the output behind what the stream still has.
+std::uint32_t before_the_end(const sim::legacy::stream::mode_counts& w) {
+  CHECK_EQ(w.ended, 1u);
+  return total(w) - w.ended;
+}
 } // namespace
 
 TEST_CASE("http: a response that closes the connection is one send, shutting down with it") {
@@ -1040,7 +1032,7 @@ TEST_CASE("http: a response that closes the connection is one send, shutting dow
   // Kept alive, the response is a plain send; the close comes later with the client's EOF.
   REQUIRE(f.run(exchange_counting(f, "GET / HTTP/1.1\r\nHost: a\r\n\r\n", &keep, &wk)));
   CHECK_EQ(wk.write, 1u);
-  CHECK_EQ(total(wk), 1u);
+  CHECK_EQ(before_the_end(wk), 1u);
   // An error response closes too.
   std::string bad;
   sim::legacy::stream::mode_counts wb{};
@@ -1063,7 +1055,7 @@ TEST_CASE("http: pipelined responses leave together when the next request is alr
     CHECK_EQ(count(reply, "HTTP/1.1 200 OK\r\n"), 3u);
     CHECK(reply.find("GET /a 0 ") < reply.find("POST /b 2 hi"));
     CHECK(reply.find("POST /b 2 hi") < reply.find("GET /c 0 "));
-    CHECK_EQ(total(w), 1u); // it was three before
+    CHECK_EQ(before_the_end(w), 1u);
     CHECK_EQ(f.stats.batched, 2u);
   }
   { // 2 KiB response buffers, 1 KiB echoes: the second has no room behind the first
@@ -1079,7 +1071,7 @@ TEST_CASE("http: pipelined responses leave together when the next request is alr
     CHECK(reply.find("GET /z 0 ") > reply.rfind(query)); // in request order
     // The first held; the second, with no room behind it, sent after it in a send of its
     // own (and held no more); the third alone.
-    CHECK_EQ(total(w), 3u);
+    CHECK_EQ(before_the_end(w), 3u);
     CHECK_EQ(f.stats.batched, 1u);
   }
   // Not held: the next request's head is cut short, or its body is not all here (the
@@ -1122,7 +1114,7 @@ TEST_CASE("http: a forwarded body leaves with its head in one send when they fit
     REQUIRE(f.run(exchange_counting(f, c.request, &reply, &w)));
     const std::string body = c.request.substr(c.request.find("\r\n\r\n") + 4);
     CHECK(reply.ends_with("\r\n\r\n" + body)); // the head, then the body, intact
-    CHECK_EQ(total(w), c.sends);
+    CHECK_EQ(before_the_end(w), c.sends);
   }
   CHECK_EQ(budget.used, 0u);
   CHECK_EQ(f.conn_pool.available(), 8u);
@@ -1169,7 +1161,7 @@ TEST_CASE("http: borrowed content is sent from the handler's memory, chunked or 
   sim::legacy::stream::mode_counts w{};
   REQUIRE(f.run(exchange_counting(f, "GET /borrowed HTTP/1.1\r\nHost: a\r\n\r\n", &again, &w)));
   CHECK_EQ(again, chunked);
-  CHECK_EQ(w.more + w.write + w.flush + w.ended, 3u);
+  CHECK_EQ(before_the_end(w), 3u);
   CHECK_EQ(f.resp_pool.available(), 8u);
 }
 
@@ -1445,19 +1437,6 @@ TEST_CASE("http: a request in many pieces arms one timer per phase, not one per 
   CHECK_EQ(server_arms<sfixture>(30), server_arms<sfixture>(0) + 2);
 }
 
-TEST_CASE("http: a connection with no connection buffer gets 503 and a graceful close") {
-  // It was closed at once with its request unread (a reset at the client), uncounted.
-  fixture f;
-  std::vector<lease> held;
-  for (lease l = f.conn_pool.try_acquire(); !l.empty(); l = f.conn_pool.try_acquire())
-    held.push_back(std::move(l));
-  std::string reply;
-  REQUIRE(f.run(exchange(f, "GET / HTTP/1.1\r\nHost: a\r\n\r\n", &reply)));
-  CHECK(reply.starts_with("HTTP/1.1 503 Service Unavailable\r\n"));
-  CHECK(reply.find("no connection buffer") != std::string::npos);
-  CHECK_EQ(f.stats.no_buffer, 1u);
-}
-
 TEST_CASE("http: a response head longer than the buffer's headroom goes out before the body") {
   // It was answered 500 (oversized_heads) when the handler's fields overflowed the room.
   fixture f;
@@ -1541,17 +1520,6 @@ TEST_CASE("http: a chunk size that is not hexadecimal gets 400, buffered handler
       &bad)));
   CHECK(bad.starts_with("HTTP/1.1 400 Bad Request\r\n"));
   CHECK(bad.find("Connection: close\r\n") != std::string::npos);
-}
-
-TEST_CASE("http: with every response buffer in use a request gets 503, buffered handler") {
-  fixture f;
-  // 503 from the connection's own buffer.
-  std::vector<lease> held;
-  for (lease l = f.resp_pool.try_acquire(); !l.empty(); l = f.resp_pool.try_acquire())
-    held.push_back(std::move(l));
-  std::string busy;
-  REQUIRE(f.run(exchange(f, "GET / HTTP/1.1\r\nHost: a\r\n\r\n", &busy)));
-  CHECK(busy.starts_with("HTTP/1.1 503 Service Unavailable\r\n"));
 }
 
 TEST_CASE("http: a failing accept backs off, one attempt per 100 ms") {

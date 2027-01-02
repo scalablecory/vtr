@@ -1,0 +1,8 @@
+[
+ {"file": "tools/lint/remove_cases.py", "why": "a brace in a string ends the case", "from": "    code = size_check.blank(text)[0]", "to": "    code = text", "cmd": "python3 -m unittest -q -f tools/tests/test_remove_cases.py"},
+ {"file": "tools/lint/remove_cases.py", "why": "a name that two cases have removes both", "from": "        if found != 1:", "to": "        if not found:", "cmd": "python3 -m unittest -q -f tools/tests/test_remove_cases.py"},
+ {"file": "tools/lint/remove_cases.py", "why": "an entry that other cases kill goes", "from": "    return 'stays' if any(flt in n for s in sources for n in left_in(s)) else 'goes'", "to": "    return 'goes'", "cmd": "python3 -m unittest -q -f tools/tests/test_remove_cases.py"},
+ {"file": "tools/lint/remove_cases.py", "why": "the entry of a like-named case in another test goes", "from": "    if not any(s.endswith('/' + p) for s in sources for p in paths):  # (they are absolute)", "to": "    if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_remove_cases.py"},
+ {"file": "tools/lint/remove_cases.py", "why": "work that is not committed is written over", "from": "    if changed:\n", "to": "    if False:\n", "cmd": "python3 -m unittest -q -f tools/tests/test_remove_cases.py"},
+ {"file": "tools/lint/remove_cases.py", "why": "a dry run writes", "from": "        if not args.dry_run:", "to": "        if True:", "cmd": "python3 -m unittest -q -f tools/tests/test_remove_cases.py"}
+]

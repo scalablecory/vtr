@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstdint>
+#include <vtr/io/receive_window.hpp>
 #include <vtr/time/time.hpp>
 
 namespace vtr::tcp {
@@ -40,16 +41,25 @@ struct config {
   // Delayed ACKs (RFC 1122 4.2.3.2) unless `quickack`: at most `delayed_ack` late, and an
   // ACK for at least every second full-sized segment.
   bool quickack = false;
+  // The most that a peer may send before the reader has taken it, in bytes: the window begins at
+  // 64 KiB and follows what is read in a round trip (io::receive_window), and what nobody has
+  // read takes memory. Our SYN has to choose the steps in which windows can be told: as small as
+  // this size allows. So the default, nearly 64 MiB in steps of 1 KiB, holds one connection to
+  // 3.5 Gbit/s over 150 ms. TCP allows io::receive_window::most, but in steps of 16 KiB: nothing
+  // is told of less, and where the window closes the edge may seem to go back by nearly as much.
+  std::uint32_t largest_window = std::uint32_t{65535} << 10;
   // 40 ms (Linux's minimum), well under `rto_min`: a 200 ms delay would let a peer with a
   // 200 ms RTO floor time out on a lone tail segment before our ACK leaves.
   time::duration delayed_ack = time::milliseconds(40);
-  // Window scaling is offered on SYNs and used if the peer offers it too (RFC 7323).
+  // Window scaling is offered on SYNs and used if the peer offers it too (RFC 7323). Without
+  // it no window is over 65,535 bytes.
   bool window_scaling = true;
 #if VTR_TCP_TIMESTAMPS
   bool timestamps = true; // offer and accept the timestamps option (RFC 7323)
   // A window above 64 KiB only with timestamps (PAWS): set for peers off the local link,
   // where a scaled window lets the sequence space wrap within a segment's lifetime. The
-  // shift is still negotiated; without timestamps the window stays at 65535 bytes.
+  // shift is still negotiated; without timestamps the window stays at 65535 bytes, told in
+  // the shift's steps (64512 by default).
   bool scaled_window_needs_timestamps = false;
 #endif
 #if VTR_TCP_SACK

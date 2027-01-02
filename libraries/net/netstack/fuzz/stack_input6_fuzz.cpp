@@ -28,6 +28,9 @@ namespace icmp6 = vtr::ip::icmp6;
 
 namespace {
 
+// A buffer, or an empty lease when the pool has none left.
+lease lent(buffer_pool& pool) { return pool.available() != 0 ? pool.try_acquire() : lease{}; }
+
 const io::mac_address our_mac{{0x02, 0, 0, 0, 0, 0x02}};
 const io::mac_address peer_mac{{0x02, 0, 0, 0, 0, 0x99}};
 const io::ipv6_address peer_ll = io::ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0, 0x99);
@@ -106,7 +109,7 @@ task<void> serve(app& a, net::tcp6_stream s) {
   ++a.live;
   try {
     for (;;) {
-      auto r = co_await s.read(a.pool->try_acquire(), a.stop.token());
+      auto r = co_await s.read(lent(*a.pool), a.stop.token());
       if (!r.status || *r.status == 0)
         break;
       const auto first = std::to_integer<std::uint8_t>(r.buffer.bytes()[0]);
@@ -114,7 +117,7 @@ task<void> serve(app& a, net::tcp6_stream s) {
         break;
       if (first == 'S')
         s.shutdown_write();
-      lease out = a.pool->try_acquire();
+      lease out = lent(*a.pool);
       if (out.empty())
         continue;
       const auto n = static_cast<std::uint32_t>(r.buffer.size());
@@ -148,7 +151,7 @@ task<void> udp_sink(app& a, net::udp6_socket& s) {
   ++a.live;
   try {
     for (;;) {
-      auto r = co_await s.receive_from(a.pool->try_acquire(), a.stop.token());
+      auto r = co_await s.receive_from(lent(*a.pool), a.stop.token());
       if (!r.status)
         break;
       (void)s.take_error();
@@ -196,9 +199,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   fixed_buffer_pool<2048, 48> tx, rx, app_pool, reasm;
   net::stack_config cfg{.secret = random::key{1, 2}};
   cfg.mac = our_mac;
-  cfg.tcp_rx_buffer = 4096;
+  cfg.tcp.largest_window = 4096;
   cfg.tcp_tx_buffer = 4096;
-  paged_buffer_pool<> tcp_rx(cfg.tcp_rx_buffer), tcp_tx(cfg.tcp_tx_buffer);
+  paged_buffer_pool<> tcp_rx(1024), tcp_tx(cfg.tcp_tx_buffer);
   wire w;
   {
     net::protocol_stack<net::protocols_of(limits)> st(
@@ -223,7 +226,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     start_detached(udp_sink(a, udp));
 
     auto feed = [&](std::span<const std::byte> f, bool vouched) {
-      lease l = rx.try_acquire();
+      lease l = lent(rx);
       if (f.empty() || l.empty() || f.size() > l.tailroom())
         return;
       std::memcpy(l.append(static_cast<std::uint32_t>(f.size())).data(), f.data(), f.size());
@@ -358,7 +361,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       }
       case 6: { // the application sends a datagram of any size
         const auto to = (op & 0x40) ? far : (op & 0x20) ? io::ipv6_address::all_nodes() : peer_ll;
-        if (lease out = app_pool.try_acquire(); !out.empty())
+        if (lease out = lent(app_pool); !out.empty())
           send_datagram(udp, std::move(out), static_cast<std::uint32_t>(in.u16() % 2000), {to, 9});
         break;
       }

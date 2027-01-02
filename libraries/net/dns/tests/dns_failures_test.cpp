@@ -205,7 +205,7 @@ TEST_CASE("dns failures: a lookup of which no query could leave is not remembere
   CHECK(t.resolve(asked).code == dns::status::ok);
 }
 
-TEST_CASE("dns failures: a lookup canceled, or without a buffer, is no failure of the servers") {
+TEST_CASE("dns failures: a lookup canceled is no failure of the servers") {
   failing_lab t(reply::silent);
   dns::resolver asked(t.source, t.sim.ex, t.pool, t.cfg);
   t.use_servers(asked);
@@ -213,12 +213,6 @@ TEST_CASE("dns failures: a lookup canceled, or without a buffer, is no failure o
   t.sim.w.at(t.sim.ex.now() + milliseconds(50), [&] { cancel.request_cancel(); });
   CHECK(t.resolve(asked, "www.test", dns::type_a, cancel.token()).code == dns::status::canceled);
   t.set_mode(reply::answer);
-  {
-    std::array<lease, 8> all;
-    for (auto& l : all)
-      l = t.pool.try_acquire();
-    CHECK(t.resolve(asked).code == dns::status::no_resources);
-  }
   CHECK(t.resolve(asked).code == dns::status::ok);
 }
 

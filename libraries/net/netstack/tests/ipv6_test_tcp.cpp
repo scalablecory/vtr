@@ -1,6 +1,9 @@
 // netstack_ipv6_test: TCP over IPv6; SYN cookies and the connection index (see
 // ipv6_test.hpp).
 #include "ipv6_test.hpp"
+#include "receive_fixture.hpp"
+
+#include <memory>
 
 // --- TCP over IPv6 ---------------------------------------------------------------------------
 
@@ -124,6 +127,48 @@ task<void> connect4(net::stack& st, io::ipv4_endpoint to, io::result<net::tcp_st
   }
 }
 } // namespace
+
+namespace {
+// Streams between addresses that can go: fd00::1 and fd00::2.
+struct unique_local_fixture : stream6_fixture {
+  static io::ipv6_address own(std::uint16_t number) {
+    return io::ipv6_address::from_groups(0xfd00, 0, 0, 0, 0, 0, 0, number);
+  }
+  unique_local_fixture() : stream6_fixture(23) {
+    for (std::uint16_t i = 0; i < 2; ++i) {
+      net::stack& on = n.hosts[i]->net;
+      const io::ipv6_address a = own(static_cast<std::uint16_t>(i + 1));
+      VTR_ASSERT(on.add_ipv6_address(a, 64));
+      VTR_ASSERT(n.run_until([&] { return on.find_ipv6_address(a)->usable(); }, seconds(5)));
+    }
+  }
+  task<std::pair<net::tcp6_stream, net::tcp6_stream>> connect() {
+    auto listener = n.hosts[1]->net.tcp6_listen(++port);
+    net::tcp6_stream a, b;
+    co_await when_all(do_accept(listener, &b), do_connect(n.hosts[0]->net, {own(2), port}, &a));
+    co_return std::pair{std::move(a), std::move(b)};
+  }
+};
+} // namespace
+
+TEST_CASE("netstack-ipv6: TCP over IPv6 passes the receive contract") {
+  CHECK(passes_receive_contract(
+      [] { return std::make_unique<receive_fixture<stream6_fixture>>(23); }));
+}
+
+TEST_CASE("netstack-ipv6: what was received stays for its reader when the connection's address is "
+          "removed, or runs out") {
+  using looking = receive_fixture<unique_local_fixture>;
+  const auto make = [] { return std::make_unique<looking>(); };
+  CHECK(stack_end_loses_nothing(make, [](looking& on) {
+    CHECK(on.n.hosts[1]->net.remove_ipv6_address(unique_local_fixture::own(2)));
+  }));
+  // Nobody tells the connection: it ends at its next use, which is the reader's own.
+  CHECK(stack_end_loses_nothing(make, [](looking& on) {
+    const instant now = on.n.w.now();
+    CHECK(on.n.hosts[1]->net.set_ipv6_address(unique_local_fixture::own(2), 64, now, now));
+  }));
+}
 
 TEST_CASE("netstack-ipv6: TCP over IPv6 passes the stream contract") {
   stream6_fixture f(21);
@@ -299,6 +344,65 @@ TEST_CASE("netstack-ipv6: connections from different peers each keep their own a
   for (auto& s : server)
     s.close();
   advance(f.n, milliseconds(10));
+}
+
+namespace {
+enum class touch : std::uint8_t { write, nodelay, read };
+
+// The first host loses its addresses while a coroutine of its waits on a connection; then the
+// program uses the connection once. `how` read: the one that waits is a writer.
+task<void> loses_address(stream6_fixture& f, touch how, io::result<std::size_t>& waited) {
+  auto [ours, theirs] = co_await f.connect();
+  if (how == touch::read) {
+    lease some = f.buffer();
+    (void)some.append(1000);
+    (void)co_await theirs.write(std::move(some));
+    (void)co_await f.n.ex.sleep_for(milliseconds(10));
+  }
+  const auto waits = [](stream6_fixture& on, net::tcp6_stream& s, bool writes,
+                        io::result<std::size_t>& out) -> task<void> {
+    try {
+      if (writes) {
+        for (;;) { // until a write throws
+          lease more = on.buffer();
+          (void)more.append(2000);
+          (void)co_await s.write(std::move(more));
+        }
+      }
+      (void)co_await s.read(on.buffer());
+    } catch (const vtr::failure& ended) {
+      out = std::unexpected(ended.code());
+    }
+  };
+  const auto uses = [](stream6_fixture& on, net::tcp6_stream& s, touch as) -> task<void> {
+    (void)co_await on.n.ex.sleep_for(seconds(1)); // the peer's window is shut by now
+    net::v6::link_watch kept;
+    on.n.hosts[0]->net.ask_routers_again({}, kept);
+    lease buffer = on.buffer();
+    if (as == touch::nodelay) {
+      s.set_nodelay(true);
+    } else if (as == touch::read) {
+      (void)co_await s.read(std::move(buffer));
+    } else {
+      (void)buffer.append(300);
+      (void)co_await s.write(std::move(buffer), {}, io::flush);
+    }
+  };
+  waited = 0;
+  co_await when_all(waits(f, ours, how == touch::read, waited), uses(f, ours, how));
+}
+} // namespace
+
+TEST_CASE("netstack-ipv6: who waits on a connection whose address is gone hears of it at its next "
+          "use (RFC 4862 5.5.4)") {
+  for (const touch how : {touch::write, touch::nodelay, touch::read}) {
+    stream6_fixture f(25);
+    io::result<std::size_t> waited = 0;
+    REQUIRE(f.n.run(loses_address(f, how, waited), seconds(3)));
+    REQUIRE(!waited.has_value());
+    CHECK(waited.error() == io::error::connection_aborted);
+    CHECK_EQ(f.n.hosts[0]->tcp.tx.stats().live_bytes, 0u);
+  }
 }
 
 TEST_CASE("netstack-ipv6: end_connections ends IPv4 and IPv6 connections, and the listener "
@@ -667,33 +771,6 @@ TEST_CASE("netstack-ipv6: a forged, altered or stale SYN cookie over IPv6 is res
   REQUIRE(out.size() == 1u);
   send_tcp6(t, ack6(41003, tcp::seq{7001}, out[0].sequence + 1));
   CHECK_EQ(t.h.net.stats().tcp_syn_cookies_accepted, 1u);
-}
-
-TEST_CASE("netstack-ipv6: a SYN cookie's ACK that finds no buffer is dropped and counted, and "
-          "its retransmission makes the connection once pages return") {
-  lab t;
-  auto listener = t.h.net.tcp6_listen(80);
-  REQUIRE(t.link_local_up()); // its frames' slab taken (DAD)
-  t.peer.send(icmp6_frame(t.mac(), peer_ll, t.ll(), ns_msg(t.ll(), true))); // the peer's MAC
-  advance(t.n, milliseconds(1));
-  // No pool may grow: the connections' pools are empty, a frame for the SYN-ACK free.
-  t.h.pages.page_limit = t.h.pages.pages_held();
-  std::size_t from = t.peer.captured.size();
-  send_tcp6(t, syn6(41004));
-  auto out = tcp6_to(t.peer, 41004, from);
-  REQUIRE(out.size() == 1u); // answered with a cookie
-  REQUIRE(out[0].has(tcp::flag::syn) && out[0].has(tcp::flag::ack));
-  CHECK_EQ(t.h.net.stats().tcp_syn_cookies_sent, 1u);
-  send_tcp6(t, ack6(41004, tcp::seq{7001}, out[0].sequence + 1));
-  CHECK_EQ(t.h.net.stats().tcp_syn_cookies_accepted, 0u);
-  CHECK_EQ(t.h.net.stats().tcp_syn_dropped, 1u);
-  CHECK_EQ(t.h.net.stats().tcp_resets_sent, 0u);
-  CHECK_EQ(t.h.net.connections_in_use(), 0u);
-  t.h.pages.recover();
-  send_tcp6(t, ack6(41004, tcp::seq{7001}, out[0].sequence + 1));
-  CHECK_EQ(t.h.net.stats().tcp_syn_cookies_accepted, 1u);
-  CHECK_EQ(t.h.net.stats().tcp_syn_dropped, 1u);
-  CHECK_EQ(t.h.net.connections_in_use(), 1u);
 }
 
 TEST_CASE("netstack-ipv6: as many connections as the stack has wait to be accepted, and none is "

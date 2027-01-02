@@ -124,14 +124,14 @@ event connection::on_data(const frame_header& h, std::span<const std::byte> p) n
     if (pad < p.size())
       data = p.subspan(1, p.size() - 1 - pad);
   }
-  stream_slot* s = nullptr;
+  stream_record* s = nullptr;
   bool deliver = false;
   if (event e = start_data(h, data.size(), s, deliver); !deliver)
     return e;
   return data_event(s, h.stream, data, (h.flags & flags::end_stream) != 0);
 }
 
-event connection::start_data(const frame_header& h, std::size_t data_size, stream_slot*& to,
+event connection::start_data(const frame_header& h, std::size_t data_size, stream_record*& to,
                              bool& deliver) noexcept {
   deliver = false;
   if (h.stream == 0)
@@ -147,7 +147,7 @@ event connection::start_data(const frame_header& h, std::size_t data_size, strea
     return fail(error_code::flow_control_error);
   conn_recv_ -= h.length;
   const std::uint32_t overhead = h.length - static_cast<std::uint32_t>(data_size);
-  stream_slot* target = slot(h.stream);
+  stream_record* target = streams_.find(h.stream);
   if (!target || target->state == stream_state::idle_prioritized) {
     conn_unacked_ += h.length; // nobody consumes it: return it at once
     if (idle(h.stream))
@@ -185,14 +185,14 @@ event connection::start_data(const frame_header& h, std::size_t data_size, strea
     progress();
   else if (!spend_control())
     return fail(error_code::enhance_your_calm); // empty DATA frames without END_STREAM
-  if (overhead && target->recv_unacked >= local_initial_window_ / 2)
-    windows_owed_ = true;
+  if (overhead)
+    owe_window(*target);
   to = target;
   deliver = true;
   return {};
 }
 
-event connection::data_event(stream_slot* to, std::uint32_t id, std::span<const std::byte> data,
+event connection::data_event(stream_record* to, std::uint32_t id, std::span<const std::byte> data,
                              bool end) noexcept {
   if (end && to != nullptr)
     end_remote(*to);
@@ -216,12 +216,11 @@ void connection::consume_connection(std::size_t n) noexcept {
 }
 
 void connection::consume_stream(std::uint32_t stream, std::size_t n) noexcept {
-  stream_slot* s = slot(stream);
+  stream_record* s = streams_.find(stream);
   if (!s || (s->state != stream_state::open && s->state != stream_state::half_closed_local))
     return; // no more DATA comes on it: no stream WINDOW_UPDATE
   s->recv_unacked += static_cast<std::uint32_t>(n);
-  if (s->recv_unacked >= std::max<std::uint32_t>(1, local_initial_window_ / 2))
-    windows_owed_ = true;
+  owe_window(*s);
 }
 
 event connection::on_priority(const frame_header& h, std::span<const std::byte> p) noexcept {
@@ -243,7 +242,7 @@ event connection::on_rst_stream(const frame_header& h, std::span<const std::byte
   if (h.stream == 0 || idle(h.stream))
     return fail(error_code::protocol_error); // 6.4
   ++stats_->resets_received;
-  stream_slot* s = slot(h.stream);
+  stream_record* s = streams_.find(h.stream);
   if (!s || s->state == stream_state::idle_prioritized) {
     if (!spend_control())
       return fail(error_code::enhance_your_calm);
@@ -268,10 +267,13 @@ event connection::on_rst_stream(const frame_header& h, std::span<const std::byte
 
 void connection::set_local_window(std::uint32_t size) noexcept {
   const std::int64_t delta = static_cast<std::int64_t>(size) - local_initial_window_;
-  for (auto& s : places())
-    if (s.id != 0 && s.state != stream_state::idle_prioritized)
-      s.recv_window += delta;
+  if (delta == 0)
+    return;
   local_initial_window_ = size;
+  streams_.for_each([&](stream_record& s) {
+    s.recv_window += delta;
+    owe_window(s); // half of a smaller one may be used already
+  });
 }
 
 event connection::on_settings(const frame_header& h, std::span<const std::byte> p) noexcept {
@@ -304,10 +306,16 @@ event connection::start_settings(const frame_header& h, bool& first) noexcept {
     return fail(error_code::frame_size_error);
   first = !settings_received_;
   settings_received_ = true;
+  if (first)
+    peer_max_streams_ = no_limit; // unless it names one (6.5.2)
   return {};
 }
 
 event connection::settings_entries(std::span<const std::byte> p, bool first) noexcept {
+  // The streams' windows follow the initial one once, after all entries, however often a frame
+  // names it. In between it may not have been too large for any of them either.
+  const std::int64_t window_before = peer_initial_window_;
+  std::int64_t highest = window_before;
   for (std::size_t i = 0; i + 6 <= p.size(); i += 6) {
     const auto id = static_cast<std::uint16_t>(static_cast<std::uint16_t>(p[i]) << 8 |
                                                static_cast<std::uint16_t>(p[i + 1]));
@@ -323,20 +331,12 @@ event connection::settings_entries(std::span<const std::byte> p, bool first) noe
     case setting_id::max_concurrent_streams:
       peer_max_streams_ = v;
       break;
-    case setting_id::initial_window_size: {
+    case setting_id::initial_window_size:
       if (v > max_window)
         return fail(error_code::flow_control_error);
-      const std::int64_t delta = static_cast<std::int64_t>(v) - peer_initial_window_;
-      for (auto& s : places())
-        if (s.id != 0 && s.state != stream_state::idle_prioritized) {
-          s.send_window += delta;
-          line_up(s);
-          if (s.send_window > max_window)
-            return fail(error_code::flow_control_error); // 6.9.2
-        }
+      highest = std::max<std::int64_t>(highest, v);
       peer_initial_window_ = v;
       break;
-    }
     case setting_id::max_frame_size:
       if (v < min_max_frame_size || v > max_max_frame_size)
         return fail(error_code::protocol_error);
@@ -358,7 +358,18 @@ event connection::settings_entries(std::span<const std::byte> p, bool first) noe
       break; // unknown settings are ignored (6.5.2)
     }
   }
-  return {};
+  const std::int64_t delta = peer_initial_window_ - window_before;
+  if (delta == 0 && highest == window_before)
+    return {};
+  if (!may_walk())
+    return fail(error_code::enhance_your_calm);
+  bool too_large = false;
+  streams_.for_each([&](stream_record& s) {
+    too_large = too_large || s.send_window + (highest - window_before) > max_window;
+    s.send_window += delta;
+    line_up(s);
+  });
+  return too_large ? fail(error_code::flow_control_error) : event{}; // 6.9.2
 }
 
 event connection::end_settings(bool first) noexcept {
@@ -378,6 +389,11 @@ event connection::on_ping(const frame_header& h, std::span<const std::byte> p) n
     return fail(error_code::frame_size_error);
   if (h.stream != 0)
     return fail(error_code::protocol_error);
+  if ((h.flags & flags::ack) && reset_ping_ == asking::sent &&
+      std::memcmp(p.data(), reset_ping, 8) == 0) {
+    resets_were_read();
+    return {};
+  }
   if (!spend_control())
     return fail(error_code::enhance_your_calm);
   if (h.flags & flags::ack) {
@@ -402,11 +418,22 @@ event connection::on_goaway(const frame_header& h, std::span<const std::byte> p)
     return fail(error_code::enhance_your_calm);
   const std::uint32_t last = read_u32(p.data()) & 0x7fffffff;
   peer_goaway_ = true;
+  if (cfg_->side == role::client && last < peer_goaway_last_) {
+    if (!may_walk())
+      return fail(error_code::enhance_your_calm);
+    // Our streams above it were not processed: they end here (the caller may retry them).
+    intrusive_list<stream_record> lost;
+    streams_.for_each([&](stream_record& s) {
+      if (s.id <= last)
+        return;
+      if (s.linked())
+        windows_owed_.erase(s);
+      lost.push_back(s);
+    });
+    while (stream_record* const s = lost.pop_front())
+      drop(*s);
+  }
   peer_goaway_last_ = std::min(peer_goaway_last_, last);
-  // Our streams above it were not processed: they end here (the caller may retry them).
-  for (auto& s : places())
-    if (s.id != 0 && !peer_initiated(s.id) && s.id > peer_goaway_last_)
-      empty(s);
   event ev;
   ev.kind = event_kind::goaway;
   ev.last_stream = peer_goaway_last_;
@@ -430,7 +457,7 @@ event connection::on_window_update(const frame_header& h, std::span<const std::b
   }
   if (idle(h.stream))
     return fail(error_code::protocol_error);
-  stream_slot* s = slot(h.stream);
+  stream_record* s = streams_.find(h.stream);
   if (!s || s->state == stream_state::idle_prioritized) {
     if (!spend_control())
       return fail(error_code::enhance_your_calm);
@@ -467,9 +494,7 @@ event connection::on_priority_update(const frame_header& h, std::span<const std:
   if (event e = priority_update_target(h, p, id); id == 0)
     return e;
   const std::string_view v(reinterpret_cast<const char*>(p.data() + 4), p.size() - 4);
-  if (stream_slot* s = slot(id)) {
-    if (s->after != 0)
-      leave_line(*s); // of the old priority
+  if (stream_record* s = streams_.find(id)) {
     s->prio = parse_priority(v);
     line_up(*s);
     return {};
@@ -477,12 +502,14 @@ event connection::on_priority_update(const frame_header& h, std::span<const std:
   if (!idle(id))
     return {}; // closed: nothing left to schedule
   // Buffered for an idle stream, counted against the stream limit (RFC 9218 7.1).
-  stream_slot* s = new_slot(id);
+  if (lines_[only_prioritized].size() >= only_prioritized_most)
+    return {};
+  stream_record* s = begin_stream(id);
   if (!s)
     return fail(error_code::protocol_error);
   s->state = stream_state::idle_prioritized;
-  ++only_prioritized_;
   s->prio = parse_priority(v);
+  enter_line(*s, only_prioritized, id);
   return {};
 }
 

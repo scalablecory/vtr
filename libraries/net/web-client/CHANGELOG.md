@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Changed behaviour: `web::error::head_too_long` is about one head. Any number of 1xx heads
+  before an answer is read over, and none leaves memory taken.
+  Usage guide unchanged: it shows no such server.
+
 - Experimental: `web::client`, which asks a web server by its address over http and https,
   and `web::answer` (decision 0261).
 - The example `report` says so when the file of the authority cannot be read; a directory

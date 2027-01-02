@@ -355,6 +355,9 @@ TEST_CASE("uring: UDP datagram contract: what waits is handed out at once, in it
 TEST_CASE("uring: UDP datagram contract: several sends at once each answer for themselves") {
   CHECK(udp_case("sends_together"));
 }
+TEST_CASE("uring: UDP datagram contract: a socket that never fragments goes on as before") {
+  CHECK(udp_case("never_fragment"));
+}
 
 namespace {
 bool source_case(const char* name) {
@@ -955,9 +958,10 @@ struct write_result {
   bool lease_back = false; // a value's lease came back in the completion
   bool thrown = false;     // the status is the code a failure threw
 };
-task<void> shutdown_write_status(uring::tcp_stream& s, lease l, write_result* out) {
+task<void> shutdown_write_status(uring::tcp_stream& s, lease l, write_result* out,
+                                 io::write_mode mode = io::flush | io::end) {
   try {
-    auto c = co_await s.write(std::move(l), {}, io::flush | io::end);
+    auto c = co_await s.write(std::move(l), {}, mode);
     out->status = c.status;
     out->lease_back = !c.buffer.empty();
   } catch (const vtr::failure& f) {
@@ -1043,6 +1047,48 @@ TEST_CASE("uring: a shutdown write to a reset peer fails, and the shutdown is ca
   CHECK(w.thrown);                  // connection_failure, the lease back in its pool (below)
   CHECK_EQ(r.table().in_use(), 0u); // both completions reaped, the slot released
   CHECK_EQ(pool.available(), 4u);
+}
+
+namespace {
+// Reads once; what it gave, or the code that it threw.
+task<void> reads_once(uring::tcp_stream& s, lease into, io::result<std::size_t>& out) {
+  try {
+    auto got = co_await s.read(std::move(into));
+    out = got.status;
+  } catch (const vtr::failure& f) {
+    out = std::unexpected(f.code());
+  }
+}
+} // namespace
+
+TEST_CASE("uring: a reset that a write heard of first is no end for who reads") {
+  for (const io::write_mode mode : {io::write_mode(io::write), io::flush | io::end}) {
+    uring::ring r;
+    REQUIRE(r.init().has_value());
+    fixed_buffer_pool<2048, 4> pool;
+    uring::tcp_stream a, b;
+    REQUIRE(drive(r, pair_on(r, &a, &b)));
+    const int number = a.fd();
+    b.abort(); // nothing of it is in the ring: closed, and the reset sent, in the call
+    write_result written;
+    auto late = pool.try_acquire();
+    late.append(100);
+    REQUIRE(drive(r, shutdown_write_status(a, std::move(late), &written, mode)));
+    CHECK(!written.status && written.status.error() == io::error::connection_reset);
+    for (int i = 0; i < 2; ++i) {
+      io::result<std::size_t> got;
+      REQUIRE(drive(r, reads_once(a, pool.try_acquire(), got)));
+      CHECK(!got && got.error() == io::error::connection_reset);
+    }
+    // The next socket with the number ends as it ends.
+    a.close();
+    REQUIRE(drive(r, pair_on(r, &a, &b)));
+    CHECK(a.fd() == number || b.fd() == number);
+    (a.fd() == number ? b : a).shutdown_write();
+    io::result<std::size_t> got = 1;
+    REQUIRE(drive(r, reads_once(a.fd() == number ? a : b, pool.try_acquire(), got)));
+    CHECK(got && *got == 0);
+  }
 }
 
 TEST_CASE("uring: an abandoned shutdown write is reclaimed after both completions") {

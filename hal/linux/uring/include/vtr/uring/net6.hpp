@@ -154,12 +154,15 @@ public:
   }
   // The bound address (unspecified for a wildcard bind) and port.
   [[nodiscard]] io::ipv6_endpoint local_endpoint() const noexcept;
+  // io::whole_datagram_socket's, for both families.
+  bool never_fragment() noexcept { return uring::never_fragment(h_.fd()); }
   void close() noexcept { h_.close(); }
   [[nodiscard]] int fd() const noexcept { return h_.fd(); }
 
 private:
   fd_handle h_;
 };
+static_assert(io::whole_datagram_socket<udp6_socket>);
 static_assert(io::datagram_socket<udp6_socket>);
 static_assert(io::waiting_datagram_socket<udp6_socket>);
 static_assert(io::together_datagram_socket<udp6_socket>);

@@ -12,7 +12,6 @@
 #include <string>
 #include <vector>
 #include <vtr/arena/testing/memory.hpp>
-#include <vtr/coro/testing/counting_frames.hpp>
 #include <vtr/io/testing/failing.hpp>
 #include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
@@ -261,29 +260,6 @@ TEST_CASE("h2 twin: bodies past max_request_buffers are refused, retryable") {
   REQUIRE(f.run(close(c)));
 }
 
-TEST_CASE("h2 twin: with no response buffer a request is answered 503") {
-  fixture f;
-  auto s = f.serve();
-  // Hold every response buffer.
-  std::vector<lease> held;
-  for (;;) {
-    auto l = f.resp_pool.try_acquire();
-    if (l.empty())
-      break;
-    held.push_back(std::move(l));
-  }
-  client_t c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
-  const http2::client_request rq[] = {{.authority = "h", .path = "/"}};
-  slot sl;
-  http2::client_response rs[] = {sl.r};
-  bool ok = false;
-  REQUIRE(f.run(exchange(c, rq, rs, &ok)));
-  CHECK_EQ(rs[0].status, 503);
-  CHECK_EQ(f.sstats.no_response_buffer, 1u);
-  held.clear();
-  REQUIRE(f.run(close(c)));
-}
-
 TEST_CASE("h2 twin: stopping the server sends GOAWAY and the connection ends") {
   fixture f;
   auto s = f.serve();
@@ -446,58 +422,6 @@ task<void> read_to_end(sim::legacy::stream& s, std::size_t* got) {
 }
 } // namespace
 
-namespace {
-// Hands out queued server ends, then reports the listener closed (which ends serve()).
-struct queue_listener {
-  using stream_type = sim::legacy::stream;
-  using endpoint_type = io::ipv4_endpoint;
-  std::vector<sim::legacy::stream> queued;
-  io::testing::ready<io::result<sim::legacy::stream>> accept(io::cancel_token = {}) {
-    if (queued.empty())
-      return {std::unexpected(io::error::closed)};
-    sim::legacy::stream s = std::move(queued.front());
-    queued.erase(queued.begin());
-    return {std::move(s)};
-  }
-  io::ipv4_endpoint local_endpoint() const noexcept { return {}; }
-};
-task<void> serve_queued(fixture& f, queue_listener& listener,
-                        vtr::testing::counting_frames& frames) {
-  co_await http2::serve(listener, f.ex, f.ex, f.conn_pool, f.resp_pool, f.h, f.scfg, f.sstats, 4,
-                        f.stop.token(), frames);
-}
-} // namespace
-
-TEST_CASE("h2 twin: a connection whose task's frame is refused is closed at once, counted, and "
-          "the next connection is served") {
-  fixture f;
-  vtr::testing::counting_frames frames;
-  frames.refusals = 1; // the first connection's frame
-  auto [c1, s1] = sim::legacy::make_stream_pair(f.b);
-  auto [c2, s2] = sim::legacy::make_stream_pair(f.b);
-  queue_listener listener;
-  listener.queued.push_back(std::move(s1));
-  listener.queued.push_back(std::move(s2));
-  REQUIRE(f.run(serve_queued(f, listener, frames)));
-  CHECK_EQ(frames.refused, 1u);
-  CHECK_EQ(f.sstats.frame_refusals, 1u);
-  std::size_t got = 99;
-  REQUIRE(f.run(read_to_end(c1, &got)));
-  CHECK_EQ(got, 0u); // closed before its SETTINGS
-  client_t c(c2, f.ex, f.client_pool, f.ccfg, f.cstats);
-  const http2::client_request rq[] = {{.authority = "a", .path = "/next"}};
-  slot s;
-  http2::client_response rs[] = {s.r};
-  bool ok = false;
-  REQUIRE(f.run(exchange(c, rq, rs, &ok)));
-  CHECK(ok);
-  CHECK_EQ(rs[0].status, 200);
-  CHECK_EQ(std::string(reinterpret_cast<const char*>(s.body.data()), rs[0].body_size),
-           std::string("GET /next 0"));
-  REQUIRE(f.run(close(c)));
-  CHECK_EQ(f.sstats.connections, 1u);
-}
-
 TEST_CASE("h2 twin: with an invalid server_config, serve accepts nothing and a connection is "
           "closed at once, unanswered") {
   {
@@ -560,16 +484,17 @@ struct arena_probe {
   explicit arena_probe(test_memory& m) : memory(&m), kept(m) {}
   test_memory* memory;
   unsigned calls = 0;
-  // The handler's allocation succeeded, and every block out of the memory (the head's,
-  // the trailers', the handler's) is the request arena's.
+  // Every block out of the memory (the head's, the trailers', the handler's) is the request
+  // arena's, but for the stream's records (the protocol's and the server's).
   bool in_arena = false;
+  static constexpr std::size_t records = 1024; // octets, more than both have
   std::string trailer;
   alloc::arena kept;
   http::request_head kept_head;
   void operator()(const http::request& rq, http2::response& rs) {
     ++calls;
-    void* mine = rq.arena().allocate(64, 8);
-    in_arena = mine != nullptr && memory->live > 0 && rq.arena().held() == memory->live_bytes;
+    (void)rq.arena().allocate(2 * records, 8);
+    in_arena = rq.arena().held() > 2 * records && memory->live_bytes - rq.arena().held() < records;
     if (!rq.trailers().empty())
       trailer = rq.trailers()[0].value;
     const std::string path(rq.path()); // the head may go with a take below
@@ -727,8 +652,9 @@ TEST_CASE("h2 twin: each request's head, trailers and handler allocations live i
   CHECK_EQ(h.calls, 1u);
   CHECK(h.in_arena);
   CHECK_EQ(h.trailer, std::string("tv"));
-  // The head's six allocations, the trailers' two and the handler's, all given back.
-  CHECK_EQ(memory.takes, 9u);
+  // The head's six allocations, the trailers' two and the handler's, the stream's two records, and
+  // the room that each section was decoded in: all given back.
+  CHECK_EQ(memory.takes, 13u);
   CHECK_EQ(memory.live, 0u);
 }
 
@@ -768,7 +694,7 @@ TEST_CASE("h2 twin: a handler that takes the request's arena keeps its fields af
     CHECK_EQ(rs[0].status, 200);
     REQUIRE(f.run(close(c)));
   }
-  CHECK_EQ(memory.gives, 0u); // the handler has every block
+  CHECK_EQ(memory.gives, 3u); // the decoding room and two records: the handler has the rest
   CHECK_EQ(memory.live_bytes, h.kept.held());
   CHECK_EQ(h.kept_head.find("x-keep"), std::string_view("kept value"));
   CHECK_EQ(h.kept_head.target, std::string_view("/take"));
@@ -837,7 +763,9 @@ TEST_CASE("h2 twin: a request's arena is given back while its response's body is
   fixture f;
   f.ccfg.protocol.initial_window_size = 8192; // the /big body waits for WINDOW_UPDATEs
   test_memory memory(nullptr, 4096);          // a request's arena is one page
-  memory.max_live = 1;
+  // Two records for each of the two streams, the room that a head is decoded in, and one page. One
+  // more would end the program.
+  memory.max_live = 6;
   arena_probe h{memory};
   auto s = serve_with(f, h, memory);
   client_t c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
@@ -853,53 +781,6 @@ TEST_CASE("h2 twin: a request's arena is given back while its response's body is
   CHECK_EQ(f.sstats.arena_refusals, 0u);
   CHECK_EQ(memory.refused, 0u);
   REQUIRE(f.run(close(c)));
-}
-
-TEST_CASE("h2 twin: a request whose arena's memory refuses is answered 503 unhandled") {
-  fixture f;
-  test_memory memory;
-  memory.none = true;
-  arena_probe h{memory};
-  auto s = serve_with(f, h, memory);
-  client_t c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
-  const http2::client_request rq[] = {{.authority = "h", .path = "/"}};
-  slot sl;
-  http2::client_response rs[] = {sl.r};
-  bool ok = false;
-  REQUIRE(f.run(exchange(c, rq, rs, &ok)));
-  CHECK_EQ(rs[0].status, 503);
-  CHECK_EQ(f.sstats.arena_refusals, 1u);
-  CHECK_EQ(h.calls, 0u);
-  REQUIRE(f.run(close(c)));
-}
-
-TEST_CASE("h2 twin: a refusal of the arena's memory at any part of a request's head or "
-          "trailers answers 503, never a truncated request") {
-  // The allocations: the head, its fields' text and entries, method, path, authority, then
-  // the trailers' text and entries, then the handler's own.
-  for (std::size_t k = 1; k <= 9; ++k) {
-    fixture f;
-    test_memory memory;
-    memory.fail_at = k;
-    arena_probe h{memory};
-    auto s = serve_with(f, h, memory);
-    raw_peer p(s, http2::role::client);
-    std::uint16_t status = 0;
-    std::string body;
-    REQUIRE(f.run(post_with_trailer(p, f.stop.token(), &status, &body)));
-    if (k <= 8) {
-      CHECK_EQ(status, 503);
-      CHECK_EQ(h.calls, 0u);
-      CHECK_EQ(f.sstats.arena_refusals, 1u);
-      CHECK_EQ(f.sstats.too_large, 0u);
-    } else { // the handler's own allocation: it sees nullptr, the request is whole
-      CHECK_EQ(status, 200);
-      CHECK_EQ(h.calls, 1u);
-      CHECK(!h.in_arena);
-      CHECK_EQ(h.trailer, std::string("tv"));
-    }
-    CHECK_EQ(memory.live, 0u);
-  }
 }
 
 TEST_CASE("h2 client: a response's fields and trailers are copied into the caller's arena") {
@@ -926,30 +807,6 @@ TEST_CASE("h2 client: a response's fields and trailers are copied into the calle
   CHECK(in_room(rs[0].fields.data()) && in_room(rs[0].fields[0].value.data()));
   CHECK(in_room(rs[0].trailers.data()) && in_room(rs[0].trailers[0].name.data()));
   REQUIRE(f.run(close(c)));
-}
-
-TEST_CASE("h2 client: an arena whose memory refuses a response's fields or trailers fails it as "
-          "too_large, never truncated") {
-  // The allocations: the fields' text and entries, then the trailers' text and entries.
-  for (unsigned k = 1; k <= 4; ++k) {
-    fixture f;
-    auto [client_end, server_end] = sim::legacy::make_stream_pair(f.b, f.stream_cfg);
-    raw_peer p(server_end, http2::role::server);
-    f.ex.spawn(answer_with_trailer(p, f.stop.token()));
-    client_t c(client_end, f.ex, f.client_pool, f.ccfg, f.cstats);
-    const http2::client_request rq[] = {{.authority = "h", .path = "/"}};
-    slot sl;
-    test_memory memory; // every allocation a run of its own: the k-th take is the k-th site
-    memory.fail_at = k;
-    alloc::arena arena(memory);
-    sl.r.arena = &arena;
-    http2::client_response rs[] = {sl.r};
-    bool ok = false;
-    REQUIRE(f.run(exchange(c, rq, rs, &ok)));
-    CHECK(rs[0].result == http2::outcome::too_large);
-    CHECK_EQ(f.cstats.responses, 0u);
-    REQUIRE(f.run(close(c)));
-  }
 }
 
 namespace {

@@ -455,7 +455,7 @@
     2026-12-28): the last line's packages stage (first time it ran to the end since
     2026-12-24) failed package `allocators`: the consumer compiles every public header
     the package installed, and its
-    `libraries/core/allocators/include/vtr/allocators/testing/refuse_nth.hpp` has an
+    `refuse_nth.hpp` has an
     `#error` unless
     `VTR_ALLOC_TEST_REFUSES` is defined. May I make the header compile when the macro is
     absent (the absent branch's `refuse_nth` constructor deleted, so a test that forgets

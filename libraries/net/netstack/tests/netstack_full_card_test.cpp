@@ -358,6 +358,31 @@ TEST_CASE("netstack full card: TCP keeps what the card refuses or breaks on, and
   }
 }
 
+TEST_CASE("netstack full card: TCP output that waits goes at once when its stack is told of room") {
+  for (const bool told : {false, true}) {
+    pair on;
+    net::stack& ours = on.ours.net;
+    auto door = on.theirs.net.tcp_listen(7000);
+    io::cancel_source write;
+    std::size_t got = 0;
+    on.lan.ex.spawn(read_all(door, got));
+    on.lan.ex.spawn(
+        write_when([&] { return ours.tcp_connect({addr(3), 7000}); }, write.token(), on.lan));
+    on.later();
+    {
+      full_card card(ours);
+      card.tells_room = false;
+      write.request_cancel();
+      for (int i = 0; i < 14; ++i) // 280 ms: the stack's own tries are 64 ms apart by now
+        on.later();
+    }
+    if (told)
+      ours.retry_output();
+    on.later(); // the next of its own tries comes after this
+    CHECK_EQ(got, told ? stream_bytes : 0u);
+  }
+}
+
 TEST_CASE("netstack full card: many connects to an IPv4 neighbor that never answers delay no other "
           "connection") {
   pair on;

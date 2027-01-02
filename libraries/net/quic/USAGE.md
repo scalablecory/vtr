@@ -71,7 +71,7 @@ using signer = vtr::crypto::ecdsa_p256_sha256::signer;
 using client_tls = quic::tls_client_session<provider>;
 using server_tls = quic::tls_server_session<provider, signer>;
 // A connection's memory, fixed when it is made: 4 streams of 4 KiB each way here (the
-// default, 16 of 16 KiB, takes 626 KiB a connection).
+// default, 16 of 16 KiB, takes 573 KiB a connection).
 using storage = quic::connection_storage<4, 4096>;
 using driver = quic::driver<vtr::uring::legacy::udp_socket, vtr::exec::executor>;
 
@@ -111,8 +111,8 @@ vtr::task<void> ask(vtr::uring::ring& ring, vtr::exec::executor& loop, io::ipv4_
   auto socket = vtr::uring::legacy::bind(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), 0});
   if (!socket)
     co_return;
-  // The connection, its streams' and packets' storage and its TLS session: on the heap, not
-  // in this coroutine's frame, which the connection and the session alone make 50 KiB.
+  // The connection, its streams' buffers and its TLS session: on the heap, not in this
+  // coroutine's frame, which the connection and the session alone make 40 KiB.
   auto memory = std::make_unique<storage>();
   auto connection = std::make_unique<quic::connection>(memory->memory());
   auto tls = std::make_unique<client_tls>(tcfg);
@@ -322,8 +322,8 @@ What each call gives:
 
 | Call | Gives | Note |
 |---|---|---|
-| `poll_event(e)` | `connected`, `stream_opened`, `readable`, `writable`, `stream_reset`, `stop_sending`, `migrated`, `closed`; false when none is left | take them all each time |
-| `open_stream(stream_kind::bidi)` | the new stream's id, or `stream_error::limit` without the peer's credit or a free slot | `not_ready` before the handshake |
+| `poll_event(e)` | `connected`, `stream_opened`, `readable`, `writable`, `stream_reset`, `stop_sending`, `migrated`, `closed`, and after `tell_acknowledged()` `acknowledged`, when the peer has more of what was written; false when none is left | take them all each time |
+| `open_stream(stream_kind::bidi)` | the new stream's id, or `stream_error::limit` without the peer's credit, or a free ring of a `connection_storage` | `not_ready` before the handshake |
 | `write(id, bytes, opt)` | how many bytes it took: what fits the stream's send ring (the peer's credit holds back the sending, not the write) | write the rest at `writable`; the FIN goes only once all is taken |
 | `read(id, out, fin)` | the bytes in order; `fin` true once the end is read | 0 bytes and no `fin`: nothing yet |
 | `close(code)` | nothing: the CONNECTION_CLOSE goes out on the next send | after the handshake, the peer sees your code as the application's; before it, APPLICATION_ERROR (0x0c), a transport code (RFC 9000 10.2.3) |
@@ -365,7 +365,7 @@ const quic::config qcfg{.entropy = vtr::random::entropy_ref(entropy),
 
 Keep the static key for as long as the server's connections may outlive a restart: a
 server with a new key cannot reset the connections of the old one. The stream limits are
-in the config as well, and must fit the storage's stream slots: `connect` and `accept`
+in the config as well, and must fit the storage's streams: `connect` and `accept`
 refuse a config that does not, which is the first thing to look at when `connect` says
 no.
 
@@ -433,8 +433,8 @@ vtr::task<void> ask(vtr::uring::ring& ring, vtr::exec::executor& loop, io::ipv4_
   auto socket = vtr::uring::legacy::bind(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), 0});
   if (!socket)
     co_return;
-  // The connection, its streams' and packets' storage and its TLS session: on the heap, not
-  // in this coroutine's frame, which the connection and the session alone make 50 KiB.
+  // The connection, its streams' buffers and its TLS session: on the heap, not in this
+  // coroutine's frame, which the connection and the session alone make 40 KiB.
   auto memory = std::make_unique<storage>();
   auto connection = std::make_unique<quic::connection>(memory->memory());
   auto tls = std::make_unique<client_tls>(tcfg);
@@ -456,13 +456,14 @@ vtr::task<void> ask(vtr::uring::ring& ring, vtr::exec::executor& loop, io::ipv4_
 }
 ```
 
-The storage is the connection's memory for its whole life: its stream rings, its sent
-packets and its TLS flights. `connection_storage<4, 4096>` is 138 KiB on x86-64; the
-default (16 streams of 16 KiB each way) is 626 KiB. The storage, the connection (26 KiB)
-and the TLS session (25 KiB) are on the heap here: in the coroutine they would make its
-frame 50 KiB larger. `run` returns once the connection is closed (after its closing or
-draining period when either side closed it, at once when a timer ended it), or at `stop`;
-the close reason is final then, but for `stop`.
+The storage has the connection's buffers for its whole life: its streams' rings and its
+TLS flights. `connection_storage<4, 4096>` is 93 KiB on x86-64; the default (16 streams of
+16 KiB each way) is 573 KiB. A server of many connections gives them pools instead
+(`connection_pools`), from which an idle one holds nothing, and any number of streams at
+once. The storage, the connection (14 KiB) and the TLS session (25 KiB) are on the heap
+here: in the coroutine they would make its frame 40 KiB larger. `run` returns once the
+connection is closed (after its closing or draining period when either side closed it, at
+once when a timer ended it), or at `stop`; the close reason is final then, but for `stop`.
 
 ## When it goes wrong
 
@@ -508,7 +509,7 @@ std::string ending(const quic::connection& c) {
 | `close_info::reset` | a stateless reset: the peer has lost the connection's state | connect again |
 | `close_info::version_negotiation` | the server speaks no version 1 | none here: QUIC version 2 is not supported |
 | `app` and your code | a `close(code)` by either side after the handshake | your protocol's meaning |
-| `stream_error::limit` | no stream credit from the peer, or no free stream slot | try again on a later turn (no event says when credit comes), or end a stream |
+| `stream_error::limit` | no stream credit from the peer, or no free ring of a `connection_storage` | try again on a later turn (no event says when credit comes), or end a stream |
 | `stream_error::reset` | the stream was reset | stop using it |
 
 Everything a connection drops (packets it could not decrypt, duplicates, packets at a
@@ -588,8 +589,8 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `std::puts("connect refused: a config the storage cannot hold, or TLS failed to start");`
   breaks 2: `connect` says only false, for any of its reasons. Wanted:
   `invalid_argument` naming the limit that does not fit.
-- `// in this coroutine's frame, which the connection and the session alone make 50 KiB.`
-  breaks 5: the obvious locals make a 50 KiB coroutine frame, so the example moves them to
+- `// coroutine's frame, which the connection and the session alone make 40 KiB.`
+  breaks 5: the obvious locals make a 40 KiB coroutine frame, so the example moves them to
   the heap by hand. Wanted: a connection whose state is its storage's, small to hold.
 - `static quic::tls_session* make(void* self, std::size_t i) noexcept {` breaks 1: a
   server's TLS sessions come from a C-style function over slots the program keeps.

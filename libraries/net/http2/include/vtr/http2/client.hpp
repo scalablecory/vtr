@@ -5,9 +5,9 @@
 // control and RFC 9218 priority, and collects every response into caller storage. The
 // connection stays open between batches until close() or a failure.
 //
-// Memory: the connection storage (`Storage`, in the client), two buffers from `pool` (input
-// and output, each at least max_frame_size + 9 octets), the caller's response storage
-// (each response's body storage, and its arena for the fields and trailers).
+// Memory: what the protocol needs for each open stream (connection.hpp, from the default heap), two
+// buffers from `pool` (input and output, each at least max_frame_size + 9 octets), the caller's
+// response storage (each response's body storage, and its arena for the fields and trailers).
 // Frames: exchange() and close(), one write_all per flush, from the default pool.
 #pragma once
 
@@ -79,14 +79,13 @@ struct client_response {
   std::uint32_t order = 0;
 };
 
-template <io::byte_stream Stream, io::timer_service Timers, class Storage = connection_storage<16>>
+template <io::byte_stream Stream, io::timer_service Timers>
 class client {
 public:
   client(Stream& s, Timers& t, buffer_pool& pool, const client_config& cfg,
          client_stats& stats) noexcept
-      : s_(&s), t_(&t), cfg_(&cfg), stats_(&stats), pcfg_(make(cfg)),
-        c_(pcfg_, storage_.view(), stats.protocol), in_(pool.try_acquire()),
-        out_(pool.try_acquire()) {}
+      : s_(&s), t_(&t), cfg_(&cfg), stats_(&stats), pcfg_(make(cfg)), c_(pcfg_, stats.protocol),
+        in_(pool.try_acquire()), out_(pool.try_acquire()) {}
   client(const client&) = delete;
 
   // Sends every request and waits for every response; false when the connection failed
@@ -123,14 +122,12 @@ private:
   const client_config* cfg_;
   client_stats* stats_;
   config pcfg_;
-  Storage storage_{};
   connection c_;
   vtr::lease in_, out_;
 };
 
-template <io::byte_stream Stream, io::timer_service Timers, class Storage>
-bool client<Stream, Timers, Storage>::start(const client_request& r,
-                                            client_response& out) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers>
+bool client<Stream, Timers>::start(const client_request& r, client_response& out) noexcept {
   http::field pseudo[4];
   std::size_t np = 0;
   pseudo[np++] = {":method", r.method};
@@ -178,8 +175,8 @@ bool client<Stream, Timers, Storage>::start(const client_request& r,
   return true;
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Storage>
-bool client<Stream, Timers, Storage>::put_fields(client_response& r, const event& ev) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers>
+bool client<Stream, Timers>::put_fields(client_response& r, const event& ev) noexcept {
   std::span<const http::field>& out = ev.trailers ? r.trailers : r.fields;
   if (r.arena == nullptr) { // no arena: only an empty list fits
     out = {};
@@ -188,9 +185,8 @@ bool client<Stream, Timers, Storage>::put_fields(client_response& r, const event
   return http::copy_fields(*r.arena, ev.fields, out);
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Storage>
-void client<Stream, Timers, Storage>::on_event(const event& ev,
-                                               std::span<client_response> rs) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers>
+void client<Stream, Timers>::on_event(const event& ev, std::span<client_response> rs) noexcept {
   client_response* r = nullptr;
   for (auto& x : rs)
     if (x.stream == ev.stream && x.stream != 0 && x.result == outcome::pending)
@@ -256,9 +252,9 @@ void client<Stream, Timers, Storage>::on_event(const event& ev,
   }
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Storage>
-vtr::task<bool> client<Stream, Timers, Storage>::exchange(std::span<const client_request> rq,
-                                                          std::span<client_response> rs) {
+template <io::byte_stream Stream, io::timer_service Timers>
+vtr::task<bool> client<Stream, Timers>::exchange(std::span<const client_request> rq,
+                                                 std::span<client_response> rs) {
   if (rs.size() < rq.size())
     co_return false;
   if (!cfg_->valid()) { // nothing is sent, not even the preface
@@ -364,8 +360,8 @@ vtr::task<bool> client<Stream, Timers, Storage>::exchange(std::span<const client
   co_return false;
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Storage>
-vtr::task<bool> client<Stream, Timers, Storage>::flush() {
+template <io::byte_stream Stream, io::timer_service Timers>
+vtr::task<bool> client<Stream, Timers>::flush() {
   if (out_.size() == 0)
     co_return true;
   io::cancel_source src;
@@ -376,8 +372,8 @@ vtr::task<bool> client<Stream, Timers, Storage>::flush() {
   co_return c.status.has_value();
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Storage>
-vtr::task<void> client<Stream, Timers, Storage>::close() {
+template <io::byte_stream Stream, io::timer_service Timers>
+vtr::task<void> client<Stream, Timers>::close() {
   c_.shutdown();
   if (!out_.empty()) {
     out_.commit(static_cast<std::uint32_t>(c_.write_control(out_.spare())));

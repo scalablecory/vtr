@@ -1,7 +1,6 @@
 // What a program that uses usb::root_watcher is owed, for the tests of controllers (hosted):
-// `root_watch_contract<Empty>(make, runs)` returns the first case that does not hold, or an empty
-// string. `runs`: how many run()s watch the ports at a time. `Empty`: while one lives the default
-// pool has no frames (refused_frames::emptied_pool).
+// `root_watch_contract(make, runs)` returns the first case that does not hold, or an empty
+// string. `runs`: how many run()s watch the ports at a time.
 //
 // `make()` gives a new bed, owned by a smart pointer, for each case:
 //   ex, world: the executor and its simulated time;
@@ -194,14 +193,9 @@ void halted(Case& x, int runs, std::int64_t at);
 template <class Case>
 void nothing_after(Case& x, int runs, std::int64_t at, bool halts);
 
-// No frames from turn `at` on, for a while, with a device coming or (`going`) leaving. False
-// if everything was over by then.
-template <class Empty, class Case>
-bool no_frames(Case& x, int runs, int at, bool going);
-
 } // namespace detail
 
-template <class Empty, class Make>
+template <class Make>
 std::string root_watch_contract(Make make, int runs);
 
 } // namespace vtr::usb::testing

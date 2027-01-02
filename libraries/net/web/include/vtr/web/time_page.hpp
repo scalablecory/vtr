@@ -30,8 +30,6 @@ inline constexpr std::size_t time_page_max = 4096;
 // holdover)"; in `out`, empty when it does not fit (at most 49 bytes for years 0 to 9999).
 [[nodiscard]] std::string_view format_time(const wall_time& time, std::span<char> out) noexcept;
 // As above, in `scratch` (the request's arena).
-// Throws: `vtr::out_of_space` (`errc::no_space`) when the arena has no room for it (the
-// host's handler room is too small: a 500, not an empty 200).
 [[nodiscard]] std::string_view format_time(const wall_time& time, arena& scratch);
 
 // A source's server as the status page writes it, in `out`: an IPv4 one (a mapped address)
@@ -54,7 +52,6 @@ inline constexpr std::size_t time_page_max = 4096;
 
 // A handler: `clock`'s status page in the request's arena (time_page_max bytes). Route it
 // as `web::get<"/ntp", web::time_status_page>`.
-// Throws: `vtr::out_of_space` (`errc::no_space`) when the arena has no room for the page.
 [[nodiscard]] std::string_view time_status_page(wall_clock& clock, arena& scratch);
 
 } // namespace vtr::web

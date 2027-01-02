@@ -3,6 +3,7 @@
 #include <coroutine>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <exception>
 #include <stdexcept>
 #include <string>
@@ -97,22 +98,20 @@ TEST_CASE("start: a failure that nobody takes ends the program and names its typ
   CHECK(said_too.find("exception escaped the detached task") != std::string::npos);
 }
 
-TEST_CASE("start: without memory for its frame it throws, and the task never ran") {
-  vtr::fixed_frames<1, 512> one;
-  event on;
-  std::string first, second;
-  vtr::start(std::allocator_arg, one, note(on, first));
-  bool refused = false;
-  try {
-    vtr::start(std::allocator_arg, one, note(on, second));
-  } catch (const vtr::out_of_space&) {
-    refused = true;
-  }
-  CHECK(refused);
-  CHECK_EQ(second, std::string());
-  on.fire();
-  CHECK_EQ(first, std::string("started ended"));
-  CHECK_EQ(one.in_use(), std::size_t{0});
+TEST_CASE("start: without memory for its frame the program ends, and the task never ran") {
+  const auto [ended, said] = vtr::testing::panics_with([] {
+    vtr::fixed_frames<1, 512> one;
+    event on;
+    std::string first;
+    vtr::start(std::allocator_arg, one, note(on, first));
+    vtr::start(std::allocator_arg, one, [] -> vtr::task<void> {
+      std::fputs("the second task ran\n", stderr);
+      co_return;
+    }());
+  });
+  CHECK(ended);
+  CHECK(said.find("out of memory: fixed_frames, ") != std::string::npos);
+  CHECK(said.find("the second task ran") == std::string::npos);
 }
 
 TEST_CASE("fixed_frames: as many as there are slots, up to their size, and used again") {
@@ -129,7 +128,6 @@ TEST_CASE("fixed_frames: as many as there are slots, up to their size, and used 
     CHECK(at[1] != at[2]);
     CHECK(at[0] != at[2]);
     CHECK_EQ(frames.in_use(), std::size_t{3});
-    CHECK(frames.allocate(16) == nullptr);
     frames.deallocate(at[1], 128);
     void* const again = frames.allocate(16);
     CHECK(again == at[1]);
@@ -138,10 +136,24 @@ TEST_CASE("fixed_frames: as many as there are slots, up to their size, and used 
     CHECK_EQ(frames.in_use(), std::size_t{0});
   }
   CHECK_EQ(frames.largest(), std::size_t{128});
-  CHECK(frames.allocate(129) == nullptr);
-  CHECK_EQ(frames.largest(), std::size_t{129}); // what it should have been
-  CHECK(frames.allocate(64, 128) == nullptr);   // no slot is aligned so
-  CHECK_EQ(frames.in_use(), std::size_t{0});
+}
+
+TEST_CASE("fixed_frames: one frame too many, or one that fits no slot, ends the program") {
+  using vtr::testing::panics_saying;
+  CHECK(panics_saying("out of memory: fixed_frames, 16 bytes", [] {
+    vtr::fixed_frames<2, 128> frames;
+    (void)frames.allocate(128);
+    (void)frames.allocate(128);
+    (void)frames.allocate(16);
+  }));
+  CHECK(panics_saying("out of memory: fixed_frames, 129 bytes", [] {
+    vtr::fixed_frames<2, 128> frames;
+    (void)frames.allocate(129);
+  }));
+  CHECK(panics_saying("out of memory: fixed_frames, 64 bytes", [] {
+    vtr::fixed_frames<2, 128> frames;
+    (void)frames.allocate(64, 128); // no slot is aligned so
+  }));
 }
 
 namespace {

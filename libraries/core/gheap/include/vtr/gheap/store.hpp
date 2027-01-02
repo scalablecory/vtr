@@ -16,6 +16,9 @@
 // call takes here, and another across the provider's calls, as a provider has none of its own:
 // what the cache serves or keeps does not wait for the system to take back another thread's
 // memory. With alloc::local there is neither. Never from an interrupt handler.
+//
+// When neither the cache nor the provider has memory the program ends: "out of memory: general
+// heap" and the bytes asked for (decision 0295).
 #pragma once
 
 #include <atomic>
@@ -26,6 +29,7 @@
 #include <span>
 #include <type_traits>
 #include <vtr/allocators/paging.hpp>
+#include <vtr/core/out_of_memory.hpp>
 #include <vtr/core/panic.hpp>
 #include <vtr/gheap/classes.hpp>
 #include <vtr/gheap/page.hpp>
@@ -86,7 +90,6 @@ struct store_stats {
   std::size_t large_blocks = 0;  // large blocks out, a count
   std::size_t large_bytes = 0;   // their bytes
   std::size_t huge_refusals = 0; // huge requests the provider backed with smaller pages, a count
-  std::size_t refusals = 0;      // requests refused for want of memory, a count
 };
 
 // `provider` must outlive the store, the store its heaps. Neither copied nor moved.
@@ -114,7 +117,7 @@ public:
   // Gives everything back. Panics when a segment or a large block is still out.
   ~segment_store();
 
-  // A block of at least `bytes`, aligned to `align` (valid) and to a segment, or nullptr.
+  // A block of at least `bytes`, aligned to `align` (valid) and to a segment.
   [[nodiscard, gnu::noinline]] void* allocate_large(std::size_t bytes, std::size_t align) noexcept;
   // Panics when `block`, which starts a segment, is no large block that is out. Out of line, so
   // that a heap's free of a small block does not grow by it.
@@ -124,7 +127,7 @@ public:
     return bytes_in(large_word(block));
   }
 
-  // Memory of one segment, or nullptr.
+  // Memory of one segment.
   [[nodiscard]] std::byte* take_segment() noexcept;
   void give_segment(std::byte* memory) noexcept;
   // Whether `base` is a segment that is out. With no_hardening nothing records it: true.
@@ -154,7 +157,7 @@ public:
   }
 
   // Memory for something as long-lived as the program, such as a heap: whole pages that never
-  // go back, not even with the store. nullptr when there is none.
+  // go back, not even with the store.
   [[nodiscard]] std::byte* allocate_permanent(std::size_t bytes) noexcept;
 
   // Gives back up to `runs` cached runs whose delay has passed. `now` when there are more of
@@ -279,17 +282,16 @@ private:
   };
 
   // Called with neither lock held, and out of line, as several members each call them. From the
-  // cache or the provider, an empty run when both refuse; to the cache or the provider.
+  // cache or the provider, never empty; to the cache or the provider.
   [[gnu::noinline]] run take(std::size_t bytes, std::size_t align, fit how) noexcept;
   [[gnu::noinline]] void give(run memory) noexcept;
-  run obtain(std::size_t bytes, std::size_t align) noexcept; // from the provider
+  run obtain(std::size_t bytes, std::size_t align) noexcept; // from the provider; empty: none
   [[gnu::noinline]] void release(run memory) noexcept;       // to the provider
   // The oldest cached run to the provider if it is due, or `any` is. Whether one went.
   bool drop_oldest(bool any) noexcept;
-  // Called with lock_ held. A cached run out of the cache; a run into the map, or false and
-  // the refusal counted.
+  // Called with lock_ held. A cached run out of the cache; a run into the map.
   run uncache(std::size_t index) noexcept;
-  bool record(run got, std::uintptr_t word) noexcept;
+  void record(run got, std::uintptr_t word) noexcept;
 
   // store_options, but for heap_free_bytes, which only a store that returns pages keeps.
   struct common_options {

@@ -44,8 +44,7 @@ enum class plus : std::uint8_t { literal, space };
 
 // `text` decoded: `text` itself when there is nothing to decode (no '%', and no '+' to
 // turn into a space), else a copy decoded into `arena`, which must outlive the result.
-// outcome::invalid_escape for an invalid escape (nothing allocated), outcome::no_room when
-// the arena cannot hold the decoded copy.
+// outcome::invalid_escape for an invalid escape (nothing allocated).
 [[nodiscard]] std::expected<std::string_view, outcome>
 decode(std::string_view text, alloc::arena& arena, plus mode = plus::literal) noexcept;
 

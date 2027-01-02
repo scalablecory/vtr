@@ -81,7 +81,7 @@ options from the state.
 |---|---|---|---|
 | `web::https{.credentials = ...}`, `web::https{}` | `<vtr/web/https.hpp>` | the table on HTTPS too, on given credentials or a self-signed certificate made at start (below) | all |
 | `web::h2{}` (with `https`) | `<vtr/web/h2.hpp>` | HTTP/2 beside HTTP/1.1 on HTTPS, by ALPN (below) | all |
-| `web::h3{}` (with `https`; `.connections`, 4; `.buffer_bytes`, no limit) | `<vtr/web/h3.hpp>` | HTTP/3 over QUIC on UDP at the HTTPS port, the same table, announced by `Alt-Svc` on TCP (below) | all |
+| `web::h3{}` (with `https`; `.connections`, 4; `.handshake_bytes`, no limit) | `<vtr/web/h3.hpp>` | HTTP/3 over QUIC on UDP at the HTTPS port, the same table, announced by `Alt-Svc` on TCP (below) | all |
 | `web::mdns("vtr")` | `<vtr/web/mdns.hpp>` | answers for vtr.local, DNS-SD `_http._tcp` (`_https._tcp`), probes again after a carrier change, the ready line once announced, and again after a conflict's rename; with `https` the leaf must cover vtr.local; with `ipv6` AAAA records too, on both groups | all |
 | `web::ipv6{}` | `<vtr/web/ipv6.hpp>` | dual stack (decision 0108 item 29, below): SLAAC, stateless DHCPv6 for DNS servers, one dual-stack listener per port, NTP and its lookups over either family; on Linux the listeners, NTP and fetches over either family, resolv.conf's servers of both (the OS owns the addresses; decision 0108 item 33) | all |
 | `web::link_local{}` (`.after`, 10 s) | `<vtr/web/link_local.hpp>` | an IPv4 link-local address (RFC 3927, decision 0112, below) when no lease has come for `.after`, dropped when one arrives; DHCP keeps trying with the BROADCAST flag set; on Linux nothing (the OS owns the addresses) | all (UEFI: `vtr_app(... LINK_LOCAL)`) |
@@ -220,8 +220,7 @@ Where it is set:
   each connection's body pulled whole at http's `max_body` (an application whose router
   has a body route), four times over (`pulled_body_bytes`: a chunked body's span doubles
   and leaves its copies in the arena). "HTTP/3", printed only with web::h3, is its QUIC
-  connections with every ring in use, or as many as `web::h3::buffer_bytes` allows
-  (`h3_service::most_bytes`). Not counted, since no constant bounds them: a handler's coroutine frames and what it allocates from the request's arena, and
+  connections with every ring in use (`h3_service::most_bytes`). Not counted, since no constant bounds them: a handler's coroutine frames and what it allocates from the request's arena, and
   HTTP/3's datagram buffers and request streams.
 - Linux: the same option; the kernel owns the TCP tables. `hello_web_services_linux` (the
   plain server) and `hello_web_events_linux` (the HTTPS budget) hold a limit's connections
@@ -242,10 +241,11 @@ static const std::span<const std::byte> chain[] = {leaf_der, intermediate_der};
 return web::run<api>(web::https{.credentials = web::tls_credentials(chain, key)}, store{});
 ```
 
-Both views come out of the two PEM texts that an authority's client writes, also in an image
-that holds them as constants, with `x509_crypto::server_credentials`: after its `read`,
-`web::tls_credentials(mine.chain(), mine.key())` takes them. The object must outlive the
-server.
+Both views come out of the two PEM texts that an authority's client writes, also in an
+image that holds them as constants, with `x509_crypto::server_credentials`: after its
+`read`, `web::tls_credentials(mine.chain(), mine.key())` takes them. The object must
+outlive the server, and so must a list that you make yourself: one that ends with the line
+doesn't compile (`host_https_temporary_chain_*`).
 
 The one route table is then served on the host's HTTP port and on `https::port` (443; the
 Linux host's `--https-port N`), from one router under one connection budget (decision
@@ -309,20 +309,19 @@ handler: one table for both versions, coroutine routes included) and any other w
 `http`'s; a client offering only other protocols gets `no_application_protocol`. The
 HTTP/2 server takes HTTP/1.1's config: its name, limits and timeouts, and as its
 `request_timeout` (a request's whole receipt) HTTP/1.1's `head_timeout` plus
-`body_timeout`, so a client that keeps a stream open with a frame now and then is
-answered 408 when an HTTP/1.1 one would be, and as its `window_timeout` HTTP/1.1's
-`write_timeout`, so a response whose window the client keeps closed is reset when an
-HTTP/1.1 send the client does not take would fail. An HTTP/2
-connection takes its buffers from the host's connection pool, as HTTP/1.1's do: its input
-(a frame longer than the buffer comes in pieces), its output while it has something to
-send, and its request bodies: a router with a body route pulls each body as its DATA
-arrives (`http::pulling_handler`), each stream holding at most
-`http2::server::body_buffers` plus one, its window reopened only as the router reads; any
-other handler's body is one buffer, at most `max_request_buffers` at once. Its limits
-(streams, windows, `max_body`), not a pool of its own, bound what it holds. A dry pool is
-answered at once (decision 0124): the connection closes (`h2.no_buffer`) or the stream is
-refused. The most one connection held is `h2.buffers_peak`. Its connection storage
-(`h2_streams` streams) comes from the default pool with the connection's frame.
+`body_timeout`, so a client that keeps a stream open with a frame now and then is answered
+408 when an HTTP/1.1 one would be, and as its `window_timeout` HTTP/1.1's `write_timeout`,
+so a response whose window the client keeps closed is reset when an HTTP/1.1 send the
+client does not take would fail. An HTTP/2 connection takes its buffers from the host's
+connection pool, as HTTP/1.1's do: its input (a frame longer than the buffer comes in
+pieces), its output while it has something to send, and its request bodies: a router with
+a body route pulls each body as its DATA arrives (`http::pulling_handler`), each stream
+holding at most `http2::server::body_buffers` plus one, its window reopened only as the
+router reads; any other handler's body is one buffer, at most `max_request_buffers` at
+once. Its limits (streams, windows, `max_body`), not a pool of its own, bound what it
+holds. The most one connection held is `h2.buffers_peak`. Each open stream takes its
+records from the default pool, at most `h2_streams` of a connection at once (the host's
+pools have an end), and a connection without one has its own frame.
 
 With `web::h3{}` (decision 0125 item 8; `https_h3.hpp`, `h3_service`, `h3_side`) the HTTPS
 part also binds UDP at its port (dual-stack with `web::ipv6`) and serves the same handler
@@ -331,38 +330,38 @@ self-signed leaf's reissue included), under one `when_all` with the TCP server, 
 host's `server_name`, `limits.max_body` (413 past it) and `body_timeout` (408). Both the
 TCP server and QUIC's TLS sessions then run over `tls_quic_provider`
 (`tls::with_quic_option`, decision 0217), so the image links one `tls::server`; without
-`web::h3` the TCP server keeps `tls_provider`. Its `.connections` slots (`h3_storage`
-each, `h3_service::slot_bytes`, which counts `h3_closed_per_connection` records of closed
+`web::h3` the TCP server keeps `tls_provider`. Its `.connections` slots
+(`h3_service::slot_bytes`, which counts `h3_closed_per_connection` records of closed
 connections per slot: a closing connection's slot then serves a new client while its
 record answers the old one) are one block taken from the request arenas' memory while it
 serves (the Linux host's `--h3-connections N` replaces the count): a refused block leaves
-HTTP/3 unserved and unannounced and counts `slot_refusals`. A slot holds a connection's
-records only. Its handshake's buffers and TLS session (until the handshake is confirmed),
-an 8 KiB ring for each direction of a stream while bytes lie in it (`h3_ring`), and the 32
-KiB ring in which an answer longer than that goes on (`h3_send_ring`) come from pools that
-hold nothing at first (`h3_buffers`), so an idle connection holds none of them. What all
-connections' buffers may take together is `.buffer_bytes`, a quarter of it for handshakes;
-unset, the memory there is decides. Without memory for its handshake a new client is asked
-to prove its address (a Retry) and is refused if there is none then either, an answer is
-reset, and a connection that has held a ring for 10 s without progress closed for one that
-needs it (`h3.quic_gave_way`). A client past the slots is refused at once, but some try
-again by themselves: curl gives up after a minute. Its datagrams come from a
-`paged_buffer_pool` of its own (listed for `/metrics` as `h3 datagrams`), its responses
-from the host's response pool, a dry one answered 503 at once. `Alt-Svc` (decision 0108
-item 17; `alt_svc.hpp`, `announced_handler`, through `http::fielded_handler`'s
-`always_fields`): TCP at the HTTPS port announces `h3=":PORT"; ma=86400`, the plain port
-every TLS alternative (`h3=":PORT"; ma=86400, h2=":PORT"; ma=86400` with `web::h2`),
-HTTP/3 itself nothing; an HTTP/2 connection at the HTTPS port also gets
-`h3=":PORT"; ma=86400` in one ALTSVC frame on stream 0 (RFC 7838 4), for the first
-request's origin (`h3_announced_handler`, `http2::alt_svc_handler`), never on the plain
-port. A host with `web::h2` and no `web::h3` announces `h2=":PORT"; ma=86400` on the plain
-port alone (`h2_alt_svc`, `serve_announcing_h2`); one with neither announces nothing, so a
-client is never sent to a version it does not serve. Each host specializes `h3_side_of` in
-its `host_h3.hpp`: the simulated host's binds the stack's UDP and seeds from the
-environment, Linux's binds an io_uring socket (`--https-port`), asks the kernel to hold 4
-MiB of datagrams on it while the server is busy, prints a line with the setting
-(`net.core.rmem_max`) when the kernel holds less, and `serving on h3://...`, UEFI's is a
-static over the image's entropy that panics when the port cannot be bound.
+HTTP/3 unserved and unannounced and counts `slot_refusals`. A slot holds what a connection
+always has. The record of each open stream (`h3_request_streams` requests at most) and of
+each packet on its way comes from the default pool; its handshake's buffers and TLS
+session (until the handshake is confirmed), an 8 KiB ring for each direction of a stream
+while bytes lie in it (`h3_ring`), and the 32 KiB ring in which an answer longer than that
+goes on (`h3_send_ring`) from pools that hold nothing at first (`h3_buffers`). An idle
+connection holds none of them. What the handshakes under way may take together is
+`.handshake_bytes`, no limit unless it is set; past it a new client is asked to prove its
+address (a Retry) and is refused if there is no room then either. A client past the slots
+is refused at once, but some try again by themselves: curl gives up after a minute. Its
+datagrams come from a `paged_buffer_pool` of its own (listed for `/metrics` as
+`h3 datagrams`), its responses from the host's response pool, a dry one answered 503 at
+once. `Alt-Svc` (decision 0108 item 17; `alt_svc.hpp`, `announced_handler`, through
+`http::fielded_handler`'s `always_fields`): TCP at the HTTPS port announces
+`h3=":PORT"; ma=86400`, the plain port every TLS alternative
+(`h3=":PORT"; ma=86400, h2=":PORT"; ma=86400` with `web::h2`), HTTP/3 itself nothing; an
+HTTP/2 connection at the HTTPS port also gets `h3=":PORT"; ma=86400` in one ALTSVC frame
+on stream 0 (RFC 7838 4), for the first request's origin (`h3_announced_handler`,
+`http2::alt_svc_handler`), never on the plain port. A host with `web::h2` and no `web::h3`
+announces `h2=":PORT"; ma=86400` on the plain port alone (`h2_alt_svc`,
+`serve_announcing_h2`); one with neither announces nothing, so a client is never sent to a
+version it does not serve. Each host specializes `h3_side_of` in its `host_h3.hpp`: the
+simulated host's binds the stack's UDP and seeds from the environment, Linux's binds an
+io_uring socket (`--https-port`), asks the kernel to hold 4 MiB of datagrams on it while
+the server is busy, prints a line with the setting (`net.core.rmem_max`) when the kernel
+holds less, and `serving on h3://...`, UEFI's is a static over the image's entropy that
+panics when the port cannot be bound.
 
 ### The event log
 
@@ -514,7 +513,7 @@ an image on this host for a file that calls `run_services` itself.
   `https_server`), `h2_alpn`, `h2_streams`.
 - `common/include/vtr/web_host/https_h3.hpp`: `web::h3`, `h3_service` (the QUIC endpoint's
   slots and `http3::server` on one UDP socket), `h3_side` (it, the Alt-Svc sets and the
-  TCP server under one `when_all`), `h3_alpn`, `h3_storage`.
+  TCP server under one `when_all`), `h3_alpn`.
 - `common/include/vtr/web_host/native_h3.hpp`: `bind_native_h3`, the UDP socket of
   `web::h3` on the native stack, with room for the datagrams of many clients at once.
 - `common/include/vtr/web_host/h3_handshakes.hpp`: `h3_handshakes`, each HTTP/3
@@ -842,11 +841,9 @@ the image's life.
 
 ## Verification
 
-- `host_https_reason_test` (`examples/web-app/tests/host_https_reason_test.cpp`, ten
+- `host_https_reason_test` (`examples/web-app/tests/host_https_reason_test.cpp`, eight
   cases): actual accept/handshake/cleanup transitions for transport EOF and failure,
-  deadline and shutdown cancellation, public peer/local alerts and bounded reports; a
-  plain connection whose task's frame is refused gets the busy 503, a TLS one is closed,
-  each with its budget, slot and response buffer given back (decision 0124).
+  deadline and shutdown cancellation, public peer/local alerts and bounded reports.
   `host_https_reason_carrier` checks reason and alert metadata before transport close
   through M1's failure-output carrier. `host_https_reason_throwing_refused` rejects a
   throwing reporter. `host_https_reason_success` checks the actual Linux M1's successful

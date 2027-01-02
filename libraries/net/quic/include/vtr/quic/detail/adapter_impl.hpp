@@ -249,9 +249,9 @@ bool driver<Socket, Timers, Frames>::take_turn(Handler& handler, connection& c, 
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Frames>
 bool driver<Socket, Timers, Frames>::can_receive() noexcept {
-  if (reserve_.empty())
+  if (reserve_.empty() && pool_->can_lend())
     reserve_ = pool_->try_acquire();
-  return !pool_->try_acquire().empty();
+  return pool_->can_lend();
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Frames>
@@ -288,7 +288,7 @@ template <io::datagram_socket Socket, io::timer_service Timers, class Frames>
 vtr::lease driver<Socket, Timers, Frames>::next_datagram(connection& c, endpoint_type& to,
                                                          send_end& ended) noexcept {
   // Before send(), which notes what it makes as sent.
-  vtr::lease out = has_room() ? pool_->try_acquire() : vtr::lease{};
+  vtr::lease out = has_room() && pool_->can_lend() ? pool_->try_acquire() : vtr::lease{};
   if (out.empty()) {
     ++stats_->no_buffer;
     ended = send_end::held;
@@ -301,6 +301,8 @@ vtr::lease driver<Socket, Timers, Frames>::next_datagram(connection& c, endpoint
   }
   out.commit(static_cast<std::uint32_t>(d.size));
   to = from_path<endpoint_type>(d.to);
+  if constexpr (io::whole_datagram_socket<Socket>)
+    asks_ = d.asks;
   return out;
 }
 
@@ -308,7 +310,7 @@ template <io::datagram_socket Socket, io::timer_service Timers, class Frames>
 class driver<Socket, Timers, Frames>::sending {
 public:
   sending(driver& by, vtr::lease out, endpoint_type to, io::cancel_token stop)
-      : by_(by), send_(by.sock_->send_to(std::move(out), to, stop)) {}
+      : by_(by), asks_(by), send_(by.sock_->send_to(std::move(out), to, stop)) {}
   sending(const sending&) = delete;
   sending& operator=(const sending&) = delete;
 
@@ -318,7 +320,25 @@ public:
     return send_.await_suspend(waiter);
   }
   taken await_resume() {
-    const auto s = send_.await_resume();
+    if constexpr (io::whole_datagram_socket<Socket>) {
+      // A probe of the path's size has nothing of anybody's in it, so nobody hears that it is lost.
+      const taken lost = asks_.it_does ? taken::yes : taken::lost;
+      try {
+        const taken how = answered(send_.await_resume());
+        return how == taken::lost ? lost : how;
+      } catch (const vtr::failure& failure) { // one larger than the link takes is a lost one
+        if (!failure.is(io::error::message_too_long))
+          throw;
+      }
+      ++by_.stats_->socket_errors;
+      return lost;
+    } else {
+      return answered(send_.await_resume());
+    }
+  }
+
+private:
+  taken answered(const io::completion<std::size_t>& s) noexcept {
     if (s.status) {
       ++by_.stats_->datagrams_out;
       return taken::yes;
@@ -331,8 +351,17 @@ public:
     return io::is_outcome(e) ? taken::held : taken::lost;
   }
 
-private:
+  // connection::datagram::asks of the one that is sent; over other sockets there is none.
+  struct asking {
+    explicit asking(driver& by) noexcept : it_does(by.asks_) {}
+    bool it_does;
+  };
+  struct never {
+    explicit never(driver&) noexcept {}
+  };
+
   driver& by_;
+  [[no_unique_address]] std::conditional_t<io::whole_datagram_socket<Socket>, asking, never> asks_;
   decltype(std::declval<Socket&>().send_to(std::declval<vtr::lease>(),
                                            std::declval<endpoint_type>(),
                                            std::declval<io::cancel_token>())) send_;
@@ -351,8 +380,8 @@ public:
         const time::instant now = by.timers_->now();
         time::instant again = now; // others have a turn, and then this goes on
         if (by.backlog_.may_give()) {
-          in = by.pool_->try_acquire();
-          if (!in.empty()) {
+          if (by.pool_->can_lend()) {
+            in = by.pool_->try_acquire();
             by.source_ = by.backlog_.pop(in);
             known_ = wait_result::datagram;
             return;
@@ -415,9 +444,10 @@ private:
     if (resting) {
       at = at < by_.receive_at_ ? at : by_.receive_at_;
     } else {
-      if (by_.reserve_.empty())
+      if (by_.reserve_.empty() && by_.pool_->can_lend())
         by_.reserve_ = by_.pool_->try_acquire();
-      buf = by_.pool_->try_acquire();
+      if (by_.pool_->can_lend())
+        buf = by_.pool_->try_acquire();
     }
     dropping_ = buf.empty();
     link_.emplace(stop);

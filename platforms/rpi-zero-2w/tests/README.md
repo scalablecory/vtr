@@ -32,7 +32,7 @@ DHCP, the app, the link watch; and `rpi_usb.hpp`), compiled by the image and the
 alike, over the DWC2 driver against its register model, on the simulated segment with
 fixed seeds. `m1_sim_rpi_zero_2w_usb` (bring-up as the image does it), the fault matrix
 (`m1_sim_rpi_zero_2w` and `_<row>`, a cable pull reported by ECM notifications),
-`_stats`, `_idle`, `_long` and the driver-path shortages (`examples/web-app/README.md`,
+`_stats`, `_idle`, `_long` and the full transmit path (`examples/web-app/README.md`,
 the boards' twins). `_usb_loss` unplugs the function from the root port and plugs it back
 (the supervisor recovers it).
 

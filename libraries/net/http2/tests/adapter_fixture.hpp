@@ -132,8 +132,7 @@ struct raw_peer {
   sim::legacy::stream* stream;
   http2::config cfg;
   http2::stats st;
-  http2::connection_storage<> store;
-  http2::connection c{cfg, store.view(), st};
+  http2::connection c{cfg, st};
   std::vector<std::byte> out = std::vector<std::byte>(65536), in = std::vector<std::byte>(65536);
   std::size_t used = 0, have = 0;
   std::span<std::byte> spare() { return std::span(out).subspan(used); }

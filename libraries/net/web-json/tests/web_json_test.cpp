@@ -1,8 +1,8 @@
 // JSON in and out of a router (vtr/web/json.hpp): results written into the response
 // buffer and on into further buffers past it (a 100 KiB array), spans as arrays, 201 with
 // Location, a body parameter read, each refusal (415, 400 as an RFC 9457 problem with its
-// JSON Pointer, 413) and its arena rewound, a result with no buffer left for it or a
-// non-finite one as 500, and 507 from a full store.
+// JSON Pointer) and its arena rewound, a result past its pool's limit or a non-finite one
+// as 500, and 507 from a full store.
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -14,6 +14,8 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <vtr/allocators/limited.hpp>
+#include <vtr/allocators/pages.hpp>
 #include <vtr/arena/testing/memory.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
@@ -145,7 +147,7 @@ struct answer {
 // A request with a body, sent straight to the router as the server would call it.
 struct fixture {
   static constexpr std::uint32_t buffer_size = 2048;
-  // The arenas' memory: every allocation a block of its own, so fail_at = k fails the k-th.
+  // The arenas' memory: every allocation a block of its own.
   using arenas_t = vtr::alloc::testing::test_memory;
 
   fixture()
@@ -335,24 +337,6 @@ TEST_CASE("web json: a text that is none of an enumeration's names is told which
            R"("pointer":"/light"})");
 }
 
-TEST_CASE("web json: decoded strings past the arena are 413, the arena rewound") {
-  fixture f;
-  f.source->fail_at = 1; // the first allocation, the escaped note's
-  const answer a = f.send("POST", "/orders", "{\"count\":1,\"note\":\"\x5cn\",\"lines\":[]}");
-  CHECK_EQ(a.status, 413);
-  CHECK_EQ(a.body, "Content Too Large\n");
-  CHECK_EQ(f.used, 0u);
-  CHECK(f.db.last_note.empty());
-}
-
-TEST_CASE("web json: a problem whose pointer the arena cannot hold has no pointer") {
-  fixture f;
-  f.source->fail_at = 1; // the pointer's
-  const answer a = f.send("POST", "/orders", R"({"count":"x"})");
-  CHECK_EQ(a.status, 400);
-  CHECK_EQ(a.body, R"({"title":"Bad Request","status":400,"detail":"value of the wrong type"})");
-}
-
 TEST_CASE("web json: a full store answers 507") {
   fixture f;
   CHECK_EQ(f.send("POST", "/items", R"({"name":"a"})").status, 201);
@@ -378,10 +362,12 @@ TEST_CASE("web json: a 100 KiB result goes on past the response buffer, whole") 
   CHECK_EQ(more.stats().live_bytes, 0u); // the pieces went back as they were read
 }
 
-TEST_CASE("web json: a 100 KiB result with no further buffer left is 500 with no body") {
+TEST_CASE("web json: a 100 KiB result past its pool's limit is 500 with no body") {
   fixture f;
-  vtr::fixed_buffer_pool<fixture::buffer_size, 2> more;
-  f.more = &more; // two buffers past the response's: not enough
+  using limit = vtr::alloc::limited<vtr::alloc::pages>;
+  limit memory(32 * 1024); // not enough
+  vtr::paged_buffer_pool<vtr::alloc::allocator_ref<limit>> more(fixture::buffer_size, memory);
+  f.more = &more;
   const answer a = f.send("GET", "/many", {}, std::nullopt);
   CHECK_EQ(a.status, 500);
   CHECK_EQ(a.body, "");

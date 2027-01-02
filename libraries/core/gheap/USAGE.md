@@ -46,8 +46,8 @@ include `<vtr/gheap/windows.hpp>` and link
 [`vtr::gheap-windows`](../../../hal/windows/gheap-windows/USAGE.md); the rest is the same.
 
 `heap` has only static functions, so any part of the program uses the same one. In place
-of `new` and `delete`, with `heap h;` there are `vtr::alloc::create<contact>(h, "Ann")`,
-which returns `nullptr` when there is no memory, and `vtr::alloc::destroy(h, ann)`. A
+of `new` and `delete`, with `heap h;` there are `vtr::alloc::create<contact>(h, "Ann")`
+and `vtr::alloc::destroy(h, ann)`. A
 standard container takes an adapter from `<vtr/allocators/std_adapter.hpp>`:
 `std::vector<int, vtr::alloc::std_allocator<int, heap>>`.
 
@@ -245,7 +245,7 @@ that type itself, once, so what the type needs to know is static:
 - `static constexpr std::size_t page_size() noexcept`, and no constructor or destructor
   that has work to do.
 
-It must join neighbours that come back, or the heap is refused memory that is free. (Our
+It must join neighbours that come back, or the program ends with memory still free. (Our
 own `alloc::span_provider` joins none.) Where single pages can go back while the ones
 beside them stay, there are three functions more, and the type is a `paging_provider`
 ([`paging.hpp`](../allocators/include/vtr/allocators/paging.hpp)).
@@ -315,11 +315,11 @@ than 1 MiB, or past the end of a block, nor a second free that comes when the bl
 already has a new owner. These are checks for bugs, and no wall against an attacker. To
 look for the rest, run your tests under AddressSanitizer with the default `malloc`.
 
-**There is no memory.** `allocate` and `reallocate` return `nullptr`, and a block that
-could not grow stays as it was. A container on `std_allocator` throws `std::bad_alloc`, as
-the standard's do. But Linux usually promises more memory than it has, and then ends a
-program that uses it: you may never see either. Decide how much to keep where you know
-what it is for: how many pictures the cache holds, how many documents are open.
+**There is no memory.** The program ends, and its last line has the bytes that it asked
+for: `vtr panic: out of memory: general heap, 5242880 bytes`. So `allocate` never returns
+`nullptr`, and there is nothing to check. Linux usually promises more memory than it has,
+and then ends a program that uses it, without this line. Decide how much to keep where you
+know what it is for: how many pictures the cache holds, how many documents are open.
 `vtr::alloc::limited` ([allocators](../allocators/USAGE.md#give-strangers-a-limit)) puts a
 limit on what strangers send.
 
@@ -336,15 +336,12 @@ struct note {
   char* text = nullptr;
   std::size_t length = 0;
 
-  bool type(const char* more) {
+  void type(const char* more) {
     const std::size_t added = std::strlen(more);
     void* const room = Heap::reallocate(text, length + added + 1); // moves the text if it must
-    if (room == nullptr)
-      return false; // `text` is still good, so don't write `text = reallocate(text, ...)`
     text = static_cast<char*>(room);
     std::memcpy(text + length, more, added + 1);
     length += added;
-    return true;
   }
   ~note() { Heap::deallocate(text); } // nullptr is fine
 };
@@ -356,8 +353,7 @@ using heap = vtr::gheap::general_heap;
 {
   note<heap> diary;
   for (int day = 0; day < 1000; ++day)
-    if (!diary.type("dear diary\n"))
-      return 1;
+    diary.type("dear diary\n");
   std::printf("a thousand days: %zu characters\n", std::strlen(diary.text));
 }
 heap::give_back();
@@ -368,15 +364,12 @@ std::printf("not freed: %zu bytes\n", heap::stats().store.held);
 ```text
 a thousand days: 11000 characters
 not freed: 0 bytes
-no memory left: refused, and the text is whole
 ```
 
 `held` is 0 when every block is back, the other threads have ended and `give_back()` was
 called. Otherwise something leaks, but the number does not say how much: one lost note
 holds a whole piece of 2 MiB. AddressSanitizer's leak check names the line, with the
-default `malloc`. The last line is the same note on a heap that refuses:
-[`gheap_note_test.cpp`](examples/gheap_note_test.cpp) shows how to make one, with
-`vtr::simulation`.
+default `malloc`.
 
 ## Where it stands
 

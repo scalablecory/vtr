@@ -73,8 +73,8 @@
  },
  {
   "file": "libraries/core/arena/include/vtr/arena/arena.hpp",
-  "from": "    if (count > max_request / sizeof(T))\n      return {};",
-  "to": "    if (count > max_request / sizeof(T) && false)\n      return {};",
+  "from": "  return count > SIZE_MAX / sizeof(T) ? SIZE_MAX : count * sizeof(T);",
+  "to": "  return count * sizeof(T);",
   "test": "arena_test",
   "filter": "make, make_array and copy",
   "why": "an overflowing count wraps to a small allocation and constructs past it"
@@ -108,15 +108,15 @@
   "from": "  if (n == 0) // takes no room, at any alignment",
   "to": "  if (n == 0 && false) // takes no room, at any alignment",
   "test": "arena_test",
-  "filter": "a zero-byte allocation never fails",
-  "why": "a zero-byte allocation at a large alignment asks the heap, and fails when it refuses"
+  "filter": "a zero-byte allocation takes no memory and no room",
+  "why": "a zero-byte allocation at a large alignment asks the heap"
  },
  {
   "file": "libraries/core/arena/src/arena.cpp",
-  "from": "  if (n > max_request || align > max_request) {",
-  "to": "  if ((n > max_request || align > max_request) && false) {",
+  "from": "  if (n > max_request || align > max_request)",
+  "to": "  if ((n > max_request || align > max_request) && false)",
   "test": "arena_test",
-  "filter": "memory that refuses is nullptr",
+  "filter": "a size or an alignment over the largest request",
   "why": "an oversized request reaches the heap, where its size overflows"
  },
  {
@@ -193,8 +193,8 @@
  },
  {
   "file": "libraries/core/arena/src/arena.cpp",
-  "from": "      fresh = ::new (got) B{next, nullptr, heap_page, page, 0, serial};",
-  "to": "      fresh = ::new (got) B{next, nullptr, nullptr, page, 0, serial};",
+  "from": "    return ::new (got) B{next, nullptr, heap_page, page, 0, serial};",
+  "to": "    return ::new (got) B{next, nullptr, nullptr, page, 0, serial};",
   "test": "arena_test",
   "filter": "with no pool, pages of page_bytes come from the heap",
   "why": "a heap page is taken for a run: never current, counted as a run"
@@ -284,19 +284,19 @@
  },
  {
   "file": "libraries/core/arena/src/arena.cpp",
-  "from": "        if (memory.pages != nullptr) [[unlikely]] {",
-  "to": "        if (memory.pages != nullptr && false) [[unlikely]] {",
+  "from": "    if (memory.pages != nullptr) [[unlikely]] {",
+  "to": "    if (memory.pages != nullptr && false) [[unlikely]] {",
   "test": "arena_from_test",
   "filter": "an empty pool's small pieces share pages from the heap",
   "why": "a heap page in place of the pool's is kept as the spare, which a supply with a pool never takes"
  },
  {
   "file": "libraries/core/arena/src/arena.cpp",
-  "from": "      if (void* got = take_page(memory, page)) {",
-  "to": "      if (void* got = memory.pages != nullptr ? nullptr : take_page(memory, page)) {",
+  "from": "    void* const got = take_page(memory, page);",
+  "to": "    void* const got = memory.pages != nullptr ? nullptr : take_page(memory, page);",
   "test": "arena_from_test",
   "filter": "an empty pool's small pieces share pages from the heap",
-  "why": "each small piece past an empty pool is a heap block of its own"
+  "why": "a small piece past an empty pool ends the program, although the heap has room"
  },
  {
   "file": "libraries/core/arena/src/arena.cpp",
@@ -538,22 +538,6 @@
   "why": "a room of only its header becomes a block with no room"
  },
  {
-  "file": "libraries/core/arena/include/vtr/arena/testing/memory.hpp",
-  "from": "    if (self->none || self->takes == self->fail_at || self->live >= self->max_live) {",
-  "to": "    if (self->none || self->live >= self->max_live) {",
-  "test": "arena_test",
-  "filter": "test_memory fails its k-th take",
-  "why": "fail_at fails nothing"
- },
- {
-  "file": "libraries/core/arena/include/vtr/arena/testing/memory.hpp",
-  "from": "    if (self->none || self->takes == self->fail_at || self->live >= self->max_live) {",
-  "to": "    if (self->none || self->takes == self->fail_at) {",
-  "test": "arena_test",
-  "filter": "test_memory fails its k-th take",
-  "why": "max_live refuses nothing"
- },
- {
   "file": "libraries/core/arena/src/arena.cpp",
   "from": "  spare.page = nullptr;\n  blocks_ = current_ =\n      ::new (page)",
   "to": "  blocks_ = current_ =\n      ::new (page)",
@@ -644,23 +628,24 @@
  {"file": "libraries/core/arena/src/arena.cpp", "from": "      cur_ = room_of(newest, header_bytes);\n", "to": "", "test": "arena_test", "filter": "release empties a room held alone in place", "why": "release of a room held alone keeps what the room handed out"},
  {"file": "libraries/core/arena/src/arena.cpp", "from": "  if (memory != nullptr && peak_ > memory->stats.peak_used)", "to": "  if (memory != nullptr && peak_ > memory->stats.peak_used && false)", "test": "arena_test", "filter": "release empties a room held alone in place", "why": "release of a room held alone does not fold its peak into the memory's stats"},
  {"file": "libraries/core/arena/src/arena.cpp", "from": "    if (newest->release == &keep_room) {", "to": "    if (newest->release == &keep_room && false) {", "test": "arena_test", "filter": "release empties a room held alone in place", "why": "a room held alone is given back as a block from the memory: that path relies on the room's check coming first"},
- {"file": "libraries/core/arena/include/vtr/arena/arena.hpp", "from": "  [[nodiscard]] explicit operator bool() const noexcept { return this->data() != nullptr; }", "to": "  [[nodiscard]] explicit operator bool() const noexcept { return !this->empty(); }", "test": "arena_test", "filter": "says no for make, make_array and copy, and none is a yes", "why": "an array of none counts as refused"},
- {"file": "libraries/core/arena/include/vtr/arena/arena.hpp", "from": "std::ranges::enable_view<vtr::alloc::arena_array<T>> = true;", "to": "std::ranges::enable_view<vtr::alloc::arena_array<T>> = false;", "test": "arena_test", "filter": "what make_array gives is a view, and can be cut like a span", "why": "an adaptor takes the array itself in place of a view of it, and dangles"},
- {"file": "libraries/core/arena/include/vtr/arena/arena.hpp", "from": "    std::span<T>::operator=(elements);", "to": "    (void)elements;", "test": "arena_test", "filter": "what make_array gives is a view, and can be cut like a span", "why": "an array assigned a part of itself stays whole"},
+ {"file": "libraries/core/arena/src/arena.cpp", "from": "  if (taken == nullptr) [[unlikely]]\n    vtr::out_of_memory(\"arena\", n);", "to": "  if (taken == nullptr) [[unlikely]]\n    return nullptr;", "test": "arena_test", "filter": "without memory for a page or a run", "why": "a heap that has nothing is answered with null, which nobody looks at"},
+ {"file": "libraries/core/arena/src/arena.cpp", "from": "  if (taken == nullptr) [[unlikely]]\n    vtr::out_of_memory(\"arena\", n);", "to": "  if (taken == nullptr) [[unlikely]]\n    vtr::out_of_memory(\"arena\", 0);", "test": "arena_test", "filter": "a caller's room serves first", "why": "the last line does not say how much was asked for"},
+ {"file": "libraries/core/arena/src/arena.cpp", "from": "memory.pages->can_lend()", "to": "(memory.pages->can_lend() || true)", "test": "arena_from_test", "filter": "an empty pool's small pieces share pages from the heap", "why": "an empty fixed pool ends the program, although a heap follows it"},
+ {"file": "libraries/core/arena/include/vtr/arena/arena_from.hpp", "from": "concept arena_heap = allocator<H> && !can_refuse<H>;", "to": "concept arena_heap = allocator<H>;", "test": "arena_from_test", "filter": "a heap with a limit is none for an arena", "why": "an arena is made over a heap that says no"},
  {"file": "libraries/core/arena/include/vtr/arena/arena_from.hpp", "from": "inline void* supply_nothing(void*, std::size_t, std::size_t) noexcept { return nullptr; }", "to": "inline void* supply_nothing(void* ctx, std::size_t bytes, std::size_t align) noexcept { return default_take(ctx, bytes, align); }", "test": "arena_from_test", "filter": "with `only`, the pool's pages are all there is", "why": "an empty pool is passed over in silence"},
  {"file": "libraries/core/arena/include/vtr/arena/arena_from.hpp", "from": "  VTR_ASSERT(pool.buffer_size() >= arena::header_bytes + arena::fast_align);", "to": "  VTR_ASSERT(pool.buffer_size() > arena::header_bytes);", "test": "arena_from_test", "filter": "a pool whose buffers the arena's header fills panics", "why": "buffers of 49 to 63 bytes pass and never give a page"},
  {"file": "libraries/core/arena/include/vtr/arena/arena_from.hpp", "from": "  return {.page_bytes = bytes, .take = detail::supply_take<H>, .give = detail::supply_give<H>};", "to": "  (void)bytes;\n  return {.take = detail::supply_take<H>, .give = detail::supply_give<H>};", "test": "arena_from_test", "filter": "a heap alone gives pages, of the size asked for, and larger pieces", "why": "the page size asked of a heap without state is ignored"},
- {"file": "libraries/core/arena/include/vtr/arena/arena_vector.hpp", "from": "    if (size_ == capacity_ && !grow(1)) [[unlikely]]", "to": "    if (!grow(1)) [[unlikely]]", "test": "arena_vector_test", "filter": "the newest piece grows where it is", "why": "a list with room grows all the same"},
+ {"file": "libraries/core/arena/include/vtr/arena/arena_vector.hpp", "from": "    if (size_ == capacity_) [[unlikely]]", "to": "    if (true)", "test": "arena_vector_test", "filter": "the newest piece grows where it is", "why": "a list with room grows all the same"},
  {"file": "libraries/core/arena/include/vtr/arena/arena_vector.hpp", "from": "      std::memmove(static_cast<void*>(first_ + size_), values.data(), values.size_bytes());", "to": "      for (std::size_t i = 0; i < values.size(); ++i)\n        first_[size_ + values.size() - 1 - i] = values[values.size() - 1 - i];", "test": "arena_vector_test", "filter": "elements it was cut back from can be added again", "why": "elements copied over themselves in the wrong order: what an overlapping memcpy may do"},
  {"file": "libraries/core/arena/include/vtr/arena/arena_vector.hpp", "from": "    VTR_ASSERT(literal[N - 1] == '\\0');", "to": "    (void)0;", "test": "arena_vector_test", "filter": "append takes every kind of text whole, zeros inside it too", "why": "a char array that is no literal loses its last character"},
- {"file": "libraries/core/arena/include/vtr/arena/arena_vector.hpp", "from": "    return append(std::span<const char>(literal, N - 1));", "to": "    return append(std::string_view(literal));", "test": "arena_vector_test", "filter": "append takes every kind of text whole, zeros inside it too", "why": "a literal is cut at a 0 inside it"},
- {"file": "libraries/core/arena/include/vtr/arena/arena_vector.hpp", "from": "    for (std::size_t extra = aim > more ? aim - more : 0;; extra /= 2) {", "to": "    for (std::size_t extra = aim > more ? aim - more : 0;; extra = 0) {", "test": "arena_vector_test", "filter": "where twice the size is not to be had, it grows by less", "why": "a refused doubling is followed by a growth of one, so the list moves at every push"},
- {"file": "libraries/core/arena/include/vtr/arena/arena_vector.hpp", "from": "      supply->stats.refusals = refused + (grown ? 0 : 1);", "to": "      (void)refused;", "test": "arena_vector_test", "filter": "one refused growth is one refusal, and a smaller one granted is none", "why": "each size that a growth tries counts as a refusal"},
- {"file": "libraries/core/arena/include/vtr/arena/arena_vector.hpp", "from": "    if (first_ != nullptr && arena_->extend(first_, capacity_ * sizeof(T), count * sizeof(T)))", "to": "    if (first_ != nullptr && false)", "test": "arena_vector_test", "filter": "the newest piece grows where it is", "why": "a list never grows in place"},
- {"file": "libraries/core/arena/include/vtr/arena/arena_vector.hpp", "from": "    void* const piece = arena_->allocate(count * sizeof(T), alignof(T));", "to": "    void* const piece = arena_->allocate(count * sizeof(T), 4);", "test": "arena_vector_test", "filter": "elements keep their type's alignment, in place and moved", "why": "a piece is not aligned for its elements"},
+ {"file": "libraries/core/arena/include/vtr/arena/arena_vector.hpp", "from": "    append(std::span<const char>(literal, N - 1));", "to": "    append(std::string_view(literal));", "test": "arena_vector_test", "filter": "append takes every kind of text whole, zeros inside it too", "why": "a literal is cut at a 0 inside it"},
+ {"file": "libraries/core/arena/include/vtr/arena/arena_vector.hpp", "from": "    const std::size_t extra = aim > more ? aim : more;", "to": "    const std::size_t extra = aim > 0 ? more : aim;", "test": "arena_vector_test", "filter": "with a piece behind it, the list moves to one twice the size", "why": "a list grows by what is added alone, and moves at every push"},
+ {"file": "libraries/core/arena/include/vtr/arena/arena_vector.hpp", "from": "    const std::size_t count = extra > SIZE_MAX - size_ ? SIZE_MAX : size_ + extra;", "to": "    const std::size_t count = size_ + extra;", "test": "arena_vector_test", "filter": "a count no memory could hold", "why": "a count past what a size can say wraps to a few, and the list is written past them"},
+ {"file": "libraries/core/arena/include/vtr/arena/arena_vector.hpp", "from": "    if (first_ == nullptr || !arena_->extend(first_, capacity_ * sizeof(T), bytes)) {", "to": "    if (first_ == nullptr || true) {", "test": "arena_vector_test", "filter": "the newest piece grows where it is", "why": "a list never grows in place"},
+ {"file": "libraries/core/arena/include/vtr/arena/arena_vector.hpp", "from": "      void* const piece = arena_->allocate(bytes, alignof(T));", "to": "      void* const piece = arena_->allocate(bytes, 4);", "test": "arena_vector_test", "filter": "elements keep their type's alignment, in place and moved", "why": "a piece is not aligned for its elements"},
  {"file": "libraries/core/arena/include/vtr/arena/arena_vector.hpp", "from": "  void truncate(std::size_t count) noexcept { size_ = count < size_ ? count : size_; }", "to": "  void truncate(std::size_t count) noexcept { size_ = count; }", "test": "arena_vector_test", "filter": "truncate, pop_back and clear drop elements and keep the room", "why": "truncate to more than the list has makes elements up"},
- {"file": "libraries/core/arena/include/vtr/arena/arena_allocator.hpp", "from": "    void* const at = count > max_request / sizeof(T)", "to": "    void* const at = count > max_request", "test": "arena_allocator_test", "filter": "no memory is std::bad_alloc", "why": "the bytes of a very large count wrap around to a few"},
+ {"file": "libraries/core/arena/include/vtr/arena/arena_allocator.hpp", "from": "memory_->allocate(array_bytes<T>(count), alignof(T))", "to": "memory_->allocate(count * sizeof(T), alignof(T))", "test": "arena_allocator_test", "filter": "a list that the arena has no room for", "why": "the bytes of a very large count wrap around to a few"},
  {"file": "libraries/core/arena/include/vtr/arena/arena_allocator.hpp", "from": "    (void)memory_->shrink(first, count * sizeof(T), 0);", "to": "    (void)memory_->shrink(first, count * sizeof(T), count);", "test": "arena_allocator_test", "filter": "the newest piece is free again", "why": "a vector that goes leaves a part of the newest piece taken"},
- {"file": "libraries/core/arena/include/vtr/arena/arena_allocator.hpp", "from": "memory_->allocate(count * sizeof(T), alignof(T));", "to": "memory_->allocate(count * sizeof(T), 1);", "test": "arena_allocator_test", "filter": "aligned as their type asks", "why": "the elements are not aligned"},
+ {"file": "libraries/core/arena/include/vtr/arena/arena_allocator.hpp", "from": "memory_->allocate(array_bytes<T>(count), alignof(T))", "to": "memory_->allocate(array_bytes<T>(count), 1)", "test": "arena_allocator_test", "filter": "aligned as their type asks", "why": "the elements are not aligned"},
  {"file": "libraries/core/arena/include/vtr/arena/arena_allocator.hpp", "from": "  using propagate_on_container_move_assignment = std::true_type;", "to": "  using propagate_on_container_move_assignment = std::false_type;", "test": "arena_allocator_test", "filter": "a moved vector takes its arena along", "why": "a vector assigned from one in another arena copies every element"}
 ]

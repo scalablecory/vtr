@@ -4,6 +4,34 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: the tree that finds a stream by its ID is `core`'s `id_tree`.
+  Usage guide unchanged: no caller sees it.
+- Changed: a connection has as many streams as its client opens, unless
+  `config::max_concurrent_streams` says otherwise (a number without a bound of its own; by
+  default `no_limit`, and no such setting is sent). Each open stream takes its records
+  from `alloc::default_pool`, or the memory given, and gives them back at its end: an idle
+  connection holds none. `connection_storage`, `storage_view` and the `Storage` arguments
+  of `server_connection`, `serve`, `serve_connection` and `client` are gone;
+  `connection(config, stats, memory)` and `client(stream, timers, pool, config, stats)`
+  take their place, and `config::max_field_block` and `config::encoder_table_size` two of
+  its arguments. Fields of a list are bounded by `max_header_list_size` alone, which
+  counts 32 octets for each. Who reads an event's fields calls `release_fields()` after
+  them. A client opens a hundred streams at most before the server's SETTINGS have come.
+  A peer that has us go over all of more than a hundred open streams again and again (a
+  new initial window, GOAWAYs) is ended with ENHANCE_YOUR_CALM: `stats::walk_floods`.
+  New hazard: "Without a limit on streams one client decides how much memory its requests
+  take".
+
+- Fixed: over TLS a client that asked, ended its side and then read slowly lost the end of
+  the answers that were finished. A connection closes only once the stream has sent all,
+  within `write_timeout`; `server_config::cut` ends the wait. Named as a hazard, and as it
+  was: "A client that ends its side gives up the answers that aren't finished".
+  Usage guide unchanged: a program sees none of it.
+- Changed behaviour: without memory the program ends (decision 0295), in a handler too: a
+  `std::bad_alloc` that it throws is no 500. A request that finds a pool without a buffer
+  that can't grow gets no 503 and no REFUSED_STREAM. `server_stats::no_buffer`,
+  `no_response_buffer`, `arena_refusals`, `no_frame` and `frame_refusals`, and the
+  connection's `table_refusals`, stay 0.
 - `http2::gives_rounds` is async-io's `io::gives_rounds`, which HTTP/3's server asks for
   too.
   Usage guide unchanged: it means what it did, and no handler names it.

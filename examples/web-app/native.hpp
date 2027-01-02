@@ -36,11 +36,8 @@ inline constexpr vtr::net::stack_limits native_limits{.connections = native_conn
 // at construction, come from the system pages.
 using native_stack = vtr::net::protocol_stack<vtr::net::protocols_of(native_limits)>;
 
-// A receive buffer over 64 KiB, so connections advertise a window scale (RFC 7323) and the
-// scaling code runs in every composition, not only in the unit tests. Each composition's
-// connections lease buffers of these sizes from a net::tcp_buffer_pools over the system
+// A connection's send buffer, from each composition's net::tcp_buffer_pools over the system
 // pages (decision 0113 item 8).
-inline constexpr std::uint32_t native_tcp_rx = 128 * 1024;
 inline constexpr std::uint32_t native_tcp_tx = vtr::net::default_tcp_buffer;
 
 // How long a connection the app has closed may take to deliver the rest of its response
@@ -51,9 +48,8 @@ inline constexpr std::uint32_t native_tcp_tx = vtr::net::default_tcp_buffer;
 // Without table pressure nothing is reset, however slow the reader.
 inline constexpr vtr::time::duration native_orphan_drain_limit = vtr::time::seconds(2);
 
-// The stack configuration every native composition shares: buffers and the drain limit.
+// The stack configuration every native composition shares: the send buffer and the drain limit.
 inline void apply_native_config(vtr::net::stack_config& c) noexcept {
-  c.tcp_rx_buffer = native_tcp_rx;
   c.tcp_tx_buffer = native_tcp_tx;
   c.tcp_orphan_drain_limit = native_orphan_drain_limit;
 }

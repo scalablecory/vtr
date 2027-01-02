@@ -35,7 +35,7 @@ public:
   bool complete() const noexcept override { return false; }
 };
 
-connection_storage<4, 2048, 2048, 16> client_mem, server_mem;
+connection_storage<4, 2048, 2048> client_mem, server_mem;
 
 } // namespace
 

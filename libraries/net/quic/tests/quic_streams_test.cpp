@@ -195,12 +195,18 @@ TEST_CASE("quic streams: a frame for stream N opens the lower-numbered streams o
   e.to_server(stream_frame(12, 0, 1, false)); // the client's fourth bidirectional stream
   e.to_server(stream_frame(10, 0, 1, false)); // its third unidirectional one
   const auto es = events_of(e.h, e.h.server);
-  for (const stream_id id : {4u, 8u, 12u, 2u, 6u, 10u})
-    CHECK(opened(es, id));
-  CHECK(!opened(es, 16));
-  CHECK(!opened(es, 14));
-  // The streams it opened are usable: the server may send on stream 8, which no frame
-  // named, and stream 6 is receive-only for it.
+  CHECK(opened(es, 12));
+  CHECK(opened(es, 10));
+  // The lower ones are open too, but nobody hears of one before a frame names it: any frame.
+  for (const stream_id id : {4u, 8u, 16u, 2u, 6u, 14u})
+    CHECK(!opened(es, id));
+  CHECK(!e.h.server.send_acknowledged(8)); // it is still to come
+  e.to_server(frames([](writer& w) { write_max_stream_data(w, 8, 100'000); }));
+  e.to_server(stream_frame(6, 0, 0, false));
+  const auto later = events_of(e.h, e.h.server);
+  CHECK(opened(later, 8));
+  CHECK(opened(later, 6));
+  CHECK_EQ(later.size(), 2u);
   CHECK(*e.h.server.write(8, hex("aa"), io::flush) == 1u);
   const auto uni = e.h.server.write(6, hex("aa"));
   REQUIRE(!uni);
@@ -649,11 +655,11 @@ std::size_t push(established<>& e, std::size_t size, duration period, bool read,
   return sent;
 }
 
-// The highest stream 0 offset the client sent before packet `pn`.
+// The highest stream 0 offset the client sent up to packet `pn`, which counts.
 std::uint64_t sent_before(const sniffer& s, std::uint64_t pn) {
   std::uint64_t highest = 0;
   for (const auto& [at, f] : s.of(frame_type::stream))
-    if (at < pn && f.stream == 0)
+    if (at <= pn && f.stream == 0)
       highest = std::max<std::uint64_t>(highest, f.offset + f.data.size());
   return highest;
 }
@@ -705,7 +711,8 @@ TEST_CASE("quic streams: STREAM_DATA_BLOCKED goes once per limit, at the limit, 
   CHECK_EQ(blocked[0].second.stream, 0u);
   CHECK_EQ(blocked[0].second.value, 8192u); // the server's stream window
   CHECK_EQ(sent_before(s, blocked[0].first), 8192u);
-  CHECK(s.of(frame_type::data_blocked).empty()); // the connection is not blocked
+  CHECK(sent_before(s, blocked[0].first - 1) < 8192u); // in the packet of the last of them
+  CHECK(s.of(frame_type::data_blocked).empty());       // the connection is not blocked
   // The server reads half: a new limit, and at it a second STREAM_DATA_BLOCKED.
   sent = push(e, 20000, time::seconds(3), true, sent);
   CHECK_EQ(sent, 20000u);

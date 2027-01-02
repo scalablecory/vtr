@@ -11,7 +11,7 @@ using namespace h2t;
 
 namespace {
 
-using server = endpoint<connection_storage<8>>;
+using server = endpoint;
 
 // A server past the preface and the SETTINGS exchange, whose input buffer holds `buffer`
 // octets.
@@ -224,9 +224,11 @@ TEST_CASE("h2 pieces: a field block over HEADERS and a CONTINUATION, each longer
   CHECK_EQ(r.srv.fields[0][0], "y: " + value);
 }
 
-TEST_CASE("h2 pieces: a field block over the block storage is a COMPRESSION_ERROR at its "
+TEST_CASE("h2 pieces: a field block over max_field_block is a COMPRESSION_ERROR at its "
           "header") {
-  endpoint<connection_storage<8, 0, 1024>> small; // a block of 1024 octets
+  config of_1024 = server::make(role::server);
+  of_1024.max_field_block = 1024;
+  server small(of_1024);
   peer client;
   client.preface();
   client.settings();

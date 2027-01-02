@@ -126,9 +126,11 @@ contract_result provider_contract(P& p) {
   if (const char* f = detail::run_freed_as_chunks(p, chunk))
     return {f};
   // Exhaustion reports out_of_memory rather than failing some other way.
-  auto huge = p.allocate(std::size_t{1} << 46, page);
-  if (huge.has_value() || huge.error() != alloc_error::out_of_memory)
-    return {"impossible allocation did not report out_of_memory"};
+  if constexpr (answers_when_out<P>) {
+    auto huge = p.allocate(std::size_t{1} << 46, page);
+    if (huge.has_value() || huge.error() != alloc_error::out_of_memory)
+      return {"impossible allocation did not report out_of_memory"};
+  }
   return {};
 }
 
@@ -233,8 +235,9 @@ contract_result paging_contract(P& provider, std::size_t huge) {
     return {"a huge request for a bad page size was not bad_alignment"};
   if (detail::huge_refusal(p, page, page, page / 2) != alloc_error::bad_alignment)
     return {"a huge request below the page size was not bad_alignment"};
-  if (detail::huge_refusal(p, std::size_t{1} << 46, huge, huge) != alloc_error::out_of_memory)
-    return {"an impossible huge request did not report out_of_memory"};
+  if constexpr (answers_when_out<P>)
+    if (detail::huge_refusal(p, std::size_t{1} << 46, huge, huge) != alloc_error::out_of_memory)
+      return {"an impossible huge request did not report out_of_memory"};
   if (const char* f = detail::huge_run(p, huge, page))
     return {f};
   if (const char* f = detail::huge_run(p, huge, 2 * huge))

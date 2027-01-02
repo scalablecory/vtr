@@ -86,8 +86,7 @@ extern const char size_local_segment[sizeof(
   return reference_allocate_slow(heap, cls);
 }
 inline void* reference_allocate(reference_heap& heap, std::size_t bytes, std::size_t align) {
-  if (!alloc::valid_alignment(align)) [[unlikely]]
-    return nullptr;
+  VTR_ASSERT(alloc::valid_alignment(align));
   if (classes::serves(bytes, align)) [[likely]]
     return reference_class(heap, classes::class_of(bytes, align));
   return reference_allocate_large(heap.store, bytes, align);

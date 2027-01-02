@@ -9,6 +9,8 @@
 
 #include <vtr/http/server.hpp> // IWYU pragma: keep
 
+#include <vtr/core/bad_alloc.hpp>
+
 namespace vtr::http {
 
 // Reads more of a body (appending, up to `in`'s capacity) until the phase's deadline.
@@ -85,8 +87,13 @@ connection<Stream, Timers, Handler, Frames>::one_request(std::allocator_arg_t, r
   request_head head;
   failure error{};
   // Wait for the first byte under the idle timeout, the rest of the head under the head
-  // timeout.
-  read_phase head_phase = phase(t_->now() + cfg_->idle_timeout, stop);
+  // timeout. A connection that rests gives its buffer back on the way, and then waits on.
+  time::instant idle = t_->now() + cfg_->idle_timeout;
+  if constexpr (rests)
+    idle_ = std::exchange(idle, quiet_at(idle));
+  read_phase head_phase = phase(idle, stop);
+  if constexpr (asks_stream)
+    head_phase.asks(*s_, idle_);
   const bool kept = keeps_read();        // what `in` holds is the last request then, until read_in
   bool waiting = kept || in.size() == 0; // for the first byte, under the idle timeout
   if (waiting) {
@@ -109,6 +116,21 @@ connection<Stream, Timers, Handler, Frames>::one_request(std::allocator_arg_t, r
       ++stats_->timeouts;
       error = {408, "request head timeout"};
       break;
+    }
+    if constexpr (rests) {
+      // Quiet, for the first time; not when the stream itself canceled the read, as at a server's
+      // end.
+      if (r == read_result::timeout && head_phase.until() < idle_ &&
+          t_->now() >= head_phase.until()) {
+        if (room_->rest()) {
+          if constexpr (asks_stream)
+            s_->rest();
+        }
+        head_phase.restart(idle_);
+        continue;
+      }
+      if (r == read_result::data && room_->resting())
+        wake(in);
     }
     if (r != read_result::data) {
       ending_.without_request(waiting);
@@ -155,6 +177,19 @@ connection<Stream, Timers, Handler, Frames>::one_request(std::allocator_arg_t, r
   if constexpr (refusing_handler<Handler>)
     refused_ = nullptr;
   co_return keep;
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+void connection<Stream, Timers, Handler, Frames>::wake(vtr::lease& in) noexcept
+  requires(rests)
+{
+  vtr::lease buffer = conn_pool_->try_acquire();
+  const auto came = in.bytes();
+  if (buffer.tailroom() < came.size()) [[unlikely]]
+    vtr::panic("http: out of memory for a connection that was quiet");
+  std::memcpy(buffer.append(static_cast<std::uint32_t>(came.size())).data(), came.data(),
+              came.size());
+  in = std::move(buffer);
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
@@ -856,6 +891,7 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr:
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 void connection<Stream, Timers, Handler, Frames>::handler_failed(
     const request_head& head, const std::exception* what) noexcept {
+  vtr::end_on_bad_alloc(what);
   ++stats_->handler_failures;
   if constexpr (requires { h_->on_failure(head, what); }) {
     static_assert(noexcept(h_->on_failure(head, what)),

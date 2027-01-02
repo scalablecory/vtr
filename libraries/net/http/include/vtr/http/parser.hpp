@@ -256,6 +256,8 @@ public:
                              response_head& out, alloc::arena& entries) noexcept;
   [[nodiscard]] std::size_t head_size() const noexcept { return end_; }
   [[nodiscard]] const parse_error& error() const noexcept { return err_; }
+  // Whether the head failed because it, with an entry for each field, is over max_head.
+  [[nodiscard]] bool over_limit() const noexcept { return over_; }
   void reset() noexcept { *this = {}; }
 
 private:
@@ -263,11 +265,16 @@ private:
     err_ = {502, why};
     return head_state::failed;
   }
+  head_state fail_over(const char* why) noexcept {
+    over_ = true;
+    return fail(why);
+  }
   head_state parse(std::string_view head, const limits& lim, bool head_request, response_head& out,
                    alloc::arena& entries) noexcept;
   std::size_t scanned_ = 0;
   std::size_t end_ = 0;
   parse_error err_{};
+  bool over_ = false;
 };
 
 // A response's trailer section, as parse_trailers (errors carry 502).

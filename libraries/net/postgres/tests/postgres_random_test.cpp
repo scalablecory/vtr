@@ -10,8 +10,8 @@
 // and at the end: no connection is lent, there are not more than were allowed, and a call
 // works.
 //
-// Not in it: a server that lies (postgres_session_test and the fuzz target), a program without
-// memory (postgres_memory_test), and a server behind a pooler.
+// Not in it: a server that lies (postgres_session_test and the fuzz target), and one behind a
+// pooler.
 #include "world.hpp"
 
 #include <algorithm>

@@ -85,8 +85,10 @@
 //
 // close() closes the transport at once: operations in flight throw state_conflict
 // (closed), and without a prior shutdown the peer sees the transport end without
-// close_notify (which it detects as a truncation). A graceful end is shutdown_write() or a
-// write with io::end first. abort(), when the transport has one
+// close_notify (which it detects as a truncation). What `plain` and `out` hold is dropped, so
+// a graceful end is an awaited write with io::end first (of no bytes will do), under a token
+// with a limit: a peer that doesn't read makes it wait. shutdown_write() doesn't wait, and a
+// close() right behind it drops what it was to send. abort(), when the transport has one
 // (io::abortable_stream), does the same through the transport's abort() (TCP: a reset):
 // no close_notify and no alert are sent, what `plain` and `out` hold is dropped, and the
 // peer's reads fail rather than end. The state must outlive every operation and the pump:
@@ -185,6 +187,26 @@ struct read_wait {
 template <class H>
 concept read_wait_hook = requires(H& hook, const read_wait& wait) {
   { hook.reading(wait) } noexcept;
+};
+
+// A stream's buffers, and its connection's room for handshake messages in several records.
+struct stream_rooms {
+  stream_buffers buffers;
+  std::span<std::byte> messages;
+};
+// A pump hook that has the stream's buffers in two sizes, for a stream that can rest
+// (stream_state::rest(); resting_pages.hpp has one). `give_back()` takes the large ones away,
+// wiped, and returns small ones: `in` of a record header at least, and `out` of min_out. `take()`
+// returns large ones, as a stream's first ones are. Both have the owner of the first. The stream
+// says how many bytes of `in` and `out` it has used, and whether any of `messages`, so that no more
+// has to be wiped.
+template <class H>
+concept rooms_hook = pump_hook<H> && requires(H& hook, std::size_t size) {
+  { hook.give_back() } noexcept -> std::same_as<stream_buffers>;
+  { hook.take() } noexcept -> std::same_as<stream_rooms>;
+  { hook.used_in(size) } noexcept;
+  { hook.used_out(size) } noexcept;
+  { hook.used_messages() } noexcept;
 };
 
 template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
@@ -360,6 +382,18 @@ public:
     if (s_)
       s_->abort();
   }
+  // The state's, for whoever reads the stream and says when it is quiet.
+  [[nodiscard]] bool can_rest() const noexcept
+    requires rooms_hook<Hook>
+  {
+    return s_ != nullptr && s_->can_rest();
+  }
+  void rest() noexcept
+    requires rooms_hook<Hook>
+  {
+    if (s_ != nullptr)
+      s_->rest();
+  }
   [[nodiscard]] state_type* state() const noexcept { return s_; }
   // The transport's remote end, for a transport that knows it (a TCP stream). The handle
   // must refer to a state.
@@ -464,6 +498,22 @@ public:
   [[nodiscard]] bool update_key(bool ask_peer)
     requires requires(Conn& c, std::span<std::byte> o) { c.update_key(true, o); };
 
+  // Whether the large buffers hold nothing and nobody needs them, but for a read that waits for the
+  // peer's next record: nothing is on its way out, no record has begun, and neither side has ended.
+  // To cancel the read that waits ends no output then.
+  [[nodiscard]] bool can_rest() const noexcept
+    requires rooms_hook<Hook>
+  {
+    return handshake_done_ && !closed_ && !pump_running_ && !room_wait_ && in_len_ == 0 &&
+           q_len_ == 0 && plain_len_ == 0 && !peer_closed_ && !in_ended_ && !in_failed_ &&
+           !in_error_ && !out_error_ && !write_shut_ && !conn_->mid_message();
+  }
+  // Gives the large buffers back, where can_rest() and no read is under way; else it does nothing.
+  // The next read waits with the small ones, and takes large ones when something came. What is
+  // written meanwhile goes out through the small ones, in small records.
+  void rest() noexcept
+    requires rooms_hook<Hook>;
+
 private:
   friend class detail::raising_op<stream_state, io::completion<std::size_t>>;
   friend class detail::raising_op<stream_state, io::outcome<void>>;
@@ -520,13 +570,28 @@ private:
   // transport's for later.
   vtr::task<io::outcome<void>> fill_input(io::cancel_token token, bool for_room = false);
   void drop_input(std::size_t count) noexcept;
+  // The large buffers again, with what came into the small `in`.
+  void wake() noexcept
+    requires rooms_hook<Hook>;
+  // The large `out` and `plain`, where `in` is large already and the small `out` holds nothing:
+  // what is in it when the stream wakes goes out first. Text that waits in `plain` comes along.
+  void widen_output() noexcept
+    requires rooms_hook<Hook>;
   // What the next transport read waits for (read_wait): `in` holds the unread start of one
   // record when a read is needed.
   [[nodiscard]] read_wait read_wait_now() const noexcept;
   void ensure_pump() noexcept;
   void lose_output() noexcept;
   // `n` more bytes in `out` that nobody promised to follow with more.
-  void queued(std::size_t n) noexcept { due_ = q_len_ += n; }
+  void queued(std::size_t n) noexcept {
+    due_ = q_len_ += n;
+    marks_out();
+  }
+  // Tells the hook how far `out` has been written, each time that more was.
+  void marks_out() noexcept {
+    if constexpr (rooms_hook<Hook>)
+      hook_.used_out(q_len_);
+  }
   // Whether `plain` has something that doesn't wait for more, or has no room for more.
   [[nodiscard]] bool sealing() const noexcept {
     return plain_len_ > promised_ || (plain_len_ != 0 && plain_len_ == plain_.size());

@@ -6,19 +6,17 @@ The summary is in the component's [README](../README.md#verification).
   alternative, the request-target forms (CONNECT's and http's empty hosts and ports
   refused, every form recomposed), `split_absolute_target` against `parse_target` on what
   both take and refuse, IP literals included, decoding (borrowed, exact allocation,
-  invalid escape, no room, in place, `escapes::unreserved`), segments and query
+  invalid escape, in place, `escapes::unreserved`), segments and query
   parameters.
 - `uri_resolve_test`: every example of RFC 3986 5.4.1 (23) and 5.4.2 (19), the 53 other
   entries of Go's `net/url` `resolveReferenceTests` (all pass, no deviation), 5.2.4's
   dot-segment examples, 6.2.2's normalization example and 6.2.3's http rules.
-- `uri_origin_test` (7 cases): every link of `tests/browser/links.inc` resolved against a
+- `uri_origin_test` (6 cases): every link of `tests/browser/links.inc` resolved against a
   home, kept or refused as the table says, and never kept where the browser leaves the
-  site; hosts, ports and schemes that make one origin and those that do not; a full arena
-  is not "no".
-- `uri_redirect_test` (9 cases): a Location that is a path, a query, empty or a whole
+  site; hosts, ports and schemes that make one origin and those that do not.
+- `uri_redirect_test` (8 cases): a Location that is a path, a query, empty or a whole
   address; another host, port or scheme; https to http, `file:` and `javascript:`, a host
-  or port that is none; names and passwords, fragments, escapes; a full arena at each of
-  the two pieces.
+  or port that is none; names and passwords, fragments, escapes.
 - `uri_browser_test`: the same table given to `new URL()` in a browser without a window;
   skipped where there is none (Microsoft Edge 159 agreed with every row on 2026-12-25).
 - `uri_text_test` (15 cases): encoding for a path, a query and a form; `with_query` and

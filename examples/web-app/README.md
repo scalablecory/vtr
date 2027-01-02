@@ -154,9 +154,9 @@ in the file of its "Defined in" column) unless the row says otherwise.
   disk.
 - `native.hpp`: what the native-stack compositions share (Linux TAP, UEFI, the GEM kernel
   image, the Pi images through `rpi_app.hpp`, and the twins): the stack's table sizes
-  (`native_limits`: 32 connections, 4 listeners, 4 UDP sockets) and the TCP buffers
-  (receive 128 KiB, so connections advertise a window scale, here a shift of 2; send
-  16 KiB). That is 4.5 MiB of TCP memory.
+  (`native_limits`: 32 connections, 4 listeners, 4 UDP sockets) and the send
+  buffer of 16 KiB, held while a connection has bytes to send. Received bytes take 16 KiB
+  buffers of a pool until they are read.
 - `linux_common.hpp`: what the two Linux entry files share: argument parsing, the
   signal-driven stop and the stderr telemetry.
 - `report.hpp`: the counters of the libraries every composition links, as telemetry
@@ -274,23 +274,21 @@ an HTTPS GET after a link flap. The floods' silent peers are cooperative (they a
 the server's FIN); the vanishing peers are not. `m1_linux_tap_https_shipped` and
 `m1_uefi_https_shipped` run the shipped TLS builds (no `/stats`). The twin: `m1_sim_https`
 and `m1_sim_https_<row>` (1,000 HTTP and 40 HTTPS clients through the link fault matrix
-with fixed seeds and a link flap, one test per row; DHCP renews, mDNS answers, every client
-of both kinds served), `m1_sim_https_budget` (30 silent connections on
-443, then on 80, two minutes each, beside 200 HTTP and 40 HTTPS clients: the flood holds
-exactly 24, the other port's clients are all served), `m1_sim_https_vanishing` (56 peers
-vanish after the handshake on 443, then 56 on 80; the other port is served throughout,
-two minutes each), `m1_sim_https_slow_readers` (48 peers read the server's flight slowly
-after it closes them: the table reaches 48 of 48 and the plain clients are served
-throughout, both ports after), `m1_sim_https_keyupdate` (24 clients that ask for 1,100
-KeyUpdates each through a 512-byte window and never read give their slots back at the
-idle deadline; 3 under ASan, where every long scenario runs at a smaller size:
-`sanitized` in `sim/host.hpp`),
-`m1_sim_https_deadline` (a silent TLS connection closed at 10 s, not before),
-`m1_sim_https_reject`, `m1_sim_https_dnssd`, `m1_sim_https_key`, and the
-`m1_sim_https_exhausted_*` cases (each pool and the transmit ring
-exhausted for two minutes: the HTTPS clients are served again afterwards, and the TLS
-slots and budget return to their quiet values). The timer heap has no row since
-decision 0093: arming a timer cannot fail.
+with fixed seeds and a link flap, one test per row; DHCP renews, mDNS answers, every
+client of both kinds served), `m1_sim_https_budget` (30 silent connections on 443, then on
+80, two minutes each, beside 200 HTTP and 40 HTTPS clients: the flood holds exactly 24,
+the other port's clients are all served), `m1_sim_https_vanishing` (56 peers vanish after
+the handshake on 443, then 56 on 80; the other port is served throughout, two minutes
+each), `m1_sim_https_slow_readers` (48 peers read the server's flight slowly after it
+closes them: the table reaches 48 of 48 and the plain clients are served throughout, both
+ports after), `m1_sim_https_keyupdate` (24 clients that ask for 1,100 KeyUpdates each
+through a 512-byte window and never read give their slots back at the idle deadline; 3
+under ASan, where every long scenario runs at a smaller size: `sanitized` in
+`sim/host.hpp`), `m1_sim_https_deadline` (a silent TLS connection closed at 10 s, not
+before), `m1_sim_https_reject`, `m1_sim_https_dnssd`, `m1_sim_https_key`, and
+`m1_sim_https_exhausted_device_transmit_ring` (the ring full for two minutes: the HTTPS
+clients are served again afterwards, and the TLS slots and budget return to their quiet
+values). The timer heap has no row since decision 0093: arming a timer cannot fail.
 
 Run by hand inside a namespace, for example:
 
@@ -365,9 +363,8 @@ devices, firmware or KVM.
 - `host_https_slot_test` (`tests/host_https_slot_test.cpp`, two cases): a TLS connection's
   slot goes back to its heap wiped, and not before a read that a handler gave up has
   ended.
-- `host_https_reason_test` (`tests/host_https_reason_test.cpp`, ten cases) drives the
-  real host handshake failure paths, and a connection whose task's frame is refused on
-  each port. `host_https_reason_carrier` checks first-reason
+- `host_https_reason_test` (`tests/host_https_reason_test.cpp`, eight cases) drives the
+  real host handshake failure paths. `host_https_reason_carrier` checks first-reason
   retention before cleanup, public error/alert metadata and the eight-line bound through
   M1's failure-output function; `host_https_reason_throwing_refused` rejects throwing
   diagnostic hooks. The Linux `web_app_linux_tls` demo selects
@@ -423,35 +420,19 @@ devices, firmware or KVM.
   kept across the flap (INIT-REBOOT), mDNS answers always the leased address, all 1,000
   clients served, no client gives up after five tries, and a /stats response (several
   segments) arrives whole through the faults, sent as a large frame the device model
-  cuts. One more column in every row: every pool of the app emptied for 10 s; after it,
-  sessions succeed again within five minutes and nothing spins. In the simulated twin
+  cuts, and nothing spins. In the simulated twin
   the app has its own executor, as on the images, apart from the simulated hosts'.
   (The timer-heap column went with decision 0093: arming a timer cannot fail.)
-- `m1_sim_exhausted_<resource>` (every preset): one resource at a time, kept exhausted
-  for two virtual minutes under the load of 200 clients (100 under ASan; the TLS twin's
-  `m1_sim_https_exhausted_<resource>` adds 10 HTTPS ones), one test case and one ctest
-  test each: the connection,
-  response, mDNS, DHCP, transmit, device receive, receive swap, reassembly and
-  segmentation (large frame) pools empty (without large frames /stats still arrives
-  whole, in ordinary frames), the device's transmit ring full (the device model stops
-  consuming it), every page of the app host refused (`_application_pages`: each pool held
-  to the slabs it has, so a new connection takes the buffers of one that ended, and no
-  client is turned away) and the request arenas' heap refused (`_request_arena`: every request read
-  is answered 503, and the clients count the 503s). An empty connection or response pool
-  is answered 503 at once (the first counted in `no_buffer`). Every board's pools grow, as the
-  images' do, over one `sim::faulty_allocator` per app host (`sim/host.hpp`'s
-  `host_pages`; `twin_pages` is one pool's view, which a starved pool refuses alone).
-  Coroutine frames have no case: they come from the default pool, which refuses only when
-  the pages run out, and a frame refused panics.
-  The app's work while exhausted must follow its traffic (a loop that retries without
-  waiting fails it; one that never lets virtual time advance is stopped and counted),
-  DHCP renews at most twice across the shortage (a refused timer once made its wait for
-  T1 return at once: 2.3 million renewals in two virtual minutes, each a received frame,
-  so the work bound let it through; DHCP's wait for T1 made to return at once fails
-  `m1_sim_exhausted_mdns_buffer`, though by the 120 s ctest timeout, not by that check:
-  `tools/mutate.py`, 2026-12-13), and afterwards every client is served again, names
-  resolve, the lease is held and pools, connections, timers and tasks at a quiet point
-  equal the earlier sample.
+- `m1_sim_exhausted_device_transmit_ring` (every preset): the device model stops consuming
+  its transmit ring for two virtual minutes, under the load of 200 clients (100 under
+  ASan; the TLS twin's `m1_sim_https_exhausted_device_transmit_ring` adds 10 HTTPS ones).
+  The app's work while the ring is full must follow its traffic (a loop that retries
+  without waiting fails it; one that never lets virtual time advance is stopped and
+  counted), DHCP renews at most twice, and afterwards every client is served again, names
+  resolve, the lease is held and pools, pages, connections, timers and tasks at a quiet
+  point equal the earlier sample. Every board's pools grow, as the images' do, and count
+  their pages in one allocator per app host (`sim/host.hpp`'s `host_pages`). Memory that
+  runs out has no case here: it ends the program (decision 0295).
   It found the stack retrying blocked TCP output every millisecond for as long as the
   transmit pool or ring stayed full (120,000 scans of every connection in two minutes);
   the retry now backs off to 64 ms.
@@ -492,37 +473,31 @@ devices, firmware or KVM.
   and counted (`sim/host.hpp`'s `port_failures`).
 - The boards' twins (`m1_sim_e1000e`, `m1_sim_igb`, `m1_sim_gem`, `m1_sim_rpi_3b`,
   `m1_sim_rpi_zero_2w`, `m1_sim_rpi_3b_lan` for the 3B's LAN9514 build, `m1_sim_hyperv`,
-  with its host's scenarios in `m1_sim_hyperv_host`; CMake's
-  `m1_sim_board`) run what depends on the device path: the
-  fault matrix (with the link flap through the board's link path: an interrupt, the
-  PHY poll, ECM's notification; no vouched row where the device vouches for no
-  checksum), `/stats` with the board's own groups, `_idle`, `_port`, the shortages of what the
-  driver touches (`_exhausted_transmit_buffer`, `_receive_swap`, `_device_transmit_ring`,
-  `_application_pages`, and `_request_arena`, which each board's host routes;
-  `_device_receive` on the Intel NICs, `_usb_request_pool` on the Pi
-  boards with CDC-ECM; the LAN9514 build has neither that nor `_device_transmit_ring`),
-  each followed by a link flap that must reach DHCP and mDNS (a DHCP reboot and an mDNS
-  reprobe), and `_long`: 60
-  virtual hours with three flaps and 200 clients (8 hours, two flaps and 20 clients on
-  the Pi boards, whose USB model moves a packet a pass and wakes 12 times a second), pools,
+  with its host's scenarios in `m1_sim_hyperv_host`; CMake's `m1_sim_board`) run what
+  depends on the device path: the fault matrix (with the link flap through the board's
+  link path: an interrupt, the PHY poll, ECM's notification; no vouched row where the
+  device vouches for no checksum), `/stats` with the board's own groups, `_idle`, `_port`,
+  `_exhausted_device_transmit_ring` (not the LAN9514 build), followed by a link flap that
+  must reach DHCP and mDNS (a DHCP reboot and an mDNS reprobe), and `_long`: 60 virtual
+  hours with three flaps and 200 clients (8 hours, two flaps and 20 clients on the Pi
+  boards, whose USB model moves a packet a pass and wakes 12 times a second), pools,
   slots, timers and tasks equal at the two samples. What stays with the virtio twin does
-  not depend on the device: the app's own pools (connection, response, mDNS, DHCP,
-  reassembly, segmentation), slowloris and the floods (the stack's and
-  the app's load shedding), the week, and the bulk services' timeouts and accept errors.
-  (The Pi twins' full-timer-heap row, which found the USB path's waits spinning while
-  the heap stayed full, finding P13B-C1 in `plan/done/phase-13b-emulated-devices.md`,
-  went with decision 0093.) Each Pi twin loses its function on the bus
-  and gets it back (`_usb_loss`: unplugged from the hub's port on the 3B, from the root
-  port on the Zero 2 W; the supervisor tears it down and brings it back, the link goes
-  down and up to DHCP and mDNS, the clients are served again), the LAN9514 build
-  (`m1_sim_rpi_3b_lan_usb_loss`) included. Every twin runs the images' 30 s counter dump
-  (`report.hpp`'s `every()`): `_idle` counts it, and each shortage checks that it goes on
-  afterwards (with `while (co_await ex.sleep_for(...))` it ended at the first refused
-  timer: finding P13B-C2). The twins' full heap takes a slot a timer frees before any
-  task runs, so no task keeps one. The 3B twins also hold the SD slot (the SDHCI
-  and card models): `_usb` checks the boot read, `_no_card` an empty slot. Alone on
-  linux-gcc the rows take 2 to 9 s and the Pi `_long` 10 s (Zero 2 W, the LAN9514 build)
-  to 30 s (the 3B with CDC-ECM) at load 16 on 2026-12-13; the GEM's `_long` 11 s.
+  not depend on the device: slowloris and the floods (the stack's and the app's load
+  shedding), the week, and the bulk services' timeouts and accept errors. (The Pi twins'
+  full-timer-heap row, which found the USB path's waits spinning while the heap stayed
+  full, finding P13B-C1 in `plan/done/phase-13b-emulated-devices.md`, went with decision
+  0093.) Each Pi twin loses its function on the bus and gets it back (`_usb_loss`:
+  unplugged from the hub's port on the 3B, from the root port on the Zero 2 W; the
+  supervisor tears it down and brings it back, the link goes down and up to DHCP and mDNS,
+  the clients are served again), the LAN9514 build (`m1_sim_rpi_3b_lan_usb_loss`)
+  included. Every twin runs the images' 30 s counter dump (`report.hpp`'s `every()`):
+  `_idle` counts it, and the full ring's test checks that it goes on afterwards (with
+  `while (co_await ex.sleep_for(...))` it ended at the first refused timer: finding
+  P13B-C2). The twins' full heap takes a slot a timer frees before any task runs, so no
+  task keeps one. The 3B twins also hold the SD slot (the SDHCI and card models): `_usb`
+  checks the boot read, `_no_card` an empty slot. Alone on linux-gcc the rows take 2 to 9
+  s and the Pi `_long` 10 s (Zero 2 W, the LAN9514 build) to 30 s (the 3B with CDC-ECM) at
+  load 16 on 2026-12-13; the GEM's `_long` 11 s.
 - `tests/interop_test.py <kind> <target> [--netem|--netem-only 1|2]`
   (`interop_linux_sockets`, `interop_linux_tap`, `interop_uefi`, and the impairment rows
   alone, three to a test, as `interop_linux_tap_netem_1`/`_2` and

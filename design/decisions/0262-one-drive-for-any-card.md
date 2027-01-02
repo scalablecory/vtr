@@ -139,9 +139,8 @@ choices below are Claude's, and the PC lead accepted the design on 2026-12-26.
 `any_drive_test`, and `drive_tree_test`, `drive_changed_test` over FAT and exFAT: each
 call that writes with 720 to 1,760 power cuts, in two shapes of a torn sector, with no
 older line, name or file lost. `any_drive_away_test` takes the simulated SD card to a PC
-between two calls and at each command of one: the PC's files stay. `drive_step_test`
-breaks each call off at each frame. The fuzz targets `any_drive_fuzz`, `drive_fuzz` and
-`drive_exfat_fuzz` ran for 60 s each; the last one found a file whose damaged length made
-a read endless.
+between two calls and at each command of one: the PC's files stay. The fuzz targets
+`any_drive_fuzz`, `drive_fuzz` and `drive_exfat_fuzz` ran for 60 s each; the last one
+found a file whose damaged length made a read endless.
 
 Not shown: a real card, slot or stick.

@@ -32,11 +32,9 @@
 // under 64 bytes shares no cache line with another, a larger one starts on a line.
 // There is no frame pool of fixed classes: the default pool's per-CPU buckets serve frames
 // as they serve everything else, growing from the pages and giving empty chunks back
-// (decision 0113 items 9 and 10). A refused allocation throws `out_of_space` from the
-// coroutine's call (decision 0124: out of memory fails the one call, not the process);
-// with the default pool, only when the pages run out. A detached task's starter
-// (detached.hpp) takes its frame with frame_try_allocate instead, so a spawn says no
-// without a throw.
+// (decision 0113 items 9 and 10). A coroutine's call always has its frame: without memory the
+// program has ended, in the allocator (decision 0295). An allocator with a limit
+// (alloc::can_refuse) is the exception: a call past it throws `out_of_space`.
 #pragma once
 
 #include <concepts>
@@ -104,13 +102,14 @@ inline std::size_t frame_offset(std::size_t n) noexcept {
 }
 
 namespace detail {
-// frame_allocate's refusal, out of line and cold.
+// A frame past an allocator's limit, out of line and cold.
 [[noreturn, gnu::cold, gnu::noinline]] inline void frame_refused() {
   vtr::raise<vtr::out_of_space>(vtr::errc::no_space);
 }
 } // namespace detail
 
-// A frame of `size` bytes plus its trailer, from `source`; nullptr when `source` refuses.
+// A frame of `size` bytes plus its trailer, from `source`; nullptr past the limit of a
+// `source` that has one.
 template <frame_allocator_source A>
 VTR_ALLOC_FORCE_INLINE inline void* frame_try_allocate(std::size_t size, A&& source) noexcept {
   using T = std::remove_cvref_t<A>;
@@ -132,8 +131,9 @@ VTR_ALLOC_FORCE_INLINE inline void* frame_try_allocate(std::size_t size, A&& sou
     p = source.allocate(off + 2 * frame_word, alloc::natural);
     tag = reinterpret_cast<std::uintptr_t>(&detail::ops_for<T>) | 3;
   }
-  if (!p) [[unlikely]]
-    return nullptr;
+  if constexpr (alloc::can_refuse<T>)
+    if (!p) [[unlikely]]
+      return nullptr;
   auto* t = static_cast<std::byte*>(p) + off;
   std::memcpy(t, &tag, sizeof tag);
   if constexpr (!std::same_as<T, alloc::default_pool> && detail::frame_needs_self<T>) {
@@ -143,14 +143,16 @@ VTR_ALLOC_FORCE_INLINE inline void* frame_try_allocate(std::size_t size, A&& sou
   return p;
 }
 
-// A frame of n bytes plus its trailer, from `a`. Throws: `out_of_space` (`no_space`) when
-// `a` refuses: the coroutine's call throws and nothing of it runs (its by-value arguments
-// were already made at the call site).
+// A frame of n bytes plus its trailer, from `a`. Throws: `out_of_space` (`no_space`) past
+// the limit of an `a` that has one: the coroutine's call throws and nothing of it runs (its
+// by-value arguments were already made at the call site).
 template <frame_allocator_source A>
-VTR_ALLOC_FORCE_INLINE inline void* frame_allocate(std::size_t n, A&& a) {
+VTR_ALLOC_FORCE_INLINE inline void* frame_allocate(std::size_t n,
+                                                   A&& a) noexcept(!alloc::can_refuse<A>) {
   void* p = frame_try_allocate(n, static_cast<A&&>(a));
-  if (!p) [[unlikely]]
-    detail::frame_refused();
+  if constexpr (alloc::can_refuse<A>)
+    if (!p) [[unlikely]]
+      detail::frame_refused();
   return p;
 }
 

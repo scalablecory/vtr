@@ -4,8 +4,6 @@
 // ThreadSanitizer's). Whatever the calls, the first thing below that does not hold panics:
 //   - a block lies in memory the provider has out, touches no other block, is as aligned and
 //     as large as asked, and holds what its caller last wrote whenever it is looked at;
-//   - a request is refused only when the provider refused one, or nobody could serve it, and
-//     a refused reallocation leaves its block alone;
 //   - every heap's lists and counts agree with each other, and with the model once no free is
 //     under way; the store's figures agree with the provider's;
 //   - when everything is freed, everything is back with the provider.
@@ -51,10 +49,8 @@ enum class op : std::uint8_t {
   rebuild,        // thread: a heap with no block out is destroyed, another made in its place
   purge,          // runs
   wait,           // time, in units of 64 ms
-  refuse,         // the provider grants so many runs more, then none
-  serve,          // it grants again
   settle,         // every free under way is finished; the counts must be the model's
-  null,           // thread: null and impossible arguments
+  null,           // thread: null pointers freed and reallocated
   allocate_many,  // thread, size (2), how many: natural alignment
   free_many,      // thread, block, how many from there on, in address order
   give_back,      // thread
@@ -74,26 +70,20 @@ public:
     return first;
   }
   // A power of two (to 4 MiB) and 11 bits of what lies between it and the next, the last value
-  // one byte less than the next; the exponents past that are sizes nobody can serve, and
-  // small ones, which have the most blocks to a page.
+  // one byte less than the next; the exponents past that are small sizes, which have the most
+  // blocks to a page.
   std::size_t size() noexcept {
     const unsigned high = byte(), low = byte();
     const unsigned exponent = high >> 3;
     const std::size_t part = (high & 7) << 8 | low;
-    if (exponent == 23)
-      return SIZE_MAX - part;
-    if (exponent == 24)
-      return alloc::max_request + part;
-    if (exponent > 24)
+    if (exponent > 22)
       return part;
     const std::size_t base = std::size_t{1} << exponent;
     return part == 2047 ? 2 * base - 1 : base + ((part * base) >> 11);
   }
-  // Natural half of the time, else 1 to 4 MiB; 0x7f is no power of two.
+  // Natural half of the time, else 1 to 4 MiB.
   std::size_t align() noexcept {
     const std::uint8_t which = byte();
-    if (which == 0x7f)
-      return 48;
     return which < 128 ? alloc::natural : std::size_t{1} << (which % 23);
   }
 
@@ -104,8 +94,6 @@ private:
 // What a run did, for a test to see that its inputs reach what they are meant to.
 struct summary {
   std::size_t calls = 0;
-  std::size_t requests = 0; // of the provider
-  std::size_t refused = 0;  // allocations and reallocations that got nullptr
   std::size_t adopted = 0;
   std::size_t remote = 0; // blocks freed by another heap than theirs, or by none
 };
@@ -141,10 +129,9 @@ class differential {
   using live = std::map<std::byte*, block>;
 
 public:
-  differential(std::uint8_t options, std::size_t refuse_one)
+  explicit differential(std::uint8_t options)
       : store_(provider_, gheap_test::test_seed<Policy>(), options_of(options)) {
     gheap_test::test_clock::now = 0;
-    provider_.refuse_one = refuse_one;
     provider_.refuse_huge = (options & 1) != 0;
     provider_.take_pages = (options & 2) == 0;
     if ((options & 4) != 0)
@@ -161,7 +148,6 @@ public:
         check_books();
     }
     finish();
-    done_.requests = provider_.requests;
     return done_;
   }
 
@@ -227,6 +213,7 @@ private:
   // ---- the model
 
   void add(std::byte* at, std::size_t bytes, std::size_t align, const node* from) {
+    must(at != nullptr, "gheap fuzz: a null pointer for a block");
     const std::size_t usable = heap_type::usable_size(store_, at);
     must(usable >= bytes, "gheap fuzz: a block smaller than asked for");
     must(reinterpret_cast<std::uintptr_t>(at) % alloc::resolve_alignment(bytes, align) == 0,
@@ -259,15 +246,6 @@ private:
         std::ranges::count_if(blocks_, [&](const auto& one) { return one.second.owner == &heap; }));
   }
 
-  // Whether nullptr is an answer to a request, given the provider's refusals before it.
-  void check_refusal(std::size_t bytes, std::size_t align, std::size_t refused_before) {
-    ++done_.refused;
-    must(!alloc::valid_alignment(align) || bytes > alloc::max_request ||
-             provider_.refused > refused_before,
-         "gheap fuzz: a request refused though the provider had memory");
-    check_books(); // a refusal leaves everything as it was
-  }
-
   // ---- the calls
 
   // `work` on the thread's heap; for one without, on a heap taken for the call.
@@ -283,16 +261,10 @@ private:
 
   template <class F>
   void allocate(std::size_t thread, std::size_t bytes, std::size_t align, F how) {
-    if (blocks_.size() >= blocks_limit || (bytes < live_limit && live_bytes_ + bytes > live_limit))
+    if (blocks_.size() >= blocks_limit || live_bytes_ + bytes > live_limit)
       return;
     with_heap(thread, [&](node& heap) {
-      const std::size_t refused = provider_.refused;
-      auto* const at = static_cast<std::byte*>(how(heap.one));
-      if (at == nullptr)
-        return check_refusal(bytes, align, refused);
-      must(alloc::valid_alignment(align) && bytes <= alloc::max_request,
-           "gheap fuzz: an impossible request served");
-      add(at, bytes, align, &heap);
+      add(static_cast<std::byte*>(how(heap.one)), bytes, align, &heap);
     });
   }
   void allocate_plain(std::size_t thread, std::size_t bytes, std::size_t align) {
@@ -337,17 +309,13 @@ private:
 
   void reallocate(std::size_t thread, typename live::iterator which, std::size_t bytes,
                   std::size_t align) {
-    if (bytes < live_limit && live_bytes_ + bytes > live_limit)
+    if (live_bytes_ + bytes > live_limit)
       return;
     with_heap(thread, [&](node& heap) {
-      const std::size_t refused = provider_.refused;
       const auto [at, old] = *which;
       check_bytes(at, old);
       auto* const now = static_cast<std::byte*>(heap.one.reallocate(at, bytes, align));
-      if (now == nullptr) {
-        check_bytes(at, old);
-        return check_refusal(bytes, align, refused);
-      }
+      must(now != nullptr, "gheap fuzz: a null pointer for a block");
       check_moved(now, old, bytes);
       live_bytes_ -= old.usable;
       blocks_.erase(which);
@@ -378,17 +346,11 @@ private:
     std::construct_at(mine, store_);
   }
 
-  void null_and_impossible(std::size_t thread) {
+  void null_pointers(std::size_t thread) {
     with_heap(thread, [&](node& heap) {
       heap.one.deallocate(nullptr);
       heap.one.deallocate(nullptr, 64, alloc::natural);
-      must(heap.one.allocate(64, 48) == nullptr, "gheap fuzz: an impossible request served");
-      must(heap.one.reallocate(nullptr, SIZE_MAX) == nullptr,
-           "gheap fuzz: an impossible request served");
-      const std::size_t refused = provider_.refused;
       void* const at = heap.one.reallocate(nullptr, 100);
-      if (at == nullptr)
-        return check_refusal(100, alloc::natural, refused);
       add(static_cast<std::byte*>(at), 100, alloc::natural, &heap);
     });
   }
@@ -440,16 +402,10 @@ private:
     case op::wait:
       gheap_test::test_clock::now += std::uint64_t{in.byte()} * 64;
       return;
-    case op::refuse:
-      provider_.fail_after = provider_.granted + in.byte();
-      return;
-    case op::serve:
-      provider_.fail_after = SIZE_MAX;
-      return;
     case op::settle:
       return settle();
     case op::null:
-      return null_and_impossible(thread());
+      return null_pointers(thread());
     default:
       break;
     }
@@ -557,8 +513,8 @@ private:
   summary done_;
 };
 
-// Runs one input. `refuse_one`: the provider's request, counted from 0, that is refused.
-inline summary run(std::span<const std::uint8_t> input, std::size_t refuse_one = SIZE_MAX) {
+// Runs one input.
+inline summary run(std::span<const std::uint8_t> input) {
   using namespace gheap;
   reader in(input);
   const std::uint8_t policy = in.byte(), options = in.byte();
@@ -566,9 +522,9 @@ inline summary run(std::span<const std::uint8_t> input, std::size_t refuse_one =
     // The small shape has the clock, so its cache keeps things; both are tried without delay.
     if ((policy & 4) != 0)
       return differential<heap_policy<Sync, Hardening, small_shape, gheap_test::test_clock>>(
-                 options, refuse_one)
+                 options)
           .run(in);
-    return differential<heap_policy<Sync, Hardening, huge_page_shape>>(options, refuse_one).run(in);
+    return differential<heap_policy<Sync, Hardening, huge_page_shape>>(options).run(in);
   };
   switch (policy & 3) {
   case 0:

@@ -959,6 +959,48 @@ TEST_CASE("http pipeline: an abandoned response holding the last slot is drained
   }
 }
 
+TEST_CASE("http pipeline: an abandoned response whose head is larger than a pool's buffer with its "
+          "fields is drained") {
+  env e;
+  sstream s;
+  s.auto_writes = true;
+  pclient<sstream, 1> c(s, e.ex, e.ex, e.pool, e.cfg, e.st);
+  std::optional<pclient<sstream, 1>::request> r;
+  e.ex.spawn(keep(c, "/a", &r, nullptr));
+  e.settle(s);
+  REQUIRE(r.has_value());
+  r.reset(); // abandoned before its response
+  std::string fields;
+  for (int i = 0; i < 100; ++i)
+    fields += "X: " + std::string(10, 'x') + "\r\n";
+  const std::string head = "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n" + fields + "\r\n";
+  REQUIRE(head.size() < e.pool.buffer_size());
+  REQUIRE(head.size() + 101 * http::field_entry_bytes > e.pool.buffer_size());
+  outcome b;
+  e.ex.spawn(get(c, "/b", &b));
+  s.feed(head + "tiny" + ok("b"));
+  REQUIRE(e.run(s, [&] { return b.done; }));
+  CHECK(b.body == "b");
+  CHECK_EQ(e.st.drained, 1u);
+}
+
+TEST_CASE("http pipeline: interim heads, however many, leave nothing in the arena") {
+  env e;
+  sstream s;
+  s.auto_writes = true;
+  pclient<> c(s, e.ex, e.ex, e.pool, e.cfg, e.st);
+  outcome a;
+  e.ex.spawn(get(c, "/a", &a));
+  const std::string hint =
+      "HTTP/1.1 103 Early Hints\r\nLink: " + std::string(400, 'l') + "\r\n\r\n";
+  std::string all;
+  while (all.size() < 2 * sizeof(continue_arena.bytes))
+    all += hint;
+  s.feed(all + ok("a"));
+  REQUIRE(e.run(s, [&] { return a.done; }));
+  CHECK(a.body == "a");
+}
+
 TEST_CASE("http pipeline: malformed and cut-short responses retire the connection") {
   for (const char* bad : {"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nContent-Length: 4\r\n\r\n",
                           "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n",
@@ -1185,25 +1227,7 @@ TEST_CASE("http pipeline: an early final response stops a chunked upload, which 
 // --- resources
 // -------------------------------------------------------------------------------------
 
-TEST_CASE("http pipeline: no buffer, a failing stream or a failing send settles every waiter") {
-  { // the pool is empty: the request fails and the waiters with it
-    env e;
-    sstream s;
-    pclient<> c(s, e.ex, e.ex, e.pool, e.cfg, e.st);
-    std::vector<lease> held;
-    for (lease l = e.pool.try_acquire(); !l.empty(); l = e.pool.try_acquire())
-      held.push_back(std::move(l));
-    sync::event gate(e.ex);
-    outcome a, b;
-    e.ex.spawn(get(c, "/a", &a, &gate));
-    e.ex.spawn(get(c, "/b", &b));
-    e.settle(s);
-    gate.set();
-    REQUIRE(e.run(s, [&] { return a.done && b.done; }));
-    CHECK(a.err == io::error::no_buffer_space);
-    CHECK(b.err == io::error::no_buffer_space);
-    CHECK_EQ(s.writes_started(), 0u);
-  }
+TEST_CASE("http pipeline: a failing stream or a failing send settles every waiter") {
   { // every operation fails at once: no spin
     env e;
     using fstream = io::legacy_stream<io::testing::failing_stream>;

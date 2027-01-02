@@ -1,8 +1,8 @@
 // Fuzzes the router's matching with a peer's request: its method, target and fields, against
 // a table that uses every kind of segment, a catch-all, a from_text capture, predicates, a
 // group negotiated on Accept, a HEAD route and query bindings. The
-// input is lines: the first byte picks which arena allocation fails (0: none), then the
-// method, the target, and fields "name:value" (the first "host" field is the Host).
+// input is a byte that nothing reads, then lines: the method, the target, and fields
+// "name:value" (the first "host" field is the Host).
 //
 // Properties, beyond not crashing:
 //   - the route the router takes is the one a reference matcher chooses: of every route
@@ -10,10 +10,10 @@
 //     segment (a literal, then digits, signed, boolean and text captures, then a
 //     catch-all), the first declared among equals; its handler answers "r<index>" (a
 //     route of the negotiated group: any of the group's, chosen by Accept, or 406);
-//   - when the reference takes a route the router answers its body or a binding's 400 or
-//     500; when it takes none, the router answers 400, 404, 405, 415 or 500, never 200;
+//   - when the reference takes a route the router answers its body or a binding's 400; when
+//     it takes none, the router answers 400, 404, 405 or 415, never 200;
 //   - a method no standard defines is 501 and nothing else is (every route's method is
-//     standard); OPTIONS * is 200 with no content, whichever arena allocation fails;
+//     standard); OPTIONS * is 200 with no content;
 //   - nothing throws: every rejection is a value.
 #include <array>
 #include <cstdint>
@@ -75,7 +75,7 @@ using api =
                 web::head<"/h", [] { return "r19"; }>,
                 web::get<"/code/{c}", [](code) { return "r20"; }>,
                 // Beside /x/{a}/{b}: a 405 on /x/y/z lists a union no leaf has (built in the
-                // arena, so the first byte's failure reaches it).
+                // arena).
                 web::post<"/x/y/{b}", [](sv) { return "r21"; }>>;
 using table = web::detail::table<api>;
 
@@ -196,7 +196,6 @@ int reference(const request& rq, sv path, sv query) {
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
   if (size == 0)
     return 0;
-  const unsigned fail_at = data[0] % 4;
   const std::string text(reinterpret_cast<const char*>(data) + 1, size - 1);
   request rq;
   rq.host = "a.example";
@@ -224,9 +223,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
 
   static std::vector<std::byte> memory(vtr::buffer_pool::memory_required(2048, 1));
   static vtr::buffer_pool pool(memory, 2048, 1);
-  // Every allocation a block of its own: the fail_at-th fails.
-  vtr::alloc::testing::test_memory source;
-  source.fail_at = fail_at;
+  vtr::alloc::testing::test_memory source; // every allocation a block of its own
   static web::router<api> router;
 
   vtr::http::request_head head{};
@@ -251,7 +248,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     return 0;
   // OPTIONS * is the server's own answer: Allow with the table's methods, no content.
   if (rq.target == "*" && rq.method == "OPTIONS") {
-    check(rs.status == 200 && body.empty()); // its Allow is a constant: no arena to fail
+    check(rs.status == 200 && body.empty());
     return 0;
   }
   // The reference sees origin-form targets only; others are checked for their status.
@@ -268,14 +265,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     bool group_body = false;
     for (std::size_t i = 0; i < table::count; ++i)
       group_body |= negotiated(i) && body == "r" + std::to_string(i);
-    check((rs.status == 200 && group_body) || rs.status == 406 || rs.status == 400 ||
-          rs.status == 500);
+    check((rs.status == 200 && group_body) || rs.status == 406 || rs.status == 400);
   } else if (want >= 0) {
     const std::string expect = "r" + std::to_string(want);
-    check((rs.status == 200 && body == expect) || rs.status == 400 || rs.status == 500);
+    check((rs.status == 200 && body == expect) || rs.status == 400);
   } else {
-    check(rs.status == 400 || rs.status == 404 || rs.status == 405 || rs.status == 415 ||
-          rs.status == 500);
+    check(rs.status == 400 || rs.status == 404 || rs.status == 405 || rs.status == 415);
   }
   return 0;
 }

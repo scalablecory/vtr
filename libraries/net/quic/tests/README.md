@@ -84,11 +84,9 @@ connections say.
 
 ## quic_id_table_test and quic_endpoint_names_test
 
-The index alone (6 cases): random lives of 600 entries, and of 24 with nearly equal
+The index alone (4 cases): random lives of 600 entries, and of 24 with nearly equal
 hashes, each step compared with a plain list; more equal hashes at the end than the tail
-holds; no memory to grow or to shrink. Behind an endpoint (10): a client refused without
-memory for our ID or only for its own first one, and accepted afterwards; fewer IDs for a
-connection when there is none for more, and all of them once there is; an ID drawn that
+holds. Behind an endpoint (9): an ID drawn that
 another connection has; one reset token for a hundred connections, and one refused for
 that; the token of the ID in use after the client retired the one before; a first ID that
 comes again after its connection's record has ended; a second endpoint over the same
@@ -127,7 +125,7 @@ and not by their ends; a socket that never has room, asked each 16 ms; the seven
 datagram; a pool that is empty while the sends have its buffers, also when a datagram
 comes then; the buffers and frames of a quiet server; an answer for a connection that has
 gone with its memory, also while it stood in line for its next turn, and for a slot with a
-new client; a stop; a server that is destroyed, and the next one; no memory for a place; a
+new client; a stop; a server that is destroyed, and the next one; a
 send that throws; and 25 random runs of five clients that are sent bytes while the answers
 come in any order with refusals between them: every byte arrives, and each turn is told of
 once.
@@ -151,12 +149,20 @@ wait, and so a round.
 
 ## quic_shared_packets_test
 
-9 cases of two connections in memory, the client's with `share_packets()`, whose packets
-are opened on the way: three streams that fill a packet together; what goes along with
-another's flush; `release_held()`, and what comes after it; eleven streams where a packet
-has ten frames; a shut window of the connection, of a stream and of the congestion
-control, behind which nothing counts as waiting; and the tail of a full buffer, which
-stays only while acknowledgments are due that give its writer room.
+19 cases of two connections in memory, the client's with `share_packets()` or without,
+whose packets are opened on the way: three streams that fill a packet together; what goes
+along with another's flush; `release_held()`, and what comes after it; eleven streams
+where a packet has ten frames; a shut window of the connection, of a stream and of the
+congestion control, behind which nothing counts as waiting; and the tail of a full buffer,
+which stays only while acknowledgments are due that give its writer room, and never keeps
+bytes whose flush was taken whole.
+
+## quic_small_link_test
+
+2 cases over io_uring's UDP sockets, 200,000 octets there and back, both sides with a
+search: on the loopback interface each side's one probe arrives; on one of 1,400 octets,
+in a network that the test makes for itself, the sockets refuse every probe and nothing
+else, and the file arrives. Where no such network may be made the case is skipped.
 
 ## quic_backlog_test
 
@@ -302,17 +308,9 @@ acknowledge packet numbers the server never sent (correct, RFC 9000 13.1), so
 input paths are still reached.
 
 `quic_on_demand_fuzz` gives the same packets and writes to a pair whose memory comes on
-demand, with 0 to 4 rings a side, and to one with fixed storage; 4 hand-written seeds in
-`fuzz/on_demand_corpus`, among them two packets that crashed. What the first pair refuses
-for want of a ring is not given to the second; after each record both must be in the same
-state, with the same events, bytes read, bytes sent and bytes acknowledged. Left out: key
-updates (without a ring the key before is gone) and what is read once a connection is
+demand and to one with fixed storage, both with `larger_datagrams` when the input begins
+with `L`; 6 hand-written seeds in `fuzz/on_demand_corpus`, among them two packets that
+crashed. After each record both must be in the same state, with the same events, bytes
+read, bytes sent and bytes acknowledged. Left out: what is read once a connection is
 `closed` (its rings are gone). Neither side hears the other, so loss and recovery between
 two such connections are the suites', not this target's.
-
-## Equivalent mutants
-
-The eviction's own requeue of the evicted record's frames (`slot_for_record`) is an
-equivalent mutant: records are evicted only by PTO probes, and the PTO has just requeued
-the same oldest record. The requeue stays as a guard for any evicting sender, and is not
-in `mutations.json`.

@@ -53,8 +53,6 @@ std::expected<std::string_view, outcome> decode(std::string_view text, alloc::ar
   if (!size)
     return std::unexpected(outcome::invalid_escape);
   auto* out = static_cast<char*>(arena.allocate(*size, 1));
-  if (out == nullptr)
-    return std::unexpected(outcome::no_room);
   (void)decode_into(text, {out, *size}, mode); // valid: decoded_size checked every escape
   return std::string_view(out, *size);
 }

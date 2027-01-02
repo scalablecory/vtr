@@ -111,7 +111,7 @@ one buffer of the pool until its transaction has ended.
   stall timing out; a stuck MISO and no target; a fault after some bytes; the word
   helpers.
 - `spi_chip_test`: `chip.hpp` on the simulated controller: what goes over the wire; the
-  buffer's way back after success, each failure, a stop and a limit; an empty pool; a full
+  buffer's way back after success, each failure, a stop and a limit; a full
   buffer and one byte more; two chips at once; a missing chip, and `silent`.
 - `spi_immediate_test`: `immediate` over a scripted driver: the contract suite but for the
   exchange and the fill of ones, which a driver's call cannot express; what it refuses;

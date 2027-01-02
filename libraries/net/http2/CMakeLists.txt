@@ -37,12 +37,12 @@ vtr_test(NAME http2_lost_test SOURCES tests/http2_lost_test.cpp DEPS http2 execu
 vtr_test(NAME http2_unread_body_test SOURCES tests/http2_unread_body_test.cpp
          DEPS http2 executor simulation)
 vtr_test(NAME http2_late_status_test SOURCES tests/http2_late_status_test.cpp
-         DEPS http2 executor simulation REFUSES_NTH)
+         DEPS http2 executor simulation)
 vtr_test(NAME http2_last_words_test SOURCES tests/http2_last_words_test.cpp
          DEPS http2 executor simulation)
 vtr_test(NAME http2_room_test SOURCES tests/http2_room_test.cpp DEPS http2 executor simulation)
 vtr_test(NAME http2_rooms_test SOURCES tests/http2_rooms_test.cpp
-  DEPS http2 netstack executor simulation REFUSES_NTH)
+  DEPS http2 netstack executor simulation)
 # How a handler says that it takes rooms: case 0 compiles, and each other case is refused with
 # the message that says what to write.
 if(TARGET http2_rooms_test AND VTR_COMPILE_TESTS)
@@ -67,18 +67,16 @@ if(TARGET http2_rooms_test AND VTR_COMPILE_TESTS)
   endforeach()
 endif()
 vtr_test(NAME http2_rooms_ends_test SOURCES tests/http2_rooms_ends_test.cpp
-  DEPS http2 executor simulation REFUSES_NTH)
+  DEPS http2 executor simulation)
 vtr_test(NAME http2_rooms_random_test SOURCES tests/http2_rooms_random_test.cpp
   DEPS http2 executor simulation)
 vtr_test(NAME http2_rooms_linux_test SOURCES tests/http2_rooms_linux_test.cpp
   DEPS http2 uring executor)
 vtr_test(NAME http2_for_one_test SOURCES tests/http2_for_one_test.cpp DEPS http2 executor simulation)
 vtr_test(NAME http2_refusal_test SOURCES tests/http2_refusal_test.cpp DEPS http2 executor simulation)
-vtr_test(NAME http2_refused_frame_test SOURCES tests/http2_refused_frame_test.cpp
-  DEPS http2 executor simulation REFUSES_NTH)
 vtr_test(NAME http2_window_test SOURCES tests/http2_window_test.cpp DEPS http2 executor simulation)
-vtr_test(NAME http2_places_test SOURCES tests/http2_places_test.cpp DEPS http2 executor simulation)
-vtr_test(NAME http2_places_random_test SOURCES tests/http2_places_random_test.cpp
+vtr_test(NAME http2_streams_test SOURCES tests/http2_streams_test.cpp DEPS http2 executor simulation)
+vtr_test(NAME http2_streams_random_test SOURCES tests/http2_streams_random_test.cpp
   DEPS http2 executor simulation)
 vtr_test(NAME http2_next_stream_test SOURCES tests/http2_next_stream_test.cpp
   DEPS http2 simulation)

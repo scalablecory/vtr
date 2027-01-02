@@ -366,23 +366,6 @@ TEST_CASE("dhcp6: a link that returns, or a client told to start over, at any mo
   }
 }
 
-TEST_CASE("dhcp6: a client without a buffer for ten seconds from any moment has a lease after") {
-  std::vector<lease> held;
-  const auto r = net::testing::sweep_events(
-      [] { return std::make_unique<swept6_world>(one_lease_server{.preferred = 20, .valid = 40}); },
-      plan_of(seconds(40)),
-      [&](swept6_world& world) {
-        held.clear();
-        for (lease next = world.pool.try_acquire(); !next.empty();
-             next = world.pool.try_acquire()) {
-          held.push_back(std::move(next));
-          VTR_ASSERT(held.size() <= 8);
-        }
-        world.net.w.at(world.net.w.now() + seconds(10), [&held] { held.clear(); });
-      });
-  CHECK_EQ(r.failure, std::string());
-}
-
 namespace {
 task<void> run_and_catch(swept6_world& world, io::cancel_token stop, bool* ended, bool* threw) {
   *ended = *threw = false;
@@ -396,36 +379,6 @@ task<void> run_and_catch(swept6_world& world, io::cancel_token stop, bool* ended
   *ended = true;
 }
 } // namespace
-
-TEST_CASE("dhcp6: a frame refused, whichever it is, ends the run and leaves no address; the "
-          "client runs again") {
-  bool refused = true;
-  std::size_t nth = 0;
-  for (; refused; ++nth) {
-    REQUIRE(nth < 100);
-    swept6_world world;
-    world.frames.refuse_after = nth;
-    world.frames.refusals = 1;
-    io::cancel_source stop;
-    bool ended = false, threw = false;
-    world.net.ex.spawn(run_and_catch(world, stop.token(), &ended, &threw));
-    world.wait(seconds(60)); // past a Renew
-    refused = world.frames.refused != 0;
-    CHECK_EQ(threw, refused);
-    CHECK_EQ(ended, refused);
-    if (refused) {
-      CHECK(!world.has(host_number(0x50)));
-      CHECK_EQ(world.frames.in_use(), 0u);
-      world.net.ex.spawn(run_and_catch(world, stop.token(), &ended, &threw));
-      world.wait(seconds(20));
-      CHECK_EQ(world.works(), std::string());
-    }
-    stop.request_cancel();
-    world.wait(seconds(1));
-    CHECK(ended);
-  }
-  CHECK(nth >= 2); // the states' block; without elision each send's and receive's too
-}
 
 TEST_CASE("dhcp6: a server that gives a used address again and again is asked on the failure "
           "wait") {

@@ -290,7 +290,7 @@ public:
     web_host::memory_inputs in{.stack = machine_->stack.limits(),
                                .connections = connections_,
                                .head_bytes = cfg_.limits.max_head,
-                               .tcp_rx = tcp_rx,
+                               .tcp_rx = io::receive_window::first_window,
                                .tcp_tx = tcp_tx,
                                .input_buffer = conn_buffer_bytes,
                                .response_buffer = resp_buffer_bytes};

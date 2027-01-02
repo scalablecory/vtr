@@ -667,7 +667,7 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::send(vtr::lease l, 
     auto&& f = coroutine_frame_allocator();
     auto c = co_await io::send_owned(std::allocator_arg, f, *s_, std::move(l), limit.token(),
                                      held_.empty() ? o : io::more);
-    if (!c.status.has_value())
+    if (!ending_.sent(c.status.has_value()))
       co_return false;
     if (held_.empty())
       co_return true;
@@ -694,7 +694,7 @@ connection<Stream, Timers, Handler, Frames>::send_borrowed(std::span<const std::
   l.commit(static_cast<std::uint32_t>(data.size()));
   auto&& f = coroutine_frame_allocator();
   auto c = co_await io::write_all(std::allocator_arg, f, *s_, std::move(l), limit.token(), o);
-  co_return c.status.has_value();
+  co_return ending_.sent(c.status.has_value());
 }
 
 // A gather table (io::gather) in `g`, whose borrowed ranges stay valid until this
@@ -707,7 +707,7 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::send_gather(vtr::le
   auto&& f = coroutine_frame_allocator();
   auto c =
       co_await io::write_all_gather(std::allocator_arg, f, *s_, std::move(g), limit.token(), o);
-  co_return c.status.has_value();
+  co_return ending_.sent(c.status.has_value());
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
@@ -715,15 +715,26 @@ bool connection<Stream, Timers, Handler, Frames>::next_request_complete(
     std::span<const char> rest) const noexcept {
   if (rest.empty())
     return false;
-  // Room for the entries of a typical head on this (plain) function's stack; a head with
-  // more fields is not looked into, and its response is not held. The arena draws on no
-  // memory past the room.
+  // Room for the entries of a typical head on this (plain) function's stack. The arena draws on
+  // no memory past the room, so a head with more fields is not looked into, and its response is
+  // not held: the lines are counted up to the first empty one, and the parser sees no more.
+  constexpr std::size_t most_fields = 16;
+  std::size_t end = 0;
+  for (std::size_t lines = 0;; ++lines) { // with the request line and the empty one
+    const void* const feed = std::memchr(rest.data() + end, '\n', rest.size() - end);
+    if (feed == nullptr || lines == most_fields + 2)
+      return false;
+    const std::size_t from = std::exchange(
+        end, static_cast<std::size_t>(static_cast<const char*>(feed) - rest.data()) + 1);
+    if (end - from <= 2) // CR LF
+      break;
+  }
   alignas(alloc::arena::fast_align)
-      std::byte scratch[alloc::arena::header_bytes + 16 * field_entry_bytes];
+      std::byte scratch[alloc::arena::header_bytes + most_fields * field_entry_bytes];
   alloc::arena entries(scratch);
   head_parser p;
   request_head h;
-  if (p.feed(rest, cfg_->limits, h, entries) != head_state::complete)
+  if (p.feed(rest.first(end), cfg_->limits, h, entries) != head_state::complete)
     return false;
   if (h.body == framing::none)
     return true;
@@ -735,10 +746,8 @@ bool connection<Stream, Timers, Handler, Frames>::next_request_complete(
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 bool connection<Stream, Timers, Handler, Frames>::try_hold(vtr::lease& out) noexcept {
   if (held_.empty()) {
-    // The last buffer is the next answer's: held, it would cost that request a 503. (A
-    // growing pool with none at hand is asked for one, which then lies ready; its "no" is
-    // among the pool's acquire_failures, though no request was refused.)
-    if (resp_pool_->stats().cached_bytes == 0 && resp_pool_->try_acquire().empty()) [[unlikely]]
+    // The last buffer of a pool that doesn't grow is the next answer's.
+    if (!resp_pool_->can_lend()) [[unlikely]]
       return false;
     held_ = std::move(out);
   } else if (held_.tailroom() >= out.size()) {
@@ -831,11 +840,12 @@ vtr::task<void> connection<Stream, Timers, Handler, Frames>::finish(vtr::lease& 
   // would add a send frame to the connection's merged frame under Clang, beyond the 16 KiB
   // class the M1 composition provides.)
   held_ = {};
-  const auto how = ending_.how(stop.requested());
+  const auto how = ending_.how();
   const bool cuts = how == detail::connection_ending::close::reset;
+  bool ended = false;
   if (how == detail::connection_ending::close::flush_first) {
     auto leaving = send_held(io::flush | io::end);
-    (void)co_await std::move(leaving);
+    ended = co_await std::move(leaving);
   }
   if constexpr (requires { s_->no_more_requests(); })
     if (!cuts)
@@ -854,7 +864,7 @@ vtr::task<void> connection<Stream, Timers, Handler, Frames>::finish(vtr::lease& 
   bool resets = false;
   if constexpr (streaming || mixed)
     resets = how == detail::connection_ending::close::late_reset;
-  if (!resets)
+  if (!resets && !ended)
     (void)s_->shutdown_write();
   // The client may have sent more than was read, and the server's stop makes no reset out of its
   // answer. A connection that waited for a request ends with the stop.

@@ -195,7 +195,7 @@
   "file": "libraries/net/web-client/src/answer.cpp",
   "from": "  if (below.domain() == nullptr && error_for(below.code()) == error::no_memory)",
   "to": "  if (below.domain() == nullptr && below.code() == errc::no_space)",
-  "test": "web_client_memory_test",
+  "test": "web_client_no_socket_test",
   "filter": "no socket left",
   "why": "a resolver without a descriptor is told as core's failure, not the client's"
  },
@@ -257,36 +257,20 @@
   "why": "the rest of a wrong body is the next answer"
  },
  {
-  "file": "libraries/net/web-client/include/vtr/web/detail/open_answer.hpp",
-  "from": "    if (bytes > left_) {",
-  "to": "    if (bytes > left_ && false) {",
+  "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
+  "from": "    return code == errc::message_too_long ? error::head_too_long : why(code);",
+  "to": "    return why(code);",
   "test": "web_client_unasked_test",
-  "filter": "one limit together",
-  "why": "1xx heads take memory without a limit"
+  "filter": "each head of an answer has a limit",
+  "why": "a head over the limit is told as no HTTP"
  },
  {
   "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
-  "from": "    if (head_room.is_over || code == errc::message_too_long)",
-  "to": "    if (code == errc::message_too_long)",
+  "from": "    config_.lim.max_head = buffer_bytes; // with an entry for each field",
+  "to": "    config_.lim.max_head = buffer_bytes * 64;",
   "test": "web_client_unasked_test",
-  "filter": "one limit together",
-  "why": "heads over the limit are told as no HTTP"
- },
- {
-  "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
-  "from": "    if (head_room.is_over || code == errc::message_too_long)",
-  "to": "    if (head_room.is_over)",
-  "test": "web_client_unasked_test",
-  "filter": "one limit together",
-  "why": "a head larger than the buffer is told as no HTTP"
- },
- {
-  "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
-  "from": "    head_room.lift();",
-  "to": "    (void)0;",
-  "test": "web_client_unasked_test",
-  "filter": "trailers have room",
-  "why": "trailers behind large heads are refused"
+  "filter": "each head of an answer has a limit",
+  "why": "the entries of a head's fields take 96 KB"
  },
  {
   "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
@@ -362,8 +346,8 @@
  },
  {
   "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
-  "from": "        raise_error(redirects == 0 ||",
-  "to": "        raise_error(redirects >= 0 ||",
+  "from": "        raise_error(redirects == 0 ?",
+  "to": "        raise_error(redirects >= 0 ?",
   "test": "web_client_redirect_test",
   "filter": "never from https to http",
   "why": "a server's bad address is told as the program's fault"
@@ -396,7 +380,6 @@
  {"file": "libraries/net/web-client/examples/fetch.cpp", "from": "  return end_of_output(net::run([&](auto& net) { return fetch(net, argv[1]); }));", "to": "  return net::run([&](auto& net) { return fetch(net, argv[1]); });", "test": "fetch_runs", "why": "a page that a full disk did not take is a success"},
  {"file": "libraries/net/web-client/examples/trains.cpp", "from": "  return end_of_output();", "to": "  return 0;", "test": "trains_runs", "why": "trains that a full disk did not take are a success"},
  {"file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp", "from": " born_, asked_, ends});", "to": " born_, shared_->kept.now(), ends});", "test": "web_client_kept_test", "filter": "the pause begins", "why": "the pause counts from when the program had read the answer, and the server's is over"},
- {"file": "libraries/net/web-client/src/answer.cpp", "from": "      dynamic_cast<const out_of_space*>(&below) != nullptr)", "to": "      (dynamic_cast<const out_of_space*>(&below) != nullptr && false))", "test": "web_client_memory_test", "filter": "a POST that ran out of memory", "why": "a POST that its server has reads as one that did not leave for lack of memory"},
  {"file": "libraries/net/web-client/include/vtr/web/detail/kept.hpp", "from": "between(one.kept.born, today) >= longest_life ||", "to": "today.at - one.kept.born.at >= longest_life ||", "test": "web_client_kept_test", "filter": "a machine that slept", "why": "the ten minutes of a connection do not count what the machine slept"},
  {"file": "libraries/net/web-client/include/vtr/web/detail/kept.hpp", "from": " ? time::duration::max()", "to": " ? by_loop", "test": "web_client_kept_test", "filter": "a machine that slept", "why": "a clock that was set back hides how long a connection waited"},
  {"file": "libraries/net/web-client/include/vtr/web/detail/kept.hpp", "from": " > one.kept.certificate_ends);", "to": " > one.kept.certificate_ends + 1);", "test": "web_client_kept_test", "filter": "a certificate that ends meanwhile", "why": "a request goes to a server whose certificate has ended"},

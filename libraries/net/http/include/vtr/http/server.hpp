@@ -77,6 +77,9 @@
 // room for a connection) has a line of text for its body, and a handler with a
 // refusal_response (refusing_handler, handler.hpp) writes that body in its place.
 //
+// A handler with `quiet_after()` (resting_handler, handler.hpp) has connections that give their
+// buffer back while nobody asks anything.
+//
 // A stream with a `void no_more_requests() noexcept` is told when the connection begins to close,
 // unless it is reset at once: what is read from it after that is discarded, and is no request. For
 // a wrapper that counts requests or ends idle reads (web-server's).
@@ -88,6 +91,7 @@
 // close (detail/server_response.hpp).
 #pragma once
 
+#include <algorithm>
 #include <concepts>
 #include <cstring>
 #include <exception>
@@ -280,13 +284,19 @@ private:
   // handlers; a streaming-only handler has no stop token for the peer's drop).
   static constexpr bool watches_peer = awaited || mixed;
   // Whether a read may fill the connection's buffer behind a request that a handler has
-  // (detail/lent_room.hpp): the watch's, or the body's reader's.
-  static constexpr bool lends_room = watches_peer || has_stream;
+  // (detail/lent_room.hpp): the watch's, or the body's reader's. Or one into the small room.
+  static constexpr bool rests = resting_handler<Handler>;
+  static constexpr bool asks_stream = rests && resting_stream<Stream>;
+  static constexpr bool lends_room = watches_peer || has_stream || rests;
+  // A quiet connection reads into so many bytes: more than most first records and lines of a
+  // request, and nothing beside what a connection holds besides.
+  static constexpr std::size_t small_room = rests ? 256 : 0;
   struct lends_nothing {
     template <class... Args>
     explicit lends_nothing(Args&&...) noexcept {}
   };
-  using own_room = std::conditional_t<lends_room, detail::lent_room<Frames>, lends_nothing>;
+  using own_room =
+      std::conditional_t<lends_room, detail::lent_room<Frames, small_room>, lends_nothing>;
   // The handler answers its own failures (failure_response, decision 0105).
   static constexpr bool answers_failures =
       requires(Handler& h, const request_head& hd, const std::exception* e, response& rs) {
@@ -421,6 +431,16 @@ private:
   // before the read returns. A read that the last request left under way (peer_watch) is this one:
   // none begins beside it, and it ends as one of `ph` and `stop` does.
   auto read_in(vtr::lease& in, read_phase& ph, io::cancel_token stop) -> vtr::task<read_result>;
+  // When the wait for a request that ends at `idle` is over for the buffer (resting_handler).
+  time::instant quiet_at(time::instant idle) const noexcept
+    requires(rests)
+  {
+    const time::duration quiet = h_->quiet_after();
+    return quiet > time::duration{} ? std::min(idle, t_->now() + quiet) : idle;
+  }
+  // A buffer in place of the small room, with what came there. Panics when the pool has none.
+  void wake(vtr::lease& in) noexcept
+    requires(rests);
   // Parses the located head in `in` into the request's arena (arena_): the head's bytes are
   // copied there and parsed, so the head and its field entries live with the arena. The
   // failure to answer (503 when the arena's memory refused, the parser's status for a bad
@@ -558,7 +578,8 @@ private:
     void await_resume() noexcept { this->kept.task = {}; }
   };
   // The result of a kept read that has ended: what came is at the front of `in` then. Without a
-  // byte it is `failed`, whatever ended it: who waits for a request then closes, in silence.
+  // byte it is `timeout` for a connection that rests when its time ended the read, and else
+  // `failed`, whatever did: who waits for a request then closes, in silence.
   read_result take_read(vtr::lease& in) noexcept
     requires(watches_peer);
   // After the handler (either kind): the 500 that replaces what a handler that threw left,
@@ -713,6 +734,9 @@ private:
   [[no_unique_address]] std::conditional_t<lends_room, own_room*, no_room> room_{};
   // (Only where a handler is awaited.)
   [[no_unique_address]] std::conditional_t<watches_peer, request_watch, not_pulled> watch_{};
+  // Where a connection rests: when it stops waiting for the next request. Set before each wait.
+  struct no_rest {};
+  [[no_unique_address]] std::conditional_t<rests, time::instant, no_rest> idle_{};
 };
 
 } // namespace vtr::http
@@ -779,13 +803,14 @@ bool spawn_started(Spawner& sp, vtr::task<void> work) {
 }
 
 // The busy 503 (RFC 9110 15.6.4) an accept loop answers a connection it cannot serve
-// with, in a buffer from `pool`; empty when the pool has none it fits in.
+// with, in a buffer from `pool`; empty when it fits in none, or a pool that doesn't grow has
+// lent them all (to the connections being served: a further client must not end them).
 inline vtr::lease busy_reply(buffer_pool& pool) noexcept {
   static constexpr std::string_view busy = "HTTP/1.1 503 Service Unavailable\r\n"
                                            "Content-Length: 0\r\n"
                                            "Retry-After: 1\r\n"
                                            "Connection: close\r\n\r\n";
-  vtr::lease reply = pool.try_acquire(0);
+  vtr::lease reply = pool.can_lend() ? pool.try_acquire(0) : vtr::lease{};
   if (reply.capacity() < busy.size())
     return {};
   std::memcpy(reply.append(static_cast<std::uint32_t>(busy.size())).data(), busy.data(),
@@ -801,9 +826,9 @@ void busy_head(vtr::lease& reply, std::uint16_t status, std::string_view type) n
 template <class Handler>
 vtr::lease busy_reply(buffer_pool& pool, Handler& handler) noexcept {
   if constexpr (refusing_handler<Handler>) {
+    if (!pool.can_lend())
+      return {};
     vtr::lease reply = pool.try_acquire(response::header_room);
-    if (reply.empty())
-      return reply;
     response rs(reply);
     rs.status = 503;
     handler.refusal_response(nullptr, "no room for another connection", rs);

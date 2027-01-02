@@ -5,7 +5,10 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME uring KIND hosted DEPS async-io allocators coro pools
   SOURCES src/ring.cpp src/net.cpp src/tap.cpp src/doorbell.cpp src/block.cpp
   src/buffer_ring.cpp src/exchange.cpp src/multishot.cpp src/hold_datagrams.cpp
-  src/waiting.cpp)
+  src/waiting.cpp src/never_fragment.cpp src/receive.cpp
+  src/receive_buffers.cpp)
+vtr_test(NAME uring_receive_test SOURCES tests/uring_receive_test.cpp DEPS uring pools)
+vtr_test(NAME uring_never_fragment_test SOURCES tests/uring_never_fragment_test.cpp DEPS uring)
 vtr_test(NAME uring_exchange_test SOURCES tests/uring_exchange_test.cpp
   tests/uring_exchange_progress.cpp DEPS uring pools)
 vtr_test(NAME uring_test SOURCES tests/uring_test.cpp DEPS uring pools)

@@ -22,6 +22,7 @@
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/timer.hpp>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/time/time.hpp>
 
 namespace vtr::http {
 
@@ -470,6 +471,32 @@ concept refusing_handler =
     requires(H& h, const request_head* head, std::string_view why, response& rs) {
       { h.refusal_response(head, why, rs) } noexcept;
     };
+// How long a server of HTTP/1.1 waits for a request with its buffer, unless there is a reason for
+// another time (resting_handler).
+inline constexpr time::duration default_quiet = time::seconds(1);
+// A handler whose connections give their buffer back while nobody asks anything:
+// `quiet_after() noexcept` is how long a connection waits for a request with its buffer. After that
+// it waits with 256 bytes of its own, until server_config::idle_timeout, and takes a buffer when
+// something comes. Zero, or a time that isn't shorter than the idle time, is never. For servers
+// with very many connections, most of which are quiet; the price is a read more for the first
+// request after a pause. A compile-time choice, as the others: a handler without it costs nothing.
+//
+// The program panics when the pool has no buffer then: that is memory run out. So the server's pool
+// of connection buffers grows, or has one for each connection that max_connections lets in.
+template <class H>
+concept resting_handler = requires(const H& h) {
+  { h.quiet_after() } noexcept -> std::same_as<time::duration>;
+};
+// A stream that holds memory of its own, for such connections (tls::stream with a hook for it).
+// `can_rest()`: whether it could do without that memory now, if a read that waits were not there.
+// It is asked when the quiet time is over; a connection that isn't to rest keeps its buffer, and
+// its read, until the idle time is over. `rest()`, when no read is under way: gives the memory
+// back, unless it is needed again by then. The next bytes that come take it again.
+template <class S>
+concept resting_stream = requires(S& s, const S& asked) {
+  { asked.can_rest() } noexcept -> std::same_as<bool>;
+  { s.rest() } noexcept;
+};
 namespace detail {
 // Whether a refusal may have this status.
 constexpr bool refuses(std::uint16_t status) noexcept { return status >= 400 && status <= 599; }

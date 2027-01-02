@@ -60,6 +60,13 @@ std::pair<bool, std::string> panics_with(F call) {
   return {end.how == child_end::kind::aborted, std::move(end.text)};
 }
 
+// True when `call()` aborts and the child wrote `text`, a part of the panic's message.
+template <class F>
+bool panics_saying(const char* text, F call) {
+  const auto [aborted, said] = panics_with(call);
+  return aborted && said.find(text) != std::string::npos;
+}
+
 // True when `call()` returns true in a child process: for a repro that may crash its binary
 // (a use-after-free), so the binary's other cases still run. A crash, a panic or a false
 // reads false; the child's own CHECKs are not counted, so `call` returns what it saw. With

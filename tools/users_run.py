@@ -45,11 +45,11 @@ NAMED = 4  # tests of a list by name
 WINDOWS = 'windows-clang'
 ALONE = {'quiet', 'long', 'interop-runner'}
 # Programs with ASKS_NAMES that were read (2026-12-28) and ask nobody outside themselves. Of the
-# first five each gives its client an address, which the system's resolver answers without a
+# first four each gives its client an address, which the system's resolver answers without a
 # question; it is made all the same, and that wants the permission. The others' name server and
 # servers are in the program, on 127.0.0.1 (web_client_small_web_windows.cpp).
 ASK_NOBODY = {'network_bench', 'ntp_keeper_system_test', 'web_client_https_test',
-              'web_client_memory_test', 'web_server_system_test', 'fetch', 'trains', 'upload'}
+              'web_server_system_test', 'fetch', 'trains', 'upload'}
 SOUND_OR_WINDOW = re.compile(
     r'\b(?:waveOut\w+|IAudioClient\d?|IAudioRenderClient|(?:snd)?PlaySound[AW]?|'
     r'DirectSoundCreate\w*|XAudio2Create|CreateWindow(?:Ex)?[AW]?|MessageBox(?:Ex)?[AW]?|'

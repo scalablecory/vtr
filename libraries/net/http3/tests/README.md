@@ -16,10 +16,10 @@ What each test checks; the README's Verification is the summary.
   *, an IP literal, a scheme's digits and "+-.", userinfo with another scheme, a
   CONNECT), a percent-encoding cut by an exact-size authority's end, and Host standing for
   :authority; request trailers kept,
-  refused (4.2, 4.3), past the limit and with the heap refusing each take; frame order on
+  refused (4.2, 4.3), past the limit; frame order on
   request and control streams; stream types; critical streams closed; QPACK both ways with
   a blocked section, its limit, bad instructions, Insert Count Increment and Stream
-  Cancellation; 413, 431, GOAWAY and abandon; the heap refusing each take in turn; ten
+  Cancellation; 413, 431, GOAWAY and abandon; ten
   requests over a lossy, reordering link at three seeds; `config::valid` and the
   constructor's panic.
 - `http3_streams_test` (the survey's rows,
@@ -43,19 +43,14 @@ What each test checks; the README's Verification is the summary.
   loss only once every response, control and encoder octet is acknowledged, in runs where
   an insert's packet was lost while every response arrived.
 - `http3_blocked_test`: a request answered before its end was read (413) cancels its
-  stream on the decoder stream, one read whole does not; a blocked head refused its decode
-  scratch at each take in turn answered without keeping its blocked slot (a second blocked
-  stream at SETTINGS_QPACK_BLOCKED_STREAMS 1 served, the connection open); a blocked
+  stream on the decoder stream, one read whole does not; a blocked
   section's inserts delivered an octet at a time take no more of the heap than a twin with
   nothing blocked; a request whose trailers wait on QPACK, stopped by the peer, reset by
-  the peer while its caller holds it, or reset by its caller, cancelled at once and once;
-  a body kept behind a blocked head, or offered with its head, refused each take in turn:
-  whole or its request alone rejected, never shorter in silence.
+  the peer while its caller holds it, or reset by its caller, cancelled at once and once.
 - `http3_steps_test`: a response in steps, lowercased, its declared length and a caller's
-  never, HEAD, steps out of order, the heap refused, back-pressure, claimed requests and
-  release; trailers after the DATA, none, after a response without content, and refused
-  by the heap; a status outside 200 to 599 (199, 100, 103, 600, 1200) panics in `respond`
-  and `respond_head`, 200 and 599 answer.
+  never, HEAD, steps out of order, back-pressure, claimed requests and release; trailers
+  after the DATA, none, and after a response without content; a status outside 200 to 599
+  (199, 100, 103, 600, 1200) panics in `respond` and `respond_head`, 200 and 599 answer.
 - `http3_pulled_test`: a request offered at its head, its body read in pieces with credit
   following the reads, a read past frame octets, the framing the head says, trailers
   (blocked on the encoder stream, past the limit, and cancelled when the request is
@@ -71,39 +66,31 @@ What each test checks; the README's Verification is the summary.
   (past the inline ones; dropped without content), a streaming handler given the QUIC
   connection's peer (`http::peer_streaming_handler`), a streaming status outside 200 to
   599 answered 500 (written first or not), a throw before and after the head,
-  503 on no response buffer (buffered and awaited) and on a refused task frame, a 431
+  a `std::bad_alloc` that ends the program, whose frames a handler's task takes, a 431
   counted in `protocol_answers`, a pulled body past the stream's credit, a stalled reader
   holding the client back, 413 and 408 on a pulled body, an early answer's STOP_SENDING, a
   mixed handler's gathered and pulled bodies and a gathered 413, back-pressure and its
   timeout, a peer's reset, stop, a lossy link at three seeds.
 - `http3_for_one_test`: a handler with `for_one`, awaited, streaming and buffered:
-  requests open at once have an object each and every call about one comes to its own;
-  each block of memory refused in turn, alone, in pairs and in eights, costs one request
-  and leaves no object; an object that cannot be made is a 500, more often than there are
-  streams; an object stays until QUIC has the last octet, and until its handler has
-  returned when the connection ends first; the end stops streams at once and the others at
-  the cut; the refusals in the handler's words, never as a success; a handler that streams
-  some requests and pulls no bodies gets the others' whole, on an object made for the
-  call.
-- `http3_refused_frame_test`: with every coroutine's memory refused for a millisecond, in
-  which the server has a turn, sends and waits, it asks for none; and with each request
-  refused in turn, alone and with all later ones, the server, its connection and the
-  handler that runs go on, and the client gets its answer.
-- `http3_server_bounds_test`: a 503 at a request's start (its run record, response buffer
-  or task frame refused; buffered and awaited) that the heap refuses to send, each take
-  refused in turn, releasing the request: the heap back where it was after the stream's
-  end. The stall deadline: a client that reads nothing has its response reset at the
-  deadline, not before it and not at a later event (queued after the handler ended, and
-  with the handler still writing, which is stopped), the connection serving on; a client
-  that takes half its window each second against a two-second deadline gets the whole
-  response, and with no deadline a ten-second stall is never cut; `valid` refuses a
-  negative one. A response past one window but within QUIC's window and ring, its client
-  reading nothing, lies all in QUIC's stream buffer, none queued in the server, and is
-  reset at the deadline too, its record (kept for the acknowledgment) released, and a
-  read twin served whole after it. The idle deadline: requests every 1.5 s against two
-  seconds keep the connection; after the last, PINGs every half second do not: its
-  GOAWAY (naming stream 12) at the deadline and not before, its close (H3_NO_ERROR) one
-  deadline later, and the same for a client that sends nothing at all (the server's timer
+  requests open at once have an object each and every call about one comes to its own; an
+  object that cannot be made is a 500, more often than there are streams; an object stays
+  until QUIC has the last octet, and until its handler has returned when the connection
+  ends first; the end stops streams at once and the others at the cut; the refusals in the
+  handler's words, never as a success; a handler that streams some requests and pulls no
+  bodies gets the others' whole, on an object made for the call.
+- `http3_server_bounds_test`: the stall deadline: a client that reads nothing has its
+  response reset at the deadline, not before it and not at a later event (queued after the
+  handler ended, and with the handler still writing, which is stopped), the connection
+  serving on; a client that takes half its window each second against a two-second
+  deadline gets the whole response, and with no deadline a ten-second stall is never cut;
+  `valid` refuses a negative one. A response past one window but within QUIC's window and
+  ring, its client reading nothing, lies all in QUIC's stream buffer, none queued in the
+  server, and is reset at the deadline too, its record (kept for the acknowledgment)
+  released, and a read twin served whole after it. The idle deadline: requests every 1.5 s
+  against two seconds keep the connection; after the last, PINGs every half second do not:
+  its GOAWAY (naming stream 12) at the deadline and not before, its close (H3_NO_ERROR)
+  one deadline later, and the same for a client that sends nothing at all (the server's
+  timer
 alone wakes it), the twin with no deadline open after ten seconds; a request whose body
   never ends keeps it; a download read at half a window a second against a one-second
   deadline, its last ring in QUIC for two seconds, read whole with and without a stall
@@ -120,8 +107,7 @@ alone wakes it), the twin with no deadline open after ten seconds; a request who
   no other, and each of several connections has its own deadline, whichever comes first. A
   connection made anew for another client ends the first one's state, with a handler that
   still runs and without one; no connection has a user after the server's end. The count
-  of each address is compared with a plain table over random opens and closes, and a
-  connection whose address's count finds no memory is refused.
+  of each address is compared with a plain table over random opens and closes.
 - `http3_server_many_test`: the processor's own count of instructions for a request with
   1,000 connections is at most 3,000 above that with 10 (skipped where a program may not
   count). A client gets the slot of one that closed while the first one's handler still
@@ -176,7 +162,7 @@ alone wakes it), the twin with no deadline open after ten seconds; a request who
   the socket has no room for the last datagram: three times, then it goes; for ever, and
   the server ends `last_words` after the cut.
 - `http3_refused_head_test`: a head that is too large for the client, has too many fields
-  or has no valid status (one that finds no memory is `http3_server_bounds_test`'s), each
+  or has no valid status, each
   with and without `stall_timeout`: the handler reads its request until it returns, then
   the client has its 503 or 500; the client's reset reaches the handler's stop; `abort()`
   is a reset; with an unread body the client gets its stream back. Under AddressSanitizer

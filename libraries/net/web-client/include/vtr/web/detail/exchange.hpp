@@ -107,9 +107,7 @@ public:
       : open_answer(own, shared.net->loop(), limit), shared_(&shared), time_(shared.net->loop()),
         silence_(std::max(silence, time::milliseconds(1))) {
     ++shared.answers;
-    // The buffer and head_memory are the limits, as http does not say when its own is passed:
-    // that one is over what a full buffer of the shortest fields counts.
-    config_.lim.max_head = buffer_bytes * 64;
+    config_.lim.max_head = buffer_bytes; // with an entry for each field
     config_.max_request_head = max_request_head;
     // The program's own limit ends each of these steps.
     config_.write_timeout = config_.head_timeout = std::max(within, time::milliseconds(1));
@@ -138,10 +136,7 @@ public:
   task<bool> ask(asked_for what, const steps* how, io::cancel_token stop) {
     if (!is_method(what.method))
       raise_error(error::bad_method);
-    const auto copied = words.copy(what.address);
-    if (!copied)
-      raise_error(error::no_memory);
-    address = *copied;
+    address = words.copy(what.address);
     shared_->host.clear();
     going_along fields;
     // Before the address of a file that was sent before; one that cannot goes on where it stands.
@@ -152,8 +147,7 @@ public:
       const auto image = image_of(what.fields, fields, words);
       const auto found = where(what.method, image);
       if (!found) // an address that a server gave is its fault, and `host` still names it
-        raise_error(redirects == 0 || found.error() == error::no_memory ? found.error()
-                                                                        : error::bad_redirect);
+        raise_error(redirects == 0 ? found.error() : error::bad_redirect);
       there_ = *found;
       shared_->host.clear();
       if (!shared_->host.add(there_.name))
@@ -261,14 +255,7 @@ private:
   }
 
   static error why_not(uri::redirect_refusal said) noexcept {
-    switch (said) {
-    case uri::redirect_refusal::insecure:
-      return error::insecure_redirect;
-    case uri::redirect_refusal::no_room:
-      return error::no_memory;
-    default:
-      return error::bad_redirect;
-    }
+    return said == uri::redirect_refusal::insecure ? error::insecure_redirect : error::bad_redirect;
   }
 
   // Whether what is left of the body is little for certain.
@@ -494,7 +481,6 @@ private:
     if (!sent)
       co_return why(wire_.marks.failure.value_or(errc::no_buffer_space));
     heads.reset();
-    head_room.limit();
     wire_.marks.heads = {};
     const std::uint64_t interim = stats_.interim;
     const auto came = co_await http_->receive(heads);
@@ -502,7 +488,6 @@ private:
     if (!came)
       co_return why_no_head(came.error());
     nothing_behind_ = wire_.marks.heads.only(stats_.interim - interim + 1);
-    head_room.lift();
     keep_head(**came);
     // A yes to a part of what was sent, or "done, look there": it may have kept that for the whole.
     if (cut_short_ && (head.status / 100 == 2 || becomes_get(head.status, request.method)))
@@ -526,12 +511,8 @@ private:
     }
   };
 
-  // http has one code for a head that is none and for an arena that refuses, and another for a
-  // head that does not fit the buffer.
   [[nodiscard]] error why_no_head(errc code) const noexcept {
-    if (head_room.is_over || code == errc::message_too_long)
-      return error::head_too_long;
-    return head_room.is_refused ? error::no_memory : why(code);
+    return code == errc::message_too_long ? error::head_too_long : why(code);
   }
 
   // Out of line, or Clang puts its 3 KiB into the frame that waits for the answer.

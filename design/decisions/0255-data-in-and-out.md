@@ -387,12 +387,11 @@ its advice to look at the address that one connects to.
 
 ### `web-json`
 
-- **23. A body may have standard containers,** by item 4. The router's call is `noexcept`,
-  so `web-json` turns a `std::bad_alloc` into a 503, only for types that can throw one.
-  The limit of a body is its length (`web::json_limit`, `max_body`), and item 9 gives the
-  factor: the guide has `most_memory` in a `static_assert` beside `json_limit`. `at_most`
-  holds here too, since it is in the struct. A list that is only looked at is a
-  `std::span`, in the request's arena (item 4).
+- **23. A body may have standard containers,** by item 4. The limit of a body is its
+  length (`web::json_limit`, `max_body`), and item 9 gives the factor: the guide has
+  `most_memory` in a `static_assert` beside `json_limit`. `at_most` holds here too, since
+  it is in the struct. A list that is only looked at is a `std::span`, in the request's
+  arena (item 4).
 - **24. `check()`:** a struct that is read from a body may have a member function that
   returns `std::optional<web::problem>`. `web-json` calls it before the handler. A problem
   is answered with 422 and the body of RFC 9457, in the same form as today's 400, and the
@@ -420,10 +419,9 @@ its advice to look at the address that one connects to.
 | `uri::same_origin`, `find_mistake`, `host()` | none | `false`, no value, an empty host |
 | the arena forms | one piece of the arena | `outcome`, with `no_room` as today |
 | `field_coding::writer`, `read_text` | none | an empty `written()`; a value |
-| `web::json` bodies | the containers, the request's arena | 400, 413, 422, 503 |
+| `web::json` bodies | the containers, the request's arena | 400, 413, 422 |
 
-When the heap has no more, a container throws `std::bad_alloc`, as in the program's own
-code, and these calls let it through (decision 0096); only `web-json` answers it.
+When the heap has no more, the program ends (decision 0295).
 `read(text, arena)` is `noexcept` today and stays so, but for a type with a container of
 item 4 and for one whose own default value may throw, which ended the program.
 

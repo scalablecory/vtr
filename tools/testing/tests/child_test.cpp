@@ -44,3 +44,16 @@ TEST_CASE("panics_with: a child that does not abort keeps its lines") {
   CHECK(!aborted);
   CHECK_EQ(text, std::string(emulator_line));
 }
+
+TEST_CASE("panics_saying: true for an abort with the text, and for nothing less") {
+  using vtr::testing::panics_saying;
+  CHECK(panics_saying("two", [] {
+    std::fputs("one two three\n", stderr);
+    std::abort();
+  }));
+  CHECK(!panics_saying("four", [] {
+    std::fputs("one two three\n", stderr);
+    std::abort();
+  }));
+  CHECK(!panics_saying("two", [] { std::fputs("one two three\n", stderr); }));
+}

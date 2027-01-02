@@ -41,7 +41,8 @@ the same op-table ownership machinery as the io_uring backend.
 - `include/vtr/sim/backend.hpp`: `io_backend` (the op table), the slot result encoding,
   and `raising_ops` (a device policy in the form whose failures throw).
 - `include/vtr/sim/stream.hpp`: stream pairs, `stream` and `legacy::stream`, and `cable`,
-  which a test pulls out.
+  which a test pulls out. `include/vtr/sim/detail/arrived.hpp`: what has arrived and is
+  not consumed, in pieces.
 - `include/vtr/sim/exchange_stream.hpp`: `exchange_stream` and `make_exchange_pair`,
   connected ends under decision 0054's `stream` (async-io's `stream.hpp`): reads take
   the end's own buffers, writes are sent from the writer's lent bytes, each end's receive
@@ -106,7 +107,6 @@ unreachable); without it such a datagram is dropped silently.
 | `stream::shutdown_write()` | `state_conflict` (`closed`) on a closed end |
 | `datagram_socket::bind` | `state_conflict` (`address_in_use`) |
 | `datagram_socket` receive, send | `state_conflict` (`closed`) pending at `close()` or after it |
-| `world::run`, `sim_network::run` | `out_of_space` (`no_space`) when the frame that starts the task is refused; the task is destroyed unstarted |
 | `packet_port` receive, `try_transmit` | `io_failure` after `fail()`; `try_transmit`: `invalid_argument` for an empty frame or one over the MTU and header |
 
 The guarantee is basic: a stream or socket stays closeable, and `close()`, `abort()` and

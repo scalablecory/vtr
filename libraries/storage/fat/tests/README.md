@@ -206,28 +206,27 @@ say, with tails kept and cut.
 
 ## fat_step_test
 
-`tests/fat_step_test.cpp`, with `vtr/allocators/testing/refuse_nth.hpp`: an operation is
-run again and again, broken off at its first step, its second and so on: the n-th
-coroutine frame refused, the n-th request failed, alone or with all later ones. After it
-the volume takes a new file, no file has another's bytes, and `repair()` without a remount
-leaves nothing. A mount, on FAT16 and FAT32, works when it is called again. What stays, in
-steps of one fault alone (GCC takes a frame for every inner call, Clang for few):
+`tests/fat_step_test.cpp`: an operation is run again and again, with its first request
+failed, its second and so on, alone or with all later ones. After it the volume takes a
+new file, no file has another's bytes, and `repair()` without a remount leaves nothing. A
+mount, on FAT16 and FAT32, works when it is called again. What stays, in steps of one
+fault alone:
 
-| Operation | GCC frames: steps, lost, long | Clang frames | Requests |
+| Operation | Steps | Lost | Long |
 |---|---|---|---|
-| create | 23, 0, 0 | 17, 0, 0 | 3, 0, 0 |
-| mkdir | 33, 12, 0 | 19, 3, 0 | 10, 0, 0 |
-| append 2000 bytes | 27, 0, 5 | 18, 0, 2 | 5, 0, 2 |
-| truncate to 700 of 3000 | 28, 1, 4 | 17, 0, 1 | 5, 0, 2 |
-| extend to 9000 | 71, 0, 49 | 51, 0, 35 | 16, 0, 13 |
-| open that empties | 23, 5, 4 | 15, 1, 1 | 4, 2, 2 |
-| remove | 20, 4, 0 | 14, 1, 0 | 4, 2, 0 |
-| rename, to a longer name | 44, 0, 0 | 29, 0, 0 | 9, 0, 0 |
-| rename, into another directory | 38, 0, 0 | 24, 0, 0 | 8, 0, 0 |
+| create | 3 | 0 | 0 |
+| mkdir | 10 | 0 | 0 |
+| append 2000 bytes | 5 | 0 | 2 |
+| truncate to 700 of 3000 | 5 | 0 | 2 |
+| extend to 9000 | 16 | 0 | 13 |
+| open that empties | 4 | 2 | 2 |
+| remove | 4 | 2 | 0 |
+| rename, to a longer name | 9 | 0 | 0 |
+| rename, into another directory | 8 | 0 | 0 |
 
-`lost`: a cluster that no file has; `long`: a chain longer than its file. A rename asks for
-a repair after 5 of GCC's frames, 2 of Clang's and 4 of the requests, all from the sync that
-makes the new name count on; before that the new entry is taken back, and nothing is left.
+`lost`: a cluster that no file has; `long`: a chain longer than its file. A rename asks
+for a repair after 4 of the requests, all from the sync that makes the new name count on;
+before that the new entry is taken back, and nothing is left.
 
 ## fat_rename_test
 

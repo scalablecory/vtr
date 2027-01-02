@@ -14,8 +14,9 @@
 // web::limits::requests is what bounds the handlers that run, and web::limits::connections no
 // longer does.
 //
-// Memory: about 110 KiB for each connection that speaks HTTP/2, beside those of web::https, and
-// for each request on it a page and a buffer of 4 KiB until it is answered.
+// Memory: for each connection that speaks HTTP/2 a few KiB more than for one of HTTP/1.1, whose
+// receive buffer it keeps when it is quiet too (web::times::quiet), as it does what TLS holds. For
+// each request on it a page, a buffer of 4 KiB and some 900 bytes until it is answered.
 #pragma once
 
 #include <vtr/web/detail/many_requests.hpp> // IWYU pragma: export

@@ -59,7 +59,7 @@ struct without_tls {
 template <class Line>
 class http2_caller_over {
   using stream_type = io::legacy_stream<typename Line::stream_type>;
-  using client_type = http2::client<stream_type, exec::executor, http2::connection_storage<100>>;
+  using client_type = http2::client<stream_type, exec::executor>;
 
 public:
   explicit http2_caller_over(made_up_network& net) noexcept : net_(&net) {}

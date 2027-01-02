@@ -36,6 +36,8 @@ public:
     if (then_ != nullptr)
       then_(this);
   }
+  // Whether a read has `in`.
+  [[nodiscard]] bool lent() const noexcept { return lent_; }
   // Once the stream is gone: calls `then` when no read has `in`, now or later. It may end this.
   void when_free(free_function then) noexcept {
     if (lent_)

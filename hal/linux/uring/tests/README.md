@@ -4,14 +4,15 @@ What each test shows, in more detail than the README's Verification. All of them
 rings, so they are registered only where io_uring works (`VTR_URING_RUNS`: not under
 qemu-user).
 
-- `uring_test` (64 cases): the stream, datagram, clock and socket source contracts over
+- `uring_test` (66 cases): the stream, datagram, clock and socket source contracts over
   loopback; the write levels' contract, less a held `io::more`;
   abandonment, also of datagrams that the kernel has not seen yet, whose buffers stay with
   the ring; operations in flight growing the table past a chunk, and one that cannot
   get memory failing at once; deferred submissions neither reaped inside `flush` nor
   retried in a spin; cancels sent later when the submission queue is full; shutdown writes
   that need two SQEs, to a reset peer, and abandoned; zero-copy sends, abandoned and
-  canceled; a persistent submission error panicking with its message.
+  canceled; a reset that a write heard of first is no end for who reads; a persistent
+  submission error panicking with its message.
 - `uring_levels_test` (5 cases): eight connections that write in one turn share one system
   call, and with `io::flush` each has its own before the write returns, for plain, owned
   and gathered writes, with `io::end` and without; a flush takes other connections' writes
@@ -46,7 +47,11 @@ qemu-user).
   rearming it; a full queue's descriptors (`limit`, and one for the overflow it closes)
   keeping EMFILE from the request, and one fewer letting it end it; a second accept
   panicking.
-- `uring_ipv6_test` (24 cases): the stream, datagram, socket source and stream source
+- `uring_never_fragment_test` (1 case): over a loopback of 1,400 octets in a network of
+  its own, the kernel cuts a large datagram before `never_fragment` and refuses one of an
+  octet too many after it, over IPv4, IPv6 and IPv4 through a dual-stack socket. It is
+  skipped where a process may not have such a network.
+- `uring_ipv6_test` (25 cases): the stream, datagram, socket source and stream source
   contracts over ::1 and over IPv4 through dual-stack sockets; IPv4 peers seen mapped, the
   port taken in both families, IPv4 still through them with `net.ipv6.bindv6only` set.
 - `uring_reuse_port_test` (4 cases): two UDP sockets on one port only when both have
@@ -61,15 +66,24 @@ qemu-user).
   with the lease back; refusals, each with its kind: a file under one block, block sizes
   that are not a power of two or under 512, a transfer limit of 0, a character device, a
   missing file, the partial last block, writes when read-only.
-- `uring_exchange_test` (28 cases, with `uring_exchange_progress.cpp`): decision 0054's
-  stream contract and its panics over loopback through `tcp_exchange_stream`; an idle
-  read holding no buffer; readers holding more buffers than the kernel's ring has slots; a
-  read ending `no_buffer_space` at once while the buffer ring is empty and the pool dry,
-  the next served once memory comes back; close ending a receive in the kernel, its
-  descriptor kept until then; the buffer ring's growth from its pool, what it gives back,
-  a receive with no spare taking one, ids past one block; its refusals and its panic when
-  destroyed with a lease out; bounded SEND length and scripted zero, negative and canceled
-  completions on real ring and socket state.
+- `uring_exchange_test` (27 cases, with `uring_exchange_progress.cpp`): decision 0054's
+  stream contract and its panics over loopback through `tcp_exchange_stream`; an idle read
+  holding no buffer; readers holding more buffers than the kernel's ring has slots; close
+  ending a receive in the kernel, its descriptor kept until then; the buffer ring's growth
+  from its pool, what it gives back, a receive with no spare taking one, ids past one
+  block; its refusals and its panic when destroyed with a lease out; bounded SEND length
+  and scripted zero, negative and canceled completions on real ring and socket state.
+- `uring_receive_test` (31 cases): the receive contract over loopback through
+  `tcp_receive_stream`, with buffers of 2,048 and 256 bytes, with none kept ready and with
+  four for both streams, and the byte stream contract through `io::read_by_lease`; what a
+  slow reader leaves with us; how many receives an upload takes whose reader leaves a
+  rest; who finds no buffer waits without a spin and has the next one, three in turn, two
+  with a part each, a newcomer behind them, and one who leaves the line; who has nothing
+  to receive asks for none, and hears an end or a reset without one; buffers that come
+  back past the line; close, cancel,
+  the stream's and the buffer ring's end with an operation in the kernel, its buffer
+  chosen or not; an IPv6 socket; refusals; and 20 random runs of three readers over four
+  buffers.
 - The guide's examples, each compared with its `.out`: `uring_first_runs` (200 echo
   visitors on one thread, fewer system calls than operations), `uring_udp_runs` (a
   question answered, one unanswered within its limit, a taken port refused),

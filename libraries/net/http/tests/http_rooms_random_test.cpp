@@ -4,28 +4,25 @@
 // and level, flushes and pauses, and a status that is set when the first has a room. HEAD,
 // HTTP/1.0, trailers, a declared length, `Expect`, a request body read before, after or never;
 // answers of a plain handler between them, which may be held; a handler that returns, calls
-// finish(), throws or calls abort(). Buffers of 1, 4 and 16 KiB and a pool of one to six of them; a
-// stream that holds what has more behind it, takes a part, or cuts. A stop at any time, a client
-// that leaves or takes nothing more, one refused coroutine frame. Fewer runs over the native TCP
-// stack and over TLS. What must hold:
+// finish(), throws or calls abort(). Buffers of 1, 4 and 16 KiB and a pool of `enough()` to six of
+// them; a stream that holds what has more behind it, takes a part, or cuts. A stop at any time, a
+// client that leaves or takes nothing more. Fewer runs over the native TCP stack and over TLS. What
+// must hold:
 //   - every answer that was begun arrives whole, and in its order, unless one of the reasons below
 //     is there; what arrives instead is then an error page or an answer that the client can tell
 //     is cut, and what came of it is the beginning of what each writer wrote;
 //   - no answer has another status than its handler's, but for an error page;
 //   - what was written arrives while its handler waits, whatever its level (text: what was written
 //     or flushed without io::more);
-//   - with rooms, an answer that misses for a refused frame or a body that failed is one that says
-//     so or has a head, never nothing; but for a frame of the connection itself, which ends it
-//     (server_stats::frame_refusals);
+//   - with rooms, an answer that misses for a body that failed is one that says so or has a head,
+//     never nothing;
 //   - finish() is true when the client has the whole answer, and false for one of the reasons;
 //   - handler and connection end, and all buffers go back.
 // The reasons: the handler threw, gave up, or heard of the stop from its body's read and then said
-// nothing; a refused frame, from the first request's arrival on; a body that doesn't come, or later
-// than body_timeout; a pool with fewer buffers than `enough()`; a write_timeout after the stop; a
+// nothing; a body that doesn't come, or later than body_timeout; a write_timeout after the stop; a
 // client that left or takes nothing.
 // Left out: who is told what (http_rooms_ends_test.cpp), the bytes' framing in detail
-// (http_rooms_test.cpp), reads into slices, and what a client has when a frame of the connection
-// itself is refused (http_failure_test.cpp).
+// (http_rooms_test.cpp), and reads into slices.
 #include "rooms_below.hpp"
 #include "rooms_twin.hpp"
 #include <array>
@@ -52,13 +49,9 @@ struct cells {
   int settled = 0;            // looks at what the client has
   int two_flush = 0;          // a flush while another writer's waited
   int waited = 0;             // for a room
-  int refused = 0;            // runs with a refused frame
-  int refused_page = 0;       // answers that say so, or were cut, for it
-  int refused_outside = 0;    // runs in which it was the connection's own
   int chosen = 0;             // whole answers with a status of the handler's choice
   int flipped = 0;            // whole answers whose status changed between the writes
   int no_body = 0;            // answers to a request whose body failed
-  int refused_whole = 0;      // whole answers in them
   std::array<int, 7> pools{}; // whole answers with a pool of so many buffers
 };
 
@@ -130,7 +123,6 @@ struct world_of {
   std::size_t all_written = 0;
   std::uint32_t takes = 1;
   duration latency{}, settles{};
-  std::function<void()> begins;                    // the first handler
   std::function<answer_bytes(std::size_t)> answer; // to the n-th request, as the client has it
   std::function<bool()> excused;                   // an answer may miss now
 };
@@ -264,8 +256,6 @@ struct random_handler {
   page& begin(const http::request_head& head) {
     page& me = of->pages[static_cast<std::size_t>(head.target[1] - '0')];
     me.began = me.over = true; // over again from its first line on, when its frame is there
-    if (of->begins)
-      std::exchange(of->begins, {})();
     return me;
   }
   bool streams(const http::request_head& head) const noexcept {
@@ -363,18 +353,14 @@ struct random_run {
   std::uint32_t buffers = 0;
   bool left = false, stalled = false;
   instant stopped_at = instant::max(), ended_at = instant::max();
-  std::uint64_t refuse_at = 0;
-  bool arrives = false; // counted from the first request's arrival, not its handler's start
-  std::optional<refused_frames::refuse_nth> refusal;
   std::optional<twin> site;
   typename twin::answer_type* client = nullptr;
 
   random_run(sim::trial& t, cells& c) : bench(t), seen(c), dice(t.dice()) {}
   random_run(const random_run&) = delete;
-  ~random_run() { refusal.reset(); } // (the world's end takes frames)
 
-  // The buffers with which no answer fails for want of one: a room for each writer, the text's or
-  // the head's, and a held answer.
+  // The buffers with which no answer asks an empty pool for one: a room for each writer, the text's
+  // or the head's, and a held answer.
   std::uint32_t enough() const {
     std::size_t writers = 1;
     bool plain = false;
@@ -388,9 +374,7 @@ struct random_run {
   bool no_body(const page& of) const {
     return of.body != 0 && (!of.comes || site->cfg.body_timeout < seconds(5000));
   }
-  bool excused() const {
-    return left || stalled || (refusal && refusal->refused() != 0) || buffers < enough();
-  }
+  bool excused() const { return left || stalled; }
 
   std::string request_head(std::size_t nth) const {
     const page& of = common.pages[nth];
@@ -490,12 +474,14 @@ void random_run<Rooms, Mixed, Size, Below>::draw() {
   site->pipe.holds_more = dice.below(2) == 0;
   site->pipe.partial_write = dice.below(4) == 0 ? 0.3 : 0.0;
   site->pipe.max_chunk = dice.below(4) == 0 ? 700 : 0;
-  buffers = dice.below(2) == 0 ? 6 : 1 + static_cast<std::uint32_t>(dice.below(6));
   const std::size_t largest = std::min<std::size_t>(Size - 1, common.takes < 1000 ? 300 : 20'000);
   const std::size_t count = 1 + dice.below(3);
   const std::size_t body = common.takes < 1000 ? 2000 : Below::most_body;
   for (std::size_t i = 0; i < count; ++i)
     common.pages.push_back(random_page(dice, largest, body, Rooms, Mixed, i + 1 == count));
+  buffers = dice.below(2) == 0
+                ? 6
+                : enough() + static_cast<std::uint32_t>(dice.below(std::uint64_t{7} - enough()));
   if (!common.pages.back().comes && !short_wait)
     site->cfg.body_timeout = seconds(1);
   common.ex = &site->ex;
@@ -503,20 +489,10 @@ void random_run<Rooms, Mixed, Size, Below>::draw() {
   common.seen = &seen;
   common.answer = [this](std::size_t nth) { return answer(nth); };
   common.excused = [this] { return excused() || client->closed; };
-  arrives = dice.below(2) == 0;
-  if (dice.below(4) == 0) // (Clang takes fewer frames; the connection's own come first)
-    refuse_at = 1 + dice.below(dice.below(2) == 0 ? (arrives ? 3 : 8) : 40);
-  if (std::same_as<Below, secure_below>) // whose client takes frames too, and whose stream ends by
-    refuse_at = 0;                       // one: http_rooms_short_test.cpp refuses each in turn
-  refused_frames::set_refusal = nullptr; // a run that broke a rule stays as it is, with its own
-  common.begins = [this] {
-    if (refuse_at != 0 && !arrives)
-      refusal.emplace(refuse_at);
-  };
   site->h.own.of = &common;
-  bench.note("{} pages, takes {}, latency {}, buffers {}, holds {}, partly {}, cut {}, refuses {}",
-             count, common.takes, common.latency, buffers, site->pipe.holds_more,
-             site->pipe.partial_write != 0, site->pipe.max_chunk != 0, refuse_at);
+  bench.note("{} pages, takes {}, latency {}, buffers {}, holds {}, partly {}, cut {}", count,
+             common.takes, common.latency, buffers, site->pipe.holds_more,
+             site->pipe.partial_write != 0, site->pipe.max_chunk != 0);
   for (const page& each : common.pages)
     bench.note("{} writers, {} bytes, head {}, old {}, trailer {}, length {}, body {} read {}, "
                "expects {}, ends {}",
@@ -525,11 +501,10 @@ void random_run<Rooms, Mixed, Size, Below>::draw() {
                static_cast<int>(each.ends));
 }
 
-// The client's requests, each behind the other; no frame is taken once the first is on its way. A
-// body whose head said `Expect` waits for its answer, at most a second.
+// The client's requests, each behind the other. A body whose head said `Expect` waits for its
+// answer, at most a second.
 template <bool Rooms, bool Mixed, std::size_t Size, class Below>
 task<void> random_run<Rooms, Mixed, Size, Below>::asks() {
-  (void)co_await site->ex.sleep_for(microseconds(1)); // behind disturb(), which takes a frame
   for (std::size_t nth = 0; nth < common.pages.size(); ++nth) {
     const page& of = common.pages[nth];
     std::string text = request_head(nth);
@@ -549,8 +524,6 @@ task<void> random_run<Rooms, Mixed, Size, Below>::asks() {
         }
         at += size;
       }
-      if (nth == 0 && part == 0 && arrives && refuse_at != 0)
-        refusal.emplace(refuse_at); // (the server hears of these bytes `latency` later)
       if (part == 0 && of.body == 0)
         break;
       text = std::string(of.comes ? of.body : of.body / 2, '#');
@@ -611,17 +584,14 @@ void random_run<Rooms, Mixed, Size, Below>::judge(std::size_t nth, bool& open) {
       stopped_at != instant::max() && // (a client can see the end before the server's)
       std::min(ended_at, site->now()) - stopped_at >= site->cfg.write_timeout;
   const bool gives_up = of.ends == ending::throws || of.ends == ending::gives_up;
-  const bool refused = refusal && refusal->refused() != 0;
-  const bool outside = site->stats.frame_refusals != 0;
   const bool gone = left || stalled || late;
   const bool free = excused() || late || of.silent || no_body(of);
-  // What is refused inside of an answer with rooms is said, or cuts a head's answer.
-  const bool says = Rooms && of.began && !outside && !gone && !of.silent &&
-                    of.ends != ending::gives_up && (refused || no_body(of)) &&
-                    stopped_at == instant::max();
+  // A body that fails inside of an answer with rooms is said, or cuts a head's answer.
+  const bool says = Rooms && of.began && !gone && !of.silent && of.ends != ending::gives_up &&
+                    no_body(of) && stopped_at == instant::max();
   bench.must(got.status == 0 || got.status == of.status || got.status == 408 || got.status >= 500,
              "page {}: status {}, and its handler said {}", nth, got.status, of.status);
-  if (of.said && !gone && !outside)
+  if (of.said && !gone)
     bench.must(*of.said ? got.status == of.status && got.ended && !got.reset : free || gives_up,
                "page {}: finish() said {}, status {}, reset {}", nth, *of.said, got.status,
                got.reset);
@@ -672,7 +642,6 @@ void random_run<Rooms, Mixed, Size, Below>::judge(std::size_t nth, bool& open) {
     seen.expected += of.expects;
     seen.continued += got.continues;
     seen.finished += of.ends == ending::finishes;
-    seen.refused_whole += refused;
     for (const auto& each : of.writers)
       for (const act& one : each)
         if (one.flips && one.kind == act_kind::slice) {
@@ -687,7 +656,6 @@ void random_run<Rooms, Mixed, Size, Below>::judge(std::size_t nth, bool& open) {
   bench.must(free || gives_up, "page {} is not whole: status {}, {} of {} bytes, broken {}", nth,
              got.status, got.got.size(), of.planned(), got.broken);
   bench.must(!says || got.status != 0, "page {} is cut before its head", nth);
-  seen.refused_page += refused && !outside && got.status != 0;
   seen.no_body += no_body(of);
   if (got.ended && !got.reset) {
     bench.must(got.status == 500 || got.status == 503 || (no_body(of) && got.status == 408),
@@ -713,9 +681,6 @@ void random_run<Rooms, Mixed, Size, Below>::go() {
   const bool ended = ends_in(seconds(3000));
   note_what_came();
   bench.must(ended, "the answers and their handlers end");
-  const bool refused = refusal && refusal->refused() != 0;
-  seen.refused += refused;
-  seen.refused_outside += refused && site->stats.frame_refusals != 0;
   bool open = true;
   for (std::size_t nth = 0; nth < common.pages.size(); ++nth)
     judge(nth, open);
@@ -777,20 +742,15 @@ void check_cells(const cells& seen, bool rooms) {
   CHECK(seen.gave_up > 20);
   CHECK(seen.finished > 20);
   CHECK(seen.settled > 20);
-  CHECK(seen.refused > 20);
-  CHECK(seen.refused_whole > 20);
-  CHECK(seen.refused_page > 20);
-#ifndef __clang__ // (which takes none of these once a request has come)
-  CHECK(seen.refused_outside > 20);
-#endif
   CHECK(seen.no_body > 20);
   if (rooms) {
     CHECK(seen.flipped > 20);
     CHECK(seen.two_flush > 20);
     CHECK(seen.waited > 20);
   }
-  for (std::size_t i = 1; i < seen.pools.size(); ++i)
-    CHECK(seen.pools[i] > (i == 1 ? 0 : 20));
+  const std::size_t least = rooms ? 2 : 3; // enough() of one writer alone, which is rare
+  for (std::size_t i = least; i < seen.pools.size(); ++i)
+    CHECK(seen.pools[i] > (i == least ? 0 : 20));
 }
 // Of fewer runs, what the stream below has a part in.
 void check_few(const cells& seen) {
@@ -809,15 +769,14 @@ void check_few(const cells& seen) {
 
 } // namespace
 
-TEST_CASE("http rooms: random writers on random connections, with a stop, a refusal, a client that "
-          "leaves") {
+TEST_CASE("http rooms: random writers on random connections, with a stop, a client that leaves") {
   cells seen;
   CHECK(sim::search(1500, a_connection<true>, std::ref(seen)));
   check_cells(seen, true);
 }
 
-TEST_CASE("http streaming: random writers of text on random connections, with a stop, a refusal, a "
-          "client that leaves") {
+TEST_CASE("http streaming: random writers of text on random connections, with a stop, a client "
+          "that leaves") {
   cells seen;
   CHECK(sim::search(1500, a_connection<false>, std::ref(seen)));
   check_cells(seen, false);
@@ -827,7 +786,6 @@ TEST_CASE("http rooms: random writers over the native TCP stack") {
   cells seen;
   CHECK(sim::search(200, one_run<true, true, 4096, native_below>, std::ref(seen)));
   check_few(seen);
-  CHECK(seen.refused > 20);
 }
 
 TEST_CASE("http rooms: random writers over TLS") {

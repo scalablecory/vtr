@@ -106,28 +106,21 @@ What a task throws goes to whoever awaits it (decision 0096 items 6 and 16). In
 `when_any`, `exec::when_all` and `with_scope` the first failure asks the other tasks to
 stop, and is thrown from the await when all have ended; later ones are released unseen. In
 `first_answer` a failure ends only its own task, and the first one is thrown when nobody
-has an answer. A frame that is refused is such a failure: `out_of_space`. Beside that:
+has an answer. Beside that:
 
 - `run(launch)` and `run(machine, launch)` throw what `launch` or its task throws, when
   nothing else runs any more. When a spawned task still runs then, the program ends with a
   panic that has the exception's text and the number of tasks left, since nobody can stop
   them.
-- `event_loop.hpp`'s `run(ex, task, machine)` throws `out_of_space` (`no_space`) when its
-  starter's frame is refused. The task is then destroyed unstarted, no source was polled,
-  and the executor is as it was: call `run` again when there is memory.
 - `event_loop`, `drain`, `spawn`, the timer callbacks and the cancellation callbacks are
   `noexcept`, and `run`'s loop is one: a source's `poll` or `wait` that throws ends in
   `std::terminate`, the platform's panic.
 - An exception that leaves a task given to `spawn`, or to a `run` that takes an executor
   and a task (that of `run.hpp` is `noexcept`), panics: "exception escaped the detached
   task NAME (TYPE)", NAME being `spawn`'s optional name or `exec::run`. A service loop
-  catches its failures itself, counts them and suspends before retrying. That includes
-  `out_of_space` from a call that makes a task, a `when_all` or a `when_any` in the main
-  task.
+  catches its failures itself, counts them and suspends before retrying.
 - `spawn` and `task_scope::spawn` start the task now, to its first suspension, and
-  return `bool`: false when the starter's frame was refused (out of memory, decision
-  0124; the task destroyed unstarted, uncounted). The task's own frame was made by the
-  call that built the task, which throws `out_of_space` on refusal before `spawn` runs.
+  return `bool`, which is always true.
 - `task_scope`: the first child exception is kept and the scope requests cancellation
   through its token; `join` waits until every child has ended (cancellation is not
   reclamation), then rethrows it. Later ones are counted in `failures_dropped()` and
@@ -180,10 +173,8 @@ has an answer. A frame that is refused is such a failure: `out_of_space`. Beside
   operations). Destroying an executor with a timer still armed is an assertion: that
   timer's task would disarm into freed memory.
 - **A throw between a `task_scope`'s first spawn and its join panics.** The scope is
-  destroyed with children live, which it asserts. The call that makes a second child is
-  enough: `scope.spawn(g())` throws `out_of_space` when `g`'s frame is refused. Make the
-  tasks before the first spawn, or catch, cancel and join. `with_scope` has no such
-  hazard.
+  destroyed with children live, which it asserts. Catch, cancel and join. `with_scope` has
+  no such hazard.
 - **A limit, a race and a scope wait for a task that ignores its token.** Stopping is a
   request: `io::within`, `when_any`, `first_answer`, `exec::when_all` and `with_scope` go
   on only when their tasks have ended, so one that does not listen holds them for as long
@@ -223,8 +214,7 @@ Deterministic tests under `simulation` of the queue, the timers, spawning, drain
 scopes and races, the loop that sleeps only when nothing it could see is left, `run` with
 results and with simulated and real sources, when a wait
 opens its interrupt line, a threaded interrupt test under TSan, and the ways an exception
-leaves a task, with the panics' names. A sweep refuses each coroutine frame of `run`,
-`spawn`, scopes and races in turn, and each program ends. A core's busy time is asked
+leaves a task, with the panics' names. A core's busy time is asked
 while it sleeps, while it computes and, under TSan too, from another thread. The timer
 ownership checks have a binary of their own, built with `VTR_DEBUG_CHECKS`. The examples'
 outputs are tests too. What each file covers and where its mutations are is in

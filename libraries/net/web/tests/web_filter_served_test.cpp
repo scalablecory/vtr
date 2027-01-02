@@ -263,7 +263,7 @@ vtr::task<void> exchange(http2::client<stream_t, ex_t>& c, std::vector<http2::cl
 vtr::task<void> close(http2::client<stream_t, ex_t>& c) { co_await c.close(); }
 
 // HTTP/3: a QUIC connection's memory, 32 streams at once.
-using storage = quic::connection_storage<32, 8192, 4096, 64>;
+using storage = quic::connection_storage<32, 8192, 4096>;
 
 struct h3_server {
   std::unique_ptr<storage> memory = std::make_unique<storage>();
@@ -361,7 +361,7 @@ TEST_CASE("web filter over http/2: the streams of one connection each get their 
   }
   CHECK_EQ(rig.state.asked, 3 * visitors);
   CHECK_EQ(rig.state.served, 3 * (visitors - refused));
-  CHECK_EQ(rig.state.most, 16u); // the server's streams, all behind the filter at once
+  CHECK_EQ(rig.state.most, visitors); // all behind the filter at once
   REQUIRE(rig.run(close(client)));
   REQUIRE(rig.run_until([&] { return rig.arenas->live == 0; }));
 }

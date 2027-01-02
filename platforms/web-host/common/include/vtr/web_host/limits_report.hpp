@@ -3,7 +3,9 @@
 // line and fields) bound memory, and pools grow on demand up to what they ask, so a host reports
 // the memory every connection would hold at once beside the RAM present. A handler's coroutine
 // frames and what it allocates from the request's arena are not counted: their sizes are the
-// compiler's and the handler's, known to no constant. With web::h3 the UEFI host prints its QUIC
+// compiler's and the handler's, known to no constant. Nor is what a TCP connection's window grows
+// to while its reader keeps up (io::receive_window): a client fills it only once that reader
+// stops. With web::h3 the UEFI host prints its QUIC
 // connections' slots beside this report and adds them to the worst case (print_limits' second
 // overload). The UEFI host prints it at boot (uefi_services.hpp, print_limits); an overcommitted
 // configuration is reported, not refused (0113 item 15: memory is taken as connections come, and a
@@ -22,8 +24,9 @@ struct memory_inputs {
                                    // options' own)
   unsigned connections = 0;        // served at once over every port (the connection limit)
   std::uint32_t head_bytes = 0;    // a request head's limit (http::limits::max_head)
-  std::uint32_t tcp_rx = 0;        // each TCP connection's receive buffer (stack_config)
-  std::uint32_t tcp_tx = 0;        // and its send buffer
+  std::uint32_t tcp_rx = 0;        // what a client can send on a TCP connection that nobody
+                                   // reads: the first window, or a smaller largest_window
+  std::uint32_t tcp_tx = 0;        // and the connection's send buffer
   std::size_t input_buffer = 0;    // each HTTP connection's input buffer (the host's pool)
   std::size_t response_buffer = 0; // and its response buffer
   std::uint64_t body_bytes = 0;    // the most a pulled body holds in one connection's arena
@@ -39,7 +42,7 @@ struct limits_report {
   std::size_t tcp_connections = 0; // the stack's connection table
   std::uint32_t head_bytes = 0;    // a request head's limit
   std::uint64_t tables = 0;        // the stack's tables with every connection slot held
-  std::uint64_t tcp_buffers = 0;   // every TCP connection's receive and send buffers
+  std::uint64_t tcp_buffers = 0;   // every TCP connection's unread input and send buffer
   std::uint64_t http = 0;          // every connection's input and response buffers and head
   std::uint64_t bodies = 0;        // every connection's pulled body at its limit
   std::uint64_t tls = 0;           // every TLS connection's memory

@@ -1,9 +1,7 @@
 // tcp_exchange_stream (decision 0054's stream contract over loopback TCP, receiving through
 // a buffer_ring): the contract suite (stream_exchange_contract.hpp) and its panics, then
-// what only the buffer ring shows: an idle connection holds no buffer, a read ends
-// no_buffer_space at once when the ring is full and empty or the pool is dry, the ring's
-// growth from its pool
-// and what it gives back, and its refusals.
+// what only the buffer ring shows: an idle connection holds no buffer, the
+// ring's growth from its pool and what it gives back, and its refusals.
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/io/testing/stream_exchange_contract.hpp>
@@ -188,6 +186,32 @@ TEST_CASE("uring exchange: the peer's close ends reads and refuses writes") {
 TEST_CASE("uring exchange: an abort reaches the peer as a reset after its data") {
   CHECK(exchange_case("abort_resets_peer"));
 }
+namespace {
+// Writes until the reset is heard, then reads: `failed` when that fails too.
+task<void> writes_then_reads(uring::tcp_exchange_stream& s, bool& heard, bool& failed) {
+  try {
+    (void)co_await s.write(text("late"), io::flush);
+  } catch (const vtr::connection_failure&) {
+    heard = true;
+  }
+  try {
+    (void)co_await s.read();
+  } catch (const vtr::connection_failure& failure) {
+    failed = failure.is(vtr::errc::connection_reset);
+  }
+}
+} // namespace
+
+TEST_CASE("uring exchange: a reset that a write heard of first is no end for who reads") {
+  exchange_fixture f;
+  std::optional<std::pair<uring::tcp_exchange_stream, uring::tcp_exchange_stream>> pair;
+  REQUIRE(f.run(make_pair(f, pair)));
+  pair->first.abort();
+  bool heard = false, failed = false;
+  REQUIRE(f.run(writes_then_reads(pair->second, heard, failed)));
+  CHECK(heard);
+  CHECK(failed);
+}
 TEST_CASE("uring exchange: an abandoned write, an abandoned read and a second read panic") {
   CHECK(panic_case("abandoned_write"));
   CHECK(panic_case("abandoned_read"));
@@ -244,44 +268,6 @@ TEST_CASE("uring exchange: readers hold more buffers than the kernel's ring has 
   right.close();
 }
 
-TEST_CASE("uring exchange: a read that finds the buffer ring empty and the pool dry ends "
-          "no_buffer_space at once, and the next read gets the data") {
-  // No spare: the kernel's ring is empty whenever no receive is pending.
-  exchange_fixture f({.entries = 2, .spare = 0});
-  std::optional<std::pair<uring::tcp_exchange_stream, uring::tcp_exchange_stream>> pair;
-  REQUIRE(f.run(make_pair(f, pair)));
-  auto& [left, right] = *pair;
-  lease first, second;
-  REQUIRE(f.run(send_one(left, right, "one", first)));
-  REQUIRE(f.run(send_one(left, right, "two", second)));
-  REQUIRE(f.bufs->stats().ready == 0u);
-  std::vector<lease> rest; // the pool's other buffers, so it is dry: out of memory
-  for (lease l = f.pool.try_acquire(); !l.empty(); l = f.pool.try_acquire()) {
-    VTR_ASSERT(rest.size() < 64);
-    rest.push_back(std::move(l));
-  }
-  std::optional<io::outcome<lease>> got;
-  start_detached(read_later(right, got));
-  REQUIRE(f.run(write_text(left, "three")));
-  REQUIRE(pump(f.ring, [&] { return got.has_value(); }));
-  REQUIRE(!got->has_value()); // refused, not waited out
-  CHECK(got->error() == io::error::no_buffer_space);
-  CHECK_EQ(right.stats().no_buffer, 1u);
-  CHECK_EQ(f.bufs->stats().refusals, 1u);
-  rest.clear(); // memory comes back: the next read is served
-  got.reset();
-  start_detached(read_later(right, got));
-  REQUIRE(pump(f.ring, [&] { return got.has_value(); }));
-  REQUIRE(got->has_value());
-  CHECK_EQ((*got)->size(), 5u);
-  CHECK(std::memcmp((*got)->bytes().data(), "three", 5) == 0);
-  got.reset();
-  first.reset();
-  second.reset();
-  left.close();
-  right.close();
-}
-
 TEST_CASE("uring exchange: close ends a read whose receive is in the kernel") {
   exchange_fixture f;
   std::optional<std::pair<uring::tcp_exchange_stream, uring::tcp_exchange_stream>> pair;
@@ -317,7 +303,7 @@ TEST_CASE("uring exchange: close keeps the descriptor until its receive's termin
   left.close();
 }
 
-TEST_CASE("uring buffer_ring: refuses a bad config, a short pool and a group taken") {
+TEST_CASE("uring buffer_ring: refuses a bad config and a group taken") {
   uring::ring ring;
   REQUIRE(ring.init().has_value());
   fixed_buffer_pool<2048, 8> pool;
@@ -344,14 +330,7 @@ TEST_CASE("uring buffer_ring: refuses a bad config, a short pool and a group tak
     refused = true;
   }
   CHECK(refused);
-  refused = false;
-  try {
-    make(ring, pool, {.entries = 16, .spare = 16}); // the pool has 8
-  } catch (const vtr::out_of_space&) {
-    refused = true;
-  }
-  CHECK(refused);
-  CHECK_EQ(pool.available(), 8u); // every buffer it took went back
+  CHECK_EQ(pool.available(), 8u);
   uring::buffer_ring kept(ring, pool, {.group = 3, .entries = 4, .spare = 4});
   refused = false;
   try {
@@ -421,44 +400,6 @@ TEST_CASE("uring buffer_ring: with no spare, a receive that finds the ring empty
   CHECK_EQ(f.bufs->stats().returned, 3u);
   CHECK_EQ(f.bufs->ids(), 1u); // one id served every round
   CHECK_EQ(f.pool.available(), 64u);
-  left.close();
-  right.close();
-}
-
-TEST_CASE("uring buffer_ring: with the pool dry, a read ends no_buffer_space at once, and the "
-          "next is served once a buffer is back") {
-  exchange_fixture f({.entries = 32, .spare = 0});
-  std::optional<std::pair<uring::tcp_exchange_stream, uring::tcp_exchange_stream>> pair;
-  REQUIRE(f.run(make_pair(f, pair)));
-  auto& [left, right] = *pair;
-  lease first;
-  REQUIRE(f.run(send_one(left, right, "one", first)));
-  std::array<lease, 64> hog; // the rest of the pool, taken from under the ring
-  std::size_t hogged = 0;
-  for (lease got = f.pool.try_acquire(); !got.empty(); got = f.pool.try_acquire()) {
-    REQUIRE(hogged < hog.size());
-    hog[hogged++] = std::move(got);
-  }
-  CHECK_EQ(hogged, 63u);
-  std::optional<io::outcome<lease>> got;
-  start_detached(read_later(right, got));
-  REQUIRE(f.run(write_text(left, "two")));
-  REQUIRE(pump(f.ring, [&] { return got.has_value(); }));
-  REQUIRE(!got->has_value());
-  CHECK(got->error() == io::error::no_buffer_space);
-  CHECK_EQ(right.stats().no_buffer, 1u);
-  CHECK_EQ(f.bufs->stats().refusals, 1u);
-  hog[0].reset(); // a buffer back in the pool: the next read's receive grows the ring
-  got.reset();
-  start_detached(read_later(right, got));
-  REQUIRE(pump(f.ring, [&] { return got.has_value(); }));
-  REQUIRE(got->has_value());
-  CHECK(std::memcmp((*got)->bytes().data(), "two", 3) == 0);
-  CHECK_EQ(f.bufs->stats().refusals, 1u);
-  got.reset();
-  first.reset();
-  for (lease& one : hog)
-    one.reset();
   left.close();
   right.close();
 }

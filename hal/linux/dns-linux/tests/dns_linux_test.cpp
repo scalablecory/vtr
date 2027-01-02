@@ -460,10 +460,9 @@ TEST_CASE("dns linux: a record type that is no address is bad_name") {
 }
 
 TEST_CASE("dns linux: a resolver that goes before its lookup panics") {
-  lab t;
-  t.scripts[0].mode = reply::silent;
-  const auto too_soon = [](void* context) {
-    lab& here = *static_cast<lab*>(context);
+  const auto too_soon = [](void*) {
+    lab here; // the child's own: the kernel takes entries for a ring only from who made it
+    here.scripts[0].mode = reply::silent;
     std::optional<dns::system_resolver> asked;
     asked.emplace(here.ring, here.loop, here.chance, here.paths());
     std::optional<dns::system_result> found;
@@ -471,7 +470,7 @@ TEST_CASE("dns linux: a resolver that goes before its lookup panics") {
     (void)here.loop.run_ready(8);
     asked.reset();
   };
-  const auto end = testing::run_in_child(too_soon, &t, true);
+  const auto end = testing::run_in_child(too_soon, nullptr, true);
   CHECK(end.how == testing::child_end::kind::aborted);
   CHECK(end.text.contains("lookups_ == 0"));
 }

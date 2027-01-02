@@ -1,6 +1,6 @@
 // A room, its slices and the list of what was written (vtr/http/room.hpp), without a server: the
-// order, what stops the program, who holds a buffer and until when, refused memory, who waits in
-// line, and random writers beside a plain model.
+// order, what stops the program, who holds a buffer and until when, who waits in line,
+// and random writers beside a plain model.
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
@@ -23,14 +23,12 @@ using http::detail::room_waiter;
 
 namespace {
 
-// The memory of a list's table: counted, and refused from the `refuse_after`th on.
+// The memory of a list's table, counted.
 struct table_memory {
-  int held = 0, taken = 0, refuse_after = 1000;
+  int held = 0, taken = 0;
   alloc::page_supply supply{
       .take = [](void* ctx, std::size_t bytes, std::size_t) noexcept -> void* {
         auto& of = *static_cast<table_memory*>(ctx);
-        if (of.taken >= of.refuse_after)
-          return nullptr;
         ++of.taken;
         ++of.held;
         return std::malloc(bytes);
@@ -275,26 +273,6 @@ TEST_CASE("room: a closed list takes nothing, lets go of its pieces, and calls w
   room late = f.lend();
   http::slice piece = filled(late, 0, "abcd");
   CHECK(!f.list.claim(piece));
-}
-
-TEST_CASE("room: a refused table refuses the write, and what is in the list is still sent") {
-  for (const int allowed : {0, 1}) { // the first table, and a larger one
-    fixture f;
-    f.table.refuse_after = allowed;
-    room buf = f.lend();
-    std::string sent;
-    for (std::size_t i = 0;; ++i) {
-      const std::string text(1, static_cast<char>('a' + i));
-      const bool taken = write(f.list, filled(buf, i * 2, text)); // apart: a place for each
-      CHECK_EQ(taken, i < (allowed == 0 ? 0u : 8u));
-      if (!taken)
-        break;
-      sent += text;
-    }
-    CHECK_EQ(f.send_all(), sent);
-    buf = {};
-    CHECK_EQ(f.pool.in_use(), 0u);
-  }
 }
 
 TEST_CASE("room: a buffer too small to be a room lends an empty one") {

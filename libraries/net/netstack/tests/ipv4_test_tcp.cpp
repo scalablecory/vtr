@@ -43,7 +43,7 @@ TEST_CASE("netstack-ipv4: checksum offload in both directions") {
   net::stack_config cfg{.secret = random::key{3, 4}};
   cfg.mac = io::mac_address{{0x02, 0, 0, 0, 0, 0x02}};
   cfg.ip = {addr(2), 24, {}};
-  paged_buffer_pool<> tcp_rx(cfg.tcp_rx_buffer), tcp_tx(cfg.tcp_tx_buffer);
+  paged_buffer_pool<> tcp_rx(net::default_tcp_buffer), tcp_tx(cfg.tcp_tx_buffer);
   net::protocol_stack<> st(cfg, {}, time::clock_ref(clock), tx, {tcp_rx, tcp_tx});
   capture_sink out;
   io::packet_capabilities caps;
@@ -94,8 +94,8 @@ struct holding_sink { // keeps the frames, so the transmit pool runs dry
 };
 } // namespace
 
-TEST_CASE("netstack-ipv4: a fragmented datagram short of frames fails whole; fragments carry "
-          "the full UDP checksum even with offload") {
+TEST_CASE("netstack-ipv4: a fragmented datagram that the device refuses fails whole; fragments "
+          "carry the full UDP checksum even with offload") {
   fixed_clock clock;
   fixed_buffer_pool<2048, 3> tx;
   fixed_buffer_pool<4096, 2> app;
@@ -103,7 +103,7 @@ TEST_CASE("netstack-ipv4: a fragmented datagram short of frames fails whole; fra
   cfg.mac = io::mac_address{{0x02, 0, 0, 0, 0, 0x02}};
   cfg.ip = {addr(2), 24, {}};
   cfg.tos = 0x20;
-  paged_buffer_pool<> tcp_rx(cfg.tcp_rx_buffer), tcp_tx(cfg.tcp_tx_buffer);
+  paged_buffer_pool<> tcp_rx(net::default_tcp_buffer), tcp_tx(cfg.tcp_tx_buffer);
   net::protocol_stack<> st(cfg, {}, time::clock_ref(clock), tx, {tcp_rx, tcp_tx});
   holding_sink out;
   io::packet_capabilities caps;
@@ -113,19 +113,20 @@ TEST_CASE("netstack-ipv4: a fragmented datagram short of frames fails whole; fra
   CHECK_EQ(st.path_mtu(addr(99)), 1500);
   {
     fixed_buffer_pool<2048, 1> rx;
-    auto l = rx.try_acquire();
+    auto frame = rx.try_acquire();
     const auto arp = arp_reply_to(cfg.mac, addr(2));
-    std::memcpy(l.append(static_cast<std::uint32_t>(arp.size())).data(), arp.data(), arp.size());
-    st.input(std::move(l), false);
+    std::memcpy(frame.append(static_cast<std::uint32_t>(arp.size())).data(), arp.data(),
+                arp.size());
+    st.input(std::move(frame), false);
   }
-  auto s = st.udp_bind(7000);
-  s.set_ttl(9);
+  auto socket = st.udp_bind(7000);
+  socket.set_ttl(9);
   auto send = [&](std::uint32_t n) {
-    auto l = app.try_acquire();
-    auto w = l.append(n);
+    auto text = app.try_acquire();
+    auto w = text.append(n);
     for (std::size_t i = 0; i < n; ++i)
       w[i] = static_cast<std::byte>(i * 5 + 1);
-    return s.send_to(std::move(l), {addr(99), 9}).result.status;
+    return socket.send_to(std::move(text), {addr(99), 9}).result.status;
   };
   // 2000 bytes: two fragments, three frames free.
   REQUIRE(send(2000).has_value());
@@ -142,26 +143,21 @@ TEST_CASE("netstack-ipv4: a fragmented datagram short of frames fails whole; fra
     }
     CHECK(udp::parse(d, addr(2), addr(99), true).has_value()); // the whole sum, verified
   }
-  // 3000 bytes: three fragments, one frame left: refused, counted.
-  auto r = send(3000);
-  CHECK(!r.has_value() && r.error() == io::error::no_buffer_space);
-  CHECK_EQ(st.stats().fragmentation_failures, 1u);
-  CHECK_EQ(st.stats().datagrams_fragmented, 2u);
-  // Frames free, but the device refuses the second fragment: refused too.
+  // The device refuses the second fragment.
   out.frames.clear();
   out.refuse_after = 1;
-  r = send(2000);
+  auto r = send(2000);
   CHECK(!r.has_value() && r.error() == io::error::no_buffer_space);
-  CHECK_EQ(st.stats().fragmentation_failures, 2u);
+  CHECK_EQ(st.stats().fragmentation_failures, 1u);
   out.refuse_after = -1;
   out.frames.clear();
   // Past the IPv4 limit (65507 bytes of data): refused before any frame is taken.
   auto big_pool = std::make_unique<fixed_buffer_pool<65536, 1>>();
   auto big = big_pool->try_acquire();
   big.append(65508);
-  r = s.send_to(std::move(big), {addr(99), 9}).result.status; // the code await_resume throws
+  r = socket.send_to(std::move(big), {addr(99), 9}).result.status; // what await_resume throws
   CHECK(!r.has_value() && r.error() == io::error::message_too_long);
-  CHECK_EQ(st.stats().datagrams_fragmented, 3u);
+  CHECK_EQ(st.stats().datagrams_fragmented, 2u);
 }
 
 namespace {
@@ -1044,7 +1040,7 @@ TEST_CASE("netstack-ipv4: frames waiting on evicted ARP resolutions are released
   net::stack_config cfg{.secret = random::key{5, 6}};
   cfg.mac = io::mac_address{{0x02, 0, 0, 0, 0, 0x02}};
   cfg.ip = {addr(2), 24, {}};
-  paged_buffer_pool<> tcp_rx(cfg.tcp_rx_buffer), tcp_tx(cfg.tcp_tx_buffer);
+  paged_buffer_pool<> tcp_rx(net::default_tcp_buffer), tcp_tx(cfg.tcp_tx_buffer);
   net::protocol_stack<> st(cfg, {}, time::clock_ref(clock), tx, {tcp_rx, tcp_tx});
   capture_sink out;
   st.attach(&capture_sink::transmit, &out, {});

@@ -83,7 +83,7 @@ public:
 } // namespace
 
 BENCHMARK("quic: a client's first datagram (connect, keys, padded Initial)", n) {
-  static connection_storage<4, 1024, 2048, 16> st;
+  static connection_storage<4, 1024, 2048> st;
   random::seeded_source ent(1);
   const std::array<std::byte, 32> key{};
   config cfg{.entropy = random::entropy_ref(ent), .static_key = key};

@@ -8,8 +8,7 @@ using heap = vtr::gheap::general_heap; // one for the whole program: there is no
 int main() {
   std::vector<void*> visitors;
   for (int i = 0; i < 100'000; ++i)
-    if (void* const visitor = heap::allocate(2'000))
-      visitors.push_back(visitor);
+    visitors.push_back(heap::allocate(2'000));
   std::printf("%zu visitors: %zu MiB\n", visitors.size(), heap::footprint() >> 20);
 
   std::vector<void*> regulars;

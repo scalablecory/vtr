@@ -1163,22 +1163,21 @@ TEST_CASE("dhcp6: stopping sends a Release and removes the address") {
   CHECK(u.client_stack().find_ipv6_address(leased(0x50)) == nullptr);
 }
 
-TEST_CASE("dhcp6: a Release that could not be sent is not counted as one, and goes out once there "
-          "is a buffer") {
+TEST_CASE("dhcp6: a Release that the network card refuses is not counted as one, and goes out once "
+          "there is room") {
   lab t;
-  std::vector<lease> held;
+  std::optional<net::testing::full_card> card;
   REQUIRE(t.scenario(
       true, false,
       [&](client_type& c, net::dhcp6_host_adapter&) { return c.current() == dhcp6::state::bound; },
       seconds(30),
       [&](auto&, auto&) {
-        for (auto next = t.pool.try_acquire(); !next.empty(); next = t.pool.try_acquire())
-          held.push_back(std::move(next));
-        t.n.w.at(t.n.w.now() + seconds(2), [&held] { held.clear(); });
+        card.emplace(t.client_stack());
+        t.n.w.at(t.n.w.now() + seconds(2), [&card] { card.reset(); });
       }));
   CHECK_EQ(t.script.count(dhcp6::message_type::release), 1u);
   CHECK_EQ(t.last_stats.releases, 1u);
-  CHECK_EQ(t.last_stats.send_no_buffer, 2u); // at once, and a second later
+  CHECK_EQ(t.last_stats.send_errors, 2u); // at once, and a second later
   CHECK(t.client_stack().find_ipv6_address(leased(0x50)) == nullptr);
 }
 
@@ -1217,27 +1216,6 @@ TEST_CASE("dhcp6: a Request unanswered REQ_MAX_RC times is given up; after the f
   CHECK(sols[1]->at - reqs[9]->at >= seconds(10) + seconds(27));
 }
 
-TEST_CASE("dhcp6: with the buffer pool empty, each attempt is waited out, not spun on") {
-  lab t;
-  std::vector<lease> held;
-  for (auto l = t.pool.try_acquire(); !l.empty(); l = t.pool.try_acquire())
-    held.push_back(std::move(l));
-  t.n.w.at(instant{} + seconds(30), [&held] { held.clear(); });
-  std::uint64_t no_buffer = 0;
-  REQUIRE(t.scenario(
-      true, false,
-      [&](client_type& c, net::dhcp6_host_adapter&) {
-        no_buffer = c.stats().receive_no_buffer;
-        return c.current() == dhcp6::state::bound;
-      },
-      seconds(100), [](auto&, auto&) {}));
-  // Retransmissions at 1, 2, 4, 8 s... in the 28 s without buffers: a handful, not a spin.
-  CHECK(no_buffer >= 3u);
-  CHECK(no_buffer <= 6u);
-  CHECK_EQ(t.last_stats.send_no_buffer, no_buffer); // each found the pool empty twice
-  CHECK(t.script.of(dhcp6::message_type::solicit)[0]->at >= instant{} + seconds(30));
-}
-
 TEST_CASE(
     "dhcp6: messages that the network card refuses are counted, and go again on the backoff") {
   lab t;
@@ -1252,7 +1230,7 @@ TEST_CASE(
         return c.current() == dhcp6::state::bound;
       },
       seconds(100), [](auto&, auto&) {}));
-  CHECK(errors >= 3u); // Solicits, as with the pool empty, above
+  CHECK(errors >= 3u); // Solicits at 1, 2, 4, 8 s and so on in these 28 s: a handful, not a spin
   CHECK(errors <= 6u);
   CHECK(t.script.of(dhcp6::message_type::solicit)[0]->at >= instant{} + seconds(30));
 }

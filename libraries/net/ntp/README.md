@@ -210,7 +210,7 @@ Symmetric and broadcast modes, the server's own synchronization from the full cl
 ## Verification
 `ntp_test` (SNTP): the codec, timestamps and their eras, `judge_reply` on each reason to
 ignore a reply, the server's answers and refusals and its rate limit, and client against
-server in the simulator with no server, no buffer, forgeries, kisses and cancellation.
+server in the simulator with no server, forgeries, kisses and cancellation.
 `ntp_full_test` (the full client's twin over 12 hours on twelve seeds: decision 0056's
 bounds, a liar, a stepping server, interleaved mode), `ntp_full_client_test` (its driver,
 snapshots, events and the pool), `ntp_late_test` (4 cases: a loaded host),

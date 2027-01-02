@@ -1,5 +1,5 @@
 // The simulated twin's scenarios (twin.hpp): the link fault matrix, /stats, resource
-// exhaustion under attack, and one resource exhausted at a time.
+// exhaustion under attack, and the device's transmit ring kept full.
 #include "twin.hpp"
 
 using namespace m1_sim;
@@ -67,8 +67,8 @@ fault_row m1_sim::fault_matrix_row(fault f) {
 }
 
 namespace {
-// One row: a virtual hour with five-minute leases, a link flap, /stats fetched through the
-// faults, and every pool of the app emptied for 10 s.
+// One row: a virtual hour with five-minute leases, a link flap and /stats fetched through the
+// faults.
 void fault_matrix(fault f) {
   const fault_row r = fault_matrix_row(f);
   world_cfg c;
@@ -95,28 +95,14 @@ void fault_matrix(fault f) {
   w.run_for(minutes(10) - spent); // the rows' timelines as before the fetch
   // The link's return reached mDNS: the name probed and announced again (RFC 6762 13).
   const bool reprobed = w.app->service->responder.stats().reprobes > reprobes0;
-  // One more column: every pool of the app empty for 10 s; after it, sessions succeed
-  // again within five minutes.
-  w.starve_all_pools();
-  w.run_for(seconds(10));
-  const bool pools_were_empty = !w.held.empty();
-  w.release();
-  const auto ok_pools = w.sh.ok;
-  w.run_for(minutes(5));
-  // Sessions for one in twenty clients at least (50 of the 1,000): clients come back.
-  const std::uint64_t some_sessions = w.clients_total() / 20;
-  const bool served_after_pools = w.sh.ok > ok_pools + some_sessions;
-  w.run_for(minutes(19)); // the rest of the hour
+  w.run_for(minutes(24) + seconds(10)); // the rest of the hour
   w.report(r.name);
-  std::fprintf(stderr, "    pools empty: served after %d\n", served_after_pools);
   if (w.sh.gave_up)
     w.report_connections();
   CHECK(stats_whole);
   CHECK(segmented);
   CHECK(reprobed);
   CHECK(w.app->device_clean());
-  CHECK(pools_were_empty);
-  CHECK(served_after_pools);
   CHECK_EQ(w.spins, 0u);
   // The lease is held: bound, or renewing it with the address still valid. With five-minute
   // leases T1 falls every 2.5 minutes, so the hour can end inside a renewal whose REQUEST
@@ -162,12 +148,12 @@ TEST_CASE("m1-sim: /stats reports every library's counters") {
   if (got.find("tcp.retransmissions") == got.npos || std::getenv("SHOW"))
     std::printf("  /stats response:\n%s\n", got.c_str());
   REQUIRE(got.starts_with("HTTP/1.1 200 OK\r\n"));
-  // The app's 128 KiB receive buffer is advertised with a window scale (RFC 7323): its
-  // connections (those in TIME-WAIT now) scaled the windows they advertised. With the old
-  // 16 KiB buffer the shift was 0 and the scaling code never ran in a composition.
+  // The app sets no largest window, so its SYN-ACKs carry the default's scale (RFC 7323), and
+  // its connections (those in TIME-WAIT now) scaled the windows they advertised.
   unsigned scaled = 0, unscaled = 0;
   w.app->st->for_each_connection([&](const tcp::connection& conn, auto, auto) {
-    ++(conn.receive_shift() == 2 ? scaled : unscaled); // 131072 >> 2 fits in 16 bits
+    ++(conn.receive_shift() == tcp::window_shift_for(tcp::config{}.largest_window) ? scaled
+                                                                                   : unscaled);
   });
   CHECK(scaled > 0u);
   CHECK_EQ(unscaled, 0u);
@@ -334,125 +320,14 @@ TEST_CASE("m1-sim: resource exhaustion: slowloris, SYN flood, mDNS and ping floo
   }
 }
 
-// --- one resource exhausted at a time -----------------------------------------------------
-// Each of the app's pools kept empty, its transmit ring kept full, every page of the host
-// refused (each pool held to the slabs it has: SYNs dropped or answered with a cookie,
-// receive buffers not posted) and the request arenas' heap refused (each request answered
-// 503), for two virtual minutes under the clients' load. The app must refuse work rather
-// than fail: no spin (passes per virtual second stay near those of the minutes before),
-// and afterwards every client is served again, names resolve, the lease is held, and the
-// pools, connections, timers and tasks are back where they were. Then a link flap: the
-// board's link path (an interrupt, the PHY poll, the function's notification) still
-// reaches DHCP and mDNS after every shortage.
+// --- the device's transmit ring kept full ---------------------------------------------------
+// The device consumes nothing of its transmit ring for two virtual minutes under the clients'
+// load. The app does not spin (passes per virtual second stay near those of the minutes
+// before), and afterwards every client is served again, names resolve, the lease is held, and
+// the pools, their pages, connections, timers and tasks are back where they were. Then a link
+// flap: the board's link path (an interrupt, the PHY poll, the function's notification) still
+// reaches DHCP and mDNS.
 namespace {
-// The app's refusals so far: what a shortage adds to them is its back-pressure.
-struct refusals {
-  std::size_t pages = 0;         // the host's pages refused
-  std::uint64_t syns_unheld = 0; // SYNs dropped, answered with a cookie or evicted later
-  std::uint64_t arenas = 0;      // requests whose arena was refused (answered 503)
-  std::uint64_t unavailable = 0; // sessions the clients saw answered 503
-  std::uint64_t rx = 0;          // receives the device or the loop found no buffer for
-  std::size_t tcp_slabs = 0;     // the TCP receive pool's slabs refused
-  std::uint64_t no_buffer = 0;   // connections refused for an empty connection or response pool
-  std::uint64_t timeouts = 0;    // connections closed at a deadline
-  std::uint64_t served = 0;      // sessions served all the same
-  static refusals of(sim_world& w) {
-    app_host& a = *w.app;
-    const net::stack_stats& ns = a.st->stats();
-    refusals out{.pages = a.pages.refusals(),
-                 .syns_unheld = ns.tcp_syn_dropped + ns.tcp_syn_cookies_sent + ns.tcp_syn_evicted,
-                 .arenas = a.service->http_stats.arena_refusals,
-                 .unavailable = w.sh.unavailable,
-                 .tcp_slabs = a.tcp_buffers.rx.slabs().refusals,
-                 .no_buffer = a.service->http_stats.no_buffer,
-                 .timeouts = a.service->http_stats.timeouts,
-                 .served = w.sh.ok};
-    for (resource q : {resource::nic_rx_pool, resource::rx_pool})
-      if (const buffer_pool* p = a.pool(q))
-        out.rx += p->stats().acquire_failures;
-    return out;
-  }
-};
-
-// The shortage of `r` begins.
-void start_shortage(sim_world& w, resource r) {
-  app_host& a = *w.app;
-  switch (r) {
-  case resource::tx_ring:
-    a.hold_tx();
-    break;
-  case resource::app_pages:
-    // The host held to the pages of a quiet point: its connections closed, the TCP pools
-    // gave their slabs back, so the clients' new connections find none (under load the
-    // pools hold a buffer for every connection slot and reuse it, which the table's limit
-    // bounds, not the pages).
-    (void)w.quiet_snapshot();
-    a.pages.page_limit = a.pages.pages_held();
-    break;
-  case resource::request_arenas:
-    // The spare page an arena gave back would serve the next request without the heap.
-    a.heap.fail_after = 0;
-    a.service->arena_pages.spare.drain();
-    break;
-  default: { // a pool: the board has it (ctest names only those it has)
-    buffer_pool* p = a.pool(r);
-    REQUIRE(p != nullptr);
-    w.starve(*p);
-  }
-  }
-}
-
-// What the shortage of `r` refused since `before`: back-pressure a client sees, counted
-// where it happened.
-void check_refusals(sim_world& w, resource r, const refusals& before) {
-  app_host& a = *w.app;
-  const refusals now = refusals::of(w);
-  std::fprintf(stderr,
-               "    pages held %zu, refused %zu; SYNs not held %llu; "
-               "receive buffers refused %llu; arenas refused %llu, sessions answered 503 %llu, "
-               "served %llu\n",
-               a.pages.pages_held(), now.pages - before.pages,
-               static_cast<unsigned long long>(now.syns_unheld - before.syns_unheld),
-               static_cast<unsigned long long>(now.rx - before.rx),
-               static_cast<unsigned long long>(now.arenas - before.arenas),
-               static_cast<unsigned long long>(now.unavailable - before.unavailable),
-               static_cast<unsigned long long>(now.served - before.served));
-  if (r == resource::app_pages) {
-    // No pool took a page past the limit: new connections went on with the buffers of those
-    // that had ended (TIME-WAIT), so no client was turned away.
-    CHECK(a.pages.pages_held() <= a.pages.page_limit);
-    CHECK(now.pages > before.pages);
-    CHECK(now.tcp_slabs > before.tcp_slabs);
-    CHECK_EQ(now.syns_unheld, before.syns_unheld);
-    CHECK(now.served > before.served);
-  }
-  if (r == resource::request_arenas) {
-    // Every request the server read was answered 503, and the clients saw it.
-    CHECK(now.arenas > before.arenas);
-    CHECK(now.unavailable > before.unavailable);
-  }
-  if (r == resource::conn_pool || r == resource::resp_pool) {
-    std::fprintf(stderr, "    no_buffer %llu, timeouts %llu\n",
-                 static_cast<unsigned long long>(now.no_buffer - before.no_buffer),
-                 static_cast<unsigned long long>(now.timeouts - before.timeouts));
-    // Refused at once: with no response buffer the 503 goes out in the request's, and only a
-    // connection with none for its request is counted.
-    if (r == resource::conn_pool)
-      CHECK(now.no_buffer > before.no_buffer);
-    CHECK(now.unavailable > before.unavailable);
-    CHECK_EQ(now.timeouts, before.timeouts);
-  }
-}
-
-// The shortage of `r` ends.
-void end_shortage(sim_world& w, resource r) {
-  w.release();
-  if (r == resource::tx_ring)
-    w.app->release_tx();
-  w.app->pages.recover();
-  w.app->heap.recover();
-}
-
 void print_snapshots(const snapshot& before, const snapshot& after) {
   std::fprintf(stderr,
                "    before/after: conn %u/%u resp %u/%u mdns %u/%u dhcp %u/%u tx %u/%u nic %u/%u "
@@ -466,9 +341,11 @@ void print_snapshots(const snapshot& before, const snapshot& after) {
                after.plain_active, after.tls_active);
 }
 
-void exhaust(resource r) {
+} // namespace
+
+TEST_CASE("m1-sim exhausted: device transmit ring full") {
   world_cfg c;
-  c.seed = 20 + static_cast<std::uint64_t>(r);
+  c.seed = 30;
   c.lease_seconds = 300; // T1 at 2.5 minutes: a renewal falls in or near the window
   c.resolve_every = seconds(30);
   c.clients = {seconds(30), minutes(2), instant{seconds(60).ns}};
@@ -480,7 +357,8 @@ void exhaust(resource r) {
   w.start();
   w.run_for(minutes(5));
   const snapshot before = w.quiet_snapshot();
-  const std::size_t quiet_pages = w.app->pages.pages_held();
+  const std::size_t quiet_bytes = w.app->pages.bytes_out();
+  REQUIRE(quiet_bytes > 0);
   // The two minutes before, for the rate of the app's work: passes in which its executor,
   // device or stack did something (all passes would also count the clients'
   // retransmissions into a mute app).
@@ -489,9 +367,7 @@ void exhaust(resource r) {
   w.run_for(minutes(2));
   const std::uint64_t normal = work() - p0;
 
-  app_host& a = *w.app;
-  const refusals refusals0 = refusals::of(w);
-  start_shortage(w, r);
+  w.app->hold_tx();
   p0 = work();
   const auto rx0 = w.app->st->stats().rx_frames;
   const auto offered0 = w.app->bridged;
@@ -501,7 +377,7 @@ void exhaust(resource r) {
   const auto tls_ok0 = w.sh.tls_ok;
 #endif
   w.run_for(minutes(2));
-  const std::uint64_t starved = work() - p0;
+  const std::uint64_t exhausted = work() - p0;
   // At most one T1 in two minutes, and its retry: a wait for T1 that ended at once (a timer
   // the old bounded heap refused) renewed 2.3 million times here, each renewal a received
   // frame, so the work bound below let it through.
@@ -512,14 +388,6 @@ void exhaust(resource r) {
   const std::uint64_t offered = w.app->bridged - offered0;
   std::fprintf(stderr, "    app frames received while exhausted: %llu (offered %llu)\n",
                static_cast<unsigned long long>(frames), static_cast<unsigned long long>(offered));
-  if (r == resource::tso_pool) {
-    // No large frame free: a response of several segments goes as ordinary frames.
-    const auto tso0 = a.st->stats().tso_frames;
-    std::string got;
-    duration spent{};
-    CHECK(fetch_stats(w, got, spent));
-    CHECK_EQ(a.st->stats().tso_frames, tso0);
-  }
 #ifdef VTR_WEB_APP_SIM_HTTPS
   // The HTTPS side under the shortage (review M4R-6).
   const auto& tls1 = w.app->tls->server.stats();
@@ -529,33 +397,29 @@ void exhaust(resource r) {
                static_cast<unsigned long long>(tls1.handshake_failures - tls0.handshake_failures),
                static_cast<unsigned long long>(w.sh.tls_ok - tls_ok0));
 #endif
-  check_refusals(w, r, refusals0);
   const auto dumps_exhausted = w.dumps;
-  end_shortage(w, r);
+  w.app->release_tx();
   w.report("exhausted");
   std::fprintf(stderr,
                "    app resumptions: %llu in the two minutes before, %llu exhausted; spins %llu\n",
-               static_cast<unsigned long long>(normal), static_cast<unsigned long long>(starved),
+               static_cast<unsigned long long>(normal), static_cast<unsigned long long>(exhausted),
                static_cast<unsigned long long>(w.spins));
   CHECK_EQ(w.spins, 0u);
-  // Work follows traffic (clients retry into a refusing app), not the shortage: a retry
-  // every millisecond would add 120,000. Beside the traffic, the stack's own retries poll
-  // at their 64 ms caps (tx_retry_max_delay, rx_pool_max_delay): up to two passes each,
-  // 3,750 in two minutes, what took the Pi twins over a bound of traffic alone under ASan
-  // (2,066 extra passes each). 64 ms written out: a lowered cap must fail this.
+  // Work follows traffic (clients retry into a refusing app), not the shortage: a retry every
+  // millisecond would add 120,000. Beside the traffic, the stack's own retries poll at a cap of 64
+  // ms (tx_retry_max_delay): up to two passes each, 3,750 in two minutes. 64 ms written out: a
+  // lowered cap must fail this.
   constexpr std::uint64_t backoff_polls = 2 * (minutes(2).ns / milliseconds(64).ns);
-  CHECK(starved <= normal + app_host::work_per_frame * std::max(frames, offered) + backoff_polls);
+  CHECK(exhausted <= normal + app_host::work_per_frame * std::max(frames, offered) + backoff_polls);
 
   std::fill(w.sh.client_succeeded.begin(), w.sh.client_succeeded.end(), false);
 #ifdef VTR_WEB_APP_SIM_HTTPS
   std::fill(w.sh.tls_succeeded.begin(), w.sh.tls_succeeded.end(), false);
 #endif
   const auto resolved1 = w.sh.resolved;
-  const std::size_t refused_pages = w.app->pages.refusals();
   w.run_for(minutes(10));
   w.report("recovered");
   CHECK_EQ(w.spins, 0u);
-  CHECK_EQ(w.app->pages.refusals(), refused_pages); // the shortage is over: the pools may grow
   // The counter dump goes on after the shortage (finding P13B-C2: a refused timer once
   // ended it for good): 20 in the 10 minutes, give or take the one in flight.
   CHECK(w.dumps >= dumps_exhausted + 19);
@@ -582,25 +446,9 @@ void exhaust(resource r) {
   CHECK(after == before);
   if (!(after == before))
     print_snapshots(before, after);
-  // The host holds the pages it held at the quiet point before: what the shortage made the
-  // pools take or refuse has gone back.
-  std::fprintf(stderr, "    quiet pages held before/after: %zu/%zu (refused %zu in all)\n",
-               quiet_pages, w.app->pages.pages_held(), w.app->pages.refusals());
-  CHECK_EQ(w.app->pages.pages_held(), quiet_pages);
+  // What the full ring made the pools take has gone back.
+  std::fprintf(stderr, "    quiet bytes held before/after: %zu/%zu\n", quiet_bytes,
+               w.app->pages.bytes_out());
+  CHECK_EQ(w.app->pages.bytes_out(), quiet_bytes);
   CHECK(w.app->device_clean());
 }
-} // namespace
-
-TEST_CASE("m1-sim exhausted: connection buffer pool empty") { exhaust(resource::conn_pool); }
-TEST_CASE("m1-sim exhausted: response buffer pool empty") { exhaust(resource::resp_pool); }
-TEST_CASE("m1-sim exhausted: mDNS buffer pool empty") { exhaust(resource::mdns_pool); }
-TEST_CASE("m1-sim exhausted: DHCP buffer pool empty") { exhaust(resource::dhcp_pool); }
-TEST_CASE("m1-sim exhausted: transmit buffer pool empty") { exhaust(resource::tx_pool); }
-TEST_CASE("m1-sim exhausted: device receive pool empty") { exhaust(resource::nic_rx_pool); }
-TEST_CASE("m1-sim exhausted: receive swap pool empty") { exhaust(resource::rx_pool); }
-TEST_CASE("m1-sim exhausted: reassembly pool empty") { exhaust(resource::reasm_pool); }
-TEST_CASE("m1-sim exhausted: segmentation frame pool empty") { exhaust(resource::tso_pool); }
-TEST_CASE("m1-sim exhausted: USB request pool empty") { exhaust(resource::usb_pool); }
-TEST_CASE("m1-sim exhausted: application pages refused") { exhaust(resource::app_pages); }
-TEST_CASE("m1-sim exhausted: request arena refused") { exhaust(resource::request_arenas); }
-TEST_CASE("m1-sim exhausted: device transmit ring full") { exhaust(resource::tx_ring); }

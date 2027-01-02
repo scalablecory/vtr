@@ -627,8 +627,7 @@ std::string_view machine<Card>::hold_datagrams(socket_type& on, std::size_t byte
                                                std::span<char>) noexcept {
   if (on.socket_.hold_datagrams(bytes / frames_.buffer_size()))
     return {};
-  return "there is no memory to hold more than eight UDP datagrams while this program is busy; the "
-         "rest is lost then";
+  return "this UDP socket is closed, so it holds no datagrams";
 }
 
 } // namespace vtr::net

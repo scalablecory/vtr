@@ -43,7 +43,6 @@
 #include <vtr/net/legacy.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
-#include <vtr/sim/memory.hpp>
 #include <vtr/web/errors.hpp>
 #include <vtr/web_host/application.hpp>
 #include <vtr/web_host/arena_pages.hpp>
@@ -150,18 +149,9 @@ struct environment {
   // The connection limit the twin passes in place of the application's (web::connection_limit,
   // or web_host::default_connection_limit without one); 0: the application's.
   unsigned connections = 0;
-  // Set by run: the request arenas' memory, its counters (pages and runs taken, refusals)
-  // and its spare; a test may swap its heap hooks (a page source that refuses).
+  // Set by run: the request arenas' memory, its counters (pages and runs taken) and its
+  // spare.
   alloc::arena_memory* arenas = nullptr;
-  // Called by run once `arenas` is set, before anything serves (null: nothing): a test may
-  // swap the heap hooks for what the parts take as they start (HTTP/3's slots).
-  void (*on_arenas)(alloc::arena_memory&) = nullptr;
-  // The pages the server's connection pool and its response pool grow by (paged, as an
-  // image's are: decision 0113 item 7): refusing nothing until a test limits them
-  // (page_limit, fail_after), as a page heap that runs out. They outlive what run built:
-  // the environment's destructor destroys that first.
-  sim::faulty_allocator<> conn_pages{0x636f6e6e};
-  sim::faulty_allocator<> resp_pages{0x72657370};
   // The simulated firmware's real-time clock, as the UEFI hosts read theirs: what the NTP
   // part's clock is seeded from when it starts (UTC seconds since 1970, or why it gives
   // nothing). Empty: no RTC, an unseeded clock and nothing logged (the Linux host's case).
@@ -376,9 +366,8 @@ public:
 template <class Api, class Options, class... State>
 struct bundle;
 
-// The server's pools' page sources (environment::conn_pages, resp_pages), and their buffers: a
-// connection's (its read buffer, as the UEFI host's conn_buffer_bytes) and a response's.
-using server_page_ref = alloc::allocator_ref<sim::faulty_allocator<>>;
+// The server's pools' buffers: a connection's (its read buffer, as the UEFI host's
+// conn_buffer_bytes) and a response's.
 inline constexpr std::uint32_t conn_buffer_bytes = 16384;
 inline constexpr std::uint32_t resp_buffer_bytes = 4096;
 
@@ -429,8 +418,7 @@ struct bundle<Api, std::tuple<Options...>, State...> {
   bundle(environment& env, std::tuple<const Options&...> options, Args&&... args)
       : home(&env), connections(env.connections != 0 ? env.connections
                                                      : web_host::connection_limit_of(options)),
-        conn_pool(conn_buffer_bytes, server_page_ref(env.conn_pages)),
-        resp_pool(resp_buffer_bytes, server_page_ref(env.resp_pages)), pages(env.arena_page_bytes),
+        conn_pool(conn_buffer_bytes), resp_pool(resp_buffer_bytes), pages(env.arena_page_bytes),
         parts(env), options_parts(context_of<Options>(env, options)...),
         app(pointer(parts), clock(), std::forward<Args>(args)...), counter(events()),
         served(app.handler(), web_host::served_events(counter, events()), app.causes()) {
@@ -575,10 +563,10 @@ struct bundle<Api, std::tuple<Options...>, State...> {
   struct no_pools {};
   environment* home;    // the one run built this on, which owns it
   unsigned connections; // served at once over every port: env.connections, else the options'
-  // The server's pools, growing by the environment's conn_pages and resp_pages as the load
-  // asks.
-  paged_buffer_pool<server_page_ref> conn_pool;
-  paged_buffer_pool<server_page_ref> resp_pool;
+  // The server's pools, growing by pages as the load asks, as an image's do (decision 0113
+  // item 7).
+  paged_buffer_pool<> conn_pool;
+  paged_buffer_pool<> resp_pool;
   web_host::arena_pages pages; // the request arenas' memory, pages of env.arena_page_bytes
   parts_type parts;
   // Before the application, whose router may refer to the NTP part's clock.
@@ -620,8 +608,6 @@ int start(Bundle& built, environment& env) {
   env.server = &built.stats;
   env.router = &built.app.stats();
   env.arenas = &built.pages.memory();
-  if (env.on_arenas != nullptr)
-    env.on_arenas(*env.arenas);
   if constexpr (Bundle::application_type::fetches)
     env.fetches = &built.parts.fetch.stats();
   auto listener = Bundle::context_type::listen(*env.stack, env.port);

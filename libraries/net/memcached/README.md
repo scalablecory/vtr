@@ -102,7 +102,7 @@ and when the cache goes it ends at once, whatever the server still owes.
 Thrown is `vtr::invalid_argument`, for what the program does wrong: `bad_config` and
 `bad_address` by the constructor, `bad_key` by a call, which has then sent nothing; and
 `vtr::connection_failure` (`not_confirmed`) by `remove_surely` alone, when the server did
-not say that the entry is gone. A call whose frame gets no memory throws `out_of_space`.
+not say that the entry is gone.
 The cache is usable after each.
 
 All else that goes wrong with the server is a value, since a server chooses how often: no
@@ -184,8 +184,8 @@ the values found; so a small value that is kept keeps 16 KiB.
   again or no memcached; late answers, and callers that leave.
 - `memcached_line_test` (8 cases): when a connection is given up, also by a program that
   computed for seconds.
-- `memcached_cores_test` (2 cases), `memcached_memory_test` (2 cases): a cache for each
-  core; each allocation refused in turn.
+- `memcached_cores_test` (2 cases), `memcached_memory_test` (1 case): a cache for each
+  core; how many blocks a large value takes.
 - `memcached_random_test` (1 case): many callers on two caches under faults by chance.
 - `memcached_peer_test`, `primes_runs`, `sessions_runs`: a real memcached 1.6 of their
   own, stopped with a fill on its way, killed, started again and filled up.

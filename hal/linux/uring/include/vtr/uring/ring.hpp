@@ -168,6 +168,13 @@ public:
   [[nodiscard]] bool track(table_type::slot& op, int fd) noexcept;
   // For prep, when the SQE it tracked `op` for could not be had: takes `op` off its list.
   void untrack(table_type::slot& op) noexcept;
+  // For a stream's receive that the kernel ended with 0 bytes: how the connection of `fd` was
+  // lost, or no error when its peer ended its output. The kernel tells a reset or a time-out to
+  // one operation only, which may have been a write, and calls it an end afterwards. A peer
+  // that ended its output and then timed out a write is called lost too.
+  [[nodiscard]] io::error lost(int fd) const noexcept {
+    return static_cast<std::uint32_t>(fd) < fds_size_ ? fds_[fd].lost : io::error{};
+  }
 
   // Test seam: when set, `hook` runs in place of each io_uring_enter call and returns its
   // result (a count or -errno), or `enter_passthrough` to make the real call.
@@ -209,12 +216,15 @@ public:
   static constexpr std::uint64_t internal_tag = ~std::uint64_t{0};
 
 private:
-  // A descriptor's operations in the kernel (a list through their payloads), and whether
-  // close_fd asked for it to be closed when the last of them ends.
+  // A descriptor's operations in the kernel (a list through their payloads), whether close_fd
+  // asked for it to be closed when the last of them ends, and lost()'s answer, until the close.
   struct fd_ops {
     table_type::slot* head = nullptr;
     bool close_pending = false;
+    io::error lost{};
   };
+  // Keeps for lost() what ended the connection of the descriptor of `s`, when `res` says so.
+  [[gnu::cold, gnu::noinline]] void note_lost(const table_type::slot& s, std::int32_t res) noexcept;
 
   bool reap() noexcept;
   int enter(unsigned to_submit, unsigned min_complete, unsigned flags, void* arg,
@@ -317,9 +327,11 @@ struct transfer_ops : ops_base {
   }
 };
 // IORING_OP_RECV into the lease's spare region; invalid_argument when it has none (the
-// kernel would complete with 0, which reads as end of stream).
+// kernel would complete with 0, which reads as end of stream). An end that hides a lost
+// connection (ring::lost) is that failure.
 struct recv_ops : transfer_ops {
   static io::result<bool> submit(ring& r, table_type::slot& s, const int& fd) noexcept;
+  static result_type finish(ring& owner, table_type::slot& slot) noexcept;
 };
 // Stream sends with a write mode. io::flush is ring::flush() once the send is queued: what the ring
 // holds is submitted before the call returns. io::more and io::write leave that to poll()

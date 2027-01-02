@@ -102,7 +102,7 @@ struct world {
     net::stack_config c{.secret = {0x1234, 0x5678}}; // a test's: known to everybody
     c.mac = native_mac;
     c.ip = {.address = native_ip, .prefix_length = 24};
-    c.tcp_rx_buffer = c.tcp_tx_buffer = buffer;
+    c.tcp.largest_window = c.tcp_tx_buffer = buffer;
     return c;
   }
 
@@ -168,7 +168,7 @@ struct world {
   exec::executor ex{time::clock_ref(clock)};
   fixed_buffer_pool<2048, 128> frames_out, frames_in;
   fixed_buffer_pool<4096, 16> memory;
-  net::tcp_buffer_pools<> tcp_memory{buffer, buffer};
+  net::tcp_buffer_pools<> tcp_memory{buffer};
   net::protocol_stack<net::stack_protocols{}> stack{
       config(), net::stack_limits{}, time::clock_ref(clock), frames_out, tcp_memory.pools()};
   uring::tap_device tap;

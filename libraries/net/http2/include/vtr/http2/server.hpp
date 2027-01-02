@@ -16,9 +16,9 @@
 //     still runs (see Memory below). No frame: 503 (no_frame). The handler's request
 //     carries a stop (http::request::stop()) requested when the server stops, the
 //     connection ends, or the peer resets the stream (RST_STREAM); a reset stream's
-//     response is dropped when the handler ends, and its slot is held until then: a new
-//     stream that finds every slot held waits for one, unread, for room_wait at most, and is
-//     then refused (REFUSED_STREAM). A pulling one
+//     response is dropped when the handler ends, and it counts as a stream until then: a new
+//     stream over `max_concurrent_streams` for that waits, unread, for room_wait at most, and
+//     is then refused (REFUSED_STREAM). A pulling one
 //     (http::pulling_handler) is called at the request's HEADERS instead and pulls the
 //     body through request::streamed_body();
 //   - streaming: `vtr::task<void> stream(const http::request_head&, body_reader&,
@@ -50,22 +50,21 @@
 // (http2::prepared_head), :status included; one it does not list is encoded field by field. A
 // handler that names alternative services (alt_svc_handler) has them sent once per connection in an
 // ALTSVC frame on stream 0 (RFC 7838 4), before a response's HEADERS. Told: a handler with
-// `response_written(std::uint32_t stream) noexcept` is told a stream's id once its slot has ended
+// `response_written(std::uint32_t stream) noexcept` is told a stream's id once its record has gone
 // and the flush that carried its last frame (the response's END_STREAM, or a reset) has handed it
 // to the stream, which may hold it a little longer (io::more); one whose task still runs then, at
 // the task's end (after the next flush if out_ holds bytes then). With
 // `stream_started(std::uint32_t stream) noexcept` it is told the id of the stream each call (or
 // task) serves, just before it starts. An event log ends a request when its response is written
 // (web_host's delivery.hpp); a handler without them pays nothing. The streams held for one flush
-// are a table from the connection's memory, as many as end before it; only a stream that finds the
-// table full and the memory refusing to grow it is told a flush early.
+// are a table from the connection's memory, as many as end before it.
 //
 // One for each request: a handler with a member type `for_one`, constructible from `Handler&`, has
-// one of them made for each request, in the stream's slot, once the request's head is stored. The
+// one of them made for each request, in the stream's record, once the request's head is stored. The
 // kinds above are then those of `for_one`, and all that concerns the request goes to its own:
 // `streams`, the call, `stream`, `on_failure`, `failure_response`. What concerns the connection
 // (`always_fields`, `prepared_heads`, `alt_svc`) and what is told with a stream's id stays with
-// the handler. The object never moves. It goes when its slot is free: after its handler has
+// the handler. The object never moves. It goes with the record: after its handler has
 // returned and its response's last octets are in the connection's output (or its stream was reset),
 // so before `response_written` is told. At the connection's end run() waits for every handler
 // first, so nothing of a request is still to be woken when its object goes. A request that is
@@ -87,33 +86,34 @@
 //
 // One coroutine per connection reads frames, calls handlers and writes; it reads only when nothing
 // can be written (decision 0048), each write under a deadline, and each read too unless an awaited
-// handler is running (its own deadlines bound it, as http's). Memory: the connection storage
-// (`Storage`, in the connection object); from `conn_pool`, which it may share with HTTP/1.1's
-// connections, an input buffer for the connection's life, an output buffer while it has something
-// to write (given back before each read that finds nothing to send, taken again after it), and one
-// per buffered request with a body (the body, up to limits.max_body: one longer than the buffer
-// moves into the slot's arena, below, and grows there); one from `resp_pool` per response until it
-// is sent, and further ones for a body past it (http::response_more, the response's own memory,
-// with the fields past inline_fields and a streamed response's trailers); and an arena per stream
-// slot (alloc::arena) over the composition's alloc::arena_memory (as http::connection's; decision
-// 0114): the head (method, path, authority and fields, copied out of the decoded list when the
-// HEADERS arrive), a gathered body and the trailers live there, with what the handler allocates,
-// until the stream ends unless the handler takes it. The connection reads what it needs of the head
-// (whether it is a HEAD request) when the HEADERS arrive, and nothing of it after a take, which may
-// be into a local the handler's return or unwinding releases: on_failure and failure_response then
-// get an empty head, and a pulling handler that takes before its body's end gets no trailers. A
-// refusal of that memory is answered 503 (arena_refusals). A conn_pool buffer needs
-// connection::min_full_input octets for input and response_room + 64 for output, not a whole frame:
-// a frame longer than the input buffer is taken in pieces (connection.hpp, "Input"), and frames are
-// written to fit the output buffer. A pool that runs dry is out of memory, answered at once
-// (decision 0124): with no buffer for its input or output the connection closes (no_buffer); a
-// request with no buffer for its body is refused (refused_no_buffer, REFUSED_STREAM: retryable),
-// and a pulled body that finds none fails (503 before the response's head, else RST_STREAM).
+// handler is running (its own deadlines bound it, as http's). Memory: for each open stream a record
+// of its own from the composition's alloc::arena_memory, from its HEADERS to its end, so an idle
+// connection has none (and what the protocol needs, connection.hpp); from `conn_pool`, which it may
+// share with HTTP/1.1's connections, an input buffer for the connection's life, an output buffer
+// while it has something to write (given back before each read that finds nothing to send, taken
+// again after it), and one per buffered request with a body (the body, up to limits.max_body: one
+// longer than the buffer moves into the stream's arena, below, and grows there); one from
+// `resp_pool` per response until it is sent, and further ones for a body past it
+// (http::response_more, the response's own memory, with the fields past inline_fields and a
+// streamed response's trailers); and an arena in each stream's record (alloc::arena) over the same
+// arena_memory (as http::connection's; decision 0114): the head (method, path, authority and
+// fields, copied out of the decoded list when the HEADERS arrive), a gathered body and the trailers
+// live there, with what the handler allocates, until the stream ends unless the handler takes it.
+// The connection reads what it needs of the head (whether it is a HEAD request) when the HEADERS
+// arrive, and nothing of it after a take, which may be into a local the handler's return or
+// unwinding releases: on_failure and failure_response then get an empty head, and a pulling handler
+// that takes before its body's end gets no trailers. A refusal of that memory is answered 503
+// (arena_refusals). A conn_pool buffer needs connection::min_full_input octets for input and
+// response_room + 64 for output, not a whole frame: a frame longer than the input buffer is taken
+// in pieces (connection.hpp, "Input"), and frames are written to fit the output buffer. A pool that
+// runs dry is out of memory, answered at once (decision 0124): with no buffer for its input or
+// output the connection closes (no_buffer); a request with no buffer for its body is refused
+// (refused_no_buffer, REFUSED_STREAM: retryable), and a pulled body that finds none fails (503
+// before the response's head, else RST_STREAM).
 #pragma once
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <concepts>
 #include <coroutine>
 #include <cstdint>
@@ -128,11 +128,14 @@
 #include <vtr/arena/arena.hpp>
 #include <vtr/charconv/integer.hpp>
 #include <vtr/core/failure.hpp>
+#include <vtr/core/intrusive.hpp>
 #include <vtr/core/panic.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/http/room.hpp>
 #include <vtr/http/server.hpp>
 #include <vtr/http2/connection.hpp>
+#include <vtr/http2/detail/supply.hpp>
+#include <vtr/http2/detail/told_later.hpp>
 #include <vtr/http2/prepared.hpp>
 #include <vtr/http2/rounds.hpp>
 #include <vtr/http2/server_stats.hpp> // IWYU pragma: export
@@ -325,19 +328,20 @@ struct stream_run {
 } // namespace detail
 
 // One HTTP/2 connection's server (see the header comment).
-template <io::byte_stream Stream, io::timer_service Timers, class Handler,
-          class Storage = connection_storage<>>
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
 class server_connection {
 public:
   // A response's field block may take at most this many octets (more: 500).
   static constexpr std::size_t response_room = 4096;
 
-  // Every argument is referenced and must outlive the connection. Each stream slot's
-  // request arena draws from `memory`.
+  // Every argument is referenced and must outlive the connection. Each stream's record and
+  // request arena draw from `memory`.
   server_connection(Stream& stream, Timers& timers, buffer_pool& conn_pool, buffer_pool& resp_pool,
                     Handler& handler, const server_config& cfg, server_stats& stats,
                     alloc::arena_memory& memory) noexcept;
   server_connection(const server_connection&) = delete;
+  server_connection& operator=(const server_connection&) = delete;
+  ~server_connection() { free_all(); }
 
   // Serves the connection until it has ended and every handler has returned. At `stop`: GOAWAY,
   // no new stream, and every handler's stop is requested. A streaming handler's writes are still
@@ -366,13 +370,14 @@ public:
   // Connection buffers a pulled body (a streaming or pulling handler's) holds at most: the
   // stream's receive window advertised is at most this many buffers' worth.
   static constexpr std::uint32_t body_buffers = 4;
-  // How long new streams wait, unread, for the slot of a handler that outlived its stream: enough
-  // for one that listens to its stop. The connection reads nothing meanwhile. Each such handler is
-  // waited for once, from the first stream that finds no slot.
+  // With a limit on streams (config::max_concurrent_streams): how long new ones wait, unread, for
+  // the place of a handler that outlived its stream: enough for one that listens to its stop. The
+  // connection reads nothing meanwhile. Each such handler is waited for once, from the first stream
+  // that finds no place.
   static constexpr time::duration room_wait = time::milliseconds(100);
 
 private:
-  friend struct server_test_access; // the count of slots in use, which nobody outside sees
+  friend struct server_test_access; // the count of streams held, which nobody outside sees
   enum class read_result : std::uint8_t { data, eof, timeout, failed };
   // What serves a request: the handler, or an object of its own (the header comment's "One for
   // each request").
@@ -435,7 +440,7 @@ private:
     vtr::lease* rb = nullptr; // the response buffer `rs` writes into
     bool ended = false;       // the task is at its end: answer, then destroy it
     bool orphaned = false;    // the stream was reset: no answer, the response dropped
-    // Until when new streams may wait for this slot, whose handler outlived its stream; set once,
+    // Until when new streams may wait for this one, whose handler outlived its stream; set once,
     // by the first that does (wait_room). Zero: none has.
     time::instant room_until{};
   };
@@ -475,14 +480,13 @@ private:
     // What the writer wrote in slices and `resp` has not taken yet (detail/server_rooms.hpp).
     [[no_unique_address]] std::conditional_t<roomy, http::detail::room_list, no_rooms> rooms{};
   };
-  // A stream slot's state but its arena: emptied by assigning {} (stream_ctx::clear).
+  // A stream's state but its arena.
   struct slot_state {
     std::uint32_t id = 0;
-    std::uint16_t next = 0;             // of `slots::ids`
-    http::request_head* head = nullptr; // in the slot's arena, from the request's HEADERS
+    http::request_head* head = nullptr; // in the stream's arena, from the request's HEADERS
     vtr::lease req;                     // the request body, when it has one
     // A buffered body longer than `req` holds (decision 0124 item 1): `gathered` bytes at
-    // `big`, in the slot's arena with room for `big_room` (grown by doubling: gather);
+    // `big`, in the stream's arena with room for `big_room` (grown by doubling: gather);
     // `req` stays, emptied, as the stream's body buffer for max_request_buffers.
     std::byte* big = nullptr;
     std::size_t gathered = 0, big_room = 0;
@@ -527,67 +531,67 @@ private:
     else
       return pulled;
   }
-  // A stream slot: its state, and the request's arena over the connection's memory (its
-  // head, trailers, the handler's), empty but for a request in the slot that kept it.
+  // The lists that a stream may be in, so that no turn of the loop looks at the others: one hook
+  // for each. Those of a kind that has no such list are empty.
+  struct arriving_hook : list_hook {};
+  struct window_hook : list_hook {};
+  struct ended_hook : list_hook {};
+  struct outlived_hook : list_hook {};
+  struct told_hook : list_hook {};
+  struct task_hooks : ended_hook, outlived_hook {};
+  template <int>
+  struct no_hooks {};
+  template <class Hook>
+  [[nodiscard]] static bool is_in(const Hook& hook) noexcept {
+    return hook.linked();
+  }
+  // A stream's record: its state, and the request's arena over the connection's memory (its
+  // head, trailers, the handler's).
   struct no_object {};
-  struct stream_ctx : slot_state {
+  struct stream_ctx : slot_state,
+                      arriving_hook,
+                      window_hook,
+                      std::conditional_t<tasked, task_hooks, no_hooks<0>>,
+                      std::conditional_t<streamed, told_hook, no_hooks<1>> {
+    stream_ctx* below[2] = {}; // streams_' own
     alloc::arena arena;
-    // The request's own object (one_each), from make_one until clear().
+    // The request's own object (one_each), from make_one until the record goes (its handler has
+    // returned). It may point into the arena, so it stands behind it and goes first.
     [[no_unique_address]] std::conditional_t<one_each, std::optional<one>, no_object> object{};
     explicit stream_ctx(alloc::arena_memory& memory) noexcept : arena(memory) {}
-    // Frees the slot: the arena's blocks go back, the state is emptied. Out of line: the
-    // loops over every slot would otherwise unroll a copy per slot. The one place where the
-    // request's object goes: its handler has returned. It may point into the arena, so it goes
-    // first.
-    [[gnu::noinline]] void clear() noexcept {
-      if constexpr (one_each)
-        object.reset();
-      arena.release();
-      static_cast<slot_state&>(*this) = {};
-    }
   };
-  // The connection's stream slots, each built over the same memory in a loop (an arena
-  // takes its memory when built and never moves, so a std::array of them would be built
-  // element by element in code). As a range it is those that a stream may be in (`used`); what is
-  // behind them is empty, and a connection with one stream at a time does not read its memory.
-  struct slots {
-    static constexpr std::size_t count = Storage::max_streams;
-    explicit slots(alloc::arena_memory& memory) noexcept {
-      for (std::size_t i = 0; i < count; ++i)
-        ::new (static_cast<void*>(raw + i * sizeof(stream_ctx))) stream_ctx(memory);
-    }
-    slots(const slots&) = delete;
-    slots& operator=(const slots&) = delete;
-    ~slots() { // the slots behind the range own nothing: clear() emptied them, or no stream came
-      for (stream_ctx& c : *this)
-        c.~stream_ctx();
-    }
-    // An empty slot, which has stream `id` from here on; null when each has one.
-    stream_ctx* take(std::uint32_t id) noexcept;
-    // Empties a slot. What ends a stream in the server goes through here.
-    void free(stream_ctx& c) noexcept {
-      ids.leave(begin(), c);
-      c.clear();
-    }
-    stream_ctx* begin() noexcept { return std::launder(reinterpret_cast<stream_ctx*>(raw)); }
-    stream_ctx* end() noexcept { return begin() + used; }
-    const stream_ctx* begin() const noexcept {
-      return std::launder(reinterpret_cast<const stream_ctx*>(raw));
-    }
-    const stream_ctx* end() const noexcept { return begin() + used; }
+  template <class Hook>
+  using list_of = intrusive_list<stream_ctx, Hook>;
 
-    static_assert(count <= detail::stream_places::most);
-    std::size_t used = 0;
-    detail::stream_places ids;
-    alignas(stream_ctx) std::byte raw[count * sizeof(stream_ctx)];
-  };
-
-  // The slot of stream `id`; null without one.
-  stream_ctx* ctx(std::uint32_t id) noexcept { return ctx_.ids.find(ctx_.begin(), id); }
-  // A free slot, emptied, for stream `id`; null when the limit on streams is held.
+  // The record of stream `id`; null without one.
+  stream_ctx* ctx(std::uint32_t id) noexcept { return streams_.find(id); }
+  // A record for stream `id`; null when the limit on streams is held.
   stream_ctx* new_ctx(std::uint32_t id) noexcept;
-  // Makes the request's own object in its slot (one_each), the one place where one is made; false
-  // when its constructor threw (counted): the slot then has none. clear() ends it.
+  // The stream's record goes. What ends a stream in the server comes here.
+  [[gnu::noinline]] void free(stream_ctx& c) noexcept;
+  // Its request's body buffer goes back, when it has one.
+  void drop_body(stream_ctx& c) noexcept {
+    bodies_ -= c.req.empty() ? 0 : 1;
+    c.req.reset();
+  }
+  // What is kept of a request that is answered: nothing (its arena, its body).
+  void drop_request(stream_ctx& c) noexcept;
+  // Its task goes on after its stream has ended: new streams may have to wait for it.
+  void outlives(stream_ctx& c) noexcept;
+  // It waits for no window any more.
+  static void leave_windows(stream_ctx& c) noexcept {
+    if (is_in<window_hook>(c))
+      list_of<window_hook>::erase(c);
+    c.window_until = {};
+  }
+  // Tells the protocol what there is to send, and arm_windows to look at the stream.
+  void to_send(stream_ctx& c, std::uint64_t bytes, bool end) noexcept {
+    c_->set_pending(c.id, bytes, end);
+    if (bytes != 0 && !is_in<window_hook>(c))
+      unarmed_.push_back(c);
+  }
+  // Makes the request's own object in its record (one_each), the one place where one is made; false
+  // when its constructor threw (counted): the record then has none.
   bool make_one(stream_ctx& c) noexcept;
   // What serves this stream's request. With one_each only after make_one.
   one& handler_of(stream_ctx& c) noexcept {
@@ -608,19 +612,20 @@ private:
   // Answers for every ended handler while out_ has room for a response head (the rest wait
   // for the next turn, after a flush), and drops a reset stream's.
   void answer_ended() noexcept;
-  // While `outlived` is set: whether a new stream finds every slot held, some by handlers that
-  // outlived their streams, and may still wait for one. Its HEADERS stays unread then
+  // While `outlived` is set: whether a new stream finds the limit on streams held, in part by
+  // handlers that outlived their streams, and may still wait for one. Its HEADERS stays unread then
   // (connection::hold_new_streams).
   [[gnu::noinline]] bool hold_for_room() noexcept;
   // Waits for a handler's end, or until none that outlived its stream has any of its room_wait
-  // left. While they hold their slots after that, new streams are refused at once.
+  // left. While they hold their places after that, new streams are refused at once.
   vtr::task<void> wait_room();
   // Requests the stop of every handler still running. Out of line: once per connection, its
-  // loop over the slots is not run()'s to carry.
+  // walk over the streams is not run()'s to carry.
   [[gnu::cold, gnu::noinline]] void stop_handlers() noexcept;
-  // At each turn from the stop on: the same for the streaming handlers, whose responses have no end
-  // of their own, and a reset of what is left of these responses at told_.ends.
-  [[gnu::cold, gnu::noinline]] void stop_streams() noexcept;
+  // At each turn from the stop on. At the `first` one the same for the streaming handlers, whose
+  // responses have no end of their own, and at told_.ends a reset of what is left of these
+  // responses: only these two look at every stream.
+  [[gnu::cold, gnu::noinline]] void stop_streams(bool first) noexcept;
   // A handler ended: the connection's read, when one is waiting, is canceled, so the loop
   // answers it; at the connection's end, the waiting loop is resumed instead (returned).
   std::coroutine_handle<> handler_ended() noexcept;
@@ -651,7 +656,7 @@ private:
   void on_request(const event& ev) noexcept;
   void on_data(const event& ev) noexcept;
   // A buffered body's DATA that does not fit `req`: appended to the body gathered in the
-  // slot's arena (c.big), what `req` held moved there first. False when the arena's memory
+  // stream's arena (c.big), what `req` held moved there first. False when the arena's memory
   // refused.
   bool gather(stream_ctx& c, std::span<const std::byte> data) noexcept;
 
@@ -726,8 +731,8 @@ private:
   void complete(stream_ctx& sc) noexcept;
   void refuse(stream_ctx& sc, std::uint16_t status) noexcept;
   [[gnu::noinline, gnu::cold]] bool refuse_in_words(stream_ctx& sc, std::uint16_t status) noexcept;
-  // Copies the request's head into the slot's arena (c.head); the status to answer with
-  // when it cannot (503: the arena's memory refused), else 0.
+  // Copies the request's head into the stream's arena (c.head), and gives the event's fields
+  // back; the status to answer with when it cannot (503: the arena's memory refused), else 0.
   std::uint16_t store_head(stream_ctx& c, const event& ev) noexcept;
   void call_handler(std::uint32_t id, std::span<const std::byte> body, stream_ctx* c) noexcept;
   void respond(std::uint32_t id, stream_ctx& c, response& rs, vtr::lease& rb) noexcept;
@@ -741,7 +746,9 @@ private:
   [[gnu::cold, gnu::noinline]] data_written write_more(stream_ctx& c) noexcept;
   // A streamed response's last post: its trailers move to the stream (server_stream.hpp).
   [[gnu::cold, gnu::noinline]] static void keep_trailers(stream_ctx& c) noexcept;
-  static bool needs_room(const event& ev) noexcept;
+  // The earliest deadline that is running: of a request, of a wait for window, of what is left
+  // at the stop. Zero: none.
+  [[nodiscard]] time::instant next_deadline() noexcept;
   // The request deadline (server_config::request_timeout) of a stream whose HEADERS did not
   // end it, from now; next_request_until_ set when no deadline is pending. Out of line, as
   // the rest of the deadline's code: a connection without one pays a compare per turn.
@@ -751,11 +758,13 @@ private:
   [[gnu::cold, gnu::noinline]] bool requests_due() const noexcept;
   // Resets each stream whose window_until has passed, ends each request whose request_until has
   // (server_config has both contracts; a 408 waits for room in out_), and sets next_request_until_
-  // to the earliest left.
+  // to the earliest left. Each of the two stands in a list in the order of its deadlines, for its
+  // time-out is one for all.
   [[gnu::cold, gnu::noinline]] void expire_requests() noexcept;
   // Before the loop waits to read (nothing left that the windows let it send): starts the
   // window deadline of each stream whose response still has bytes to send, and puts the
-  // earliest into next_request_until_. `limit`: window_timeout, or write_timeout while stopping.
+  // earliest into next_request_until_. It looks at those that got something to send, or sent, since
+  // it last did. `limit`: window_timeout, or write_timeout while stopping.
   [[gnu::cold, gnu::noinline]] void arm_windows(time::duration limit) noexcept;
   // A response that waited for window past its deadline: its stream reset (CANCEL), a
   // handler still writing it stopped, its buffers given back.
@@ -773,8 +782,9 @@ private:
   vtr::task<void> serve_until(io::cancel_token stop);
   // Writes out_ to the stream: with io::more when the loop comes at once with more, which the
   // stream may hold until then. What it was promised is redeemed by the next io::write, which goes
-  // also when out_ is empty.
-  vtr::task<bool> flush(io::write_level level);
+  // also when out_ is empty. With `ends` nothing follows, and the stream has sent all that it held
+  // when this says true.
+  vtr::task<bool> flush(io::write_level level, bool ends = false);
   static constexpr bool takes_rounds = streamed && gives_rounds<Timers>; // else another_round: no
   static constexpr std::uint8_t most_rounds = 16; // in which 80 bytes each fill a packet
   static constexpr std::size_t passed_on = 4096;  // two full packets, which go with io::more
@@ -811,7 +821,11 @@ private:
   [[nodiscard]] bool amid_head() const noexcept;
   vtr::task<read_result> read_more(io::cancel_token stop, bool stopping);
   vtr::task<void> finish(bool goaway, bool writes);
-  void clear_slots() noexcept; // at the end, when no handler runs
+  // Gives back every stream's record, and the frames of the handlers that have ended. At the
+  // loop's end none is left that runs. A task of the loop that is destroyed in its middle is
+  // covered only while no handler is suspended: the frame of one that is stays, and points into
+  // records and a connection that are gone.
+  void free_all() noexcept;
 
   Stream* s_;
   Timers* t_;
@@ -821,12 +835,18 @@ private:
   const server_config* cfg_;
   server_stats* stats_;
   config pcfg_;
-  Storage storage_{};
+  alloc::arena_memory* memory_;
   connection* c_ = nullptr;
   vtr::lease in_, out_; // out_ is empty while a read waits
-  // The earliest request_until of the streams still arriving, and window_until of the
-  // responses waiting for window; zero when none has one. Set by on_request and
-  // arm_windows, recomputed by expire_requests.
+  // Every stream whose request has come and whose record is still held.
+  id_tree<stream_ctx> streams_;
+  // Those with a request_until, and those with a window_until, each in its order.
+  list_of<arriving_hook> arriving_;
+  list_of<window_hook> windows_;
+  list_of<window_hook> unarmed_; // what arm_windows looks at next
+  // The conn_pool buffers that streams hold: for buffered bodies, and for pulled ones.
+  std::uint32_t bodies_ = 0, pieces_held_ = 0;
+  // next_deadline(), or an earlier time: one may have gone since.
   time::instant next_request_until_{};
   // The time for reads that is left until what the client has begun must be whole
   // (server_config::head_timeout, and all of it while nothing is begun). Taken from by read_more,
@@ -839,7 +859,8 @@ private:
   struct wire_wait; // a place among told_.flushers, in the frame of reach_the_wire()
   // What streaming handlers wrote and the loop has not sent.
   struct told_slots {
-    std::uint64_t bits[(slots::count + 63) / 64]{}; // the slots that take_posts looks at next
+    list_of<told_hook> marked; // the streams that take_posts looks at next, `count` of them
+    std::uint32_t count = 0;
     // For another_round, since the last write without io::more: bytes that may wait for others came
     // since the last round; something that may not wait was written; the rounds waited.
     bool gathers = false, hurry = false;
@@ -856,7 +877,6 @@ private:
   };
   struct nobody_told {};
   [[no_unique_address]] std::conditional_t<streamed, told_slots, nobody_told> told_{};
-  slots ctx_;
   // The awaited kind's wake-up: the read to cancel when a handler ends, the loop to resume
   // when it waits for the last handlers, and whether one ended since the loop last looked.
   struct waking {
@@ -866,9 +886,12 @@ private:
     unsigned running = 0;                 // handler tasks started and not yet ended
     bool woken = false;                   // a handler ended since the loop last answered
     bool over = false;                    // the loop has ended: nobody takes a post
-    // A slot may be held by a handler whose stream has ended: reset, or answered in full. Set where
-    // that begins, cleared by hold_for_room when it finds none.
+    // A handler may run whose stream has ended: reset, or answered in full. Set where that begins
+    // (outlives), cleared by hold_for_room when it finds none.
     bool outlived = false;
+    list_of<ended_hook> ended; // the handlers that returned, until they are answered for
+    // Those whose stream has ended before: not waited for yet, and by their room_until.
+    list_of<outlived_hook> lingering, waited;
   };
   [[no_unique_address]] std::conditional_t<tasked, waking, not_running> wake_{};
   [[no_unique_address]] std::conditional_t<pulled, parked_data, not_running> parked_{};
@@ -882,30 +905,14 @@ private:
   // Wakes the loop: its read (or its wait on parked DATA) is canceled, and it looks again.
   void wake() noexcept;
 
-  // The streams whose slot ended while out_ held unflushed bytes, told after the flush
-  // (tells_streams; stream_done, told_written). `ids` is taken from the connection's memory
-  // when the first is held and doubled as more are (no limit but memory); kept for the next
-  // flush and given back with the connection. When the memory refuses a larger table, a
-  // stream that finds no room is told at once, a flush early; those held wait for the flush.
-  struct written_streams {
-    alloc::arena_memory* memory = nullptr; // the connection's
-    std::uint32_t* ids = nullptr;          // `room` ids, `count` of them held
-    std::uint32_t count = 0, room = 0;
-    written_streams() noexcept = default;
-    written_streams(const written_streams&) = delete;
-    written_streams& operator=(const written_streams&) = delete;
-    ~written_streams() {
-      if (ids != nullptr)
-        memory->give(memory->ctx, ids, room * sizeof(std::uint32_t), alignof(std::uint32_t));
-    }
-    // Room for one more id: false when the memory refused a larger table.
-    [[nodiscard]] bool make_room() noexcept;
-  };
+  // The streams whose record went while out_ held unflushed bytes, told after the flush
+  // (tells_streams; stream_done, told_written).
   struct not_telling {};
-  [[no_unique_address]] std::conditional_t<tells_streams, written_streams, not_telling> written_{};
+  [[no_unique_address]] std::conditional_t<tells_streams, detail::told_later, not_telling>
+      written_{};
   // Tells the handler the stream its next call (or task) serves (tells_streams).
   void stream_started(std::uint32_t id) noexcept;
-  // A stream's slot ended (release): its response, if any, is in out_ or already flushed.
+  // A stream's record went (release): its response, if any, is in out_ or already flushed.
   void stream_done(std::uint32_t id) noexcept;
   // After a flush: tells the handler the streams stream_done held.
   void told_written() noexcept;
@@ -915,13 +922,13 @@ private:
 
 namespace detail {
 // Serves a stream already counted in stats.active, and uncounts it at the end.
-template <class Storage, io::byte_stream Stream, io::timer_service Timers, class Handler>
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
 vtr::task<void> serve_counted(Stream stream, Timers& timers, buffer_pool& conn_pool,
                               buffer_pool& resp_pool, Handler& handler, const server_config& cfg,
                               server_stats& stats, io::cancel_token stop,
                               alloc::arena_memory& memory);
 // serve_counted over an arena_memory of its own (pages from the default pool).
-template <class Storage, io::byte_stream Stream, io::timer_service Timers, class Handler>
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
 vtr::task<void> serve_counted_own(Stream stream, Timers& timers, buffer_pool& conn_pool,
                                   buffer_pool& resp_pool, Handler& handler,
                                   const server_config& cfg, server_stats& stats,
@@ -934,7 +941,7 @@ struct own_memory {};
 
 // serve(), every connection's request arenas over `*memory` (alloc::arena_memory*), or over
 // its own (own_memory).
-template <class Storage, io::stream_listener Listener, io::timer_service Timers, class Handler,
+template <io::stream_listener Listener, io::timer_service Timers, class Handler,
           http::spawner Spawner, class Memory, class Frames>
 vtr::task<void> serve_with(Listener& listener, Timers& timers, Spawner& sp, buffer_pool& conn_pool,
                            buffer_pool& resp_pool, Handler& handler, const server_config& cfg,
@@ -945,14 +952,12 @@ vtr::task<void> serve_with(Listener& listener, Timers& timers, Spawner& sp, buff
 // Serves one accepted stream to completion, each request's arena over `memory` (which must
 // outlive the connection), or over an arena_memory of its own (pages from the default
 // pool) when not given.
-template <class Storage = connection_storage<>, io::byte_stream Stream, io::timer_service Timers,
-          class Handler>
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
 vtr::task<void> serve_connection(Stream stream, Timers& timers, buffer_pool& conn_pool,
                                  buffer_pool& resp_pool, Handler& handler, const server_config& cfg,
                                  server_stats& stats, io::cancel_token stop,
                                  alloc::arena_memory& memory);
-template <class Storage = connection_storage<>, io::byte_stream Stream, io::timer_service Timers,
-          class Handler>
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
 vtr::task<void> serve_connection(Stream s, Timers& t, buffer_pool& conn_pool,
                                  buffer_pool& resp_pool, Handler& h, const server_config& cfg,
                                  server_stats& stats, io::cancel_token stop);
@@ -962,22 +967,21 @@ vtr::task<void> serve_connection(Stream s, Timers& t, buffer_pool& conn_pool,
 // failed accept is retried, backed off or ends the loop, never spun. Each
 // request's arena draws from `memory`, which must outlive every connection, or from an
 // arena_memory of its connection's own (pages from the default pool) when not given.
-template <class Storage = connection_storage<>, io::stream_listener Listener,
-          io::timer_service Timers, class Handler, http::spawner Spawner>
+template <io::stream_listener Listener, io::timer_service Timers, class Handler,
+          http::spawner Spawner>
 vtr::task<void> serve(Listener& listener, Timers& timers, Spawner& sp, buffer_pool& conn_pool,
                       buffer_pool& resp_pool, Handler& handler, const server_config& cfg,
                       server_stats& stats, unsigned max_connections, io::cancel_token stop,
                       alloc::arena_memory& memory);
-template <class Storage = connection_storage<>, io::stream_listener Listener,
-          io::timer_service Timers, class Handler, http::spawner Spawner>
+template <io::stream_listener Listener, io::timer_service Timers, class Handler,
+          http::spawner Spawner>
 vtr::task<void> serve(Listener& l, Timers& t, Spawner& sp, buffer_pool& conn_pool,
                       buffer_pool& resp_pool, Handler& h, const server_config& cfg,
                       server_stats& stats, unsigned max_connections, io::cancel_token stop);
 // serve() with each connection's task frame from `frames` (coro/frame.hpp; a stateful one
 // outlives every connection), over an arena_memory of the connection's own.
-template <class Storage = connection_storage<>, io::stream_listener Listener,
-          io::timer_service Timers, class Handler, http::spawner Spawner,
-          vtr::frame_allocator_source Frames>
+template <io::stream_listener Listener, io::timer_service Timers, class Handler,
+          http::spawner Spawner, vtr::frame_allocator_source Frames>
 vtr::task<void> serve(Listener& listener, Timers& timers, Spawner& sp, buffer_pool& conn_pool,
                       buffer_pool& resp_pool, Handler& handler, const server_config& cfg,
                       server_stats& stats, unsigned max_connections, io::cancel_token stop,

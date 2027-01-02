@@ -46,18 +46,6 @@ the function model (`vtr/lan95xx/testing/sim_lan95xx.hpp`):
 
 `lan95xx_frames` holds the frames of `lan95xx_test` to `frames.json`.
 
-## lan95xx_refused_test
-
-`tests/lan95xx_refused_test.cpp`: each case is run again and again with the default pool
-emptied one turn of the loop later, until it ends first.
-
-- `start()`: it ends with `out_of_space` or succeeds, `ready()` says which, and the next
-  `start()` succeeds.
-- `run()`, a second without memory around a halt of the interrupt endpoint and a cable
-  pulled and put back: the halt is cleared, the link goes down and up, and `detach()`
-  finds nothing in flight. With Clang a freed frame serves the next request, so GCC
-  refuses more.
-
 ## lan95xx_rx_fuzz
 
 Sends hostile bulk IN transfers (status words, lengths) and interrupt reports.

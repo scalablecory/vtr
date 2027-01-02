@@ -211,10 +211,12 @@ What to notice:
   runs the handshake; it cannot move, so it is built where it lives. `handle()` is the
   `io::byte_stream` you read and write, and hand to code that takes a stream by
   reference: a handle that is destroyed or assigned over closes the connection. The state
-  goes last, in three steps: end the write side (a write with `io::end`,
-  or `shutdown_write()`: that is our close_notify), `close()`, then `co_await quiesce()`;
-  then the client and the buffers may go. `close()` alone ends like an abort: the peer
-  sees a cut connection.
+  goes last, in three steps: end the write side with an awaited write with `io::end` (that
+  is our close_notify; when it returns, TCP has everything), `close()`, then `co_await
+  quiesce()`; then the client and the buffers may go. `shutdown_write()` ends the write
+  side without waiting: use it when you still read the peer's answer, since a `close()`
+  drops what TCP hasn't taken yet. `close()` alone ends like an abort: the peer sees a cut
+  connection.
 - **Every check is in the handshake**, with `x509_authenticator` as given here (a name
   required): the name (`server_name`, sent as SNI when it is a DNS name; an address is
   checked against the certificate's address entries), the chain up to an authority you

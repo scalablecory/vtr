@@ -1,6 +1,6 @@
 // The page heap over chunks (decision 0113 items 3 and 4): growth by chunks, give-back of
 // a wholly free chunk when another is held free, runs above half a chunk from the source,
-// a refusing source, indexes from a base below the first chunk, and a give-back racing
+// a source without memory, indexes from a base below the first chunk, and a give-back racing
 // pops (deterministically, and under four threads; TSan runs the threaded case).
 #include <vtr/allocators/chunk_heap.hpp>
 #include <vtr/allocators/pages.hpp>
@@ -14,8 +14,10 @@
 #include <set>
 #include <thread>
 #include <vector>
+#include <vtr/testing/panics.hpp>
 
 using namespace vtr::alloc;
+using vtr::testing::panics_saying;
 
 #define REQUIRE_EQ(a, b) REQUIRE((a) == (b))
 
@@ -36,12 +38,11 @@ struct region {
   std::byte* memory;
 };
 
-// A chunk_source over a span_provider that records each call and can refuse, or answer
-// with an address of its choosing.
+// A chunk_source over a span_provider that records each call and can answer with an address
+// of its choosing.
 struct recorder {
   explicit recorder(span_provider* p) : provider(p) {}
   span_provider* provider;
-  bool refuse = false;
   void* answer = nullptr;                                 // when set, take returns it once instead
   std::vector<std::pair<std::size_t, std::size_t>> takes; // bytes, align
   std::vector<std::pair<void*, std::size_t>> gives;       // pointer, bytes
@@ -50,8 +51,6 @@ struct recording {
   recorder* rec = nullptr;
   void* take(std::size_t bytes, std::size_t align) noexcept {
     rec->takes.emplace_back(bytes, align);
-    if (rec->refuse)
-      return nullptr;
     if (void* a = rec->answer) {
       rec->answer = nullptr;
       return a;
@@ -246,24 +245,19 @@ TEST_CASE("chunk heap: runs above half a chunk come from the source and go back 
   CHECK_EQ(h.stats().chunks, 2u);
 }
 
-TEST_CASE("chunk heap: a source that refuses is a null pointer, and the heap goes on") {
+TEST_CASE("chunk heap: a source without memory ends the program, by every way to ask") {
   region mem(2);
   span_provider sp(mem.span(), page_bytes, chunk);
   recorder rec(&sp);
-  rec.refuse = true;
   heap_of<> h(recording{&rec});
-  CHECK(h.allocate(page_bytes) == nullptr);
-  CHECK(h.allocate(chunk) == nullptr);
-  CHECK(h.allocate_untracked(page_bytes) == nullptr);
-  CHECK_EQ(h.stats().refusals, 3u);
-  rec.refuse = false;
   const auto pages = fill(h, 2); // both chunks of the region
-  bool all = true;
-  for (void* p : pages)
-    all = all && p != nullptr;
-  CHECK(all);
-  CHECK(h.allocate(page_bytes) == nullptr); // the provider is out of memory: a value
-  CHECK_EQ(h.stats().refusals, 4u);
+  CHECK(panics_saying("out of memory: page heap, 8192 bytes",
+                      [&] { (void)h.allocate(page_bytes + 1); })); // the run's size
+  CHECK(panics_saying("out of memory: page heap, 65536 bytes", [&] { (void)h.allocate(chunk); }));
+  CHECK(panics_saying("out of memory: page heap, 100 bytes",
+                      [&] { (void)h.allocate_untracked(100); }));
+  CHECK(panics_saying("out of memory: page heap, 18446744073709551615 bytes", // no run is as long
+                      [&] { (void)h.allocate(SIZE_MAX); }));
   h.deallocate(pages[0], page_bytes);
   CHECK(h.allocate(page_bytes) == pages[0]); // a freed page serves again
 }
@@ -294,7 +288,7 @@ TEST_CASE("chunk heap: pages are indexed from a base below the first chunk") {
   CHECK(served);
 }
 
-TEST_CASE("chunk heap: a chunk outside the index window goes back unread, as a refusal") {
+TEST_CASE("chunk heap: a chunk outside the index window is not read, and is no memory") {
   region mem(4);
   span_provider sp(mem.span(), page_bytes, chunk);
   recorder rec(&sp);
@@ -303,16 +297,11 @@ TEST_CASE("chunk heap: a chunk outside the index window goes back unread, as a r
   void* first = pages[0];
   REQUIRE(first);
   // 32 TiB above: past the 16 TiB of pages a 32-bit index names. Never mapped, so a read or
-  // a write of it would crash the test.
+  // a write of it would be a crash and no panic.
   rec.answer = reinterpret_cast<void*>(reinterpret_cast<std::uintptr_t>(chunk_of(first)) +
                                        (std::uintptr_t{32} << 40));
-  CHECK(h.allocate(page_bytes) == nullptr);
-  REQUIRE_EQ(rec.gives.size(), 1u);
-  CHECK(rec.gives[0].first ==
-        reinterpret_cast<void*>(reinterpret_cast<std::uintptr_t>(chunk_of(first)) +
-                                (std::uintptr_t{32} << 40)));
-  CHECK_EQ(h.stats().refusals, 1u);
-  CHECK(h.allocate(page_bytes) != nullptr); // the provider's next chunk serves
+  CHECK(
+      panics_saying("out of memory: page heap, 4096 bytes", [&] { (void)h.allocate(page_bytes); }));
 }
 
 namespace {
@@ -418,7 +407,6 @@ TEST_CASE("chunk heap: four threads racing pops and give-backs hand out no page 
   CHECK(h.stats().given_back > 0);
   // Everything freed: the current chunk and at most one spare remain.
   CHECK(h.stats().chunks <= 2u);
-  CHECK_EQ(h.stats().refusals, 0u);
 }
 
 TEST_CASE("chunk heap: the gauge counts the chunks' pages taken, held and free") {

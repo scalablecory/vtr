@@ -58,7 +58,7 @@ paged_buffer_pool<> tx_pool{2048};
 paged_buffer_pool<> reasm_pool{9216};
 // 256 posted to the device (one per receive descriptor), more for swaps.
 paged_buffer_pool<> rx_pool{2048};
-net::tcp_buffer_pools<> tcp_buffers{native_tcp_rx, native_tcp_tx};
+net::tcp_buffer_pools<> tcp_buffers{native_tcp_tx};
 constexpr unsigned nic_line = 0;
 constexpr std::uint16_t ring = 256;
 // Keyed from the platform's entropy in app_main before anything draws from it.

@@ -39,6 +39,7 @@
 #include <vtr/crypto/hmac_drbg.hpp>
 #include <vtr/crypto/secret.hpp>
 #include <vtr/exec/event_loop.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/quic/adapter.hpp>
 #include <vtr/quic/tls_adapter.hpp>
 #include <vtr/random/getrandom.hpp>
@@ -62,15 +63,16 @@ using client_tls = tls_client_session<provider>;
 constexpr std::size_t flight_bytes = 32768;
 using server_tls = tls_server_session<provider, signer, 4096, flight_bytes>;
 // 16 streams: the default config's 8 bidirectional and 4 unidirectional must fit.
-using storage = connection_storage<16, 65536, flight_bytes, 128>;
+using storage = connection_storage<16, 65536, flight_bytes>;
 using driver_t = driver<uring::legacy::udp_socket, exec::executor>;
 
 constexpr std::string_view alpn_list[] = {"hq-interop"};
 constexpr std::size_t slot_count = 4;
 
-// The datagram buffers: each takes a received datagram whole, up to its size.
+// The datagram buffers: each takes a received datagram whole, up to its size. The pool grows
+// with what the peers send.
 constexpr std::size_t datagram_buffer_bytes = 2048;
-fixed_buffer_pool<datagram_buffer_bytes, 64> pool;
+paged_buffer_pool<> pool{datagram_buffer_bytes};
 
 struct wall_clock {
   std::uint64_t unix_ms() const noexcept {

@@ -315,8 +315,8 @@ void stack::send_cookie(const ip::parsed& pk, const tcp::segment& syn, io::ipv4_
                         io::ipv4_endpoint remote) noexcept {
   const tcp::config tc = tcp_config_for(remote.address());
   const tcp::seq cookie = make_cookie(local, remote, syn.sequence, tcp::cookie_mss_index(syn));
-  tcp::segment r = tcp::cookie_syn_ack(syn, cookie, tc, cfg_.tcp_rx_buffer, clock_.now(),
-                                       make_ts_offset(local, remote));
+  tcp::segment r =
+      tcp::cookie_syn_ack(syn, cookie, tc, clock_.now(), make_ts_offset(local, remote));
   r.source_port = local.port();
   r.destination_port = remote.port();
   const auto n = static_cast<std::uint32_t>(tcp::header_length(r));

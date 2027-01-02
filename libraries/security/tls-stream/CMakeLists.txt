@@ -10,6 +10,12 @@ if(TARGET tls_stream_abandoned_test)
   target_include_directories(tls_stream_abandoned_test PRIVATE
     ${VTR_ROOT}/libraries/security/tls/examples)
 endif()
+vtr_test(NAME tls_stream_resting_test SOURCES tests/tls_stream_resting_test.cpp
+  DEPS tls-stream random pools)
+if(TARGET tls_stream_resting_test)
+  target_include_directories(tls_stream_resting_test PRIVATE
+    ${VTR_ROOT}/libraries/security/tls/examples)
+endif()
 vtr_test(NAME tls_stream_test SOURCES tests/stream_test.cpp DEPS tls-stream random pools simulation
   TIMEOUT 600)
 if(TARGET tls_stream_test)
@@ -19,12 +25,6 @@ vtr_test(NAME tls_stream_levels_test SOURCES tests/tls_stream_levels_test.cpp
   DEPS tls-stream random simulation)
 if(TARGET tls_stream_levels_test)
   target_include_directories(tls_stream_levels_test PRIVATE
-    ${VTR_ROOT}/libraries/security/tls/examples)
-endif()
-vtr_test(NAME tls_stream_refused_test SOURCES tests/tls_stream_refused_test.cpp
-  DEPS tls-stream random simulation REFUSES_NTH)
-if(TARGET tls_stream_refused_test)
-  target_include_directories(tls_stream_refused_test PRIVATE
     ${VTR_ROOT}/libraries/security/tls/examples)
 endif()
 vtr_example(NAME tls_stream_example SOURCES examples/stream_example.cpp

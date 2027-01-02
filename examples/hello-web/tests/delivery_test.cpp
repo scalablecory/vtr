@@ -9,7 +9,6 @@
 #include <string>
 #include <utility>
 #include <vector>
-#include <vtr/allocators/testing/refuse_nth.hpp>
 #include <vtr/core/panic.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/web_host/delivery.hpp>
@@ -373,29 +372,6 @@ TEST_CASE("hello-web delivery: a response its connection ends before it was writ
   f.ends.closed(f.conn);
   CHECK(f.seen.delivered == std::vector<std::uint16_t>{500});
   CHECK_EQ(f.ends.held(), 0u);
-}
-
-TEST_CASE("hello-web delivery: a connection without memory for a record or for its coroutine "
-          "holds no end, and holds the next") {
-  for (std::size_t n = 1;; ++n) {
-    fixture f;
-    std::optional<refused_frames::refuse_nth> refusal(std::in_place, n);
-    held_request* const held = f.ends.hold(f.conn);
-    const std::size_t refused = refusal->refused();
-    refusal.reset();
-    if (refused == 0) {
-      CHECK(held != nullptr);
-      CHECK(n >= 3u); // the coroutine's frame and the one that starts it had their turns
-      break;
-    }
-    CHECK(held == nullptr);
-    CHECK_EQ(f.ends.refusals(), 1u);
-    CHECK_EQ(f.ends.held(), 0u);
-    f.served(200, 100, 122);
-    f.acknowledge(1000 + 122);
-    CHECK(f.seen.acked == std::vector<std::uint16_t>{200});
-    CHECK_EQ(f.ends.refusals(), 1u);
-  }
 }
 
 TEST_CASE("hello-web delivery: each connection's answer costs four looks at it, however many "

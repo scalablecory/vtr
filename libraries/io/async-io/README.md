@@ -64,8 +64,12 @@ Every header is in `include/vtr/io/`; the library is header-only.
   already come, many datagrams for one call and without a wait (`receive_waiting`).
 - `sends_together.hpp`: `together_datagram_socket`, a datagram socket whose sends cost
   less when several are on their way at once.
+- `whole_datagrams.hpp`: `whole_datagram_socket`, a datagram socket that can be told never
+  to cut a datagram into fragments, for who looks for the largest one that a path takes.
 - `rounds.hpp`: `gives_rounds`, timers that let the tasks that are ready run once, so that
   a server of many streams waits for what they write before it sends a short packet.
+- `receive_window.hpp`: `receive_window`, how much a peer may send ahead of its reader,
+  for a protocol with a window of its own (decision 0297): 44 bytes, no I/O.
 - `gather.hpp`: the `io::gather` table of a gather write.
 - `packet.hpp`: the frame length a packet device sends (`frame_fits`, an 802.1Q or
   802.1ad tag 4 bytes more), a receive's values (`is_packet_outcome`), and
@@ -99,6 +103,12 @@ Every header is in `include/vtr/io/`; the library is header-only.
   allowing a bounded window larger than the stream's buffers. Append copies received
   bytes into that window and retains its storage across consumption and take operations;
   a take that exceeds the source's copy capacity returns `no_buffer_space`.
+- `receive_stream.hpp`: `receive_stream`, the concept of receiving by `wait`, `data`,
+  `consume` and `take`, with `arrival`, what a wait says; and `read_by_lease`, which makes
+  a byte stream's `read` of them (decision 0297).
+- `received_pieces.hpp`: `received_pieces`, the filled buffers of a stream that its reader
+  has not consumed, for a `receive_stream` over a system's sockets: each buffer carries
+  its own link and its count of holders, and a join makes a block with room behind it.
 - `stream_adapters.hpp` (bodies in `detail/stream_adapters_impl.hpp`):
   `byte_stream_as_stream` and `stream_as_byte_stream`, each concept over the other.
 - `timer.hpp`: the timer service protocol clients need, and `pause_until`.
@@ -119,6 +129,8 @@ Every header is in `include/vtr/io/`; the library is header-only.
   `testing/detail/stream_cancel_cases.hpp`, those about refused calls in
   `testing/detail/stream_misuse_cases.hpp`, the one about a read that waits through many
   writes in `testing/detail/stream_waiting_read_cases.hpp`).
+- `testing/receive_contract.hpp` (cases in `testing/detail/receive_cases.hpp`): the suite
+  of `receive_stream`, run over the simulator's stream, the native TCP and io_uring.
 - `testing/write_level_contract.hpp`: the suite of the write levels (`io::more`,
   `io::write`, `io::flush`) and of the end, for byte streams.
 - `testing/socket_source_contract.hpp`, `testing/stream_source_contract.hpp`: the suites
@@ -358,10 +370,16 @@ what the loop does next.
   generations, the slot awaiter, addresses, `pause_until`, the kinds of every code, the
   growing table (7 cases), the accept gate (8 cases), `within` (17 cases), `link_change`
   (3 cases), `must` (5 cases), the legacy forms, the `stream` prototype and the adapters
-  (27 cases).
+  (26 cases).
 - `async_io_within_refused_0` to `_3`: what `within` cannot limit does not compile.
-- `async_io_adapter_allocation_test` (2 cases): the adapter's state and frames under
-  allocation refusal.
+- `async_io_adapter_allocation_test` (1 case): what the adapter takes for its state and
+  frames goes back.
+- `async_io_received_pieces_test` (8 cases): the list of received buffers, also at random
+  beside a plain string.
+- `async_io_receive_window_test` (26 cases): the window's calculation, also at random beside
+  a plain model.
+- `async_io_receive_window_trial` (5 cases): uploads in virtual time beside fixed windows;
+  its tables are in `tests/README.md`.
 - The contract suites run against every implementation, in its own tests.
 - The guide's examples: `async_io_first_runs`, `async_io_rude_runs`,
   `async_io_alarm_runs`, `async_io_greet_test_runs`.

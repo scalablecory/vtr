@@ -488,7 +488,6 @@ TEST_CASE("hello-web https twin: /now over HTTPS is 503 until the NTP clock is s
   CHECK_EQ(h2[0].code, 200);
   CHECK_EQ(hello_twin::quality_of(h2[0].body), "synchronized stratum 2");
   CHECK_EQ(h2[1].code, 200);
-  CHECK_EQ(t.env.router->no_room, 0u);
 }
 
 TEST_CASE("hello-web https twin: the self-signed leaf names the host's address, and /cert its "

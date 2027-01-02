@@ -8,7 +8,6 @@
 #include <functional>
 #include <memory>
 #include <string>
-#include <vtr/allocators/testing/refused_frames.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/dwc2/splits.hpp>
 #include <vtr/dwc2/testing/sim_dwc2.hpp>
@@ -111,8 +110,7 @@ struct hub_ports {
 
 template <usb::speed Speed>
 std::string holds() {
-  return usb::testing::next_port_contract<refused_frames::emptied_pool>(
-      [] { return std::make_unique<hub_ports<Speed>>(); });
+  return usb::testing::next_port_contract([] { return std::make_unique<hub_ports<Speed>>(); });
 }
 
 } // namespace

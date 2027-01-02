@@ -9,7 +9,8 @@ vtr_library(NAME quic KIND portable
   SOURCES src/protection.cpp src/packet.cpp src/frame.cpp src/transport_params.cpp
   src/recovery.cpp src/buffers.cpp src/connection.cpp src/connection_ids.cpp src/closing.cpp
   src/on_demand.cpp src/streams.cpp src/send.cpp src/records.cpp src/endpoint.cpp src/endpoint_check.cpp
-  src/endpoint_slots.cpp src/id_table.cpp src/paths.cpp src/shared_packets.cpp)
+  src/endpoint_slots.cpp src/id_table.cpp src/larger_datagrams.cpp src/paths.cpp
+  src/shared_packets.cpp)
 vtr_test(NAME quic_protection_test SOURCES tests/protection_test.cpp DEPS quic)
 vtr_test(NAME quic_codec_test SOURCES tests/codec_test.cpp DEPS quic)
 vtr_test(NAME quic_recovery_test SOURCES tests/recovery_test.cpp DEPS quic)
@@ -20,10 +21,9 @@ vtr_test(NAME quic_shared_packets_test SOURCES tests/quic_shared_packets_test.cp
 vtr_test(NAME quic_misbehaviour_test SOURCES tests/misbehaviour_test.cpp DEPS quic TIMEOUT 600)
 vtr_test(NAME quic_endpoint_test SOURCES tests/endpoint_test.cpp DEPS quic)
 vtr_test(NAME quic_endpoint_slots_test SOURCES tests/quic_endpoint_slots_test.cpp DEPS quic)
-# The endpoint's index of connection IDs alone, also without memory.
-vtr_test(NAME quic_id_table_test SOURCES tests/quic_id_table_test.cpp DEPS quic REFUSES_NTH)
-vtr_test(NAME quic_endpoint_names_test SOURCES tests/quic_endpoint_names_test.cpp DEPS quic
-  REFUSES_NTH)
+# The endpoint's index of connection IDs alone.
+vtr_test(NAME quic_id_table_test SOURCES tests/quic_id_table_test.cpp DEPS quic)
+vtr_test(NAME quic_endpoint_names_test SOURCES tests/quic_endpoint_names_test.cpp DEPS quic)
 # Random lives of many clients, against a model that walks over all connections.
 vtr_test(NAME quic_endpoint_churn_test SOURCES tests/quic_endpoint_churn_test.cpp
   DEPS quic simulation)
@@ -35,18 +35,18 @@ vtr_test(NAME quic_handshake_test SOURCES tests/quic_handshake_test.cpp DEPS qui
 # Paths: validation datagrams' sizes, what moves the connection, 9.3.3's check of the
 # previous path, NO_VIABLE_PATH.
 vtr_test(NAME quic_paths_test SOURCES tests/quic_paths_test.cpp DEPS quic)
+# The search for larger datagrams, over paths that take less than they say.
+vtr_test(NAME quic_larger_datagrams_test SOURCES tests/quic_larger_datagrams_test.cpp DEPS quic
+  TIMEOUT 600)
 # Timing on the virtual clock: ACKs, RTT samples, losses, the PTO, idle and keep-alive,
 # closing.
 vtr_test(NAME quic_timing_test SOURCES tests/quic_timing_test.cpp DEPS quic)
-# Memory on demand: what a connection holds and when, and its pools without a buffer.
+# Memory on demand: what a connection holds and when.
 vtr_test(NAME quic_on_demand_test SOURCES tests/quic_on_demand_test.cpp DEPS quic)
-# Packets for whose bytes there is no ring: what of them counts, and once.
-vtr_test(NAME quic_short_of_rings_test SOURCES tests/quic_short_of_rings_test.cpp DEPS quic)
-# Connections that share their rings: who gives way when there is none, and that a crowd is done.
-vtr_test(NAME quic_shared_rings_test SOURCES tests/quic_shared_rings_test.cpp DEPS quic)
+vtr_test(NAME quic_many_streams_test SOURCES tests/quic_many_streams_test.cpp DEPS quic)
 # The suites above with the connections' memory on demand (harness.hpp's `storage`).
 foreach(suite IN ITEMS connection misbehaviour quic_streams quic_handshake quic_paths quic_timing
-    endpoint)
+    endpoint quic_larger_datagrams)
   string(REPLACE "quic_" "" topic ${suite})
   vtr_test(NAME quic_${topic}_on_demand_test SOURCES tests/${suite}_test.cpp DEPS quic TIMEOUT 900)
   if(TARGET quic_${topic}_on_demand_test)
@@ -62,6 +62,9 @@ if(TARGET quic_tls_test)
 endif()
 vtr_test(NAME quic_adapter_test SOURCES tests/adapter_test.cpp DEPS quic executor simulation
   TIMEOUT 600)
+# Larger datagrams over the kernel's sockets, and over a link that refuses them.
+vtr_test(NAME quic_small_link_test SOURCES tests/quic_small_link_test.cpp
+  DEPS quic uring executor pools random LABELS uring)
 # What the driver keeps of what came while it worked.
 vtr_test(NAME quic_backlog_test SOURCES tests/quic_backlog_test.cpp DEPS quic)
 # Which connection of many the driver runs, and when, on the simulator.

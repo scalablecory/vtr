@@ -284,15 +284,6 @@ void init_failures() {
     CHECK(g.ok);
   }
   {
-    // A ring the pool cannot fill: everything taken is given back.
-    auto c = small_config();
-    c.rx_ring = 128;
-    fixture<Chip> f({}, c);
-    CHECK(!f.ok);
-    CHECK(f.err == e1000::init_error::no_buffers);
-    CHECK_EQ(f.rx_pool.available(), rx_count);
-  }
-  {
     fixture<Chip> f;
     f.drv.shutdown();
     f.dma.refuse_static = true;

@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Added: `never_fragment()` of the UDP sockets (`io::whole_datagram_socket`).
+Usage guide unchanged: a protocol that looks for larger datagrams asks for it.
 - A write of no bytes that doesn't end the output completes in the call, without Windows:
   what went before it is with Windows already.
 Usage guide unchanged: none of its programs writes nothing.

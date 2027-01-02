@@ -10,7 +10,8 @@ are registered with `vtr_test` (`cmake/`); run them through `tools/check.py test
   `run_all`), failure reporting and `exit_status`. No hosted dependency, so a
   freestanding image can run the same tests with its own output.
 - `include/vtr/testing/panics.hpp`: `panics(f)`, whether a call aborts, `panics_with(f)`,
-  the same with what it wrote to stderr, and `holds_in_child(f)`, whether a call that may
+  the same with what it wrote to stderr, `panics_saying(text, f)`, whether it aborts and
+  wrote that text, and `holds_in_child(f)`, whether a call that may
   crash (a use-after-free repro) or, given a limit, spin returns true, each run in a child
   process without a core dump (hosted only; `core_test` tests the limit). On Linux the
   child is also not dumpable, so a core pattern that pipes to a collector (which ignores
@@ -40,9 +41,9 @@ are registered with `vtr_test` (`cmake/`); run them through `tools/check.py test
   check that fails in the child is the child's, not a rule of the run
   (`simulation_asked_test`).
 - `tests/child_test.cpp`: `panics_with`'s text is the child's own, without the line QEMU
-  user mode adds to the stderr of an emulated process that aborts (`testing_child_test`,
-  POSIX only; `src/child_posix.cpp`'s `drop_emulator_line`). Its mutations:
-  `tests/mutations.json`.
+  user mode adds to the stderr of an emulated process that aborts, and `panics_saying`
+  asks for an abort and for the text (`testing_child_test`, POSIX only;
+  `src/child_posix.cpp`'s `drop_emulator_line`). Its mutations: `tests/mutations.json`.
 - `tests/catch_on_stack_windows.py`: the Windows preset's compiler plugin and the guard in
   `vtr/core/panic.hpp` (decision 0210 item 9). Its mutations: `tests/mutations.json`.
 - `include/vtr/testing/model.hpp`: a model checker for cross-core algorithms, which runs a

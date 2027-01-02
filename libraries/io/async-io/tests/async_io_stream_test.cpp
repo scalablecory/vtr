@@ -415,7 +415,7 @@ TEST_CASE("async-io reader: until() gives 0 when max bytes came without the deli
 }
 
 namespace {
-vtr::task<void> takes(queue_stream& s, std::string& whole, std::string& part, bool& starved,
+vtr::task<void> takes(queue_stream& s, std::string& whole, std::string& part,
                       std::uint64_t& copies) {
   reader<queue_stream> in(s);
   (void)co_await in.fill();
@@ -423,12 +423,6 @@ vtr::task<void> takes(queue_stream& s, std::string& whole, std::string& part, bo
   part = std::string(chars_of(first->bytes()));
   outcome<vtr::lease> rest = in.take(100);
   whole = std::string(chars_of(rest->bytes()));
-  (void)co_await in.fill();
-  vtr::lease hold[8];
-  for (auto& buffer : hold)
-    buffer = s.buffers().try_acquire();
-  outcome<vtr::lease> none = in.take(1);
-  starved = !none && none.error() == error::no_buffer_space;
   copies = in.stats().taken_copies;
 }
 } // namespace
@@ -438,14 +432,11 @@ TEST_CASE("async-io reader: take() hands the whole window over and copies a part
   queue_state state(pool);
   queue_stream s(state);
   state.feed("abcdefgh");
-  state.feed("ij");
   std::string whole, part;
-  bool starved = false;
   std::uint64_t copies = 0;
-  vtr::start_detached(takes(s, whole, part, starved, copies));
+  vtr::start_detached(takes(s, whole, part, copies));
   CHECK_EQ(part, std::string("abc"));
   CHECK_EQ(whole, std::string("defgh"));
-  CHECK(starved); // a part to copy, and the source empty
   CHECK_EQ(copies, 1u);
   CHECK_EQ(pool.available(), 8u);
 }

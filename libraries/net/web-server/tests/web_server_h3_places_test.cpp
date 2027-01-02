@@ -1,6 +1,5 @@
 // The places of the connections over QUIC (vtr/web/detail/quic_places.hpp) with an endpoint and
-// no network: they come with the clients, go when many are free, and a refused block costs the
-// clients of that moment and no later one.
+// no network: they come with the clients, and go when many are free.
 #include "quic_crowd.hpp"
 
 #include <algorithm>
@@ -8,12 +7,10 @@
 #include <memory>
 #include <optional>
 #include <vector>
-#include <vtr/allocators/testing/refuse_nth.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/detail/quic_places.hpp>
 
 using namespace lamp_house;
-using refused_frames::refuse_nth;
 using web::detail::quic_places;
 
 namespace {
@@ -50,7 +47,6 @@ struct door {
                                              .alpn = versions});
     places.emplace(*tls, pools, all, most, of_all);
     quic::config with{.entropy = random::entropy_ref(entropy), .static_key = key};
-    with.max_streams_bidi = quic_places::most_requests;
     ep.emplace(quic::endpoint_config{.connection = with, .tls = places->factory()},
                places->slots());
     places->serves(*ep);
@@ -181,98 +177,4 @@ TEST_CASE(
     CHECK(at.ep->consistent());
     of_all.gives_connections(full ? most : most - 1);
   }
-}
-
-TEST_CASE(
-    "web server h3 places: without memory one handshake is enough for who proves its address") {
-  door at;
-  for (int i = 0; i < 40; ++i)
-    REQUIRE(at.comes().accepted);
-  for (int i = 0; i < 100; ++i) // the clients take memory too
-    at.sends();
-  std::size_t in = 40;
-  std::optional<quic::endpoint::outcome> got;
-  {
-    std::optional<refuse_nth> refusal(std::in_place, 1, refuse_nth::every_later);
-    while (at.comes().accepted)
-      ++in;
-    refusal.reset();
-    at.now += time::milliseconds(600);
-    auto knocks = at.asked_for_a_proof();
-    refusal.emplace(1, refuse_nth::every_later);
-    got = at.comes_again(knocks);
-  }
-  CHECK(in < 140u);
-  CHECK(got->accepted);
-  CHECK(got->evicted.host_len != 0);
-  CHECK_EQ(at.ep->statistics().evicted, 1u);
-  CHECK_EQ(at.places->unproven(), in - 1);
-  CHECK(at.ep->consistent());
-}
-
-TEST_CASE("web server h3 places: when a block is refused, later clients come in all the same") {
-  for (std::size_t n = 1; n < 200; ++n) {
-    door at;
-    std::size_t in = 0;
-    bool reached = false;
-    for (int i = 0; i < 30; ++i)
-      at.sends(); // before it, for the clients take memory too
-    {
-      const refuse_nth refusal(n);
-      for (int i = 0; i < 30; ++i)
-        in += at.comes().accepted ? 1 : 0;
-      reached = refusal.refused() != 0;
-    }
-    REQUIRE(at.ep->consistent());
-    CHECK(in >= 29u);
-    REQUIRE(at.comes().accepted);
-    if (!reached) {
-      CHECK(n > 10u);
-      return;
-    }
-  }
-  CHECK(false); // some n is more than all blocks
-}
-
-TEST_CASE("web server h3 places: want of memory is known also where the limit was reached") {
-  door at(60);
-  std::size_t in = 0;
-  for (int i = 0; i < 10; ++i)
-    in += at.comes().accepted ? 1 : 0;
-  for (int i = 0; i < 40; ++i)
-    at.sends();
-  {
-    const refuse_nth refusal(1, refuse_nth::every_later);
-    for (int i = 0; i < 40; ++i)
-      in += at.comes().accepted ? 1 : 0;
-  }
-  REQUIRE(in >= 10u);
-  REQUIRE(in < 50u);
-  for (int i = 0; i < 80; ++i)
-    (void)at.comes();
-  CHECK_EQ(at.places->open(), 60u);
-  // Of the time when memory was missing, not of the crowd that there was later.
-  CHECK_EQ(at.places->short_at(), in);
-}
-
-TEST_CASE("web server h3 places: without memory those there stay, and it is known how many") {
-  door at;
-  for (int i = 0; i < 20; ++i)
-    REQUIRE(at.comes().accepted);
-  std::size_t more = 0;
-  for (int i = 0; i < 30; ++i)
-    at.sends();
-  {
-    const refuse_nth refusal(1, refuse_nth::every_later);
-    for (int i = 0; i < 30; ++i)
-      more += at.comes().accepted ? 1 : 0;
-  }
-  CHECK(more < 30u);
-  CHECK_EQ(at.places->open(), 20u + more);
-  CHECK_EQ(at.places->short_at(), 20u + more);
-  CHECK(at.ep->consistent());
-  // There is memory again, and nobody has left.
-  for (int i = 0; i < 20; ++i)
-    CHECK(at.comes().accepted);
-  CHECK_EQ(at.places->open(), 40u + more);
 }

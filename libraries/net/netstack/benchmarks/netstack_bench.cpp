@@ -75,7 +75,7 @@ struct fixture {
   sink out;
   fixed_buffer_pool<2048, 64> tx, rx;
   net::stack_config cfg = config();
-  paged_buffer_pool<> tcp_rx{cfg.tcp_rx_buffer}, tcp_tx{cfg.tcp_tx_buffer};
+  paged_buffer_pool<> tcp_rx{net::default_tcp_buffer}, tcp_tx{cfg.tcp_tx_buffer};
   alignas(net::protocol_stack<>) std::byte storage[sizeof(net::protocol_stack<>)];
   net::protocol_stack<>* st;
   std::optional<net::tcp_listener> listener;
@@ -283,7 +283,7 @@ struct big_table {
     net::stack_config cfg{.secret = random::key{1, 2}};
     cfg.mac = host_mac;
     cfg.ip = {host_ip, 24, peer_ip}; // the peers are off the link, through 10.0.0.2
-    cfg.tcp_rx_buffer = cfg.tcp_tx_buffer = buffer_pool::alignment;
+    cfg.tcp_tx_buffer = buffer_pool::alignment;
     cfg.syn_cookies = false;
     const net::stack_limits limits{.connections = limit};
     st = std::make_unique<net::protocol_stack<>>(cfg, limits, time::clock_ref(clock), tx,

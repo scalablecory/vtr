@@ -2,6 +2,7 @@
 // TCP learns of it, the limits that all versions share, and the server's end.
 #include "http3_caller.hpp"
 #include <algorithm>
+#include <cstdio>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -110,6 +111,47 @@ TEST_CASE("web server h3: without web::h2 too, and in the other order") {
   CHECK_EQ(with_status(first, 200), 3u);
 }
 
+namespace {
+const std::string story(300'000, 's');
+std::string_view tell_story(const house&) { return story; }
+struct story_api : web::routes<web::get<"/story", tell_story>> {};
+
+// How many datagrams bring the story to a client of a server with `option`.
+template <class Option>
+std::uint64_t datagrams_for_story(Option option) {
+  static std::uint64_t count;
+  count = 0;
+  scene at;
+  play<story_api>(
+      at,
+      [](scene& on) -> task<void> {
+        http3_caller one(on.net);
+        one.add({"/story"});
+        co_await one.run(8080);
+        const auto& got = one.app.requests.front();
+        CHECK(got.response_body == story);
+        count = one.stats.datagrams_in;
+        on.stop();
+      },
+      kept, option);
+  return count;
+}
+} // namespace
+
+TEST_CASE("web server h3: a long page comes in larger datagrams, unless the program or the system "
+          "says no") {
+  const auto usual = datagrams_for_story(web::h3{});
+  const auto small = datagrams_for_story(web::h3_in_small_datagrams{});
+  std::printf("a page of 300,000: %llu datagrams, with small ones %llu\n",
+              static_cast<unsigned long long>(usual), static_cast<unsigned long long>(small));
+  CHECK(small >= story.size() / 1200);
+  CHECK(usual * 100 <= small * 87); // full ones, also where the answer waits for its send ring
+  net::testing::made_up_socket::keeps_whole = false; // a probe could arrive in fragments
+  const auto cut = datagrams_for_story(web::h3{});
+  net::testing::made_up_socket::keeps_whole = true;
+  CHECK_EQ(cut, small);
+}
+
 TEST_CASE("web server h3: a refusal is in the program's words, and a password lets its own request "
           "in alone") {
   struct in_our_words {
@@ -176,6 +218,25 @@ TEST_CASE("web server h3: the limit on requests counts them, and each place come
   CHECK_EQ(with_status(first, 503), 55u);
   CHECK_EQ(at.home.most_thinking, 5);
   CHECK_EQ(with_status(second, 200), 5u);
+}
+
+TEST_CASE(
+    "web server h3: one connection has as many requests at once as it asks for, or as many as "
+    "the program lets it") {
+  for (const unsigned most : {web::no_limit, 7u}) {
+    static std::size_t count; // seven at a time have 30 turns in the caller's minute
+    count = most == web::no_limit ? 300 : 70;
+    scene at;
+    play(
+        at,
+        [](scene& on) -> task<void> {
+          first = co_await ask_over_quic(on.net, thoughts(count));
+          on.stop();
+        },
+        kept, web::h3{}, web::limits{.requests_per_connection = most});
+    CHECK_EQ(with_status(first, 200), count);
+    CHECK_EQ(at.home.most_thinking, most == web::no_limit ? 300 : 7);
+  }
 }
 
 TEST_CASE("web server h3: the limit on connections is one for UDP and TCP together") {

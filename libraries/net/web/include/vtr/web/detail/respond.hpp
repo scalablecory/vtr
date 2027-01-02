@@ -44,9 +44,9 @@ void write_text(http::response& rs, std::string_view text) noexcept;
 void write_location(http::response& rs, std::string_view location) noexcept;
 
 // Adds "Allow: GET, HEAD, ..." for the methods whose bit is set in `bits` (bit i is
-// methods[i]), the value built in `arena`. False when no bit is set, the arena cannot hold
-// it, or the response has no room for another field.
-bool write_allow(http::response& rs, std::uint32_t bits, std::span<const std::string_view> methods,
+// methods[i]; one is set, or it panics), the value built in `arena`. The response has no
+// other field yet.
+void write_allow(http::response& rs, std::uint32_t bits, std::span<const std::string_view> methods,
                  alloc::arena& arena) noexcept;
 
 // Whether RFC 9110 9.3 (GET, HEAD, POST, PUT, DELETE, CONNECT, OPTIONS, TRACE) or RFC 5789

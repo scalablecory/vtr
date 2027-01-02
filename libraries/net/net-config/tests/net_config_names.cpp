@@ -4,10 +4,10 @@
 #include <string>
 #include <vector>
 #include <vtr/core/failure.hpp>
+#include <vtr/net/testing/full_card.hpp>
 #include <vtr/net_config/any_address.hpp>
 #include <vtr/net_config/machine_name.hpp>
 #include <vtr/net_config/testing/office.hpp>
-#include <vtr/sim/memory.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
@@ -267,47 +267,6 @@ TEST_CASE("net-config: one machine_name on a stack, whose port and group come ba
   CHECK(full);
 }
 
-TEST_CASE("net-config: a name without memory for its messages says so, and comes later") {
-  office o;
-  o.give_addresses();
-  using pages = alloc::allocator_ref<sim::faulty_allocator<>>;
-  sim::faulty_allocator<> source(1);
-  source.fail_after = 0;
-  machine_name<0, pages> names(o.machine, o.loop, {.seed = secret, .hostname = "coffee"},
-                               pages(source));
-  std::vector<told> all;
-  io::cancel_source stop;
-  o.loop.spawn(names.run(stop.token()));
-  o.loop.spawn(follow(names, o.loop, all, {}));
-  o.run_for(seconds(10));
-  CHECK(names.now().trouble == trouble::no_buffer);
-  CHECK(source.refusals() <= 11u); // it tries once a second
-  source.recover();
-  o.run_for(seconds(4));
-  CHECK(names.now().trouble == trouble::none);
-  CHECK(names.name() != nullptr);
-  stop.request_cancel();
-  CHECK(o.run_to_the_end());
-}
-
-TEST_CASE("net-config: with memory again and no address, a name waits for the address") {
-  office o;
-  using pages = alloc::allocator_ref<sim::faulty_allocator<>>;
-  sim::faulty_allocator<> source(1);
-  source.fail_after = 0;
-  machine_name<0, pages> names(o.machine, o.loop, {.seed = secret, .hostname = "coffee"},
-                               pages(source));
-  io::cancel_source stop;
-  o.loop.spawn(names.run(stop.token()));
-  o.run_for(seconds(3));
-  CHECK(names.now().trouble == trouble::no_buffer);
-  source.recover();
-  o.run_for(seconds(3));
-  CHECK(names.now().trouble == trouble::no_address);
-  stop.request_cancel();
-  CHECK(o.run_to_the_end());
-}
-
 TEST_CASE("net-config: what stands in the way of a name, for each state") {
   using mdns::state;
   using net::judge_name;
@@ -330,23 +289,13 @@ TEST_CASE("net-config: messages that the network stack refuses are told, until o
   office o;
   o.give_addresses();
   machine_name names(o.machine, o.loop, {.seed = secret, .hostname = "coffee"});
-  auto& host = *o.network.hosts.front(); // the machine's
-  host.pages.fail_after = 0;
-  std::vector<lease> taken; // the stack has no buffer left to send with
-  while (taken.size() < 1000) {
-    lease one = host.tx.try_acquire();
-    if (one.empty())
-      break;
-    taken.push_back(std::move(one));
-  }
-  REQUIRE(taken.size() < 1000u);
+  std::optional<net::testing::full_card> card(o.machine);
   io::cancel_source stop;
   o.loop.spawn(names.run(stop.token()));
   o.run_for(seconds(3));
   CHECK(names.stats().send_failures > 1u);
   CHECK(names.now().trouble == trouble::not_sent);
-  taken.clear();
-  host.pages.recover();
+  card.reset();
   names.cable_in();
   o.run_for(seconds(3));
   CHECK(names.now().trouble == trouble::none);
@@ -446,21 +395,13 @@ TEST_CASE("net-config: find asks ever more seldom until its token, and hears who
   CHECK(never.error == io::error::canceled);
 }
 
-TEST_CASE("net-config: find on a machine without an address, or without memory, waits for one") {
+TEST_CASE("net-config: find on a machine without an address waits for one") {
   office o;
   auto& grinder = o.add_neighbor("grinder");
-  using pages = alloc::allocator_ref<sim::faulty_allocator<>>;
-  sim::faulty_allocator<> source(1);
-  source.fail_after = 0;
-  machine_name<0, pages> names(o.machine, o.loop, {.seed = secret, .hostname = "coffee"},
-                               pages(source));
+  machine_name names(o.machine, o.loop, {.seed = secret, .hostname = "coffee"});
   answer found;
   o.loop.spawn(find(names, o.loop, "grinder.local", found));
-  o.run_for(seconds(20));
-  CHECK(source.refusals() > 20u);
-  CHECK(source.refusals() <= 42u); // two a second
-  source.recover();
-  o.run_for(seconds(20));
+  o.run_for(seconds(40));
   CHECK(!found.over);
   o.give_addresses();
   o.run_for(seconds(2)); // it has not begun to ask more seldom

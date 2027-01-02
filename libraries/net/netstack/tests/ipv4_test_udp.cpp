@@ -216,38 +216,6 @@ TEST_CASE("netstack-ipv4: fragmented UDP is reassembled in any order") {
   CHECK_EQ(reasm.available(), 4u); // the lease went back after delivery
 }
 
-TEST_CASE("netstack-ipv4: fragments are dropped and counted while the reassembly pool is empty") {
-  fixed_buffer_pool<4096, 1> reasm; // outlives the stack
-  sim_network n(13);
-  auto& h = n.add_host(2);
-  h.net.enable_reassembly(reasm);
-  fixed_buffer_pool<4096, 4> rx;
-  auto sock = h.net.udp_bind(5000);
-  raw_peer peer(n.seg);
-  const auto dgram = udp_datagram(addr(2), 5000, 2000, 1);
-  const std::span<const std::byte> d(dgram);
-  auto send_both = [&](std::uint16_t id) {
-    peer.send(ipv4_frame(h.port.mac(), addr(2), ip::proto::udp, d.first(1480), id, 0, true));
-    peer.send(ipv4_frame(h.port.mac(), addr(2), ip::proto::udp, d.subspan(1480), id, 185, false));
-  };
-  std::vector<std::byte> got;
-  n.ex.spawn(receive_one(sock, rx, &got));
-  {
-    vtr::lease held = reasm.try_acquire(); // the only reassembly buffer
-    REQUIRE(!held.empty());
-    send_both(7);
-    advance(n, milliseconds(10));
-    CHECK(got.empty());
-    CHECK_EQ(h.net.stats().fragments_dropped, 2u);
-    CHECK_EQ(h.net.stats().reassembled, 0u);
-  }
-  // With the buffer back, the next datagram is reassembled.
-  send_both(8);
-  REQUIRE(n.run_until([&] { return !got.empty(); }, seconds(2)));
-  CHECK_EQ(got.size(), 2000u);
-  CHECK_EQ(h.net.stats().reassembled, 1u);
-}
-
 namespace {
 task<void> receive_n(net::udp_socket& s, buffer_pool& pool, int n, int* got) {
   for (int i = 0; i < n; ++i) {
@@ -385,8 +353,9 @@ TEST_CASE("netstack-ipv4: a UDP socket whose reader is just behind takes memory 
   };
   swing(300); // some 50 KB: over the end of a block
   CHECK_EQ(at.memory.runs_held(), idle + 2);
-  at.memory.page_limit = at.memory.pages_held(); // no more from now on
+  const std::size_t asked = at.memory.asked;
   swing(700);
+  CHECK_EQ(at.memory.asked, asked);
   CHECK_EQ(at.drops(), 0u);
   at.take(9);
   CHECK_EQ(at.got.size(), 1009u);
@@ -426,56 +395,6 @@ TEST_CASE("netstack-ipv4: a datagram that is larger than a block waits in its pl
   at.take(1);
   CHECK_EQ(at.drops(), 0u);
   CHECK_EQ(at.memory.runs_held(), idle);
-}
-
-TEST_CASE("netstack-ipv4: with little memory a UDP socket holds eight datagrams, and leaves the "
-          "rest of it to others") {
-  crowded_socket at;
-  at.memory.fail_after = 0;
-  CHECK(!at.hold(200)); // no page for the queue itself
-  CHECK(at.hold(8));    // it has these
-  at.send(9);
-  CHECK_EQ(at.drops(), 1u);
-  at.take(8);
-  at.memory.recover();
-  REQUIRE(at.hold(200));
-  // One page less than a block and what stays free besides: 64 KiB in runs of one size at a time.
-  constexpr std::size_t needed = (32 + 64) * 1024 / alloc::page_bytes;
-  at.memory.page_limit = at.memory.pages_held() + needed - 1;
-  at.send(20);
-  CHECK_EQ(at.drops(), 1u + 12u);
-  at.take(8);
-  at.memory.page_limit += 1;
-  at.send(20);
-  CHECK_EQ(at.drops(), 1u + 12u);
-  at.take(20);
-  CHECK_EQ(at.got.back(), 48u);
-}
-
-TEST_CASE("netstack-ipv4: a UDP socket that got no memory asks again when its program has read, "
-          "not for each datagram") {
-  crowded_socket at;
-  REQUIRE(at.hold(200));
-  at.memory.page_limit = at.memory.pages_held() + 20; // a block, and too little besides
-  const std::size_t before = at.memory.asked;
-  at.send(9);
-  CHECK_EQ(at.drops(), 1u);
-  const std::size_t once = at.memory.asked - before;
-  CHECK(once > 1);
-  at.send(100);
-  CHECK_EQ(at.drops(), 101u);
-  CHECK_EQ(at.memory.asked, before + once);
-  at.take(1);
-  at.send(100); // the first has a place
-  CHECK_EQ(at.drops(), 200u);
-  CHECK_EQ(at.memory.asked, before + 2 * once);
-  // Memory has come back meanwhile: the next that is read lets it be asked for.
-  at.memory.recover();
-  at.send(1);
-  CHECK_EQ(at.drops(), 201u);
-  at.take(1);
-  at.send(20);
-  CHECK_EQ(at.drops(), 201u);
 }
 
 TEST_CASE("netstack-ipv4: a UDP socket that is closed gives back what it held, and a new one in "

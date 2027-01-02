@@ -80,7 +80,7 @@ const char* begin(upload& measurements, std::size_t count) {
   try {
     measurements.resize(count);
     return "200 go on";
-  } catch (const std::bad_alloc&) {    // above the limit
+  } catch (const vtr::out_of_space&) { // above the limit
   } catch (const std::length_error&) { // more than a vector can ever hold
   }
   return "413 too large";
@@ -104,10 +104,12 @@ left: 5536 bytes
 ```
 
 `limited`, from `<vtr/allocators/limited.hpp>`, takes from the pool until 64 KiB are out,
-on however many threads. Then it has nothing, and the container throws `std::bad_alloc`,
-as it does with `std::allocator`, and stays as it was. For a count that no vector can hold
-the vector itself throws `std::length_error` first, so catch both, where you can answer the
-stranger: from a function that is `noexcept` they end the program.
+on however many threads. Then it refuses: the container throws `vtr::out_of_space` and
+stays as it was. For a count that no vector can hold the vector itself throws
+`std::length_error` first, so catch both, where you can answer the stranger: from a
+function that is `noexcept` they end the program. A limit is the only thing here that
+refuses. When the computer has no memory left, the program ends
+([below](#when-it-goes-wrong)).
 
 Two things about counting. A vector that grows by `push_back` holds its old block until it
 has the new one, so it is refused well before the limit: ask for the size at once, as here.
@@ -121,9 +123,12 @@ has to outlive them. When one container is assigned to another, the other takes 
 allocator, and so its limit, too.
 
 An allocator of your own is two functions, `void* allocate(std::size_t bytes, std::size_t
-align)`, which returns `nullptr` when it has nothing, and `void deallocate(void* block,
-std::size_t bytes, std::size_t align)`, which is told what was asked for. Both are
-`noexcept`. Everything on this page takes it.
+align)` and `void deallocate(void* block, std::size_t bytes, std::size_t align)`, which is
+told what was asked for. Both are `noexcept`. `allocate` always returns a block: when it
+has none it calls `vtr::out_of_memory("my memory", bytes)`, from
+`<vtr/core/out_of_memory.hpp>`, which ends the program. One that may say no, by a limit,
+returns `nullptr` and has the line `static constexpr bool can_refuse = true;`. Everything
+on this page takes both kinds.
 
 ## Let a class of yours take its memory from anywhere
 
@@ -133,6 +138,8 @@ A class that makes its own nodes takes the allocator as a parameter:
 ```cpp
 template <vtr::alloc::allocator Memory = vtr::alloc::default_pool>
 class playlist {
+  static_assert(!vtr::alloc::can_refuse<Memory>, "a playlist has no answer for a full limit");
+
 public:
   explicit playlist(Memory& memory) : memory_(memory) {}
   playlist(const playlist&) = delete;
@@ -143,14 +150,10 @@ public:
     }
   }
 
-  // False when there is no memory for it; the playlist is then as it was.
-  bool add(const char* title) {
+  void add(const char* title) {
     song* added = vtr::alloc::create<song>(memory_, title);
-    if (!added)
-      return false;
     *end_ = added;
     end_ = &added->next;
-    return true;
   }
   void show() const {
     for (const song* s = first_; s; s = s->next)
@@ -171,11 +174,11 @@ private:
 
 `create` gets the memory for one object and constructs it there with the arguments that
 follow, and `destroy` undoes both. They and the concept `allocator` come with
-`<vtr/allocators/allocator.hpp>`. `create` returns `nullptr` when there is no memory, so
-the class can say no and stay as it was. It is `noexcept`: a constructor that throws ends
-the program. The playlist keeps a reference to its allocator, which must live longer, and
-so must the titles, which it does not copy. It can take its memory from the pool, or from
-the stack:
+`<vtr/allocators/allocator.hpp>`. `create` returns `nullptr` only when the allocator has a
+limit and it is reached; this class has no answer to that, so its first line lets no such
+allocator in. `create` is `noexcept`: a constructor that throws ends the program. The
+playlist keeps a reference to its allocator, which must live longer, and so must the
+titles, which it does not copy. It can take its memory from the pool, or from the stack:
 
 <!-- example: examples/allocators_playlist.cpp#use -->
 ```cpp
@@ -312,10 +315,16 @@ has. Of 100,000 blocks of 64 bytes, 25 that stayed, one in each, kept all 6 MiB.
 
 ## When it goes wrong
 
-- **There is no memory.** `allocate` and `create` return `nullptr`, and a container on
-  `std_allocator` throws `std::bad_alloc`. So does `memory_resource_adapter`. `from_pmr`
-  returns `nullptr` when its resource throws. In a build for a board without an operating
-  system it is the same exception, and one that nobody catches ends the program.
+- **There is no memory.** The program ends, with a line that names what had none and how
+  much it was asked for: `out of memory: page heap, 2097152 bytes`. That is so for
+  `allocate`, for `create`, for a container on `std_allocator`, and for `from_pmr` when
+  its resource throws, with and without an operating system. Linux usually promises more
+  memory than it has, and then ends the program itself, without this line. What a stranger
+  can make large gets a limit.
+- **There is no memory for `new`,** or for a container of the standard library on its own
+  allocator. C++ throws `std::bad_alloc`, which some `catch` may hide. Include
+  `vtr/allocators/new_or_crash.hpp` in the one file that has your `main`, and the program
+  ends there too, with `out of memory: operator new` and the bytes.
 - **A type is refused with "constraints not satisfied".** Your two functions are not
   `noexcept`, or cannot be called with a size and an alignment. The concept is
   `vtr::alloc::allocator`, and `static_assert(vtr::alloc::allocator<my_memory>);` checks it
@@ -343,9 +352,8 @@ size, up to 64 bytes, so that a small block does not lie across two cache lines.
 
 ## Testing your program
 
-Does the class give back all that it takes, and what does it do when there is no more?
-`counting`, from `<vtr/allocators/testing/counting.hpp>`, is the pool with a count, and
-with an end where you want one:
+Does the class give back all that it takes? `counting`, from
+`<vtr/allocators/testing/counting.hpp>`, is the pool with a count:
 
 <!-- example: examples/allocators_playlist_test.cpp#cases -->
 ```cpp
@@ -357,31 +365,20 @@ vtr::alloc::testing::counting<> memory;
   std::printf("three songs: %zu blocks out\n", memory.out());
 }
 std::printf("the playlist is gone: %zu out\n", memory.out());
-
-memory.allow(2);
-playlist small(memory);
-for (const char* title : {"Blue in Green", "So What", "Naima"})
-  std::printf("%s: %s\n", title, small.add(title) ? "added" : "no memory");
-small.show();
 ```
 
 <!-- output: examples/allocators_playlist_test.out -->
 ```text
 three songs: 3 blocks out
 the playlist is gone: 0 out
-Blue in Green: added
-So What: added
-Naima: no memory
-  Blue in Green
-  So What
-no memory for a fourth: still 3 stars
+the stars: 40 bytes out
 ```
 
-`allow(2)` refuses a block while two are out. `taken()`, `bytes_out()` and `refused()`
-count too, and more blocks or bytes back than are out end the test. It keeps no list, so a
-block that is lost and another that comes back twice look right together. `counting<A>`
-counts over another allocator than the pool. Count your blocks even if you test with AddressSanitizer: it reports no block that the pool
-handed out and never got back.
+`taken()` and `bytes_out()` count too, and more blocks or bytes back than are out end the
+test. It keeps no list, so a block that is lost and another that comes back twice look
+right together. `counting<A>` counts over another allocator than the pool. Count your
+blocks even if you test with AddressSanitizer: it reports no block that the pool handed
+out and never got back.
 
 This allocator is an object, so a container gets a reference to it. The last line of the
 output above is from here:
@@ -392,12 +389,8 @@ using counting = vtr::alloc::testing::counting<>;
 using counted = vtr::alloc::std_allocator<int, vtr::alloc::allocator_ref<counting>>;
 counting another;
 std::vector<int, counted> stars({5, 4, 5}, counted(another));
-another.allow(1);
-try {
-  stars.push_back(3); // needs a larger block beside the old one
-} catch (const std::bad_alloc&) {
-  std::printf("no memory for a fourth: still %zu stars\n", stars.size());
-}
+stars.reserve(10); // a larger block, and the old one goes back
+std::printf("the stars: %zu bytes out\n", another.bytes_out());
 ```
 
 ## Where it stands

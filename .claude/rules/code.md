@@ -95,7 +95,10 @@ Advice, but for the bullets that name their check.
   order is not fixed.
 - What owns coroutines, operations or callbacks gets a table of its end before its code:
   who can still wait (a task, a detached coroutine), on what (a closed stream, an open
-  one, a time), and what ends each. For each call of the user's code: what runs already
+  one, a time), and what ends each. The callers of each function that frees are in it, found
+  by grep: what the library does by itself is forgotten first. An answer that is a promise
+  about later ("no more can come") gets a seeded search that holds it to that, and wakes who
+  waits on it when it changes. For each call of the user's code: what runs already
   when it throws? For each member destroyed: who can still be woken, and what do they
   need? For each loop in a destructor: what ends it if a resumed coroutine starts anew?
   Each wait of a loop is a row too, with its own bound: a timer that a loop sets at the end
@@ -106,7 +109,9 @@ Advice, but for the bullets that name their check.
   library's that lies in a place borrowed from the caller (a task's own handle) has a row
   for each public call of that place's type, not only for its destruction. Beside it stands
   a table of silences: each way in which the program can stand still, for how long, and
-  what says so.
+  what says so. A line for something scarce has a row for what the others in it want: one
+  that can't use it yet takes the wake of one that can. A bound on what a peer makes us hold
+  counts memory (whole buffers), not bytes.
 - What a library changes for the whole process (a signal mask, a handler, the standard
   streams, `exit()`, `fork()`) has an answer to who inherits it: blocked signals made a
   job's child process deaf to Ctrl-C.
@@ -114,7 +119,11 @@ Advice, but for the bullets that name their check.
   begins with the list of all that permits it, and beside each line who else can bring
   about the same state. Every exception to a refusal is a line of its own. A fresh reader
   gets that list before the code.
-- A diff that moves, restarts or removes a limit says what the old one also ended.
+- A diff that moves, restarts or removes a limit says what the old one also ended, and
+  which work it bounded: who can start each walk over the things it counted, how often, and
+  how many times one packet of the peer's buys it. What a peer has only claimed (a skipped
+  number) buys no record and no credit. Grep for the outside tools that read it, too. A
+  repair that removes a condition lists every state that passes now.
 - Before deleting or refusing a type, check which aliases name it (`std::uint8_t` is
   `unsigned char`).
 - A change to a stream, lease or completion contract that a wrapper observes (how a read
@@ -190,9 +199,11 @@ Advice.
 - A struct of several numbers is initialized with designated initializers.
 - A limit is a named constant, and a value over it is refused with an error, not
   truncated. Where clamping is intended, the field's comment says so and gives the
-  maximum.
+  maximum. A default that fixes a unit (a scale, a page) is judged by its step as well as
+  by its largest value.
 - A buffer pool or other fixed size comes from a measured peak (the twin's and a real
-  peer's), checked in a test, never from a formula with nothing behind it.
+  peer's), checked in a test, never from a formula with nothing behind it. A test or fuzz
+  target whose bound holds a struct's size takes it from the struct.
 
 ## File and function size
 

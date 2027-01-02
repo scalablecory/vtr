@@ -23,7 +23,7 @@ Field sections go through `qpack`. It is not a client and does not push.
 - Responses encoded through QPACK as HEADERS and one DATA frame, or in steps (a head,
   then DATA pieces, then optionally trailers as a last HEADERS frame) with the queued
   output reported for back-pressure; a streaming handler's `add_trailer` sends them.
-- Every connection and stream error with its H3 or QPACK code; 413, 431 and 503 answered
+- Every connection and stream error with its H3 or QPACK code; 413 and 431 answered
   without the caller; GOAWAY.
 - A server over `quic::driver` that runs `http`'s handler kinds (buffered, awaited,
   pulling, streaming, mixed) per request, the same handler object HTTP/1.1 and HTTP/2
@@ -88,7 +88,7 @@ Compliance matrices (`research/protocols/compliance/`): `rfc9114.md`, `rfc9204.m
 - `src/connection.cpp`: start, stream records, events, the control and QPACK streams.
 - `src/request.cpp`: request streams: frames, field sections, the request head, the body
   gathered or pulled (`read_body`, `gather`).
-- `src/arriving.cpp`: the time that a request has to arrive.
+- `src/deadlines.cpp`: the time that a request has to arrive, and a response to move.
 - `src/response.cpp`: responses, answers made here, stream errors, output queues.
 
 ## Ownership, cancellation, allocation
@@ -107,18 +107,22 @@ caller releases it. `respond`, `respond_head` and `respond_data` copy their argu
 `server` borrows its socket, timers, pools, handler, arena memory, config and counters,
 all of which must outlive `serve`. Each awaited or streaming request is a coroutine whose
 frame comes from the server's `Frames` (the default pool unless the fourth template
-argument names another `frame_allocator_source`; a refused frame: 503 at once, `no_frame`;
-the driver's and `serve`'s frames, one each, are the default pool's and are taken when
-`serve` is called, none after that); each takes one response buffer from the responses
-pool (none free: 503 at once, `no_response_buffer`). A streaming write waits while the
-stream's queued output is over `write_window`, bounded by `write_timeout` (then the stream
-is reset). Its `flush()`, and a write with `io::flush`, wait until the socket has taken
-the packets with all that was written, bounded in the same way from the last octet that
-went; when the socket refused a packet of the connection, until the client has
-acknowledged it all. All is the head with what QPACK's encoder stream says for it, the
-pieces, and behind `finish()` the response's end. Both are false when the stream was reset
-meanwhile, whoever did it, and its octets with it. One task at a time writes or flushes a
-response.
+argument names another `frame_allocator_source`; the driver's and `serve`'s frames, one
+each, are the default pool's and are taken when `serve` is called, none after that); each
+takes one response buffer from the responses pool. **Without memory the program ends**
+(decision 0295): when a pool that doesn't grow has no buffer, when the heap has nothing
+more for a record, a section, a queue, an arena or a frame, and when a handler throws a
+`std::bad_alloc`. So a pool over memory of the caller has what all requests can hold at
+once; `paged_buffer_pool` grows as it must. Only a program that sets a limit of its own on
+QUIC's rings (`alloc::limited`) has it answered: a response that finds no ring is reset,
+and the other connections go on. A streaming write waits while the stream's queued output
+is over `write_window`, bounded by `write_timeout` (then the stream is reset). Its
+`flush()`, and a write with `io::flush`, wait until the socket has taken the packets with
+all that was written, bounded in the same way from the last octet that went; when the
+socket refused a packet of the connection, until the client has acknowledged it all. All
+is the head with what QPACK's encoder stream says for it, the pieces, and behind
+`finish()` the response's end. Both are false when the stream was reset meanwhile, whoever
+did it, and its octets with it. One task at a time writes or flushes a response.
 
 What handlers write with `io::more`, or without a level, shares datagrams. Full ones go at
 once. Less than one waits while the tasks that are ready run once, and goes with what they
@@ -182,20 +186,13 @@ open another stream for this one.
 
 ### Errors
 
-Nothing throws; every function is `noexcept`. Every failure is a peer's input or an
-exhaustion (decision 0096 item 4.3, decision 0124), and a value: a connection error closes
-the QUIC connection with its code (`close_code`, and an `event_kind::closed`); a stream
-error resets the stream with RESET_STREAM and STOP_SENDING. A refused heap is: the tables,
-a connection error (H3_INTERNAL_ERROR); a stream's record, the request rejected
-(H3_REQUEST_REJECTED); input kept behind a blocked section or a head offered early, the
-request rejected the same way; a section, scratch or arena, a 503; a response's buffers,
-`respond` false and the stream reset with H3_INTERNAL_ERROR, the connection and QPACK's
-state untouched (`respond_data` false alone: the caller releases, and `server` then resets
-the stream with H3_REQUEST_CANCELLED). `respond` is false, too, for a stream with no
-request offered. `server` answers a head that found no memory, or is larger than the
-client takes, with 503, and one of more than 64 fields with 500; the stream is reset when
-that finds no memory either. A streaming handler's `write()` and `flush()` are false then,
-and the client has its answer when the handler has returned: until then the request is the
+Nothing throws; every function is `noexcept`. Every failure is a peer's input (decision
+0096 item 4.3), and a value: a connection error closes the QUIC connection with its code
+(`close_code`, and an `event_kind::closed`); a stream error resets the stream with
+RESET_STREAM and STOP_SENDING. `respond` is false for a stream with no request offered.
+`server` answers a head that is larger than the client takes with 503, and one of more
+than 64 fields with 500. A streaming handler's `write()` and `flush()` are false then, and
+the client has its answer when the handler has returned: until then the request is the
 handler's.
 
 `server` is `http`'s handler boundary (decision 0096 item 19): a handler's exception is
@@ -212,12 +209,12 @@ gathered), our QPACK table and blocked streams, our encoder's table and section 
 `decoder_backlog` (the decoder stream's instructions held while QUIC has no credit for
 them: past it, H3_EXCESSIVE_LOAD), and `max_body` (past it, 413). While the encoder stream
 holds instructions QUIC has no credit for, the encoder inserts nothing; a response section
-past the peer's SETTINGS_MAX_FIELD_SECTION_SIZE is not sent (the call fails as a refused
-heap's does, counted in `oversized_sections`). A frame header is at most
-`max_frame_header_size` octets; a control-stream frame other than SETTINGS is at most an
-integer's 8 octets. Reads go through a 512-octet stack buffer. `server_connection` has no
-coroutines; `server` has one frame per running awaited or streaming request (the handler's
-own frames beside it) and a session record per QUIC connection, both on the heap.
+past the peer's SETTINGS_MAX_FIELD_SECTION_SIZE is not sent (the call is false, counted in
+`oversized_sections`). A frame header is at most `max_frame_header_size` octets; a
+control-stream frame other than SETTINGS is at most an integer's 8 octets. Reads go
+through a 512-octet stack buffer. `server_connection` has no coroutines; `server` has one
+frame per running awaited or streaming request (the handler's own frames beside it) and a
+session record per QUIC connection, both on the heap.
 
 `server_config`'s defaults: `write_timeout` 10 s, `write_window` 32 KiB, `read_timeout` 30
 s, `drain_timeout` 5 s; `stall_timeout`, `idle_timeout` and `max_connections_per_address`
@@ -227,8 +224,14 @@ guide's first program (`examples/http3_first.cpp`, with `tools/frames/frames.py 
 `sizeof`): a streaming request's task frame is 800 bytes with GCC 14 and each
 `response_stream::write` a frame of 272 bytes from the default frame pool; with Clang 20
 the task's frame is 1744 bytes, the handler's and its writes' frames elided into it. One
-connection slot of that program (a `connection_storage<16, 8192, 4096, 64>`, its
-`quic::connection` and the TLS session) is 369,552 bytes with GCC 14.
+connection slot of that program (a `connection_storage<16, 8192, 4096>`, its
+`quic::connection` and the TLS session) is 332,192 bytes with GCC 14.
+
+Each request takes its record and its head from the memory when its stream opens, and
+gives them back when it is answered: 1,544 bytes for a request of four fields
+(`http3_memory_test`), whether one is open or a thousand. There are as many at once as the
+client asks, 10,000 in that test, or `quic::config::max_streams_bidi` where a program sets
+it. A request that its client reset counts until its handler has returned.
 
 ## Known hazards
 
@@ -248,7 +251,7 @@ connection slot of that program (a `connection_storage<16, 8192, 4096, 64>`, its
   has vanished and none that waits.
 
 Every other input the tests and the fuzz target reach is refused with its code or
-answered, and nothing waits on memory.
+answered.
 
 ## Not supported
 
@@ -263,7 +266,7 @@ answered, and nothing waits on memory.
   10.5, a MAY): unknown frames are counted (`skipped_frames`) and skipped; what bounds the
   cost is QUIC's flow control.
 - A handler's words (`refusal_response`) for what is refused before a request is offered:
-  431, a 413 of a body that is given whole, and a 503 without memory for either have the
+  431 and a 413 of a body that is given whole have the
   status alone. HTTP/1.1 and HTTP/2 give theirs.
 - Interim responses from the caller: the server sends the 100 (Continue) a 100-continue
   expectation asks for (RFC 9110 10.1.1) itself; `respond` and `respond_head` take a final
@@ -275,41 +278,37 @@ answered, and nothing waits on memory.
 What each test checks is in `tests/README.md`.
 
 - `http3_frame_test` (4 cases): the frame reader at every cut, SETTINGS.
-- `http3_connection_test` (34 cases), `http3_streams_test` (28 cases), `http3_steps_test`
-  (13 cases), `http3_pulled_test` (12 cases) and `http3_blocked_test` (7 cases), over
+- `http3_connection_test` (32 cases), `http3_streams_test` (28 cases), `http3_steps_test`
+  (12 cases), `http3_pulled_test` (13 cases) and `http3_blocked_test` (5 cases), over
   quic's in-memory harness: streams, sections blocked on QPACK and their cancellation,
   frames, every 4.2 and 4.3.1 refusal and its accepted edge, what other implementations'
   suites send (frames cut at every octet, empty and over-long ones, streams reset or ended
   before their type and their credit given back, QPACK streams given no credit, the
   peer's section limit, 100-continue), QPACK both ways, responses whole and in
-  steps, pulled bodies, the heap refusing each take, a lossy link.
+  steps, pulled bodies, a lossy link.
 - `http3_server_test` (33 cases, over the simulator's datagrams): each handler kind, a
-  HEAD and a 304 whose handler wrote a body answered with their heads alone, the
-  503s, 408, 413 and 431, a streaming status outside 200 to 599 answered 500,
-  back-pressure and its timeout, resets, stop, a lossy link.
+  HEAD and a 304 whose handler wrote a body answered with their heads alone, 408, 413 and
+  431, a streaming status outside 200 to 599 answered 500, back-pressure and its timeout,
+  resets, stop, a lossy link.
 - `http3_server_alone_test` (6 cases, the same bench): each kind of answer, end and read
   of a handler seen by its client at once with nothing else happening at the server.
 - `http3_arriving_test` (6 cases, over quic's in-memory harness): the time of a head and
   of a body, what has none, several at once, and a head that waits on QPACK.
-- `http3_server_bounds_test` (16 cases, the same bench as `http3_server_test`): a handler
+- `http3_server_bounds_test` (14 cases, the same bench as `http3_server_test`): a handler
   with `request_times`, whose late request is answered and whose quiet client is asked; a
   request giving turns to its own
-  connection alone, a head the heap refuses, a 503 the heap refuses releasing
-  its request, the stall deadline (reset at it, also for a response held in QUIC's
+  connection alone, the stall deadline (reset at it, also for a response held in QUIC's
   buffer; never for a client that keeps taking), the idle deadline (a GOAWAY, then a
   close, for a connection kept alive by PINGs; never for a request still arriving or a
   slow download), the connections per address (refused past it, a handshake never done
   not counted).
-- `http3_for_one_test` (10 cases, the same bench): an object for each request, each block
-  of memory refused in turn, the end's two signals, refusals in the handler's words.
-- `http3_refused_frame_test` (2 cases, the same bench): the server's turns ask for no
-  memory for a coroutine, and none that is refused costs a connection.
-- `http3_server_sessions_test` (7 cases, the same bench): a deadline giving turns to its
+- `http3_for_one_test` (9 cases, the same bench): an object for each request, the end's
+  two signals, refusals in the handler's words.
+- `http3_server_sessions_test` (6 cases, the same bench): a deadline giving turns to its
   own connection alone, each connection's own deadline, a connection's state gone when it
-  is made anew or the server ends, and each address's count against a plain table, also
-  without memory.
-- `http3_memory_test` (5 cases): QUIC's memory on demand, when its pool is dry: which
-  answers are reset, and that the others go on.
+  is made anew or the server ends, and each address's count against a plain table.
+- `http3_memory_test` (3 cases): what a connection holds while it is idle and with 1, 100,
+  1,000 and 10,000 requests at once, and with a client that opens and resets without end.
 - `http3_server_many_test` (3 cases): the instructions of a request with 1,000 connections
   against those with 10, a slot taken by another client while the first one's handler
   runs, and the server's end with 1,000 requests under way.
@@ -325,7 +324,7 @@ What each test checks is in `tests/README.md`.
   its client has gone.
 - `http3_server_cut_test` (6 cases, the same bench): an upload that the server's end or
   the time cuts, and what its handler then says or does not say.
-- `http3_flushed_test` (22 cases, the same bench): what the socket has when a flush says
+- `http3_flushed_test` (24 cases, the same bench): what the socket has when a flush says
   true, and what holds one up or ends it, a full network card included, also at the stop.
 - `http3_flush_lost_test` (3 cases, the same bench): no flush says true when the stream
   was reset under it, and one behind `finish()` waits for the end.
@@ -338,11 +337,10 @@ What each test checks is in `tests/README.md`.
   late, a socket that takes nothing or never ends a send.
 - `http3_rounds_test` (11 cases, the same bench): how many datagrams the small writes of
   several streams take, and that what waits goes.
-- Eight of these suites run again over a socket whose sends cost less together, where
+- Seven of these suites run again over a socket whose sends cost less together, where
   QUIC's driver has several on their way (`http3_cut_together_test` and the like).
-- `http3_late_status_test` (3 cases, the same bench): a status that changes after the
-  first write, a write of nothing that sends the head, and each piece of memory that a
-  streamed answer asks for refused in turn.
+- `http3_late_status_test` (2 cases, the same bench): a status that changes after the
+  first write, and a write of nothing that sends the head.
 - `http3_frame_fuzz`, `http3_server_fuzz`: the frame reader, and a client's streams into
   the server connection.
 - The usage guide's examples (`http3_first_runs` asked by curl over HTTP/3,

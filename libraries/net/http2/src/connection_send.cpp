@@ -14,7 +14,8 @@ using namespace detail;
 
 bool connection::wants_control() const noexcept {
   return settings_owed_ || conn_window_owed_ || settings_acks_owed_ || pings_owed_ ||
-         resets_owed_ || goaway_owed_ || goaway_ping_owed_ || windows_owed_ ||
+         resets_owed_ || goaway_owed_ || goaway_ping_owed_ || !windows_owed_.empty() ||
+         (!failed_ && reset_ping_ == asking::owed) ||
          (!failed_ && conn_unacked_ >= std::max<std::uint32_t>(1, cfg_->connection_window / 2));
 }
 
@@ -38,7 +39,8 @@ std::size_t connection::write_control(std::span<std::byte> out) noexcept {
       s[k++] = {setting_id::header_table_size, cfg_->header_table_size};
     if (cfg_->side == role::client)
       s[k++] = {setting_id::enable_push, 0};
-    s[k++] = {setting_id::max_concurrent_streams, stream_limit()};
+    if (stream_limit() != no_limit)
+      s[k++] = {setting_id::max_concurrent_streams, stream_limit()};
     if (cfg_->initial_window_size != default_window)
       s[k++] = {setting_id::initial_window_size, cfg_->initial_window_size};
     if (cfg_->max_frame_size != min_max_frame_size)
@@ -79,14 +81,22 @@ std::size_t connection::write_control(std::span<std::byte> out) noexcept {
       pings_[i - 1] = pings_[i];
     --pings_owed_;
   }
-  const auto ring = static_cast<std::uint32_t>(st_.resets.size());
   for (; resets_owed_; --resets_owed_) { // the oldest owed first
     if (!room(13))
       return n;
-    const reset_record& r = st_.resets[(reset_next_ + ring - resets_owed_) % ring];
-    n += write_rst_stream(out.data() + n, r.stream, r.code);
+    reset_record& r = *reset_owed_first_;
+    n += write_rst_stream(out.data() + n, r.id, r.code);
+    r.owed = false;
+    reset_owed_first_ = r.next;
   }
   if (!failed_) {
+    if (reset_ping_ == asking::owed) { // behind all of them
+      if (!room(17))
+        return n;
+      n += write_ping(out.data() + n, reset_ping, false);
+      reset_ping_ = asking::sent;
+      resets_asked_ = resets_held_;
+    }
     if (conn_unacked_ >= std::max<std::uint32_t>(1, cfg_->connection_window / 2)) {
       if (!room(13))
         return n;
@@ -94,19 +104,13 @@ std::size_t connection::write_control(std::span<std::byte> out) noexcept {
       conn_recv_ += conn_unacked_;
       conn_unacked_ = 0;
     }
-    if (windows_owed_) {
-      const std::uint32_t half = std::max<std::uint32_t>(1, local_initial_window_ / 2);
-      for (auto& s : places()) {
-        if (s.id == 0 || s.recv_unacked < half ||
-            (s.state != stream_state::open && s.state != stream_state::half_closed_local))
-          continue;
-        if (!room(13))
-          return n;
-        n += write_window_update(out.data() + n, s.id, s.recv_unacked);
-        s.recv_window += s.recv_unacked;
-        s.recv_unacked = 0;
-      }
-      windows_owed_ = false;
+    while (!windows_owed_.empty()) {
+      if (!room(13))
+        return n;
+      stream_record& s = *windows_owed_.pop_front();
+      n += write_window_update(out.data() + n, s.id, s.recv_unacked);
+      s.recv_window += s.recv_unacked;
+      s.recv_unacked = 0;
     }
   }
   if (goaway_owed_) {
@@ -195,7 +199,7 @@ connection::write_headers(std::uint32_t stream, const header_list& h, bool end_s
                           std::span<std::byte> out) noexcept {
   if (failed_)
     return std::unexpected(send_error::failed);
-  stream_slot* s = slot(stream);
+  stream_record* s = streams_.find(stream);
   if (!s || (s->state != stream_state::open && s->state != stream_state::half_closed_remote))
     return std::unexpected(send_error::not_writable);
   auto n = encode_block(stream, h, end_stream, out);
@@ -216,18 +220,15 @@ std::expected<std::size_t, send_error> connection::write_request(const header_li
     return std::unexpected(send_error::refused);
   if (out.size() < headers_bound(h))
     return std::unexpected(send_error::no_room);
-  stream_slot* s = new_slot(next_local_stream_);
+  stream_record* s = begin_stream(next_local_stream_);
   if (!s)
     return std::unexpected(send_error::refused);
-  s->state = stream_state::open;
-  s->send_window = peer_initial_window_;
-  s->recv_window = local_initial_window_;
   for (const auto& f : h.pseudo)
     if (f.name == ":method" && f.value == "HEAD")
       s->head_request = true;
   auto n = encode_block(s->id, h, end_stream, out);
   if (!n) {
-    *s = {};
+    drop(*s);
     return n;
   }
   stream = s->id;
@@ -243,7 +244,7 @@ data_written connection::write_data(std::uint32_t stream, std::span<const std::b
   data_written r;
   if (failed_)
     return r;
-  stream_slot* s = slot(stream);
+  stream_record* s = streams_.find(stream);
   if (!s || (s->state != stream_state::open && s->state != stream_state::half_closed_remote))
     return r;
   const std::uint8_t urgency = s->prio.urgency;
@@ -282,9 +283,7 @@ data_written connection::write_data(std::uint32_t stream, std::span<const std::b
     prefer_incremental_ = static_cast<std::uint8_t>(prefer_incremental_ & ~(1u << urgency));
   else
     prefer_incremental_ = static_cast<std::uint8_t>(prefer_incremental_ | (1u << urgency));
-  if (incremental && s->after != 0)
-    leave_line(*s); // to its end
-  s->served = ++served_counter_;
+  s->served = ++served_counter_; // an incremental one goes to the end of its line
   s->pending = s->pending > r.taken ? s->pending - r.taken : 0;
   if (r.ended)
     end_local(*s);
@@ -296,15 +295,12 @@ data_written connection::write_data(std::uint32_t stream, std::span<const std::b
 void connection::reset(std::uint32_t stream, error_code code) noexcept {
   if (failed_)
     return;
-  if (stream_slot* s = slot(stream)) {
+  if (stream_record* s = streams_.find(stream)) {
     if (code == error_code::no_error && s->state == stream_state::half_closed_local)
       s->response_done = true;
     close(*s);
   }
-  if (!queue_reset(stream, code)) {
-    ++stats_->reset_floods;
-    (void)fail(error_code::enhance_your_calm);
-  }
+  owe_reset(stream, code);
 }
 
 void connection::shutdown(error_code code) noexcept {
@@ -336,7 +332,7 @@ void connection::final_goaway() noexcept {
 }
 
 void connection::set_pending(std::uint32_t stream, std::uint64_t bytes, bool end) noexcept {
-  if (stream_slot* s = slot(stream)) {
+  if (stream_record* s = streams_.find(stream)) {
     if (s->state == stream_state::idle_prioritized)
       return; // not begun: it has nothing when its request comes
     s->pending = bytes;

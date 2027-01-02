@@ -61,9 +61,6 @@ struct app_host {
     return std::min({st->next_deadline(), nic.next_deadline(), watch->next_deadline()});
   }
   buffer_pool* pool(resource r) noexcept;
-  // Whether `p` (one of pool()'s) may take slabs: a starved pool may not, so it stays
-  // empty once the twin holds its buffers.
-  void refuse_growth(const buffer_pool* p, bool refuse) noexcept;
   unsigned link_changes() const noexcept { return watch->events(); }
 
   void set_link(bool up) { dev.set_cable(up); }
@@ -77,21 +74,19 @@ struct app_host {
   std::uint64_t gso_frames() const { return 0; }
 
   const io::mac_address mac{{0x02, 0x76, 0x74, 0x72, 0x00, 0x02}};
-  // The pages every pool below takes its slabs from (host.hpp), and the request arenas'
-  // heap; before the pools, which give their slabs back when destroyed, and the app, whose
-  // arena memory gives its spare page back.
-  host_pages pages{1};
-  host_heap heap{2};
+  // The pages every pool below takes its slabs from (host.hpp); before the pools, which give
+  // their slabs back when destroyed.
+  host_pages pages;
   // Pools first, kernel.cpp's buffer sizes, growing as its pools do: everything below holds
   // leases from them.
-  twin_pool conn_pool{16384, {&pages}};
-  twin_pool resp_pool{4096, {&pages}};
-  twin_pool mdns_pool{2048, {&pages}};
-  twin_pool dhcp_pool{2048, {&pages}};
-  twin_pool tx_pool{2048, {&pages}};
-  twin_pool reasm_pool{9216, {&pages}};
+  twin_pool conn_pool{16384, pages};
+  twin_pool resp_pool{4096, pages};
+  twin_pool mdns_pool{2048, pages};
+  twin_pool dhcp_pool{2048, pages};
+  twin_pool tx_pool{2048, pages};
+  twin_pool reasm_pool{9216, pages};
   // 256 posted to the device (one per receive descriptor), the rest for swaps.
-  twin_pool rx_pool{2048, {&pages}};
+  twin_pool rx_pool{2048, pages};
   fixed_buffer_pool<2048, 64> bridge_pool; // the segment's side, not the image's
   sim::packet_port port;
   random::generator rng;
@@ -102,7 +97,7 @@ struct app_host {
   nic_type nic;
   std::optional<mdio_type> mdio;
   std::optional<phy_type> phy_dev;
-  net::tcp_buffer_pools<twin_pages> tcp_buffers{native_tcp_rx, native_tcp_tx, {&pages}};
+  net::tcp_buffer_pools<twin_pages> tcp_buffers{native_tcp_tx, pages};
   std::optional<native_stack> st;
   std::optional<net::legacy::tcp_listener> listener;
   std::optional<net::legacy::udp_socket> mdns, dhcp_sock;

@@ -167,7 +167,7 @@ struct closed_window {
 task<void> write_into_closed_window(stream_fixture& f, recording_watch& watch, closed_window& out) {
   auto [a, b] = co_await f.connect();
   watch.stream = &a;
-  // The peer's receive ring and our send ring, 8192 bytes each: written until a write finds
+  // The peer's largest window and our send ring, 8192 bytes each: written until a write finds
   // no room for half a second, twice in a row with a second between for the
   // acknowledgments, so the peer's window is 0 and our ring full.
   for (int full = 0; full < 2;) {

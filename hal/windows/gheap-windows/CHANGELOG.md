@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A program that Windows gives no memory ends, as `gheap` says (decision 0295); `allocate`
+  never returns null.
 - First version (decision 0256 item 26): `general_heap`, the heap of a Windows process over
   `allocators-windows`' provider, with keys from `BCryptGenRandom`.
 - Known hazard (README): "Memory given back is still charged"

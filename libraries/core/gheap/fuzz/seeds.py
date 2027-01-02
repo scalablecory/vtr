@@ -3,8 +3,8 @@
 
 The format and the numbers of the calls are fuzz/live_ranges.hpp's (enum op, reader): change
 both. Each scenario is written for the policies it says something about, so that the fuzzer
-starts with inputs that reach a chain handed over, a page taken back, a heap adopted, a
-refusal in the middle of a slow path, and a segment's pages returned.
+starts with inputs that reach a chain handed over, a page taken back, a heap adopted, and a
+segment's pages returned.
 
 Usage: seeds.py [OUT_DIR]   (default: corpus/ beside this file)
 """
@@ -14,8 +14,7 @@ import sys
 
 OPS = ['allocate', 'allocate_fixed', 'free', 'free_sized', 'free_unowned', 'reallocate',
        'collect', 'collect_all', 'flush', 'thread_exit', 'adopt', 'rebuild', 'purge', 'wait',
-       'refuse', 'serve', 'settle', 'null', 'allocate_many', 'free_many',
-       'give_back']
+       'settle', 'null', 'allocate_many', 'free_many', 'give_back']
 
 # The policy byte: 0 to 3 are concurrent hardened, concurrent, local hardened and local; plus
 # 4 for small segments and a clock.
@@ -74,13 +73,6 @@ def scenarios():
     yield 'rebuilt', ALL, 0, join(
         call('allocate_many', 0, *size(48), 40), call('free_many', 1, 0, 40),
         call('rebuild', 0), call('allocate_many', 0, *size(48), 40))
-    for runs in (0, 1, 2):
-        yield f'refused_after_{runs}', ALL, SMALL_CACHE, join(
-            call('allocate_many', 0, *size(9000), 10), call('refuse', runs),
-            call('allocate_many', 0, *size(200000), 30), call('allocate', 0, *size(3 << 20), 0),
-            call('reallocate', 0, 0, *size(3 << 20), 0), call('null', 0),
-            call('free_many', 0, 0, 5), call('allocate_many', 0, *size(9000), 5),
-            call('serve'), call('allocate_many', 0, *size(200000), 20), call('settle'))
     for name, options in (('returned', TARGET), ('kept', TARGET | KEEP_PAGES)):
         yield name, ALL, options, join(
             *(call('allocate_many', 0, *size(n), 60) for n in (30000, 5000, 100000)),

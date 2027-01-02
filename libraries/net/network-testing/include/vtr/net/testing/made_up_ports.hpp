@@ -132,6 +132,10 @@ public:
   io::slot_awaiter<below::send_ops> send_to(vtr::lease data, const io::ipv6_endpoint& to,
                                             io::cancel_token stop = {});
   [[nodiscard]] io::ipv6_endpoint local_endpoint() const noexcept { return at_; }
+  // io::whole_datagram_socket's: this network cuts nothing into fragments. A test of a system that
+  // can't promise it, as an old Windows, sets `keeps_whole` to false, and back at its end.
+  [[nodiscard]] static bool never_fragment() noexcept { return keeps_whole; }
+  static inline bool keeps_whole = true;
   void close() noexcept { socket_.close(); }
 
 private:

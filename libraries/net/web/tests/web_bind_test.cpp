@@ -289,14 +289,6 @@ TEST_CASE("web: a required query that is absent or does not convert is 400") {
   CHECK_EQ(a.handler.stats().bad_request, 4u);
 }
 
-TEST_CASE("web: a query whose decoded value the arena cannot hold is 500") {
-  fixture f;
-  app a;
-  f.source->none = true;
-  CHECK_EQ(f.send(a.handler, "GET", "/search?q=a%20b").status, 500);
-  CHECK_EQ(f.send(a.handler, "GET", "/page?page=2&sort=a%20b").status, 500);
-}
-
 TEST_CASE("web: a binding that fails rewinds what earlier bindings decoded") {
   fixture f;
   app a;

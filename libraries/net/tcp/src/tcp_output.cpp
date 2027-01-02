@@ -8,12 +8,47 @@ namespace vtr::tcp {
 inline namespace VTR_TCP_ABI {
 
 std::uint32_t connection::receive_window() const noexcept {
-  std::size_t cap = std::size_t{65535} << rcv_shift_;
-#if VTR_TCP_TIMESTAMPS
-  if (cfg_.scaled_window_needs_timestamps && !ts_on_)
-    cap = 65535; // no PAWS: no window that could wrap the sequence space in time
-#endif
-  return static_cast<std::uint32_t>(std::min<std::size_t>(rx_.free(), cap));
+  const std::int32_t left = seq{window_.edge()} - rcv_nxt_; // below 0: the FIN took a number
+  return left > 0 ? static_cast<std::uint32_t>(left) : 0;
+}
+
+// The least window that we open: a full segment, or half of a window that is smaller than two.
+std::int32_t connection::least_opening() const noexcept {
+  return static_cast<std::int32_t>(std::min<std::uint32_t>(mss_, window_.window() / 2));
+}
+
+// The window that a segment would say if the edge moved now, in steps of the scale. Below 0 when
+// more lies unread than the window aimed at, which may have shrunk (a quiet time, a slow reader).
+std::int32_t connection::next_window() const noexcept {
+  return (rx_.begin() + window_.window() - rcv_nxt_) >> rcv_shift_ << rcv_shift_;
+}
+
+// What was read since the last segment counts now: the edge may move with what leaves next. A
+// segment of its own goes only when the window that it says, in steps of the scale, is larger
+// than the last by one segment or half the window (RFC 9293 3.8.6.2.2): else the next
+// acknowledgment tells it.
+void connection::open_window(time::instant now) noexcept {
+  was_read_ = false;
+  window_.consumed(rx_.begin().v, now, largest_window());
+  if (state_ != state::established && state_ != state::fin_wait_1 && state_ != state::fin_wait_2)
+    return;
+  if (opens_window())
+    ack_now_ = true;
+}
+
+bool connection::opens_window() const noexcept {
+  return next_window() >= static_cast<std::int32_t>(rcv_wnd_advertised_) + least_opening();
+}
+
+// Up to the edge that was told, or the one that a segment of its own will tell, which goes only
+// for a large enough opening. The window is told in steps of the scale, rounded down, so the
+// last step is told in part or not at all.
+std::size_t connection::most_unread() const noexcept {
+  const std::uint32_t told = rx_.size() + receive_window();
+  const std::uint32_t opens = window_.window() - static_cast<std::uint32_t>(least_opening());
+  const std::uint32_t edge = std::max(told, opens);
+  const std::uint32_t step = 1u << rcv_shift_;
+  return std::max(rx_.size(), edge >= step ? edge - step + 1 : 0);
 }
 
 std::uint16_t connection::window_field() const noexcept {
@@ -32,7 +67,8 @@ std::uint32_t connection::payload_max() const noexcept {
 unsigned connection::sack_blocks() const noexcept {
   if (!sack_on_)
     return 0;
-  const unsigned want = range_count_ + (dsack_.begin != dsack_.end ? 1u : 0u);
+  const auto want =
+      static_cast<unsigned>(rx_.ranges().size()) + (dsack_.begin != dsack_.end ? 1u : 0u);
   return std::min(want, max_sack_blocks - (timestamps_on() ? 1u : 0u));
 }
 
@@ -43,19 +79,20 @@ void connection::fill_sack(segment& s) noexcept {
   // (4.1.2), which then is not repeated.
   const unsigned blocks = sack_blocks();
   unsigned b = 0;
-  unsigned holder = range_count_; // none
+  const std::span<const receive_buffer::range> ranges = rx_.ranges();
+  std::size_t holder = ranges.size(); // none
   if (dsack_.begin != dsack_.end && b < blocks) {
     s.sack[b++] = {dsack_.begin, dsack_.end};
-    for (unsigned i = 0; i < range_count_; ++i)
-      if (ranges_[i].begin <= dsack_.begin && dsack_.end <= ranges_[i].end)
+    for (std::size_t i = 0; i < ranges.size(); ++i)
+      if (ranges[i].begin <= dsack_.begin && dsack_.end <= ranges[i].end)
         holder = i;
-    if (holder < range_count_ && b < blocks)
-      s.sack[b++] = {ranges_[holder].begin, ranges_[holder].end};
+    if (holder < ranges.size() && b < blocks)
+      s.sack[b++] = {ranges[holder].begin, ranges[holder].end};
   }
   dsack_ = {};
-  for (unsigned i = range_count_; i-- > 0 && b < blocks;)
+  for (std::size_t i = ranges.size(); i-- > 0 && b < blocks;)
     if (i != holder)
-      s.sack[b++] = {ranges_[i].begin, ranges_[i].end};
+      s.sack[b++] = {ranges[i].begin, ranges[i].end};
   s.sack_count = static_cast<std::uint8_t>(b);
 }
 #endif
@@ -79,7 +116,7 @@ outgoing connection::make(std::uint8_t flags, seq s) noexcept {
   // without ACK echoes 0, every other segment TS.Recent.
   if (ts_on_ || ((flags & flag::syn) && ts_offered_)) {
     o.seg.has_ts = true;
-    o.seg.tsval = ts_clock(ts_now_);
+    o.seg.tsval = ts_clock(now_);
     o.seg.tsecr = (flags & flag::ack) ? ts_recent_ : 0;
   }
   if (flags & flag::ack)
@@ -96,9 +133,12 @@ outgoing connection::make(std::uint8_t flags, seq s) noexcept {
     o.seg.flags |= flag::ece;
 #endif
   if (flags & flag::syn) { // the window in a SYN is never scaled (RFC 7323 2.2)
-    o.seg.window = static_cast<std::uint16_t>(std::min<std::size_t>(rx_.free(), 65535));
+    o.seg.window = static_cast<std::uint16_t>(std::min<std::uint32_t>(cfg_.largest_window, 65535));
     rcv_wnd_advertised_ = o.seg.window;
   } else {
+    // No silly window (RFC 9293 3.8.6.2.2): the edge waits until a full segment fits before it.
+    if (next_window() >= least_opening())
+      window_.offer(now_);
     o.seg.window = window_field();
     rcv_wnd_advertised_ = std::uint32_t{o.seg.window} << rcv_shift_;
   }
@@ -108,9 +148,9 @@ outgoing connection::make(std::uint8_t flags, seq s) noexcept {
 }
 
 std::optional<outgoing> connection::next_output(time::instant now, std::uint32_t burst) noexcept {
-#if VTR_TCP_TIMESTAMPS
-  ts_now_ = now;
-#endif
+  now_ = now;
+  if (was_read_)
+    open_window(now);
   if (rst_now_) {
     rst_now_ = false;
     return make(flag::rst | flag::ack, bare_sequence());
@@ -218,7 +258,7 @@ std::optional<outgoing> connection::output_handshake(time::instant now) noexcept
                   iss_);
     o.seg.mss = cfg_.mss;
     if (ws_offered_)
-      o.seg.wscale = static_cast<std::int8_t>(wanted_shift());
+      o.seg.wscale = static_cast<std::int8_t>(window_shift_for(cfg_.largest_window));
 #if VTR_TCP_SACK
     o.seg.sack_permitted = sack_offered_;
 #endif

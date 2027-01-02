@@ -66,8 +66,10 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
 - `include/vtr/quic/connection.hpp`: `connection` (sans-I/O, either role), its `config`,
   `stats`, events and close information.
 - `include/vtr/quic/connection_memory.hpp`: what a connection works in:
-  `connection_storage`, all of it from the start, or `lean_connection_storage`, whose
-  rings and handshake memory come from two pools as they are needed.
+  `connection_pools`, two pools from which rings and handshake memory come as they are
+  needed, or `connection_storage`, with rings of its own from the start.
+- `include/vtr/quic/larger_datagrams.hpp`, `src/larger_datagrams.cpp`: `larger_datagrams`,
+  a connection's search for datagrams of 1,444 bytes where its path takes them.
 - `include/vtr/quic/connection_user.hpp`: `connection_user`, what a protocol over QUIC
   keeps for a connection.
 - `include/vtr/quic/endpoint.hpp`: `endpoint`, the server side of a port: routing by
@@ -100,12 +102,15 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
 - `include/vtr/quic/testing/packets.hpp`: testing support (hosted): `seal_packet`, a
   protected packet built by hand with any frames, for a misbehaving peer holding the keys.
 - `fuzz/connection_fuzz.cpp`: `quic_connection_fuzz`, 1-RTT packets sealed with the
-  double's keys into an established client or server (key updates included).
+  double's keys into an established client or server (key updates included), also into a
+  server whose datagrams are larger ones (`larger_datagrams`).
 - `fuzz/on_demand_fuzz.cpp`: `quic_on_demand_fuzz`, the same packets and writes for a
-  connection with 0 to 4 rings and for one with fixed storage, which must stay alike.
-- `src/connection.cpp`: connection setup, receiving (packets, frames, TLS), opening streams
-  and the events.
-- `src/streams.cpp`: a stream's slot, writing, reading and ending a stream.
+  connection with memory on demand and for one with fixed storage, which must stay alike,
+  also with `larger_datagrams`.
+- `src/connection.cpp`: connection setup, receiving (packets, frames, TLS) and the
+  events.
+- `src/streams.cpp`: a stream's record, how many a peer may open, opening, writing,
+  reading and ending a stream.
 - `src/on_demand.cpp`: the rings and the handshake's buffer from pools, and back.
 - `src/connection_ids.cpp`: the IDs issued by both sides, and their retirement.
 - `src/paths.cpp`: the network paths, their validation, and a move to another address.
@@ -113,8 +118,9 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   and the timers.
 - `src/send.cpp`: building datagrams (coalescing, padding, amplification and congestion
   limits), acknowledgements, loss detection, the probe timeout and key updates.
-- `src/shared_packets.cpp`: what `io::more` holds back on several streams, for who sends
-  for all of them (`connection::share_packets`, `holds`, `release_held`).
+- `src/shared_packets.cpp`: where each stream waits for its turn to send; what `io::more`
+  holds back on several streams, for who sends for all of them
+  (`connection::share_packets`, `holds`, `release_held`).
 - `src/records.cpp`: the sent-packet records, the ACK-only packets' send times kept for
   RTT samples, and a lost packet's frames queued again.
 - `src/buffers.cpp`: `send_buffer` and `recv_buffer`, the stream and CRYPTO rings.
@@ -127,14 +133,16 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
 - `src/recovery.cpp`: RTT estimation and NewReno.
 
 ## Ownership, cancellation, allocation
-- No exceptions, no RTTI. A connection's tables are fixed (`connection_storage`, the
-  limits in `connection.hpp`); what does not fit is refused or counted in `stats`, never
-  grown.
+- No exceptions, no RTTI. The record of each open stream and of each packet on its way
+  comes from `alloc::default_pool` and goes back when both halves have ended, or the
+  packet is acknowledged or lost; an idle connection holds none. A connection's other
+  tables are fixed (the limits in `connection.hpp`).
 - A server's endpoint has one block of memory, the index of its connections' IDs, from
   `alloc::default_pool`. It doubles when it is half full and gives memory back as
-  connections end. Without memory for a new client's IDs the client is refused with
-  CONNECTION_REFUSED; without memory for more IDs a connection has fewer spare ones, and
-  the rest with a later datagram.
+  connections end.
+- **Without memory the program ends** (decision 0295): when the heap has nothing more for
+  the index, a handshake, a ring, the backlog or a frame. A datagram pool that doesn't
+  grow is a limit that the program chose: the driver asks it first, and a send waits.
 - An endpoint and the connections in its slots may end in either order, and another
   endpoint over the same slots takes the connections over. It needs records of closed
   connections (`closed_connection`) of its own while the first one lives.
@@ -166,21 +174,28 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   ready tasks write; they run once (`io::gives_rounds`), and then it has its next turn.
   Nobody else waits for that: who is ready has its turn first, and what has come is read
   first.
+- When a write finds its send buffer full, the end of what the buffer took fills no
+  packet, and its writer has more. It waits for what is written next, also when that write
+  was a flush, while acknowledgments are due that bring room. Bytes before it whose flush
+  was taken whole do not wait, and take it with them. It goes at once when the writer
+  flushes again or ends the stream, when it heard of room and wrote nothing, and where the
+  peer's window leaves no room to fill the packet. It waits only where 16 full packets of
+  the stream stand before it, 2 after `share_packets()`: in a shorter buffer it goes at
+  once, since over a long path its bytes would be missed.
 - A driver whose socket hands out what waits keeps that in blocks of 32 KiB from the page
   heap: none until it first has worked for 0.1 ms without a look, then at most 257, and
-  two when it is done with a crowd. What finds no memory there is dropped and counted in
-  `driver_stats::no_buffer`; what finds no datagram buffer stays, and is tried again after
-  a millisecond.
-- An empty datagram pool is answered at once (decision 0124), never waited out: a send
-  stays with its connection, a datagram that arrives is received into the driver's one
-  reserve buffer and dropped, and a send the socket refuses with `no_buffer_space` is
-  dropped (loss recovery sends it again); each is counted in `driver_stats::no_buffer`.
-  The driver then suspends on the next receive. A connection that found no buffer keeps
-  its turn: it is tried again when a datagram finds one, at a `wake()`, or after 1 ms,
-  doubling to 16 ms. So does one whose socket says that its network card has no room
-  (`room_to_send()`, as `net::udp_socket` has it): it is asked before a datagram is made,
-  so none is lost there. The reserve is taken by the first wait that finds a buffer and
-  held until the driver goes.
+  two when it is done with a crowd. What finds no datagram buffer stays, and is tried
+  again after a millisecond.
+- An empty datagram pool that doesn't grow is answered at once (decision 0124), never
+  waited out: a send stays with its connection, a datagram that arrives is received into
+  the driver's one reserve buffer and dropped, and a send the socket refuses with
+  `no_buffer_space` is dropped (loss recovery sends it again); each is counted in
+  `driver_stats::no_buffer`. The driver then suspends on the next receive. A connection
+  that found no buffer keeps its turn: it is tried again when a datagram finds one, at a
+  `wake()`, or after 1 ms, doubling to 16 ms. So does one whose socket says that its
+  network card has no room (`room_to_send()`, as `net::udp_socket` has it): it is asked
+  before a datagram is made, so none is lost there. The reserve is taken by the first wait
+  that finds a buffer and held until the driver goes.
 - A datagram that the socket fails to send for another reason (no route, a refusal that
   ICMP reports) is lost, as on the way, and counted in `driver_stats::socket_errors`: its
   connection's timers send it again, and no other connection waits. After a failed receive
@@ -192,11 +207,17 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   key (reset tokens, Retry tokens) come from the config and have no defaults.
 
 ## Limits and frames
-- A connection's memory is its `connection_storage`, fixed when it is made: the default
-  (16 streams of 16 KiB each way, 8 KiB TLS flights, 128 sent-packet records of 280 bytes
-  and as many ACK-only send times of 16) is 626 KiB on x86-64,
-  `connection_storage<4, 4096>` 138 KiB; the `connection` itself is 26 KiB,
-  a `tls_client_session` 25 KiB and a `tls_server_session` 17 KiB (linux-gcc).
+- On x86-64 a `connection` is 14,848 bytes, an open stream's record 760, and that of a
+  packet on its way 296. Rings come from two pools (`connection_pools`), or lie in a
+  `connection_storage`: the default (16 streams of 16 KiB each way, 8 KiB TLS flights) is
+  573 KiB, `connection_storage<4, 4096>` 93 KiB.
+- A peer may open any number of streams at once, or `config::max_streams_bidi` and
+  `max_streams_uni` where a program sets them. Without a limit it may always open 100 more
+  than it has used, or as many more as it has used and open. A lower one that it passed
+  over takes 24 bytes until a frame names it. Over a `connection_storage` no limit means
+  as many as half its rings.
+- A `tls_client_session` is
+  25 KiB and a `tls_server_session` 17 KiB (linux-gcc).
 - The driver's coroutine frames, measured in `quic_first` (`tools/frames/frames.py`):
   `run` 712 bytes on linux-gcc and 408 on linux-clang, `serve` 4168 and 3336 over
   io_uring, of which the 16 places for sends on their way are 1344 (1472 over IPv6). Each
@@ -212,24 +233,32 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   its socket after at most 64 turns (`driver::turns_between_looks`), after two when a
   datagram was there. The datagram's connection has the first of them; connections that
   were woken and those whose timers are due then go by turns, each kind in its order.
+- Datagrams are `config::max_datagram_size` (1,200 bytes by default). A connection whose
+  memory has a `larger_datagrams` (`connection_memory::larger`) asks its path for 1,444
+  with one probe, after 16 full datagrams and only when there is more to send. Three lost
+  probes, or three times that larger ones stopped arriving, and it waits ten minutes. Over
+  a path that takes one in three of the larger ones a file of 2 MB fell back 1.65 times on
+  average, 3 at most, and took 1,647 ms instead of 1,170 (simulated, 100 seeds). Its
+  socket must never cut a datagram into fragments (`io::whole_datagram_socket`), or the
+  probe proves nothing. Nothing of it is on by itself.
 - `max_frames_per_packet` (10) retransmittable frames recorded per packet;
   `max_local_cids` (8) and `max_peer_cids` (8) connection IDs; `received_ranges` (16)
   packet number ranges per space (the lowest is forgotten, and older packets count as
-  duplicates); `buffer_ranges` (8) byte ranges per stream direction: an out-of-order
-  fragment past that is dropped and the packet that carried it is not acknowledged, so the
-  peer declares it lost and sends it again.
+  duplicates); `buffer_ranges` (8) byte ranges per stream direction, the last of them for
+  bytes that come in order: an out-of-order fragment past the other 7 is dropped and the
+  packet that carried it is not acknowledged, so the peer declares it lost and sends it
+  again. For a peer that drops some in this way, each probe timeout after the first
+  sends each stream's first missing bytes and no others.
 - `max_pending_retires` (16) of the peer's connection IDs retired and not yet
   acknowledged (RFC 9000 5.1.2 asks for twice `active_connection_id_limit`); a peer
   that makes us retire more is CONNECTION_ID_LIMIT_ERROR, a lost retirement never is.
 - A stream has at most its send ring on its way in a round trip, the peer's delay of its
   ACKs included. The ring is `StreamBuffer`; with `config::send_rings` a stream that has
   had one ring acknowledged and is held back by it borrows a larger one until it ends.
-- When every sent-packet record of a space is live, new data waits as for the congestion
-  window; a PTO probe then evicts the oldest record, whose frames are sent again.
 - The TLS flight of each level must fit `CryptoBuffer` (a certificate chain at the
   Handshake level); a larger one fails the handshake with internal_error.
-- Our stream limits (`max_streams_bidi + max_streams_uni`) must fit the storage's stream
-  slots; `connect` and `accept` refuse a config that does not.
+- Stream limits over a `connection_storage` must fit its rings; `connect` and `accept`
+  refuse a config whose limits do not.
 - When a peer's stream has ended, it may open another once a MAX_STREAMS tells it so. That
   goes at once when the peer has less than half of its streams left to open, by the
   streams that we have seen, or says that it is blocked (STREAMS_BLOCKED). Otherwise it
@@ -258,22 +287,12 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   another connection, or closes it, calls `wake(connection)`: without it the bytes wait
   for that connection's next datagram or timer.
 - **All slots are there from the start.** Their number is a server's limit, and their
-  memory is taken whether they are or not. With `connection_storage` that is all memory;
-  with `lean_connection_storage` the rings and the handshakes' buffers are not in it.
-- **Dry pools end connections.** With `lean_connection_storage` bytes for which there is
-  no ring are left out, and their packet comes again. The connection whose ring has gone
-  longest without progress then gives way: after `config::ring_timeout` (10 s) it is
-  closed with INTERNAL_ERROR, also when it is this side's program that does not read, or a
-  user who paused a long download: the web host's 30 s for that count only while there are
-  rings. A
-  client's one byte on a stream holds a whole ring until it is read, so a program that
-  wants a limit sets one on the pools (`alloc::limited`).
-  The larger rings of `config::send_rings` count too. When their pool and the `rings` pool
-  have one limit together, two of them stay with their own pool, so it can take the end of
-  up to three connections until another one gets a ring.
-- **A client that sends a byte in order every few seconds keeps its rings.** It makes
-  progress. Many such clients can hold every ring of a limited pool, and others wait until
-  their own idle timeout.
+  memory is taken whether they are used or not.
+- **A byte that nobody reads holds a whole ring.** So does a byte behind a gap. A client
+  that opens stream after stream and sends one byte on each makes a server hold a ring and
+  a record for each. What bounds it is the number of connections times `max_streams_bidi`,
+  where a program sets that; without it only memory does, and its end is the program's
+  (decision 0295).
 - **Slots under spoofed Initials.** A handshake holds its slot until `handshake_timeout`
   (10 s by default); when slots run out (`retry_reserve`), or the memory for one more
   handshake or TLS session, first Initials get a Retry and a validated client takes the
@@ -309,13 +328,14 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   packets than that were sent behind it (a receiver acknowledging at a high rate over a
   long path) is no longer kept: no sample, counted in `missed_rtt_samples`. Fewer samples,
   never a wrong one.
-- **A refused Initial is answered.** Every refusal (no slot, no TLS session, or no memory
-  for the handshake, for a client that has proved its address) costs one unpadded Initial
-  with CONNECTION_REFUSED (RFC 9000 5.2.2), smaller than the Initial that caused it, so it
-  amplifies nothing. So at a server that is full of connected clients a new one learns at
-  once, after a Retry, that there is no place. Only when a handshake younger than half a
-  second holds a place that may soon be free does it hear nothing; it asks again by itself
-  after about a second, and is then taken or refused.
+- **A refused Initial is answered.** Every refusal (no slot, no TLS session, or a
+  handshake past a limit that the program set on its memory, for a client that has proved
+  its address) costs one unpadded Initial with CONNECTION_REFUSED (RFC 9000 5.2.2),
+  smaller than the Initial that caused it, so it amplifies nothing. So at a server that is
+  full of connected clients a new one learns at once, after a Retry, that there is no
+  place. Only when a handshake younger than half a second holds a place that may soon be
+  free does it hear nothing; it asks again by itself after about a second, and is then
+  taken or refused.
 - **A burst larger than 8 MiB is cut.** While a server works, its socket holds what comes,
   and the system drops the rest without a word. Over a socket that hands out what waits
   (`io::waiting_datagram_socket`: Linux's, and the simulator's) the driver takes it out
@@ -335,7 +355,7 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
 
 ## Not supported
 0-RTT, NEW_TOKEN issuance (a client ignores the frame), use of preferred_address (it is
-validated), ECN, DPLPMTUD (datagrams are `max_datagram_size`, 1200 by default), QUIC
+validated), ECN, a search for the path's exact size (one larger size is tried), QUIC
 version 2, the datagram and ACK frequency extensions, pacing, CUBIC (tcp's is compiled
 into tcp and cannot be shared, decision 0063), buffering of packets that arrive before
 their keys (they are dropped; the peer's retransmission recovers them), client
@@ -359,26 +379,29 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
   inside the `tls_factory`, who gives way, closed or not, before its address is proven,
   and an endpoint that takes no clients. `quic_endpoint_churn_test`: 16 random lives of 14
   clients for 6 slots, each datagram compared with a model that walks over all
-  connections. `quic_endpoint_names_test` (12) and `quic_id_table_test` (6): the index,
-  also without memory. `quic_turns_test` (27): who has a turn at a server of up to 400
+  connections. `quic_endpoint_names_test` (9) and `quic_id_table_test` (4): the index.
+  `quic_turns_test` (27): who has a turn at a server of up to 400
   connections, also when sends or receives fail, and again over a socket whose sends cost
   less together (`quic_turns_together_test`). `quic_together_test` (19): how sends that
-  are on their way at once end. `quic_rounds_test` (5): connections that wait for a round
-  of the ready tasks beside others, over each kind of socket. `quic_backlog_test` (8):
-  what the driver keeps of a burst. `quic_shared_packets_test` (9): small writes of
-  several streams in packets that they fill together.
-- `quic_on_demand_test` (25): what a connection with memory on demand holds and until
-  when, and its pools without a buffer. `quic_short_of_rings_test` (7): what counts of a
-  packet for whose bytes there is no ring, and that nothing of it counts twice.
-  `quic_shared_rings_test` (20): who gives way, and 20 clients at a few rings. Seven of
-  these suites also run over such connections (`quic_connection_on_demand_test` and the
+  are on their way at once end. `quic_larger_datagrams_test` (18): the probe, what its
+  loss means, and paths that take less than they did, one way only or some of the time;
+  `quic_small_link_test` (2): both sides over io_uring's sockets, whose link takes it or
+  not. `quic_rounds_test` (5): connections that wait for a round of the ready tasks beside
+  others, over each kind of socket. `quic_backlog_test` (8): what the driver keeps of a
+  burst. `quic_shared_packets_test` (19): small writes of several streams in packets that
+  they fill together, and the tail of a full send buffer.
+- `quic_on_demand_test` (22): what a connection with memory on demand holds and until
+  when. `quic_many_streams_test` (11): 10,000 streams at once, an idle connection that
+  holds no record, `acknowledged`, `works_for`, and clients that open and reset without
+  end, pass streams over, send challenges or change between addresses. Eight
+  of these suites also run over such connections (`quic_connection_on_demand_test` and the
   like).
 - One behaviour a case: `quic_streams_test` (32, stream and flow-control frames, when
   MAX_STREAMS goes, lost control frames, a stream's sending end and every stream's
   acknowledged), `quic_handshake_test` (22, keys per level, Retry, Version Negotiation,
   key updates, resets, the anti-deadlock probe, no 1-RTT PTO before confirmation),
   `quic_paths_test` (37, validation, migration, an address that comes back,
-  NO_VIABLE_PATH), `quic_timing_test` (17, ACK timing, RTT samples (an ACK-only largest's
+  NO_VIABLE_PATH), `quic_timing_test` (21, ACK timing, RTT samples (an ACK-only largest's
   too), losses, the PTO, idle and keep-alive, closing, a close's period from the driver's
   next turn) on the virtual clock.
 - The simulated twin (`quic_adapter_test`), QUIC over the TLS library (`quic_tls_test`),

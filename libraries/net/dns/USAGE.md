@@ -348,12 +348,12 @@ Clang 20 in its optimized one:
 <!-- output: examples/dns_cost.clang.out -->
 ```text
 $ dns_cost
-the first one:  found, frames: 1 of 1624 bytes together, other allocations: 1
-asked again:    found, frames: 1 of 1624 bytes together, other allocations: 0
-from the cache: found, frames: 1 of 1624 bytes together, other allocations: 0
+the first one:  found, frames: 1 of 1632 bytes together, other allocations: 1
+asked again:    found, frames: 1 of 1632 bytes together, other allocations: 0
+from the cache: found, frames: 1 of 1632 bytes together, other allocations: 0
 buffers at once: 1 of 2048 bytes
 the resolver: 3120 bytes, without a cache 600
-a connect:      made, frames: 3, at most 5872 bytes at once, from elsewhere: 2
+a connect:      made, frames: 3, at most 5888 bytes at once, from elsewhere: 2
 buffers at once: 2 of 2048 bytes
 ```
 
@@ -396,7 +396,6 @@ the first fails:                   ok             after 0.0 s
 the first forges:                  ok             after 2.0 s
   and the next name:               ok             after 2.0 s
 on your side
-no buffer is free:                 no_resources   after 0.0 s
 you cancel after 1.5 s:            canceled       after 1.5 s
 ```
 

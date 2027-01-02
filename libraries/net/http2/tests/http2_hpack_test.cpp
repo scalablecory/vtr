@@ -287,20 +287,14 @@ TEST_CASE("hpack dynamic table: eviction, compaction across the end, oversized e
 }
 
 namespace {
-// A heap that counts what it lends and refuses every take after `allow` of them.
+// A heap that counts what it lends.
 struct counted_heap {
-  std::size_t allow = static_cast<std::size_t>(-1), takes = 0, live = 0, refused = 0;
+  std::size_t live = 0;
   vtr::alloc::page_supply memory;
   counted_heap() {
     memory.ctx = this;
     memory.take = [](void* ctx, std::size_t bytes, std::size_t align) noexcept -> void* {
-      auto* h = static_cast<counted_heap*>(ctx);
-      if (h->takes == h->allow) {
-        ++h->refused;
-        return nullptr;
-      }
-      ++h->takes;
-      h->live += bytes;
+      static_cast<counted_heap*>(ctx)->live += bytes;
       return vtr::alloc::default_take(nullptr, bytes, align);
     };
     memory.give = [](void* ctx, void* p, std::size_t bytes, std::size_t align) noexcept {
@@ -351,51 +345,33 @@ TEST_CASE("hpack dynamic table: a growing table takes storage as entries need it
   CHECK_EQ(heap.live, 0u);
 }
 
-TEST_CASE("hpack dynamic table: a growing table refused its storage says so") {
-  counted_heap heap;
-  heap.allow = 2; // the first bytes and slots
-  hpack::dynamic_table t(&heap.memory, 8192, 8192);
-  REQUIRE(t.insert("a", std::string(100, 'v')));
-  CHECK(!t.insert("b", std::string(4000, 'v'))); // its bytes would need a larger block
-  CHECK_EQ(heap.refused, 1u);
-}
-
 TEST_CASE("hpack decoder: an entry the output has no room for is inserted from a heap block, the "
-          "table in step; a refused block is no_memory") {
-  for (const bool refuse : {false, true}) {
-    counted_heap heap;
-    hpack::dynamic_table t(&heap.memory, 4096, 4096);
-    hpack::decoder d(t, 4096);
-    char bytes[64];
-    field fields[8];
-    const hpack::decode_output small{bytes, fields, 1 << 16};
-    // A literal with incremental indexing, name "n", a value of 1000 octets: past `bytes`.
-    std::vector<std::byte> b = unhex("4001");
-    b.push_back(std::byte{'n'});
-    std::byte len[4];
-    const std::size_t k = vtr::field_coding::encode_integer(len, 1000u, 7, 0);
-    b.insert(b.end(), len, len + k);
-    b.insert(b.end(), 1000, std::byte{'v'});
-    REQUIRE(b.size() > sizeof bytes);
-    if (refuse)
-      heap.allow = 0; // the decoder's block for the entry, the first take
-    auto r = d.decode(b, small);
-    if (refuse) {
-      REQUIRE(!r);
-      CHECK(r.error() == hpack::error::no_memory);
-      continue;
-    }
-    REQUIRE(r.has_value());
-    CHECK(r->overflow); // the field itself was not kept
-    REQUIRE(t.count() == 1u);
-    CHECK_EQ(t.get(0).value, std::string_view(std::string(1000, 'v')));
-    // The next block refers to it.
-    static char roomy[2048];
-    r = d.decode(unhex("be"), {roomy, fields, 1 << 16});
-    REQUIRE(r.has_value());
-    CHECK_EQ(fields[0].value.size(), 1000u);
-    CHECK_EQ(heap.live, t.held()); // the decoder's block went back
-  }
+          "table in step") {
+  counted_heap heap;
+  hpack::dynamic_table t(&heap.memory, 4096, 4096);
+  hpack::decoder d(t, 4096);
+  char bytes[64];
+  field fields[8];
+  const hpack::decode_output small{bytes, fields, 1 << 16};
+  // A literal with incremental indexing, name "n", a value of 1000 octets: past `bytes`.
+  std::vector<std::byte> b = unhex("4001");
+  b.push_back(std::byte{'n'});
+  std::byte len[4];
+  const std::size_t k = vtr::field_coding::encode_integer(len, 1000u, 7, 0);
+  b.insert(b.end(), len, len + k);
+  b.insert(b.end(), 1000, std::byte{'v'});
+  REQUIRE(b.size() > sizeof bytes);
+  auto r = d.decode(b, small);
+  REQUIRE(r.has_value());
+  CHECK(r->overflow); // the field itself was not kept
+  REQUIRE(t.count() == 1u);
+  CHECK_EQ(t.get(0).value, std::string_view(std::string(1000, 'v')));
+  // The next block refers to it.
+  static char roomy[2048];
+  r = d.decode(unhex("be"), {roomy, fields, 1 << 16});
+  REQUIRE(r.has_value());
+  CHECK_EQ(fields[0].value.size(), 1000u);
+  CHECK_EQ(heap.live, t.held()); // the decoder's block went back
 }
 
 namespace {

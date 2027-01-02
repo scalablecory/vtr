@@ -8,11 +8,14 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+#include <vtr/allocators/limited.hpp>
+#include <vtr/allocators/pages.hpp>
 #include <vtr/arena/arena.hpp>
 #include <vtr/dns/testing/server.hpp>
 #include <vtr/net/host_adapters.hpp>
 #include <vtr/net/legacy.hpp>
 #include <vtr/net/testing/sim_network.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/bind.hpp>
 #include <vtr/web/fetch.hpp>
@@ -155,7 +158,9 @@ struct lab {
   net::testing::sim_network sim;
   fixed_buffer_pool<2048, 4> dns_pool;
   fixed_buffer_pool<2048, 8> resolver_pool;
-  fixed_buffer_pool<4096, 8> client_pool;
+  using limit = alloc::limited<alloc::pages>;
+  limit client_memory{32 * 1024};
+  paged_buffer_pool<alloc::allocator_ref<limit>> client_pool{4096, client_memory};
   fixed_buffer_pool<4096, 16> upstream_pool;
   std::optional<net::udp_socket> dns_socket;
   std::optional<net::legacy::tcp_listener> listeners[2];
@@ -347,13 +352,6 @@ TEST_CASE("web fetch: a get that fails while another times out is bad_response")
   CHECK(second.status == web::fetch_status::bad_response);
   CHECK_EQ(t.fetcher.stats().client.timeouts, 1u); // each get's counters summed at its end
   CHECK_EQ(t.fetcher.stats().client.requests, 2u);
-}
-
-TEST_CASE("web fetch: an arena without room for the body is too_large") {
-  lab t;
-  void* fill = t.arena.allocate(8192 - 1024, 1); // room for the head, not for max_body
-  REQUIRE(fill != nullptr);
-  CHECK(t.get("time.test").status == web::fetch_status::too_large);
 }
 
 namespace {

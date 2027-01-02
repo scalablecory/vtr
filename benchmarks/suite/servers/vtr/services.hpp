@@ -72,7 +72,7 @@ struct services {
         .memcached = {cache.connected ? 1u : 0u, cache.behind, cache.waited, ns(cache.waited_for)},
         .busy_ns = {}};
   }
-  // All cores until now, whichever asks. Throws: out_of_space.
+  // All cores until now, whichever asks.
   [[nodiscard]] std::span<const core_time> worked(alloc::arena& arena) const {
     const auto out = list_of<core_time>(arena, cores.size());
     const time::instant now = loop->now();

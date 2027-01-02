@@ -3,10 +3,10 @@
 //   vtr::fixed_frames<2, 512> frames; // two frames at once, of up to 512 bytes each
 //   vtr::start(order(std::allocator_arg, frames, loop));
 //
-// One frame lies in one slot. A frame that is too large, and one too many, is refused: the
-// coroutine's call throws `out_of_space` and nothing of it runs. So the slots bound what the
-// coroutines take, for a program without a heap or one that wants its limit in the source;
-// every other program needs no such thing, since the default pool grows and shrinks.
+// One frame lies in one slot. A frame that is too large, and one too many, ends the program:
+// "out of memory: fixed_frames, 576 bytes", with what the frame asks for (decision 0295). It
+// is for a program without a heap, whose coroutines are counted; every other program needs
+// no such thing, since the default pool grows and shrinks.
 //
 // The compiler decides how large a frame is, and it differs between compilers and between
 // builds. Run the program with slots that are large enough, ask `largest()`, and round up.
@@ -16,6 +16,7 @@
 
 #include <cstddef>
 #include <vtr/allocators/allocator.hpp>
+#include <vtr/core/out_of_memory.hpp>
 #include <vtr/core/panic.hpp>
 
 namespace vtr {
@@ -32,8 +33,8 @@ public:
   fixed_frames& operator=(const fixed_frames&) = delete;
   ~fixed_frames() { VTR_ASSERT(in_use_ == 0); }
 
-  // The largest that was asked for, refused or not, with the words that vtr adds behind a
-  // frame: what Bytes has to be.
+  // The largest that was asked for, with the words that vtr adds behind a frame: what Bytes
+  // has to be.
   [[nodiscard]] std::size_t largest() const noexcept { return largest_; }
   // Frames that live now.
   [[nodiscard]] std::size_t in_use() const noexcept { return in_use_; }
@@ -43,14 +44,14 @@ public:
     if (size > largest_)
       largest_ = size;
     if (size > Bytes || alloc::resolve_alignment(size, align) > alignment)
-      return nullptr;
+      vtr::out_of_memory("fixed_frames", size);
     slot* s = free_;
     if (s)
       free_ = s->next;
     else if (used_ < Slots)
       s = &slots_[used_++];
     else
-      return nullptr;
+      vtr::out_of_memory("fixed_frames", size);
     ++in_use_;
     return s->room;
   }

@@ -149,17 +149,17 @@ for the length of a stop and for its cost at full load.
 
 ## A receive window that grows
 
-Each connection of a stack has a receive buffer of the same size, 16 KiB, from one pool
-(`stack_config::tcp_rx_buffer`). No connection and no listener can have another one, and
-`net-config` does not offer the setting. The shop's few connections to its databases carry
-everybody's answers, and the sender of one stood with 16,353 bytes under way, so at a
-round trip of 53 to 93 ms it gets some 300 KB a second at most. 64 KiB for all is no
-answer: 10,000 connections would take 640 MB.
+**Part of one concept for receiving in every layer, and that comes first:**
+[the owner's words and what is to be decided](phase-16-receiving.md).
 
-Wanted: a window that grows while the reader keeps up and the window is what limits the
-sender, up to a bound, and goes back when the memory is wanted. The smaller step is a size
-for each listener and each connect. First a trial with a larger size for the whole stack,
-to see what it is worth.
+Done in the native TCP with decision 0297's step 2: the window begins at 64 KiB and
+follows the reader, and memory is held for unread bytes alone. Before it, each connection
+of a stack had a receive buffer of 16 KiB. The shop's few connections to its databases
+carry everybody's answers, and the sender of one stood with 16,353 bytes under way, so at
+a round trip of 53 to 93 ms it got some 300 KB a second at most.
+
+- [ ] The shop measured again with it (`conformance.py` and the load tool's rows), on a
+      quiet machine.
 
 Going back must not move the right edge of a window that was offered (RFC 9293 3.8.6): the
 buffer shrinks by what has been read, or what was offered is first used up. With both
@@ -524,12 +524,14 @@ delays a lone answer isn't one.
           its turn ends (`http2_flushed_test`; over the native stack, `http2_rooms_test`).
     - [x] A stream is found by its ID, and a free place for one, without a look at each
           open stream, in `connection` and in the server's slots
-          (`http2_places_random_test`). A small answer costs `connection` 3,145
+          (`http2_streams_random_test`). A small answer costs `connection` 3,145
           instructions alone (3,164 before), 2,895 with 100 at once (4,708) and 3,171
           beside 99 that wait (6,842).
-    - [ ] The server's loop still goes over each open stream at every turn: for its window
-          (`arm_windows`), its buffers, its room and its deadline. 200 answers one by one
-          beside 99 streams that wait cost client and server 11,947,421 instructions.
+    - [x] The server's loop no longer goes over each open stream at every turn: for its
+          window, its buffers, its room and its deadline it has lists of who waits. 200
+          answers one by one beside 99 streams that wait cost client and server 9,170,888
+          instructions (11,947,421 before). The server's part of one answer is 25,047
+          alone, 25,461 beside 99 streams and 25,847 beside 9,999.
     - [x] Closed without the change (the lead, 2026-12-31): a time for each stream after
           the stop. A head that goes after the stop prolongs the time of every streamed
           response of its connection, so an end may take the streams then open times
@@ -564,9 +566,30 @@ delays a lone answer isn't one.
             of a program that sends pairs both ways. Expected (Claude's, not measured): a
             gain on Windows, where each `WSASendTo` is a call, 989 to 483 for 1 MiB; none
             to speak of on Linux behind step 1.
-      - [ ] Its step 5: datagrams of 1,452 bytes where the path takes them (RFC 8899's
-            probe): 797 or 798 for 1 MiB and not 988 or 989. The largest gain for a file;
-            to be built after steps 1 and 2.
+      - [x] Its step 5: datagrams of 1,444 bytes where the path takes them (RFC 8899's
+            probe), on Linux and Windows, and by default with web-server's `web::h3`
+            (`quic_larger_datagrams_test`, `web_server_h3_test`).
+        - [ ] An image sends none yet: netstack's UDP sockets need `never_fragment()`
+              (DF, refused by the link's own size alone), and net-config passes it on.
+        - [ ] web-host's own `web::h3`, which hello-web has, does not ask for them.
+        - [ ] `hello_web` has 407 bytes of code for larger datagrams and doesn't ask for
+              them, against pay-for-use. When the two items above are done: count it
+              again, and if an image with HTTP/3 remains that can't ask, decide again
+              ([the page](phase-16-quic-batches.md), "What a program pays").
+        - [x] A long answer that waits for room in its send ring goes in full datagrams
+              where acknowledgments come one by one, not in 1,444 and 956 by turns: 221
+              for 300,000 bytes and not 263 (`quic_shared_packets_test`; [the
+              page](phase-16-quic-batches.md), "Part-filled datagrams").
+        - [ ] What Windows puts on the wire with the option was not looked at, nor a
+              client behind a path of less than 1,444 counted (a second size).
+        - [ ] A connected client socket with `never_fragment()` and a forged ICMP "too
+              big": the kernel may then tell a receive or the next send of it, and what
+              the driver does with that was not tried. Nobody connects such a socket
+              today: the driver's are bound and not connected.
+        - [x] A probe that the socket refuses holds up no flush (`http3_flushed_test`),
+              and both sides go on over a real link of 1,400 (`quic_small_link_test`).
+        - [ ] Seed 140 of `http3_unread_body_test`'s lossy case (it runs 40): the
+              handshake never completes, in each of its settings. Nobody looked why.
       - [x] 45 datagrams of each MiB sent again in the image were the counting program's
             fault: its client's socket held 8 waiting datagrams and dropped the others.
             With `hold_datagrams` at both ends nothing is lost.

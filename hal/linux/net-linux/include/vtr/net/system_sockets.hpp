@@ -159,6 +159,8 @@ public:
     return uring::detail::take_waiting(socket_.fd(), into);
   }
   [[nodiscard]] io::ipv6_endpoint local_endpoint() const noexcept;
+  // io::whole_datagram_socket's, for the families that it has.
+  bool never_fragment() noexcept { return uring::never_fragment(socket_.fd()); }
   void close() noexcept { socket_.close(); }
   [[nodiscard]] int fd() const noexcept { return socket_.fd(); }
 
@@ -166,6 +168,7 @@ private:
   [[no_unique_address]] uring::fd_handle socket_;
   bool ipv6_; // its family, which stays
 };
+static_assert(io::whole_datagram_socket<system_socket>);
 
 namespace detail {
 // system_network::connect; `ipv6` as system_listener's.

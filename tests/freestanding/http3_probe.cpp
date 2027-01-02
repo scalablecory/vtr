@@ -57,10 +57,9 @@ vtr::task<void> serve_one(socket_type& socket, vtr::exec::executor& ex, vtr::buf
 }
 
 // A connection with its memory on demand.
-void lay_out(vtr::quic::lean_connection_storage<4, 16>& storage, vtr::quic::connection_pools& pools,
-             vtr::quic::connection_memory& out) {
+void lay_out(vtr::quic::connection_pools& pools, vtr::quic::connection_memory& out) {
   static_assert(vtr::quic::handshake_memory(1024) > 4096);
-  out = storage.memory(pools);
+  out = pools.memory();
 }
 
 } // namespace

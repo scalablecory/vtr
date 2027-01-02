@@ -424,9 +424,8 @@ TEST_CASE("web client: each thing that can go wrong has a text of its own") {
   CHECK_EQ(says("220 mail.example ESMTP\r\n\r\n", then::listens), not_http);
   CHECK_EQ(says("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n", then::listens),
            not_http);
-  CHECK_EQ(
-      says("HTTP/1.1 200 OK\r\nX: " + std::string(20'000, 'x'), then::listens),
-      "protocol_failure: the head of its answer, with any that came before it, is over 16 KiB");
+  CHECK_EQ(says("HTTP/1.1 200 OK\r\nX: " + std::string(20'000, 'x'), then::listens),
+           "protocol_failure: the head of its answer is over 16 KiB");
   CHECK_EQ(
       says("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nX: " + std::string(15'000, 'x') + "\r\n\r\n",
            then::listens),

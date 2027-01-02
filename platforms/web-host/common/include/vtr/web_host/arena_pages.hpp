@@ -6,9 +6,9 @@
 // given back is kept as the one spare for the next request, the rest go back to the heap
 // at once, so the memory holds no page for an idle connection and no more than one between
 // requests; nothing is reserved when the host starts. The server's limits bound what a
-// request may use. A refused take is a refusal the server answers with 503. The page size
-// is a host option (Linux: `--arena-page N`; the twin: its environment's `arena_page_bytes`;
-// UEFI: default_arena_page_bytes).
+// request may use. A take that finds no memory ends the program (decision 0295). The page
+// size is a host option (Linux: `--arena-page N`; the twin: its environment's
+// `arena_page_bytes`; UEFI: default_arena_page_bytes).
 #pragma once
 
 #include <cstddef>

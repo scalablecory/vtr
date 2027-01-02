@@ -24,12 +24,10 @@
 namespace vtr::uri {
 
 // Why an operation that writes text produced none. Each is a value (decision 0096 item 4):
-// `malformed` and `invalid_escape` are input a peer sends at line rate; `no_room` is an
-// arena the caller sized, which the caller answers (a server's 500).
+// input a peer sends at line rate.
 enum class outcome : std::uint8_t {
   malformed,      // not a URI reference (or not the kind the operation needs)
   invalid_escape, // a '%' not followed by two hex digits (decoding only: parse refuses it)
-  no_room,        // the arena could not hold the result
 };
 
 // A URI reference split into its five components (RFC 3986 3, 4.1), each borrowed from the

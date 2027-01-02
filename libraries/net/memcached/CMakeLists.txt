@@ -12,7 +12,7 @@ foreach(t memcached_cache_test memcached_cores_test memcached_orders_test memcac
 endforeach()
 vtr_test(NAME memcached_line_test SOURCES tests/memcached_line_test.cpp DEPS memcached)
 vtr_test(NAME memcached_memory_test SOURCES tests/memcached_memory_test.cpp
-  DEPS memcached network-testing REFUSES_NTH)
+  DEPS memcached network-testing)
 vtr_benchmark(NAME memcached_bench SOURCES benchmarks/memcached_bench.cpp DEPS memcached net-system)
 vtr_example(NAME primes SOURCES examples/primes.cpp examples/typed.py DEPS memcached net-system
   OUTPUT examples/primes.out DRIVER examples/primes.py FOOTPRINT memcached)

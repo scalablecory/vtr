@@ -20,6 +20,7 @@ A lamp that can be asked and switched:
 #include "porch.hpp"
 
 #include <print>
+#include <vtr/allocators/new_or_crash.hpp> // `new` without memory ends the program
 #include <vtr/net/system_network.hpp>
 #include <vtr/web/serve.hpp>
 
@@ -656,8 +657,10 @@ and its connection, for as long as it likes. So set `connections` where stranger
 **What it costs.** A program that does not name `web::https` links nothing of TLS. A
 connection that waits takes 6.4 KiB of memory with GCC and 12.0 KiB with Clang, and half a
 KiB more after its first request. It reads into a buffer of 16 KiB of which only the used
-pages count. Over https each connection has a block of 64 KiB more, and uses less than a
-third of it while it waits. While a request is answered it
+pages count, and gives it back when nobody has asked anything for a second
+(`web::times::quiet`). Over https each connection has 72 KiB more, of which 64 go back
+then too. So a server can have tens of thousands of clients that are mostly quiet. While a
+request is answered it
 also holds 4 KiB for the answer, and what its handler takes from the request's arena: a
 long answer is there whole until the client has read it. A body is there whole too before
 the handler sees it, on every route. A client that keeps back the last byte of a body of
@@ -804,13 +807,13 @@ $ fg
 - **Pages that listen for events** gain the most: over HTTP/1.1 a browser with six such
   streams open, in all its tabs together, has no connection left for anything else.
 - **Say how many requests one connection may bring.** Without `.requests_per_connection`
-  it is 100 at once on each connection. The 200 connections allowed here could then bring
-  20,000 requests at the same moment, and each takes 8 KiB, its body, and what your
-  handler holds. With 50 it is half of that. Browsers and curl are told the number, and
-  wait with the next request until an answer has come. `web::limits{.requests = 1000}` is
-  for all clients together, and answers what is over it with a 503.
-- **A connection takes more memory:** about 110 KiB while it is open, beside what https
-  needs.
+  it is as many as its client asks for, and each takes some 9 KiB, its body, and what your
+  handler holds. With 50, the 200 connections allowed here bring 10,000 at the same moment
+  at most. Browsers and curl are told the number, and wait with the next request until an
+  answer has come. `web::limits{.requests = 1000}` is for all clients together, and
+  answers what is over it with a 503.
+- **A connection that is open and asks nothing holds more memory:** over https 100 KiB,
+  where one of HTTP/1.1 gives back all but 20 KiB after a few seconds.
 
 ## Answer people whose network loses packets
 
@@ -860,9 +863,10 @@ $ fg
   such a server all the same: `curl --http3-only --insecure` and its address.
 - **curl needs HTTP/3 built in,** which the one of many systems has not: `curl --version`
   lists `HTTP3` among its features when it has.
-- **Each connection takes some 110 KiB,** 1.1 GB for 10,000 clients, and there are as many
-  as there is memory for. `web::limits{.connections = 50}` lets 50 in, over all versions
-  together.
+- **Each connection takes some 32 KiB,** 320 MB for 10,000 clients, and there are as many
+  as come. `web::limits{.connections = 50}` lets 50 in, over all versions together, and
+  `.requests_per_connection` says how many requests each may have at once, as
+  [over HTTP/2](#answer-everything-that-a-page-asks-at-once).
 - **On [every core](#use-every-core) it works too,** on Linux and Windows. A telephone
   that changes from the Wi-Fi to its mobile network then has to connect again, which its
   browser does by itself after a wait.
@@ -1004,7 +1008,6 @@ Before it serves, `web::serve` throws, with a text for people as you saw above:
 - `vtr::io_failure`: the key's file cannot be read or written, or there are no random
   numbers for a key. Also from `net::run`, on a Linux system that forbids io_uring. The
   password's file fails in the same ways: `web::password_error` has the reasons.
-- `vtr::out_of_space`: there is not even memory to begin.
 
 Once it serves, a client that is slow, silent or sends nonsense loses its own connection,
 and the server goes on. When a handler throws, its client gets a 500 without the reason,
@@ -1012,9 +1015,8 @@ and you get a line with it: `GET /porch failed: the lamp does not answer`. There
 such line a second, which counts those that it stands for. `web::tells{...}` takes these
 lines in place of the console.
 
-When memory runs out a request gets a 503, or its connection is closed, and nobody waits.
-Over https that is not yet so: a machine whose memory is full can end the program, or
-leave a connection that never ends. `web::limits` keeps clients from filling it.
+When memory runs out the program ends, with a line that says how much was asked for.
+`web::limits` keeps clients from filling it.
 
 **The end.** Ctrl-C, or `kill` on Linux, lets nobody new in, answers the requests that are
 open, for up to five seconds, and closes the rest. A second Ctrl-C ends the program at
@@ -1073,7 +1075,5 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 
 - "A certificate is read once" breaks 4: every new one, each 60 days or so, takes a
   restart. Wanted: the server looks at the files again by itself.
-- "Without memory for a frame of its sender the program ends," breaks 2: over https a full
-  machine can end the server. Wanted: that connection is closed, as over http.
 - "News from one core to the event streams of the others." breaks 4: a page that waits for
   news hears those of its own core alone. Wanted: a signal that all cores hear.

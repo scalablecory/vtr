@@ -63,20 +63,15 @@ struct raw_rows {
   std::uint32_t count = 0; // of rows
 };
 
-// One value that needs its answer no more. Throws: out_of_space (no_memory).
+// One value that needs its answer no more.
 template <class V>
 V kept(alloc::arena& into, const V& value) {
   if constexpr (std::is_same_v<V, std::string_view>) {
-    const auto copy = into.copy(value);
-    if (!copy)
-      raise_error(error::no_memory);
-    return *copy;
+    return into.copy(value);
   } else if constexpr (std::is_same_v<V, std::span<const std::byte>>) {
-    const auto copy =
+    const std::string_view copy =
         into.copy(std::string_view(reinterpret_cast<const char*>(value.data()), value.size()));
-    if (!copy)
-      raise_error(error::no_memory);
-    return std::as_bytes(std::span<const char>(copy->data(), copy->size()));
+    return std::as_bytes(std::span<const char>(copy.data(), copy.size()));
   } else {
     return value;
   }
@@ -129,7 +124,7 @@ public:
   const T& operator*() const&& = delete;
   const T* operator->() const&& = delete;
 
-  // The row with its texts and bytes copied into the arena. Throws: out_of_space (no_memory).
+  // The row with its texts and bytes copied into the arena, which should be one that grows.
   [[nodiscard]] T keep(alloc::arena& into) const { return detail::kept_row(into, there()); }
 
 private:
@@ -226,17 +221,12 @@ public:
   }
   T front() const&& = delete;
 
-  // All of them in the arena, texts and bytes too. Throws: out_of_space (no_memory).
+  // All of them in the arena, texts and bytes too. It should be one that grows: how much there
+  // is, the database says.
   [[nodiscard]] std::span<const T> keep(alloc::arena& into) const& {
     if (empty())
       return {};
-    std::size_t bytes = 0;
-    void* room = nullptr;
-    if (!__builtin_mul_overflow(size(), sizeof(T), &bytes))
-      room = into.allocate(bytes, alignof(T));
-    auto* const all = static_cast<T*>(room);
-    if (all == nullptr)
-      raise_error(error::no_memory);
+    auto* const all = static_cast<T*>(into.allocate(alloc::array_bytes<T>(size()), alignof(T)));
     std::size_t at = 0;
     for (const T& each : *this)
       ::new (all + at++) T(detail::kept_row(into, each));

@@ -248,7 +248,7 @@ TEST_CASE("http3 rounds: full datagrams go before the round, and the tail after 
 TEST_CASE("http3 rounds: a long response goes in full datagrams, also where QUIC's buffer ends") {
   // The server's buffer for a stream is 7 full datagrams and a tail; the client takes more.
   static_assert(stream_window == 8192);
-  stage<quic::connection_storage<32, 8 * stream_window, 4096, 256>> s(
+  stage<quic::connection_storage<32, 8 * stream_window, 4096>> s(
       {part{.pieces = 20, .size = 16'384}});
   s.go();
   REQUIRE(s.sc.fx.run_until([&] { return s.all_came(); }, time::seconds(5)));

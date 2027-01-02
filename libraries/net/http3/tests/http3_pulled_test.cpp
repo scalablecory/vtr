@@ -341,6 +341,33 @@ TEST_CASE("http3 pulled: a request answered while its trailers wait on QPACK can
   CHECK(!fx.server->closed());
 }
 
+TEST_CASE("http3 pulled: trailers that waited for QPACK and are malformed are told to who waits "
+          "for the body") {
+  fixture fx(pulled());
+  REQUIRE(fx.start());
+  const stream_id id = fx.open(vtr::quic::stream_kind::bidi);
+  const auto head = post_head(fx, id);
+  std::byte setup[16];
+  const std::size_t n = fx.enc->configure(setup, 4096, 16);
+  fx.send(fx.encoder_stream, std::vector<std::byte>(setup, setup + n));
+  std::vector<std::byte> ins;
+  const auto trailers = fx.section(id, {{"x-trailer", "in"}, {":path", "/"}}, &ins);
+  REQUIRE(!ins.empty());
+  fx.send(id, cat({head, frame(h3::frame_type::headers, trailers)}), true);
+  REQUIRE(fx.run([&] { return !fx.offered.empty(); }));
+  fx.settle();
+  bool ended = false, failed = false;
+  CHECK(drain(fx, id, 64, ended, failed).empty());
+  REQUIRE(!ended);
+  REQUIRE(!failed);
+  fx.bodies.clear();
+  fx.send(fx.encoder_stream, ins);
+  REQUIRE(fx.run([&] { return !fx.bodies.empty(); }));
+  CHECK(drain(fx, id, 64, ended, failed).empty());
+  CHECK(failed);
+  CHECK(!fx.server->closed());
+}
+
 TEST_CASE("http3 pulled: trailers past the section limit reset the stream, the request kept") {
   fixture fx(pulled());
   REQUIRE(fx.start());

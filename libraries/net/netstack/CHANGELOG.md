@@ -4,6 +4,42 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `tcp_stream` and `tcp6_stream` are `io::receive_stream`s: `wait`, `data`,
+  `consume` and `take` (decision 0297). A reader that waits so holds no buffer, and looks
+  at the bytes in the stack's receive buffers.
+  Usage guide unchanged: servers read as before until HTTP is converted.
+- Changed: what was received stays for its reader when the stack ends a connection itself
+  (`end_connections()`, an address that is lost, removed or has run out); then comes the
+  peer's end, if it had come, else the failure. Before, the bytes were gone and a read
+  could say a clean end.
+  Usage guide unchanged: a read says the same for a connection without unread bytes.
+- **Fixed: a closed TCP stream kept the buffers of `write_owned` until its peer had
+  acknowledged them**, so a program that ended their pool after the close, as `web::serve`
+  does when it returns, ended with a panic. A close gives them back at once.
+  Usage guide unchanged: its programs lend no buffers.
+- **Changed (decision 0297): a TCP connection holds receive memory only for bytes that
+  nobody has read**, and not for its whole life. `stack_config::tcp_rx_buffer` is gone:
+  the window begins at 64 KiB and follows the program's reading. Who wants a bound sets
+  `stack_config::tcp.largest_window`. The receive pool's buffers may have any size, and
+  `tcp_buffer_pools` takes the send buffer's size alone. Without memory the program ends
+  where a byte comes that needs a buffer (decision 0295); no opening or SYN is refused for
+  want of one.
+- Changed: `stack_config::challenge_acks_per_window` stands before the ICMP limits, which
+  matters to designated initializers that name both.
+
+- Changed (decision 0297): a TCP connection holds a send buffer only while something that
+  a write copied is unacknowledged, and not for its whole life: 16 KiB less for each
+  connection that waits. The pools, their sizes and every call are as before. A send pool
+  without memory ends the program at the write (decision 0295); it no longer refuses the
+  connection.
+- Fixed: a connection whose IPv6 address is gone ended at a write, a read or a
+  `set_nodelay`, and another coroutine that waited on it was not woken.
+
+- Changed: memory that runs out ends the program (decision 0295). `hold_datagrams` no
+  longer looks whether its page source has room for others before it takes a block: a
+  flood can fill all that a program asked for, so a machine has to have it. It is false
+  for a closed socket alone.
+  Usage guide unchanged: its programs do not call `hold_datagrams`.
 - Added: `stack::has_room(frames)` and `udp_socket::room_to_send()`: whether the network card
   takes another frame, asked before a packet is made. `attach` has an optional last argument
   for it, `card_calls` (`transmitter.hpp`), which `attach_device` gives for an

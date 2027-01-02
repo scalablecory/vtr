@@ -67,12 +67,15 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <span>
 #include <utility>
 #include <vtr/arena/arena.hpp>
+#include <vtr/core/id_tree.hpp>
+#include <vtr/core/intrusive.hpp>
 #include <vtr/http/parser.hpp>
 #include <vtr/http3/detail/bytes.hpp>
 #include <vtr/http3/frame.hpp>
@@ -84,6 +87,14 @@
 #include <vtr/time/time.hpp>
 
 namespace vtr::http3 {
+
+namespace detail {
+// The lists of its connection that a request's record is in: of those to poll, of those whose
+// field section waits on the encoder stream, and of those with a deadline.
+struct ready_hook : list_hook {};
+struct waiting_hook : list_hook {};
+struct timed_hook : list_hook {};
+} // namespace detail
 
 // What the server advertises and enforces. Run-time values (decision 0124): no field has
 // a compile-time ceiling.
@@ -234,22 +245,17 @@ public:
   // not pulled or whose body read_body has begun.
   void gather(quic::stream_id stream) noexcept;
 
-  // Answers the request on `stream`: `status` (a final one, 200 to 599: any other, a 1xx
-  // included, is a contract violation and panics), the
-  // fields (lowercase names; connection-specific fields are dropped), and the body as one
-  // DATA frame, then the stream's end. A HEAD request's body is not sent; 204 and 304
-  // send none. The bytes are copied: the arguments may go when this returns. False when
-  // the stream has no request to answer, or the heap or QUIC's pool refused the memory for the
-  // output (the stream is then reset with H3_INTERNAL_ERROR).
-  // The request is then released (release()).
+  // Answers the request on `stream`: `status` (a final one, 200 to 599: any other, a 1xx included,
+  // is a contract violation and panics), the fields (lowercase names; connection-specific fields
+  // are dropped), and the body as one DATA frame, then the stream's end. A HEAD request's body is
+  // not sent; 204 and 304 send none. The bytes are copied: the arguments may go when this returns.
+  // False when the stream has no request to answer, or the response could not be encoded (the
+  // stream is then reset with H3_INTERNAL_ERROR). The request is then released (release()).
   bool respond(quic::stream_id stream, std::uint16_t status, std::span<const http::field> fields,
                std::span<const std::byte> body) noexcept;
 
   // A response in steps (the streaming kinds, decision 0125 item 8): its HEADERS, then
-  // DATA in pieces. Field names are sent lowercased (RFC 9114 4.2), as respond's. Each step is
-  // false too when QUIC has no memory to send it (quic::connection_memory::rings): then the
-  // stream was reset with H3_INTERNAL_ERROR, and only release() is left. A response that waits
-  // for room has its memory already.
+  // DATA in pieces. Field names are sent lowercased (RFC 9114 4.2), as respond's.
   //
   // respond_head queues the HEADERS frame: `status` (200 to 599, as respond's: interim
   // responses are not offered), `fields`, and content-length when `content_length` is not
@@ -318,13 +324,15 @@ public:
   // (quic::connection::unacknowledged: unsent for want of credit, in flight or lost) waits
   // too, and each octet acknowledged restarts the deadline as well: from the first call on,
   // an answered request's record is kept until the peer has acknowledged all of it, so what
-  // QUIC's own stream buffer holds of a response is timed with the rest.
+  // QUIC's own stream buffer holds of a response is timed with the rest. `limit` is the same in
+  // each call. A call costs what has moved since the last one and what is late, not what is open.
   stall_sweep expire_stalled(time::instant now, time::duration limit) noexcept;
   // The time for requests to arrive, asked in the same way: after each input, and by the deadline
   // returned. A request that is late is answered 408 without content and read no further; the
   // others on the connection go on. A pulled body is not timed here but for the head before it:
   // whoever reads it knows how long to wait. Beside expire_stalled, which is asked first, a body's
-  // time begins when the client has acknowledged the 100 (Continue) that it asked for.
+  // time begins when the client has acknowledged the 100 (Continue) that it asked for. `limits` are
+  // the same in each call, and a call costs as little as expire_stalled's.
   late_sweep expire_arriving(time::instant now, const arrival_limits& limits) noexcept;
 
   // Sends GOAWAY: requests on streams the peer opens afterwards are rejected
@@ -365,7 +373,7 @@ private:
   // Connection setup and the streams (src/connection.cpp).
   void start() noexcept;
   stream_record* find(quic::stream_id id) const noexcept;
-  stream_record* add(quic::stream_id id) noexcept;
+  stream_record* add(quic::stream_id id) noexcept; // of a request, or a uni stream with no type yet
   // Drops a record: the rest of its input refused and a request's reading abandoned first
   // (refuse_rest, abandon_reading), then freed.
   void remove(stream_record* s) noexcept;
@@ -400,14 +408,11 @@ private:
   to_quic(quic::stream_id id, std::span<const std::byte> bytes, io::write_mode mode) noexcept;
   bool queue(quic::stream_id id, detail::byte_queue& q, std::span<const std::byte> bytes,
              io::write_level level = io::flush) noexcept;
-  // Gives QUIC what it takes of `q` now, counted in `out_taken`. False when QUIC has no memory
-  // for it (quic::stream_error::no_memory): the stream, or for ours the connection, fails.
-  bool flush(quic::stream_id id, detail::byte_queue& q, io::write_mode mode,
-             std::uint64_t& out_taken) noexcept;
-  // flush() of a request's response queue, counting what QUIC took (the stall deadline).
-  bool flush_out(stream_record& s) noexcept;
-  bool send_out(stream_record& s) noexcept; // flush_out(), the stream reset when it fails
-  void flush_all() noexcept;
+  // Gives QUIC what it takes of `q` now: how much that was.
+  std::size_t flush(quic::stream_id id, detail::byte_queue& q, io::write_mode mode) noexcept;
+  // flush() of a request's response queue; what QUIC took begins the stall deadline again.
+  void flush_out(stream_record& s) noexcept;
+  void on_writable(quic::stream_id id) noexcept;
   void maybe_retire(stream_record& s) noexcept;
   void write_decoder_stream(std::span<const std::byte> bytes) noexcept;
   bool answer_here(stream_record& s, std::uint16_t status) noexcept;
@@ -440,6 +445,22 @@ private:
   void note_body(stream_record& s) noexcept;
   bool pull(stream_record& s, std::span<std::byte> room, std::size_t& out_size,
             bool& out_drained) noexcept;
+  // The deadlines (src/deadlines.cpp). The list that a record is in says what its deadline is
+  // for, and each list with deadlines has the earliest first: a deadline that is set goes to the
+  // back, since its limit is the same for all. So a sweep looks at those that something happened
+  // to since the last one, and at those that are due.
+  enum class timing : std::uint8_t {
+    arriving, // a request whose head or body comes next; the sweep sets its deadline
+    head,     // its head has to arrive
+    body,     // its body has to
+    moved,    // QUIC or the peer took some of its response; the sweep sets its deadline
+    unmoved,  // neither has since
+    untimed   // in none of the lists
+  };
+  void put(stream_record& s, timing list) noexcept;
+  void arrives(stream_record& s) noexcept; // unless the client still owes us an acknowledgment
+  void moved(stream_record& s) noexcept;   // nothing until the first expire_stalled
+  void unblock(stream_record& s) noexcept;
 
   quic::connection* quic_;
   alloc::arena_memory* memory_;
@@ -471,11 +492,13 @@ private:
   detail::byte_queue encoder_in_; // a partial encoder instruction, held
   detail::byte_queue decoder_in_; // a partial decoder instruction, held
   // Every peer stream with a record: requests, and uni streams before and after their type.
-  stream_record* streams_ = nullptr;
-  std::size_t blocked_ = 0; // request streams whose section waits on the encoder stream
-  // Requests to offer, in the order their ends were read (an intrusive list).
-  stream_record* ready_head_ = nullptr;
-  stream_record* ready_tail_ = nullptr;
+  id_tree<stream_record, quic::stream_id, 2> streams_;
+  std::size_t requests_ = 0; // those of them that are requests
+  std::size_t blocked_ = 0;  // requests whose section waits on the encoder stream: in waiting_
+  intrusive_list<stream_record, detail::waiting_hook> waiting_;
+  // Requests to offer, in the order their ends were read.
+  intrusive_list<stream_record, detail::ready_hook> ready_;
+  std::array<intrusive_list<stream_record, detail::timed_hook>, 5> timed_; // by `timing`
   bool closed_ = false, close_reported_ = false;
   error_code close_ = error_code::no_error;
   bool goaway_sent_ = false;

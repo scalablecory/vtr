@@ -101,7 +101,7 @@ struct made_socket {
   endpoint_type local_endpoint() const noexcept { return {}; }
 };
 
-using small_storage = connection_storage<2, 64, 1024, 8>;
+using small_storage = connection_storage<2, 64, 1024>;
 
 // A connection of the server's and what its client would know.
 struct place {

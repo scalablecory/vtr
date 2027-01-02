@@ -4,6 +4,26 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `io::received_pieces` (`received_pieces.hpp`), the filled buffers that a stream
+  has received and its reader has not consumed, for a backend whose system writes into
+  buffers that it is given.
+  Usage guide unchanged: it is for who writes such a backend.
+- Added: `io::receive_stream` (`receive_stream.hpp`), what receives by `wait(beyond)`,
+  `data()`, `consume(n)` and `take(n)`: a reader looks at the bytes where they lie, and one
+  that waits holds no buffer (decision 0297). `io::read_by_lease` makes today's `read` of
+  them. Its suite is `testing/receive_contract.hpp`.
+  Usage guide unchanged: programs read as before until the protocols above are converted.
+- Changed: a parameter of `io::receive_window` is `until`, not `end`, a name that programs
+  have at global scope.
+  Usage guide unchanged: callers pass it by place.
+- Added: `io::receive_window` (`receive_window.hpp`), the calculation of a receive window
+  that follows what its reader consumes in a round trip, for TCP, HTTP/2 and QUIC. tcp
+  uses it. `tests/README.md` has what it is worth beside fixed windows.
+  Usage guide unchanged: a protocol asks for it, no program does.
+- Added: `io::whole_datagram_socket` (`whole_datagrams.hpp`), a datagram socket with
+  `never_fragment()`: each datagram then goes whole or not at all. The datagram suite has
+  the case `never_fragment` for those that have it.
+  Usage guide unchanged: a protocol that looks for larger datagrams asks for it.
 - Added: `io::bounded_packet_device`, a packet device that says with `has_room(frames)`
   whether its queue takes so many frames more, for who notes a packet as sent when it is made.
   The packet suite has the case `room_is_kept`, and asks a failed device too.

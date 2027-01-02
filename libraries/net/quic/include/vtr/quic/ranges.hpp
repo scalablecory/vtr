@@ -44,8 +44,8 @@ public:
   }
 
   // Adds [lo, hi), merging with overlapping and adjacent ranges. False, with the set
-  // unchanged, when that would need one range more than N.
-  [[nodiscard]] bool add(std::uint64_t lo, std::uint64_t hi) noexcept {
+  // unchanged, when that would need one range more than `most`.
+  [[nodiscard]] bool add(std::uint64_t lo, std::uint64_t hi, std::size_t most = N) noexcept {
     if (lo >= hi)
       return true;
     // First range that ends at or after lo (could merge), and the first after the merge.
@@ -56,7 +56,7 @@ public:
     while (j < n_ && r_[j].lo <= hi)
       ++j;
     if (i == j) {
-      if (n_ == N)
+      if (n_ >= most)
         return false;
       for (std::size_t k = n_; k > i; --k)
         r_[k] = r_[k - 1];

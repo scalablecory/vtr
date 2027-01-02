@@ -14,6 +14,7 @@
 #include <vtr/mdns/responder.hpp>
 #include <vtr/net/host_adapters.hpp>
 #include <vtr/net/legacy.hpp>
+#include <vtr/net/testing/full_card.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
@@ -771,12 +772,8 @@ TEST_CASE("mdns6: a probe whose send fails is not told to the observer; its roun
   REQUIRE(h.net.join_group6(mdns::group6));
   auto sock = net::legacy::udp6_bind(h.net, mdns::port);
   REQUIRE(sock.has_value());
-  fixed_buffer_pool<2048, 2> pool;
-  // One buffer held: the run takes the other for its receives, so the first probe finds
-  // the pool empty and is not sent.
-  std::vector<vtr::lease> held;
-  held.push_back(pool.try_acquire());
-  REQUIRE(pool.available() == 1u);
+  fixed_buffer_pool<2048, 16> pool;
+  std::optional<net::testing::full_card> card(h.net); // the first probe is not sent
   probe_log log;
   mdns::config c{.seed = random::key{0x6d64, 9}};
   c.hostname = "box";
@@ -789,7 +786,7 @@ TEST_CASE("mdns6: a probe whose send fails is not told to the observer; its roun
   segment.ex.spawn(run_probed(r, stop.token()));
   REQUIRE(segment.run_until([&] { return r.stats().send_failures != 0; }, seconds(2)));
   CHECK_EQ(r.stats().probes, 0u);
-  held.clear(); // the buffers back: the next round's send goes out
+  card.reset(); // the next round's send goes out
   (void)segment.run_until([] { return false; }, seconds(10));
   stop.request_cancel();
   (void)segment.run_until([&] { return segment.ex.stats().live_tasks == 0; }, seconds(30));
@@ -875,11 +872,8 @@ TEST_CASE("mdns6: a probe whose send fails waits the probe interval too, and the
   REQUIRE(h.net.join_group6(mdns::group6));
   auto sock = net::legacy::udp6_bind(h.net, mdns::port);
   REQUIRE(sock.has_value());
-  fixed_buffer_pool<2048, 2> pool;
-  // One buffer held: the run takes the other for its receives, so the first probe finds
-  // the pool empty and is not sent.
-  std::vector<vtr::lease> held;
-  held.push_back(pool.try_acquire());
+  fixed_buffer_pool<2048, 16> pool;
+  std::optional<net::testing::full_card> card(h.net); // the first probe is not sent
   wait_log log;
   log.clock = &segment.ex;
   mdns::config c{.seed = random::key{0x6d64, 9}};
@@ -892,7 +886,7 @@ TEST_CASE("mdns6: a probe whose send fails waits the probe interval too, and the
   io::cancel_source stop;
   segment.ex.spawn(run_waited(r, stop.token()));
   REQUIRE(segment.run_until([&] { return r.stats().send_failures != 0; }, seconds(2)));
-  held.clear();
+  card.reset();
   (void)segment.run_until([] { return false; }, seconds(10));
   stop.request_cancel();
   (void)segment.run_until([&] { return segment.ex.stats().live_tasks == 0; }, seconds(30));

@@ -160,8 +160,8 @@ TEST_CASE("gheap hardening: a block that is free panics when it is reallocated, 
   CHECK_EQ(in_place(mine, other), twice);
   CHECK_EQ(in_place(other, mine), twice);
   CHECK_EQ(in_place(other, other), twice);
-  // To another size, with no memory for the new block: found before one is asked for, not by
-  // the free that ends a move.
+  // To another size, where there is no memory for the new block: asking for one first would end
+  // the program with another message.
   const auto moving = [&](auto& freeing, auto& asking) {
     return panic_of([&] {
       freeing.deallocate(block);

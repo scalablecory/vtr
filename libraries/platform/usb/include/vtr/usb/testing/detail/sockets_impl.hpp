@@ -338,55 +338,6 @@ void lost_hub(Case& x) {
   x.expect(x.pick.has == x.in(3, 1), "and works when it comes again");
 }
 
-// No frames from turn `at` on, for a while, beside what the hub does. False if all was over.
-template <class Empty, class Case>
-bool sockets_without_frames(Case& x, int at, bool going) {
-  x.put(x.hub, 1, &x.nets[0]);
-  x.put(x.hub, 3, &x.inner);
-  x.put(x.inner, 2, &x.nets[1]);
-  x.pick.wants = going;
-  x.start();
-  if (going) {
-    x.bed->plug(0, x.hub);
-    x.go(3000);
-    x.expect(x.events.size() == 4, "all are there");
-    x.hub.unplug(3);
-  } else {
-    x.go(150);
-    x.bed->plug(0, x.hub);
-  }
-  const std::size_t due = going ? 6 : 4;
-  std::optional<Empty> empty;
-  int turn = 0;
-  bool was_over = false;
-  x.go(time::milliseconds(2600), [&] {
-    if (turn == at) {
-      was_over = x.events.size() == due;
-      empty.emplace();
-    }
-    if (empty && turn == at + 600)
-      empty.reset();
-    ++turn;
-  });
-  empty.reset();
-  x.go(3500);
-  x.expect(!x.run_hook.done, "run() goes on");
-  if (going) {
-    x.expect(x.is(x.in(3, 2), event::left) && x.is(x.in(3), event::left), "they are gone");
-    x.expect(x.count(event::left, x.in(3, 2)) == 1, "which is told once");
-  } else {
-    for (const auto where : {x.in(), x.in(1), x.in(3), x.in(3, 2)}) {
-      x.expect(x.count(event::came, where) == 1 && x.count(event::left, where) == 0,
-               "once there is memory each device is there, and told once");
-      x.expect(x.count(event::failed, where) <= 1, "and so is the lack");
-    }
-    for (const event& e : x.events)
-      x.expect(e.what != event::failed || e.why == io::error::no_buffer_space, "as what it is");
-  }
-  x.expect(turn > at, "a turn without frames");
-  return !was_over;
-}
-
 // `stop`, or the end of the controller, `at` ms after a hub has come with everything on it.
 template <class Case>
 void sockets_stopped(Case& x, std::int64_t at, bool halts) {
@@ -708,23 +659,9 @@ void stop_part(auto& on, int coarse) {
   }
 }
 
-template <class Empty>
-void no_frames_part(auto& on, int coarse, std::string& failed) {
-  for (const bool going : {false, true}) {
-    bool reached = true;
-    int at = 0;
-    // A third of the time without frames at most, so that each task meets it.
-    for (; reached && failed.empty(); at += coarse == 1 ? 7 : 200)
-      on("no frames from turn " + std::to_string(at) + (going ? " of a loss" : " of a hub"),
-         [&](auto& x) { reached = detail::sockets_without_frames<Empty>(x, at, going); });
-    if (failed.empty() && at < 50)
-      failed = "too few turns without frames";
-  }
-}
-
 } // namespace detail
 
-template <class Empty, class Make>
+template <class Make>
 std::string sockets_contract(Make make, sockets_part part) {
   using bed_type = typename std::invoke_result_t<Make&>::element_type;
   constexpr int coarse = requires { bed_type::turn; } ? 7 : 1; // such a bed has many turns
@@ -740,8 +677,6 @@ std::string sockets_contract(Make make, sockets_part part) {
     detail::broken_hub_part(on, coarse);
   if (runs(sockets_part::stop))
     detail::stop_part(on, coarse);
-  if (runs(sockets_part::no_frames))
-    detail::no_frames_part<Empty>(on, coarse, failed);
   return failed;
 }
 

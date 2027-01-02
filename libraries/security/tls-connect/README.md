@@ -105,8 +105,8 @@ in, a record out, 4 KiB for small writes and 16 KiB for messages of the handshak
   that was never set; each thing that a server can do wrong; what a bare network lacks; a
   stop and the time limit at each step, and whose fault that was; streams that go while
   they send, and behind a goodbye that nobody takes.
-- `tls_connect_memory_test` (3 cases): no memory left; a block that is wiped; one that
-  stays while the system reads into it.
+- `tls_connect_memory_test` (2 cases): a block that is wiped; one that stays while the
+  system reads into it.
 - `mail_hello_runs`, against servers of Python and OpenSSL; `lamp_app_test_runs`.
 - Mutations: `tests/mutations.json`.
 

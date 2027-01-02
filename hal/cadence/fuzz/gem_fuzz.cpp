@@ -81,9 +81,9 @@ struct reader {
 // Sends a frame of `size` bytes if `pool` has a buffer; a refused size throws
 // invalid_argument (decision 0096), the documented kind, and nothing else may escape.
 void send_any(driver& drv, buffer_pool& pool, std::uint32_t size) {
-  lease out = pool.try_acquire();
-  if (out.empty())
+  if (pool.available() == 0)
     return;
+  lease out = pool.try_acquire();
   out.append(size);
   try {
     (void)drv.try_transmit(std::move(out));

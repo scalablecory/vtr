@@ -107,8 +107,9 @@ mixture.
   VHDX) and `m1_hyperv_no_bus`, the whole M1 test over virtio-net; four boots that are
   refused by name, `web_app_hyperv_absent_qemu`, `web_app_hyperv_without_synic_qemu`,
   `web_app_hyperv_no_bus_qemu`, `web_app_hyperv_no_adapter_qemu`.
-- The simulated twin `m1_sim_hyperv` (`examples/web-app/sim/`): the link fault matrix,
-  shortages, a long run, and in `m1_sim_hyperv_host` what a host does to the devices.
+- The simulated twin `m1_sim_hyperv` (`examples/web-app/sim/`): the link fault matrix, a
+  full transmit path, a long run, and in `m1_sim_hyperv_host` what a host does to the
+  devices.
 - hello-web's UEFI tests, on `hello_web_hyperv` with Hyper-V's parts and on plain KVM
   (`hello_web_hyperv*_qemu`, `hello_web_hyperv_on_kvm*_qemu`), and its twin over NetVSC
   (`hello_web_twin_hyperv`).

@@ -8,13 +8,17 @@
 //  - no crash, and next_output() always runs dry (no endless output);
 //  - a burst is cut into whole segments of its segment size, the last possibly shorter;
 //  - as long as no corrupted segment has been delivered, what each side reads is exactly
-//    the byte stream the other side wrote, in order, whatever the wire did.
+//    the byte stream the other side wrote, in order, whatever the wire did;
+//  - a send ring, which is freed as soon as the connection lets go of it, is never used then,
+//    and never kept when all is acknowledged or the connection has ended.
 // Built in the default configuration (tcp_connection_fuzz) and in others
 // (tcp_connection_minimal_fuzz, _cubic_fuzz, _pacing_fuzz: libraries/net/tcp/CMakeLists.txt).
 #include <cstdint>
 #include <cstring>
 #include <deque>
+#include <memory>
 #include <vector>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/tcp/tcp.hpp>
 
 using namespace vtr;
@@ -50,9 +54,13 @@ struct packet {
 constexpr unsigned lent_slots = 8;
 constexpr std::size_t lent_size = 700;
 
+constexpr std::uint32_t rx_buffer = 256; // small, so that segments lie across two or more
+
 struct side {
+  paged_buffer_pool<> received{rx_buffer};
   tcp::connection c;
-  std::deque<packet> out; // segments on the wire towards the other side
+  std::unique_ptr<std::byte[]> ring; // the send ring's memory, while `c` has it
+  std::deque<packet> out;            // segments on the wire towards the other side
   std::uint64_t written = 0, read = 0;
   bool opened = false;
   std::uint32_t burst = 0; // next_output's burst (0: single segments)
@@ -66,6 +74,35 @@ void check_queries(const tcp::connection& c) {
   (void)c.urgent_offset();
   if (c.next_deadline() != time::instant::max() && c.finished())
     __builtin_trap();
+}
+
+// What nobody has read takes the buffers of one window and the two at its ends, whatever the
+// peer sends; and when nothing is unread, none.
+void check_received(const side& s, std::size_t largest_window) {
+  // Less the head of a buffer (`receive_buffer::block`).
+  constexpr std::size_t in_each = rx_buffer - 3 * sizeof(void*) - 16;
+  const std::size_t held = s.received.stats().live_bytes / rx_buffer;
+  if (held > largest_window / in_each + 2 || (held != 0) != s.c.unread())
+    __builtin_trap();
+}
+
+// The side writes `bytes` by copy, into a send ring of `ring_size` that it lends if need be.
+void copy_in(side& s, std::span<const std::byte> bytes, std::size_t ring_size, bool more) {
+  if (!bytes.empty() && s.c.can_write() && s.c.needs_send_ring()) {
+    s.ring = std::make_unique<std::byte[]>(ring_size);
+    s.c.lend_send_ring(s.ring.get());
+  }
+  s.written += s.c.write(bytes, more);
+}
+
+// Lent memory comes back once acknowledged, or as the connection ends.
+void take_back(side& s) {
+  if (s.c.return_send_ring())
+    s.ring.reset(); // ASan sees a later use of it
+  else if (s.ring != nullptr && (s.c.unsent_or_unacked() == 0 || s.c.finished()))
+    __builtin_trap(); // kept for nothing
+  while (auto t = s.c.take_released())
+    s.lent_busy[*t % lent_slots] = false;
 }
 
 // Side `k` writes `n` bytes that it lends, when it has a free slot.
@@ -96,8 +133,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const std::size_t tx0 = 128u << ((b2 & 0x7f) % 7), tx1 = 128u << ((b3 & 0x7f) % 7);
   const bool cookie = (b2 & 0x80) != 0;
   [[maybe_unused]] const bool pace = (b3 & 0x80) != 0;
-  std::vector<std::byte> mem(rx0 + rx1 + tx0 + tx1);
   tcp::config cfg[2];
+  cfg[0].largest_window = static_cast<std::uint32_t>(rx0);
+  cfg[1].largest_window = static_cast<std::uint32_t>(rx1);
   for (int i = 0; i < 2; ++i) {
     cfg[i].mss = static_cast<std::uint16_t>(16 + in.u16() % 1500);
     cfg[i].min_mss = static_cast<std::uint16_t>(in.u8());
@@ -126,9 +164,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
 #endif
   }
   tcp::challenge_limiter limiter;
-  s[0].c.reset({mem.data(), rx0}, {mem.data() + rx0, tx0}, cfg[0], &limiter);
-  s[1].c.reset({mem.data() + rx0 + tx0, rx1}, {mem.data() + rx0 + tx0 + rx1, tx1}, cfg[1],
-               &limiter);
+  s[0].c.reset(s[0].received, tx0, cfg[0], &limiter);
+  s[1].c.reset(s[1].received, tx1, cfg[1], &limiter);
   s[0].c.open_active(tcp::seq{in.u16() * 65537u}, now, 0);
   s[0].opened = true;
   const tcp::seq iss1{in.u16() * 40503u};
@@ -214,7 +251,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         cookie_index = tcp::cookie_mss_index(*seg);
         cookie_isn = seg->sequence;
         tcp::outgoing o;
-        o.seg = tcp::cookie_syn_ack(*seg, iss1, cfg[1], rx1, now, 0);
+        o.seg = tcp::cookie_syn_ack(*seg, iss1, cfg[1], now, 0);
         put(1, o);
         cookie_sent = true;
       } else if (syn) {
@@ -279,7 +316,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       const std::size_t n = in.u16() % sizeof buf;
       for (std::size_t i = 0; i < n; ++i)
         buf[i] = pattern(k, s[k].written + i);
-      s[k].written += s[k].c.write(std::span(buf, n), more);
+      copy_in(s[k], std::span(buf, n), k == 0 ? tx0 : tx1, more);
       break;
     }
     case 9:
@@ -335,11 +372,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     flush(0);
     if (s[1].opened)
       flush(1);
-    for (auto& x : s) { // lent memory comes back once acknowledged (or the connection ends)
-      while (auto t = x.c.take_released())
-        x.lent_busy[*t % lent_slots] = false;
+    for (auto& x : s) {
+      take_back(x);
       check_queries(x.c);
     }
+    check_received(s[0], rx0);
+    check_received(s[1], rx1);
   }
   return 0;
 }

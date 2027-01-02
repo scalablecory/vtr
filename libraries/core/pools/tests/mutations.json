@@ -1,18 +1,20 @@
 [
  {
   "file": "libraries/core/pools/include/vtr/pools/buffer_pool.hpp",
-  "from": "    if (grow_ != nullptr && grow_(*this))",
-  "to": "    if (grow_ != nullptr && false)",
+  "from": "    if (grow_(*this))",
+  "to": "    if (false)",
   "test": "pools_paged_test",
   "filter": "a new pool holds nothing until the first acquire",
   "why": "an empty growing pool never grows: the first acquire is refused"
  },
+ {"file": "libraries/core/pools/include/vtr/pools/buffer_pool.hpp", "from": "      out_of_memory(\"buffer pool\", size_);", "to": "      return false;", "test": "pools_test", "filter": "a fixed pool without a buffer left ends the program", "why": "an empty fixed pool gives an empty lease and the program goes on"},
+ {"file": "libraries/core/pools/include/vtr/pools/buffer_pool.hpp", "from": "      out_of_memory(\"buffer pool\", size_);", "to": "      out_of_memory(\"buffer pool\", stride_);", "test": "pools_test", "filter": "a fixed pool without a buffer left ends the program", "why": "the last line names the stride and not the size that was asked for"},
  {
   "file": "libraries/core/pools/include/vtr/pools/buffer_pool.hpp",
   "from": "    ++stats_.acquire_failures;\n    return false;",
   "to": "    return false;",
   "test": "pools_paged_test",
-  "filter": "a refusing allocator is an empty lease, counted, then recovery",
+  "filter": "a limit's refusal is an empty lease, counted, then recovery",
   "why": "a refused growth is not counted in acquire_failures"
  },
  {
@@ -105,28 +107,19 @@
  },
  {
   "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
-  "from": "    detail::give_slab_record(record); // nothing for null",
-  "to": "    (void)0;",
+  "from": "  void* run = source_.allocate(run_bytes(), alignment);",
+  "to": "  detail::take_slab_record();\n  void* run = source_.allocate(run_bytes(), alignment);",
   "test": "pools_paged_test",
-  "filter": "a refused large run gives its record back",
-  "why": "a refused large run leaks its record in the default pool"
+  "filter": "a refused large run is an empty lease and leaks nothing",
+  "why": "a refused run leaves a record taken from the default pool"
  },
  {
   "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
-  "from": "    ++slabs_.refusals;\n    return nullptr;",
-  "to": "    return nullptr;",
+  "from": "      ++slabs_.refusals;\n      return nullptr;",
+  "to": "      return nullptr;",
   "test": "pools_paged_test",
   "filter": "a refused large run is an empty lease and leaks nothing",
   "why": "a refused run is not counted in slab_stats::refusals"
- },
- {
-  "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
-  "from": "  void* run = record != nullptr ? source_.allocate(run_bytes(), alignment) : nullptr;",
-  "to": "  void* run = source_.allocate(run_bytes(), alignment);",
-  "test": "pools_paged_test",
-  "filter": "a refused large run is an empty lease and leaks nothing",
-  "expect": "survives",
-  "why": "a refused record: the default pool refuses only when the page heap is out of pages, which no hosted test can arrange without starving the process"
  },
  {
   "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
@@ -218,10 +211,10 @@
  },
  {
   "file": "libraries/core/pools/include/vtr/pools/object_pool.hpp",
-  "from": "    if (slot.empty())\n      return {};",
-  "to": "    if (false)\n      return {};",
+  "from": "      if (slot.empty())\n        return {};",
+  "to": "      if (false)\n        return {};",
   "test": "pools_object_test",
-  "filter": "an object pool whose allocator refuses gives an empty handle",
+  "filter": "an object pool at its allocator's limit gives an empty handle",
   "why": "a refused slot is built into: the object is constructed at a null pointer"
  },
  {
@@ -301,6 +294,8 @@
  {"file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp", "from": "  fill_returned(storage, self.size_);", "to": "  (void)0;", "test": "pools_paged_test", "filter": "a Debug build overwrites a buffer that comes back, in any slab", "preset": "linux-gcc", "why": "a growing pool lends a buffer with the text of the one before"},
  {"file": "libraries/core/pools/include/vtr/pools/buffer_pool.hpp", "from": "    return static_cast<std::uint32_t>(stats_.live_bytes / size_);", "to": "    return static_cast<std::uint32_t>(stats_.live_bytes);", "test": "pools_test", "filter": "in_use() counts the buffers that are lent", "why": "in_use() counts bytes, not buffers"},
  {"file": "libraries/core/pools/include/vtr/pools/buffer_pool.hpp", "from": "    VTR_ASSERT(buffer_size > 0 && memory.size()", "to": "    VTR_ASSERT(memory.size()", "test": "pools_test", "filter": "a buffer size of zero panics", "why": "a pool of empty buffers is made, and available() divides by zero"},
+ {"file": "libraries/core/pools/include/vtr/pools/buffer_pool.hpp", "from": "return free_ != nullptr || grow_ != nullptr;", "to": "return free_ != nullptr;", "test": "pools_paged_test", "filter": "can_lend() is false only when", "why": "a growing pool between two slabs says that it has nothing"},
+ {"file": "libraries/core/pools/include/vtr/pools/buffer_pool.hpp", "from": "return free_ != nullptr || grow_ != nullptr;", "to": "return free_ != nullptr || grow_ == nullptr;", "test": "pools_paged_test", "filter": "can_lend() is false only when", "why": "an empty fixed pool says that it can lend"},
  {"file": "libraries/core/pools/include/vtr/pools/buffer_pool.hpp", "from": "    VTR_ASSERT(buffer_size > 0);", "to": "    (void)0;", "test": "pools_paged_test", "filter": "a buffer size of zero panics", "why": "a growing pool of empty buffers is made"},
  {"file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp", "from": "  self.guest_ = false;", "to": "  (void)0;", "test": "pools_paged_test", "filter": "in any order no buffer is out twice", "why": "the new current slab's buffers are taken for a guest, and all but one are lost"},
  {"file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp", "from": "  if (self.guest_ && self.free_ != nullptr) {", "to": "  if (self.guest_ && self.free_ != nullptr && false) {", "test": "pools_paged_test", "filter": "in any order no buffer is out twice", "why": "a guest never goes home, and its slab is never given back"},

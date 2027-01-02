@@ -65,7 +65,7 @@ inline std::string pin_of(std::span<const std::byte> der) {
 }
 
 using client_session = quic::tls_client_session<tls::default_provider, pinned>;
-using client_storage = quic::connection_storage<16, 65536, 8192, 128>;
+using client_storage = quic::connection_storage<16, 65536, 8192>;
 using socket_type = net::legacy::udp_socket;
 inline constexpr std::string_view h3_alpn[] = {"h3"};
 
@@ -97,6 +97,7 @@ struct quic_client {
   quic::config config() {
     quic::config c{.entropy = random::entropy_ref(entropy), .static_key = key};
     c.local_cid_length = 8;
+    c.max_streams_bidi = 1; // a server opens none: the rings are for the requests
     if (max_data != 0)
       c.max_data = max_data;
     return c;

@@ -105,11 +105,10 @@ struct router_stats {
   std::uint64_t not_acceptable = 0;     // 406
   std::uint64_t unsupported_media = 0;  // 415
   std::uint64_t bad_request = 0;        // 400: a bad target, capture, query, escape or body
-  std::uint64_t no_room = 0;  // 500: the arena could not hold a decoded value or a built Allow
-  std::uint64_t refused = 0;  // another status: a header predicate's, a body's 413
-  std::uint64_t failures = 0; // handlers that threw (on_failure)
-  std::uint64_t not_implemented = 0; // 501: a method no route names and no standard defines
-  std::uint64_t server_options = 0;  // OPTIONS * answered 200 with Allow
+  std::uint64_t refused = 0;            // another status: a header predicate's, a body's 413
+  std::uint64_t failures = 0;           // handlers that threw (on_failure)
+  std::uint64_t not_implemented = 0;    // 501: a method no route names and no standard defines
+  std::uint64_t server_options = 0;     // OPTIONS * answered 200 with Allow
 };
 
 // A state object the router reads the time of day from: seconds since 1970 (UTC), as
@@ -493,8 +492,7 @@ private:
   // with it (the same route: matching reads only the head); a body_reader route and every
   // route without a body parameter are called by that first dispatch, with the reader over
   // the stream for the former. A body that fails is the server's to answer (408, 413, 400;
-  // nothing for a peer gone), one the arena cannot hold, or one over the route's
-  // json_limit, the router's 413.
+  // nothing for a peer gone), one over the route's json_limit the router's 413.
   // With the host's cause_source (keeps_cause) the call passes `why`, the cause the source
   // held then (the pack is empty otherwise, so the frame holds none), and each dispatch here
   // binds it.
@@ -592,15 +590,16 @@ private:
     }
   }
 
-  // How read_whole ended: the body in the arena, too large for it, or failed (the server
+  // How read_whole ended: the body in the arena, over its route's limit, or failed (the server
   // answers that: 408, 413, 400, or nothing for a peer gone).
   enum class pulled : std::uint8_t { whole, too_large, failed };
 
   // Pulls the request's whole body into its arena as one span (`out`). A declared length is
-  // allocated at once; else the span grows (grow): in place while nothing else allocated after it
-  // and its page has the room, by a copy otherwise. With `limit` (a json_limit's bytes; the pack is
-  // empty in a table without one, so its frame has no such parameter): too_large for a declared
-  // length over it before a byte is read, or as soon as the bytes read pass it.
+  // allocated at once, as the server let in none over its max_body; else the span grows (grow): in
+  // place while nothing else allocated after it and its page has the room, by a copy otherwise.
+  // With `limit` (a json_limit's bytes; the pack is empty in a table without one, so its frame has
+  // no such parameter): too_large for a declared length over it before a byte is read, or as soon
+  // as the bytes read pass it.
   template <std::same_as<std::size_t>... Limit>
   static vtr::task<pulled> read_whole(const http::request& rq, std::span<const std::byte>& out,
                                       Limit... limit) {
@@ -618,8 +617,6 @@ private:
     if (rq.head.body == http::framing::length && rq.head.content_length != 0) {
       room = static_cast<std::size_t>(rq.head.content_length);
       data = static_cast<std::byte*>(memory.allocate(room, 1));
-      if (data == nullptr)
-        co_return pulled::too_large;
     }
     for (;;) {
       auto piece = co_await stream->read();
@@ -629,8 +626,8 @@ private:
         break;
       if (((piece->size() > limit - size) || ...)) // size <= limit: each piece was checked
         co_return pulled::too_large;
-      if (piece->size() > room - size && !grow(memory, data, size, room, piece->size()))
-        co_return pulled::too_large;
+      if (piece->size() > room - size)
+        grow(memory, data, size, room, piece->size());
       std::memcpy(data + size, piece->data(), piece->size());
       size += piece->size();
     }
@@ -640,23 +637,20 @@ private:
 
   // Makes room for `more` bytes after `size` in `data` (of `room`), in place when `data` is
   // the arena's newest allocation and its page has the room (alloc::arena::extend), else in
-  // a copy; false when the arena's memory refuses.
-  static bool grow(alloc::arena& memory, std::byte*& data, std::size_t size, std::size_t& room,
+  // a copy.
+  static void grow(alloc::arena& memory, std::byte*& data, std::size_t size, std::size_t& room,
                    std::size_t more) noexcept {
     const std::size_t extra = std::max(more - (room - size), room); // at least doubles
     if (data != nullptr && memory.extend(data, room, room + extra)) {
       room += extra;
-      return true;
+      return;
     }
     // Something else took the bytes after it, or its page is full: a block of both sizes.
     auto* moved = static_cast<std::byte*>(memory.allocate(room + extra, 1));
-    if (moved == nullptr)
-      return false;
     if (data != nullptr)
       std::memcpy(moved, data, size);
     data = moved;
     room += extra;
-    return true;
   }
 
   // Matches the request and binds and calls (or, for a coroutine route, builds into `out`)
@@ -870,18 +864,15 @@ private:
   }();
 
   // 405 with Allow: a leaf's constant (detail/allow.hpp), or, in a table whose paths may
-  // reach several leaves, a union of their sets built in the request's arena (500 when it
-  // cannot hold it). The router added no field before: there is room for this one.
+  // reach several leaves, a union of their sets built in the request's arena. The router added
+  // no field before: there is room for this one.
   void refuse_method(const http::request& rq, http::response& rs, std::uint32_t allow) noexcept {
     using values = detail::allow_values<table>;
     const std::string_view value = values::find(allow);
-    if (!values::unions || !value.empty()) {
+    if (!values::unions || !value.empty())
       (void)rs.add_field("Allow", value);
-    } else if (!detail::write_allow(rs, allow, allow_names.at, rq.arena())) {
-      ++stats_.no_room;
-      write_status(rs, 500);
-      return;
-    }
+    else
+      detail::write_allow(rs, allow, allow_names.at, rq.arena());
     ++stats_.method_not_allowed;
     write_status(rs, 405);
   }
@@ -907,9 +898,6 @@ private:
       break;
     case 415:
       ++stats_.unsupported_media;
-      break;
-    case 500:
-      ++stats_.no_room;
       break;
     case 501:
       ++stats_.not_implemented;

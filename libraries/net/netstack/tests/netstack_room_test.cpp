@@ -1,5 +1,5 @@
-// netstack_ipv4_test: who gives way to a new connection when the table or the memory is full, with
-// SYN cookies (see ipv4_test.hpp; netstack_ipv6_room_test.cpp: over IPv6).
+// netstack_ipv4_test: who gives way to a new connection when the table is full, with SYN
+// cookies (see ipv4_test.hpp; netstack_ipv6_room_test.cpp: over IPv6).
 #include "ipv4_test.hpp"
 
 #include <vector>
@@ -70,40 +70,6 @@ TEST_CASE("netstack-ipv4: a table full of clients that nobody accepts at one por
   CHECK_EQ(t.reset_client(), 0u);
   CHECK_EQ(t.host.net.stats().tcp_syn_dropped, 1u);
   CHECK_EQ(t.host.net.connections_in_use(), 32u);
-}
-
-TEST_CASE("netstack-ipv4: memory full of clients that nobody accepts at one port serves the "
-          "clients of another") {
-  two_ports t({.connections = 4096});
-  t.host.pages.page_limit = t.host.pages.pages_held() + 64;
-  std::uint16_t waiting = 0;
-  while (waiting < 2000 && t.host.net.stats().tcp_syn_dropped == 0)
-    REQUIRE(t.client(static_cast<std::uint16_t>(20000 + waiting++), unserved) != 0);
-  REQUIRE(t.host.net.stats().tcp_syn_dropped == 1u); // memory ended, long before the table
-  const std::size_t full = t.host.net.connections_in_use();
-  REQUIRE(full >= 4u);
-  for (std::uint16_t i = 0; i < 3; ++i) {
-    REQUIRE(t.serves(static_cast<std::uint16_t>(30000 + i)));
-    CHECK_EQ(t.reset_client(), 20000u + i);
-  }
-  CHECK_EQ(t.host.net.connections_in_use(), full);
-}
-
-TEST_CASE("netstack-ipv4: memory full of half-open connections gives the oldest one's to a client "
-          "that answers its cookie") {
-  two_ports t({.connections = 4096});
-  t.host.pages.page_limit = t.host.pages.pages_held() + 64;
-  for (std::uint16_t i = 0; i < 2000 && t.host.net.stats().tcp_syn_cookies_sent == 0; ++i) {
-    t.peer.send(syn_frame(t.host.port.mac(), addr(2), static_cast<std::uint16_t>(20000 + i), 1000));
-    advance(t.network, microseconds(100));
-  }
-  REQUIRE(t.host.net.stats().tcp_syn_cookies_sent == 1u);
-  const std::size_t full = t.host.net.connections_in_use();
-  REQUIRE(full < 4096u);
-  CHECK(t.serves(30000));
-  CHECK_EQ(t.host.net.stats().tcp_syn_evicted, 1u);
-  CHECK_EQ(t.host.net.stats().tcp_syn_dropped, 0u);
-  CHECK_EQ(t.host.net.connections_in_use(), full);
 }
 
 TEST_CASE("netstack-ipv4: a port takes a waiting client's place only from one where more wait, so "

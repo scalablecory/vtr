@@ -17,11 +17,14 @@
 // With net::run_on_every_core each core has a socket at that port, and its part of the clients. On
 // several cores without an operating system the port is below 49152: from there on one core would
 // have them all, and the start is refused (cores_error::h3_port_too_high). Each connection takes
-// some 110 KiB when its client comes. One for which there is no memory is refused, and its client
-// goes to TCP; at its end the server says so.
+// some 32 KiB when its client comes, and each request on it its own when it comes.
 //
-// web::limits and web::times are for all versions together; web::limits::requests_per_connection
-// is at most 100 here.
+// web::limits and web::times are for all versions together.
+//
+// The bytes go in datagrams of 1,200 at most. A client that is sent more than some 19 KB gets
+// larger ones, 1,444, and so fewer, when one of that size has reached it. Only where the network's
+// socket can be told never to cut a datagram into fragments (io::whole_datagram_socket).
+// web::h3_in_small_datagrams{}, in place of web::h3{}, does without, and its code is not there.
 #pragma once
 
 #include <vtr/web/detail/over_quic.hpp> // IWYU pragma: export
@@ -34,7 +37,13 @@ struct h3 {
   using serve_option = void;
   // The end of the option that secures the connections, with HTTP/3 beside it.
   template <class Secured>
-  using speaks_too = detail::speaks_quic<Secured>;
+  using speaks_too = detail::speaks_quic<Secured, true>;
+};
+// The same with datagrams of 1,200 bytes at most, always.
+struct h3_in_small_datagrams {
+  using serve_option = void;
+  template <class Secured>
+  using speaks_too = detail::speaks_quic<Secured, false>;
 };
 
 } // namespace vtr::web

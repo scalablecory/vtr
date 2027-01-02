@@ -4,6 +4,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME async-io KIND portable HEADER_ONLY DEPS core buffer coro time)
 vtr_test(NAME async_io_test SOURCES tests/async_io_test.cpp tests/async_io_legacy_test.cpp tests/async_io_packet_test.cpp tests/async_io_stream_test.cpp tests/async_io_adapters_test.cpp tests/async_io_growing_table_test.cpp tests/async_io_accept_gate_test.cpp tests/async_io_within_test.cpp tests/async_io_link_change_test.cpp tests/async_io_must_test.cpp tests/async_io_write_mode_test.cpp DEPS async-io pools)
+vtr_test(NAME async_io_received_pieces_test SOURCES tests/async_io_received_pieces_test.cpp DEPS async-io)
 # What io::within cannot give a limit does not compile (tests/async_io_within_refused.cpp):
 # case 0 must compile, each other fails with its static_assert's message. The include
 # directories and definitions are async_io_test's, in a response file.
@@ -28,6 +29,11 @@ if(TARGET async_io_test AND VTR_COMPILE_TESTS)
     endif()
   endforeach()
 endif()
+vtr_test(NAME async_io_receive_window_test SOURCES tests/async_io_receive_window_test.cpp
+  DEPS async-io random)
+# Uploads in virtual time beside fixed windows; it prints the tables of tests/README.md.
+vtr_test(NAME async_io_receive_window_trial SOURCES tests/async_io_receive_window_trial.cpp
+  DEPS async-io)
 # It replaces operator new, which ThreadSanitizer's runtime defines too: it does not link there.
 if(NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize=thread")
   vtr_test(NAME async_io_adapter_allocation_test SOURCES tests/async_io_adapter_allocation_test.cpp DEPS async-io pools)

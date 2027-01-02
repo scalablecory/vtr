@@ -169,16 +169,6 @@ TEST_CASE("every core: the first core has no room in the others' places while th
   it.board.places = 0; // it doesn't run: the send says what is wrong
   it.board.room = 0;
   CHECK(it.card.has_room(1));
-
-  // They wait for a buffer, and the card is empty.
-  first_core scarce(4, 8);
-  scarce.board.places = 8;
-  REQUIRE(scarce.other_sends(1));
-  fixed_buffer_pool<2048, 1> one;
-  const lease held = one.try_acquire();
-  (void)scarce.turn(true, one);
-  CHECK(scarce.card.has_room(2));
-  CHECK(!scarce.card.has_room(3));
 }
 
 TEST_CASE("every core: another core's room is that of its way to the first") {
@@ -311,64 +301,6 @@ TEST_CASE("every core: a stack whose frame was refused is told to try again each
   it.now = it.now + 1_ms;
   (void)it.turn();
   CHECK_EQ(it.tries, 2);
-}
-
-TEST_CASE("every core: without a free buffer the others' frames wait, and none is lost") {
-  first_core it(2, plenty);
-  for (std::size_t i = 0; i < 50; ++i)
-    REQUIRE(it.other_sends(1, 40 + i));
-  fixed_buffer_pool<2048, 1> one;
-  lease held = one.try_acquire(); // all there are
-  REQUIRE(!held.empty());
-  CHECK(!it.turn(true, one));
-  CHECK(it.card.may_sleep());
-  it.card.awake();
-  CHECK(it.card.next_deadline() == it.now + 1_ms);
-  CHECK(it.board.sizes.empty());
-  CHECK_EQ(it.all.counts().no_buffer, 1u);
-  held = {};
-  it.now = it.now + 1_ms;
-  CHECK(it.turn(true, one)); // the card gives each back at once
-  std::vector<std::size_t> in_order;
-  for (std::size_t i = 0; i < 50; ++i)
-    in_order.push_back(40 + i);
-  CHECK(it.board.sizes == in_order);
-  CHECK_EQ(it.all.counts().lost, 0u);
-  CHECK_EQ(it.all.counts().no_buffer, 1u);
-}
-
-TEST_CASE("every core: without a free buffer the frames for a core wait, and none is lost") {
-  first_core it(2, plenty);
-  net::testing::sim_network office(1);
-  net::stack& mine = office.add_host(1).net;
-  net::detail::core_card<small_board::card> other(it.all, 1);
-  it.all.open(1, true);
-  const std::array<std::byte, 60> frame{};
-  for (std::size_t i = 0; i < 100; ++i) // more than it takes in a turn
-    REQUIRE(it.all.pass(1, frame, net::detail::passed_frame::to_that_core, false, true));
-  fixed_buffer_pool<2048, 1> one;
-  lease held = one.try_acquire(); // all there are
-  REQUIRE(!held.empty());
-  (void)other.has_news();
-  CHECK(!other.take(mine, one, it.now));
-  CHECK_EQ(mine.stats().rx_frames, 0u);
-  CHECK(other.may_sleep()); // and does not turn round and round meanwhile
-  other.awake();
-  CHECK(other.next_deadline() == it.now + 1_ms);
-  held = {};
-  it.now = it.now + 1_ms;
-  CHECK(!other.take(mine, one, it.now - 1_us));
-  CHECK(other.take(mine, one, it.now)); // the stack gives each back at once
-  CHECK_EQ(mine.stats().rx_frames, 64u);
-  CHECK(!other.may_sleep());
-  CHECK(other.next_deadline() == time::instant::max());
-  CHECK(other.take(mine, one, it.now));
-  CHECK_EQ(mine.stats().rx_frames, 100u);
-  CHECK(other.may_sleep());
-  other.awake();
-  CHECK(!other.take(mine, one, it.now));
-  CHECK_EQ(it.all.counts().lost, 0u);
-  CHECK_EQ(it.all.counts().no_buffer, 1u);
 }
 
 TEST_CASE("every core: a frame that was written for another network does not go out in this one") {

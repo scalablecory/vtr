@@ -67,6 +67,9 @@ auto connection<Stream, Timers, Handler, Frames>::take_read(vtr::lease& in) noex
   if (came != 0)
     std::memmove(in.bytes().data(), in.bytes().data() + w.consumed, came);
   in.trim_back(static_cast<std::uint32_t>(w.consumed));
+  if constexpr (rests)
+    if (came == 0 && w.lost == peer_loss::none && !stop_.requested())
+      return read_result::timeout;
   return came != 0 ? read_result::data : read_result::failed;
 }
 

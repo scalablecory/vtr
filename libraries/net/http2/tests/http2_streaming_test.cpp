@@ -425,36 +425,6 @@ TEST_CASE("h2 streaming: a body that stops arriving is answered 408 after read_t
   CHECK(f.h.seen_[0].error == io::error::timed_out);
 }
 
-TEST_CASE("h2 streaming: a body that finds the pool dry is answered 503 at once, and the "
-          "connection goes on") {
-  stream_fixture<streaming_h> f;
-  f.start();
-  pump_state& st = f.st;
-  REQUIRE(f.until([&] { return f.conn_pool.stats().live_bytes != 0; })); // in_ taken
-  // Every buffer but one, which the loop takes for its output after the next read: the
-  // body's first DATA then finds none.
-  std::vector<lease> held;
-  for (lease l = f.conn_pool.try_acquire(); !l.empty(); l = f.conn_pool.try_acquire())
-    held.push_back(std::move(l));
-  REQUIRE(held.size() >= 1u);
-  REQUIRE(held.size() < 64u);
-  held.pop_back();
-  const instant start = f.w.now();
-  peer_stream& post = open(st, "POST", "/count", 20000);
-  REQUIRE(f.until([&] { return post.ended; }));
-  CHECK(f.w.now() - start < milliseconds(100)); // no wait for a buffer to come back
-  CHECK_EQ(post.status, 503);
-  CHECK_EQ(f.sstats.refused_no_buffer, 1u);
-  CHECK_EQ(f.sstats.parked, 0u);
-  REQUIRE(f.h.seen_.size() == 1u);
-  CHECK(f.h.seen_[0].failed);
-  CHECK(f.h.seen_[0].error == io::error::no_buffer_space);
-  held.clear();
-  peer_stream& next = open(st, "POST", "/count", 1000);
-  REQUIRE(f.until([&] { return next.ended; }));
-  CHECK_EQ(text(next), "read 1000");
-}
-
 TEST_CASE("h2 streaming: DATA past the stream's buffers before our SETTINGS are acknowledged "
           "is parked until the reader takes room") {
   // 8 KB buffers: the window advertised is 32 KB and five buffers hold 40 KB, but the peer
@@ -608,8 +578,8 @@ TEST_CASE("h2 streaming: trailers over the response room reset the stream, count
           "connection goes on") {
   stream_fixture<streaming_h> f;
   f.start();
-  // More rounds than the connection has stream slots: each reset stream's slot comes back.
-  constexpr std::size_t rounds = http2::connection_storage<>::max_streams + 2;
+  // Each reset stream's record goes.
+  constexpr std::size_t rounds = 102;
   for (std::size_t i = 0; i < rounds; ++i) {
     peer_stream& s = open(f.st, "GET", "/trailers-huge", 0);
     REQUIRE(f.until([&] { return s.ended; }));
@@ -688,59 +658,23 @@ TEST_CASE("h2 streaming: a HEAD whose handler throws gets failure_response's hea
 
 namespace {
 
-// "/dry" is refused its first buffer and throws; any other path is a page of 12 bytes.
-struct dry_h {
+struct page_h {
   exec::executor* ex = nullptr;
-  buffer_pool* pool = nullptr;
-  bool refused = false;
-  vtr::task<void> stream(const http::request_head& head, auto&, auto& out) {
-    if (head.target == "/dry") {
-      std::vector<lease> taken;
-      for (lease each = pool->try_acquire(); !each.empty() && taken.size() < 1000;
-           each = pool->try_acquire())
-        taken.push_back(std::move(each));
-      refused = !co_await out.write(std::string_view("page"));
-      taken.clear();
-      throw std::runtime_error("no buffer");
-    }
+  vtr::task<void> stream(const http::request_head&, auto&, auto& out) {
     (void)co_await out.write(std::string_view("twelve bytes"));
-  }
-  void failure_response(const http::request_head&, const std::exception*,
-                        http2::response& rs) noexcept {
-    rs.status = 500;
-    (void)rs.write("sorry");
   }
 };
 
 } // namespace
 
 TEST_CASE("h2 streaming: a HEAD declares the length of the page that its handler writes") {
-  stream_fixture<dry_h> f;
+  stream_fixture<page_h> f;
   f.start();
   peer_stream& head = open(f.st, "HEAD", "/page", 0);
   REQUIRE(f.until([&] { return head.ended; }));
   CHECK_EQ(head.length, "12");
   CHECK_EQ(head.got, "");
   CHECK(!head.reset);
-}
-
-TEST_CASE("h2 streaming: a throw after a refused buffer gets failure_response's answer whole, and "
-          "no 503 beside it") {
-  stream_fixture<dry_h> f;
-  f.h.pool = &f.resp_pool;
-  f.stream_cfg.latency = milliseconds(1);
-  f.connect();
-  http2::config offers;
-  offers.initial_window_size = 2; // the answer takes three turns
-  f.peer.emplace(*f.client, http2::role::client, offers);
-  f.st.peer = &*f.peer;
-  f.start();
-  peer_stream& s = open(f.st, "GET", "/dry", 0);
-  REQUIRE(f.until([&] { return s.ended; }));
-  CHECK(f.h.refused);
-  CHECK_EQ(s.heads, 1);
-  CHECK_EQ(s.status, 500);
-  CHECK_EQ(s.got, "sorry");
 }
 
 TEST_CASE("h2 streaming: a failure answer takes the buffer the handler's unsent response held "
@@ -757,24 +691,6 @@ TEST_CASE("h2 streaming: a failure answer takes the buffer the handler's unsent 
   CHECK_EQ(written.got, "sorry");
   CHECK_EQ(f.h.answered, 1);
   CHECK_EQ(f.sstats.no_response_buffer, 0u);
-}
-
-TEST_CASE("h2 streaming: with no response buffer, a throw before the head is not handed to "
-          "failure_response but answered 500, and counted") {
-  stream_fixture<answering_streaming_h> f;
-  std::vector<lease> held;
-  for (lease l = f.resp_pool.try_acquire(); !l.empty(); l = f.resp_pool.try_acquire()) {
-    REQUIRE(held.size() < 6u);
-    held.push_back(std::move(l));
-  }
-  f.start();
-  peer_stream& early = open(f.st, "GET", "/throw", 0);
-  REQUIRE(f.until([&] { return early.ended; }));
-  CHECK_EQ(early.status, 500);
-  CHECK_EQ(early.got, "");
-  CHECK_EQ(f.h.answered, 0);
-  CHECK_EQ(f.h.failures, 1);
-  CHECK_EQ(f.sstats.no_response_buffer, 1u);
 }
 
 TEST_CASE("h2 streaming: a HEAD request whose handler took the arena into a local and freed "
