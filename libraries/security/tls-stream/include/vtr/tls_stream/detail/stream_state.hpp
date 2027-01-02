@@ -191,8 +191,11 @@ auto stream_state<Conn, Inner, Frames, Hook>::run_wait(std::size_t beyond, io::c
       said = std::unexpected(r.error());
       co_return;
     }
-    if (nothing_below)
+    if (nothing_below) {
       in_error_ = io::error::connection_reset; // no close_notify: truncated (6.1)
+      if (!received_.record().empty())
+        received_.dropped(); // its rest never comes
+    }
   } while (!is_over(beyond, stop, said));
 }
 
@@ -447,12 +450,13 @@ auto stream_state<Conn, Inner, Frames, Hook>::fill_input(io::cancel_token token,
 
 template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
 auto stream_state<Conn, Inner, Frames, Hook>::drop_input(std::size_t count) noexcept -> void {
-  if (count == 0)
-    return;
   if constexpr (receives) {
-    received_.dropped();
+    if (count != 0 || in_error_) // (a header that is refused is not consumed)
+      received_.dropped();
     return;
   }
+  if (count == 0)
+    return;
   std::memmove(in_.data(), in_.data() + count, in_len_ - count);
   in_len_ -= count;
 }

@@ -34,6 +34,10 @@ way goes, with `stream_buffers::in`, `input_owner` and the large `in` of `restin
 | the stream gone, a lease of `take()` out | - | the lease counts on D or O, which is wiped and goes back with the last of them | - |
 | the transport takes nothing of our answers (`out` full) | the wait reads on below until there is room; a cancel ends only the wait | the same | the same; what is below may pile up to its window, then a cancel ends the output, as for `read` |
 
+D and O go back as soon as the last text is consumed and no part of a record is there,
+not only with the next wait. A whole record that the connection has not finished (it asks
+for the same one again while `out` has no room) is not moved.
+
 Who frees O: `settle()` (a wait that suspends), `room()` (a larger block, or what lay in
 it moves), `clear()` (`close()`, `abort()`, the destructor), and the last lease. Who frees
 D: a `consume()` or `take()` that empties it, `leave_piece()` (a wait for more than it
