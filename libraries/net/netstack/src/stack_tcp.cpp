@@ -10,6 +10,18 @@ using namespace internal;
 namespace {
 template <class Slot>
 slot_kind kind_of(const Slot& c, std::uint8_t& out_silent) noexcept; // below classify
+
+// `bytes`, copied into pages of their own. The lease's context is their end, which gives the
+// size back.
+vtr::lease copy_in_pages(std::span<const std::byte> bytes) noexcept {
+  auto* const room = static_cast<std::byte*>(alloc::pages::allocate(bytes.size()));
+  __builtin_memcpy(room, bytes.data(), bytes.size());
+  const auto give_back = [](void* end, std::byte* storage) noexcept {
+    const auto size = static_cast<std::size_t>(static_cast<std::byte*>(end) - storage);
+    alloc::pages::deallocate(storage, size);
+  };
+  return {room, static_cast<std::uint32_t>(bytes.size()), give_back, room + bytes.size()};
+}
 } // namespace
 
 tcp::config stack::tcp_config_for(io::ipv4_address peer) const noexcept {
@@ -761,6 +773,11 @@ void stack::detach_conn(handle_id id, bool abortive) noexcept {
     slot->opened = clock_.now();     // from now on: when it was closed (the drain limit's start)
   }
   flush_conn(*slot);
+  // What is lent and not acknowledged goes on from the stack's own memory: the caller's pools
+  // may end with the stream.
+  connection.move_external([slot](std::uint16_t token, std::span<const std::byte> unsent) {
+    return (slot->lent[token] = copy_in_pages(unsent)).storage();
+  });
   after_change(*slot);
 }
 

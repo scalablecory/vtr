@@ -85,6 +85,16 @@ public:
   bool push_external(std::span<const std::byte> d, std::uint16_t token) noexcept;
   std::size_t peek(std::size_t off, std::span<std::byte> out) const noexcept;
   void consume(std::size_t n) noexcept;
+  // For each external range, its token and the bytes of it that are not acknowledged:
+  // `move(token, bytes)` copies them and returns where they are sent from now on.
+  template <class Move>
+  void move_external(Move move) noexcept {
+    for (unsigned i = 0; i < count_; ++i) {
+      range& r = ranges_[(head_ + i) % max_ranges];
+      if (!r.ring)
+        r.data = move(r.token, std::span<const std::byte>(r.data, r.len));
+    }
+  }
   // Every external range goes to the released list, as if acknowledged.
   void clear() noexcept;
   std::optional<std::uint16_t> take_released() noexcept {

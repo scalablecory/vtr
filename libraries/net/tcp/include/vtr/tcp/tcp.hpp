@@ -476,6 +476,13 @@ public:
   // once on abort or reset). `more` as write()'s.
   bool write_external(std::span<const std::byte> in, std::uint16_t token,
                       bool more = false) noexcept;
+  // Gives the lent memory back before its time: for each lent span, `move(token, bytes)`
+  // copies what is not acknowledged of it and returns the copy's address, which is then
+  // what is lent under `token`.
+  template <class Move>
+  void move_external(Move move) noexcept {
+    tx_.move_external(move);
+  }
   // Nothing written so far waits for more: next_output gives it as far as the windows allow.
   void release() noexcept { promised_ = 0; }
   // The fewest full segments of a send ring that holds anything, so that a writer never waits

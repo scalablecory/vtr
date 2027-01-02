@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `connection::move_external`, for whoever has to give lent memory back before the
+  peer has acknowledged it: the caller copies the bytes, and they are sent from there.
+  Usage guide unchanged: its programs lend nothing.
 - **Changed (decision 0297): a connection's receive memory comes from a pool.** `reset`
   takes a `buffer_pool` where it took a span. A buffer is taken when bytes come that no
   reader waits for, and goes back as they are read: a quiet connection holds none. Without

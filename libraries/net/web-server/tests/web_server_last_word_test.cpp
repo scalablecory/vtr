@@ -23,6 +23,8 @@
 #include <vtr/testing/testing.hpp>
 #include <vtr/tls/connect.hpp>
 #include <vtr/web/https.hpp>
+#include <vtr/web/routes.hpp>
+#include <vtr/web/serve.hpp>
 
 using namespace vtr;
 using two_machines::pair;
@@ -248,4 +250,34 @@ TEST_CASE("web server last word: over TCP it arrives though the client has asked
 
 TEST_CASE("web server last word: over TLS it arrives though the client has asked again") {
   arrives(true, stuck, true, {.times = 2});
+}
+
+namespace {
+struct long_page {
+  std::string text;
+};
+std::string_view page(const long_page& it) { return it.text; }
+struct pages : web::routes<web::get<"/", page>> {};
+
+task<void> serves_pages(world& on, long_page& it) {
+  co_await web::serve<pages>(on.server, it, web::port{443}, web::from_everywhere{},
+                             on.ends.token());
+  on.served = true;
+}
+} // namespace
+
+TEST_CASE("web server last word: web::serve returns while a client has not acknowledged its "
+          "answer") {
+  // The client reads nothing until the server is gone, with the pools of its answers. What TCP
+  // had taken of a page comes then; of one that was not all written, the start.
+  for (std::size_t n = 20'000; n <= 180'000; n += 20'000) {
+    world here;
+    long_page it{std::string(n, '#')};
+    std::string got;
+    here.run(serves_pages(here, it), asks(here, false, {.reads_after = time::seconds(10)}, got));
+    CHECK(here.served);
+    const auto text = static_cast<std::size_t>(std::ranges::count(got, '#'));
+    if (n <= stuck)
+      CHECK_EQ(text, n);
+  }
 }
