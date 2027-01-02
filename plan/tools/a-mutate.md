@@ -8,6 +8,8 @@
   same text needs no run (`tools/mutate/unproven.py`; 2027-01-01). One that the branch
   itself added and then moved still does. Beside it `tools/lint/moved_py.py OLD NEW...`:
   what a split of a Python file lost, added, doubled or changed, one line each.
+- [ ] **A79.** `mutate.py --build-only OUT` keeps a mutant's program, to try the old
+  behavior by hand against a real peer. (https defect self-review, 2027-01-01.)
 - [ ] **A77.** `mutate.py` keeps the output of a failed baseline. (12r servers
   self-review, 2026-12-29.)
 - [ ] **A72.** From the self-review of tools batch 14 (2026-12-25): `mutate.py --compare
