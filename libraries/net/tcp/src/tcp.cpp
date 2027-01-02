@@ -259,34 +259,36 @@ std::size_t byte_ring::push(std::span<const std::byte> d) noexcept {
 // head_ and every offset are below the capacity, so a sum wraps at most once: a compare
 // and a subtraction, not a division (tens of cycles on the per-segment path).
 std::size_t byte_ring::wrap(std::size_t i) const noexcept {
-  return i >= buf_.size() ? i - buf_.size() : i;
+  return i >= capacity_ ? i - capacity_ : i;
 }
 
 std::size_t byte_ring::write_at(std::size_t off, std::span<const std::byte> d) noexcept {
-  if (off >= buf_.size())
+  if (off >= capacity_)
     return 0;
-  std::size_t n = std::min(d.size(), buf_.size() - off);
+  VTR_ASSERT(has_storage());
+  std::size_t n = std::min(d.size(), capacity_ - off);
   std::size_t pos = wrap(head_ + off);
-  std::size_t first = std::min(n, buf_.size() - pos);
-  std::memcpy(buf_.data() + pos, d.data(), first);
-  std::memcpy(buf_.data(), d.data() + first, n - first);
+  std::size_t first = std::min(n, capacity_ - pos);
+  std::memcpy(data_ + pos, d.data(), first);
+  std::memcpy(data_, d.data() + first, n - first);
   return n;
 }
 
 std::size_t byte_ring::peek(std::size_t off, std::span<std::byte> out) const noexcept {
   if (off >= size_)
     return 0;
+  VTR_ASSERT(has_storage());
   std::size_t n = std::min(out.size(), size_ - off);
   std::size_t pos = wrap(head_ + off);
-  std::size_t first = std::min(n, buf_.size() - pos);
-  std::memcpy(out.data(), buf_.data() + pos, first);
-  std::memcpy(out.data() + first, buf_.data(), n - first);
+  std::size_t first = std::min(n, capacity_ - pos);
+  std::memcpy(out.data(), data_ + pos, first);
+  std::memcpy(out.data() + first, data_, n - first);
   return n;
 }
 
 void byte_ring::consume(std::size_t n) noexcept {
   n = std::min(n, size_);
-  if (buf_.empty())
+  if (capacity_ == 0)
     return;
   head_ = wrap(head_ + n);
   size_ -= n;
@@ -295,8 +297,8 @@ void byte_ring::consume(std::size_t n) noexcept {
 
 // --- connection -------------------------------------------------------------------------------
 
-void connection::reset(std::span<std::byte> rx, std::span<std::byte> tx, const config& cfg,
-                       challenge_limiter* limiter) noexcept {
+void connection::start_over(std::span<std::byte> rx, byte_ring tx, const config& cfg,
+                            challenge_limiter* limiter) noexcept {
   this->~connection();
   new (this) connection();
   cfg_ = cfg;

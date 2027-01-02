@@ -181,25 +181,26 @@ them.
 ## Ownership, cancellation, allocation
 
 The stack owns connection, listener and socket slots (counts from `stack_limits`) and,
-while a connection's slot is taken, the receive and send buffers it leased from the
-`tcp_pools` (which outlive it; the stack's destructor returns those still held). Handles
-are (index, generation) pairs; operations on a handle whose slot was reused fail with
-`error::closed` (a TCP stream's throw it as `state_conflict`, below). A closed stream
-finishes its connection in the background (FIN, TIME-WAIT); when every slot is busy,
-TIME-WAIT slots are reused, then closed ones waiting only on FINs, then a closed one whose
-peer has stopped answering (its data or FIN timed out at least once, or a zero-window
-probe went unanswered) is reset and its slot reused (`stack_stats::tcp_orphans_reset`,
-decision 0064): a peer that vanishes after our FIN cannot hold the table for the minutes
-its retransmissions take. A closed one whose peer still answers, however slowly, is reset
-only once it has been closed longer than the application's
-`stack_config::tcp_orphan_drain_limit` (decision 0065; none by default, so a zero window
-the peer answers may stay as long as it likes, RFC 9293 MUST-37). After these goes the
-oldest half-open connection. Last comes a client that waits to be accepted: the longest
-waiting one of the listener with the most, by a reset, and only if more wait there than at
-the newcomer's own listener. So a port whose program does not accept cannot keep the other
-ports from serving, and an accepted connection is never taken (`tcp_syn_evicted` counts
-both). The same order runs when a buffer or a slot chunk is refused. With SYN cookies, a
-SYN that finds no place gets a cookie and resets nothing; the cookie's ACK may.
+while a connection's slot is taken, the receive buffer, and the send buffer if something
+copied is unacknowledged, that it leased from the `tcp_pools` (which outlive it; the
+stack's destructor returns those still held). Handles are (index, generation) pairs;
+operations on a handle whose slot was reused fail with `error::closed` (a TCP stream's
+throw it as `state_conflict`, below). A closed stream finishes its connection in the
+background (FIN, TIME-WAIT); when every slot is busy, TIME-WAIT slots are reused, then
+closed ones waiting only on FINs, then a closed one whose peer has stopped answering (its
+data or FIN timed out at least once, or a zero-window probe went unanswered) is reset and
+its slot reused (`stack_stats::tcp_orphans_reset`, decision 0064): a peer that vanishes
+after our FIN cannot hold the table for the minutes its retransmissions take. A closed one
+whose peer still answers, however slowly, is reset only once it has been closed longer
+than the application's `stack_config::tcp_orphan_drain_limit` (decision 0065; none by
+default, so a zero window the peer answers may stay as long as it likes, RFC 9293
+MUST-37). After these goes the oldest half-open connection. Last comes a client that waits
+to be accepted: the longest waiting one of the listener with the most, by a reset, and
+only if more wait there than at the newcomer's own listener. So a port whose program does
+not accept cannot keep the other ports from serving, and an accepted connection is never
+taken (`tcp_syn_evicted` counts both). The same order runs when a buffer or a slot chunk
+is refused. With SYN cookies, a SYN that finds no place gets a cookie and resets nothing;
+the cookie's ACK may.
 
 Received UDP datagrams keep their receive frame lease until read (8 per socket). A TCP
 read that waits lends its lease's spare region to the connection, so in-order data
@@ -392,11 +393,15 @@ reclaim and eviction candidates, the connections waiting to be accepted and thos
 output is blocked are in intrusive lists, and an open's port is checked against the
 4-tuple index.
 
-Each connection leases a receive and a send buffer (`stack_config::tcp_rx_buffer` and
-`tcp_tx_buffer` bytes) from the `tcp_pools` the composition passes (decision 0113 item 8)
-when its slot is taken and returns them when the slot is freed; a `paged_buffer_pool`
-over the page source holds only what open connections lease, and `tcp_buffer_pools<A>` is
-the two of them, sized from the configuration. When the table is
+Each connection leases its buffers from the `tcp_pools` the composition passes (decision
+0113 item 8): a receive buffer (`stack_config::tcp_rx_buffer` bytes) while its slot is
+taken, and a send buffer (`tcp_tx_buffer`) from the first byte that a write copies until
+all that was copied is acknowledged or the connection has ended (decision 0297). So a
+connection that has nothing to send, a half-open one and one in TIME-WAIT hold no send
+buffer; one that the program closed holds it until the peer has all, and one whose peer
+acknowledges nothing until the retransmissions give up. A `paged_buffer_pool` over the
+page source holds only what is leased, and `tcp_buffer_pools<A>` is the two of them, sized
+from the configuration. When the table is
 full and nobody gives way, a SYN is dropped (`tcp_syn_dropped`) and an open ends with
 `no_buffer_space`. A cookie's returning ACK that finds no slot then is dropped and counted
 in `tcp_syn_dropped` too; the cookie stays valid for the client's retransmission. The
@@ -778,6 +783,8 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
 - `netstack_test` (84 cases), `netstack_levels_test` (20: which bytes `io::more`,
   `io::write` and `io::flush` hold), `netstack_full_card_test` (14: what a UDP socket and
   a ping say when the card refuses, what TCP keeps, and who waits for an IPv4 neighbor),
+  `netstack_held_memory_test` (4: the buffers of 1,000 connections that do nothing, and
+  how long a send buffer is held),
   `netstack_orphan_test` (2), `netstack_unpinged_test` (6), `netstack_ipv4_test`,
   `netstack_ipv6_test` (with their `_minimal_cubic` builds, the TCP features off),
   `netstack_tso_test`, `netstack_known_frame_test` (5, each frame held against what

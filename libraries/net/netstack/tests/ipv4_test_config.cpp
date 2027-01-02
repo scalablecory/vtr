@@ -171,8 +171,8 @@ TEST_CASE("netstack: table sizes are the composition's choice") {
   for (std::uint16_t i = 0; i < 200; ++i)
     feed(syn_frame(cfg.mac, addr(2), static_cast<std::uint16_t>(4000 + i), 1000u * i));
   CHECK_EQ(st.connections_in_use(), 200u);
-  CHECK_EQ(tcp_rx.stats().live_bytes, 200u * 1024); // a receive and a send buffer for each
-  CHECK_EQ(tcp_tx.stats().live_bytes, 200u * 1024);
+  CHECK_EQ(tcp_rx.stats().live_bytes, 200u * 1024); // a receive buffer for each
+  CHECK_EQ(tcp_tx.stats().live_bytes, 0u);
   // Every one is found again through the index (slot numbers past 127 included): a
   // repeated SYN is answered by its connection (an ACK of what it already received),
   // not given a new slot.

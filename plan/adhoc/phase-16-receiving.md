@@ -76,6 +76,18 @@ or built; the decision record comes first (the next free number), with an
         KiB: 30.75 MB/s over 100 MB, where a fixed 64 MiB gives 43.74. To be looked at
         when a real upload asks for it.
 - [ ] 0297 step 2: the native TCP's buffers from the pool, with that window.
+  - [x] Sending (also step A of `phase-16-copies.md`): the ring comes with the first
+        copied byte and goes back when all is acknowledged or the connection has ended.
+        1,000 quiet connections hold 0 bytes of it, established, after an answer and
+        half-open (16,384,000 before): `netstack_held_memory_test`,
+        `tcp_test_send_ring.cpp`. hello_web's code: +464 bytes on x86-64, +0 on Arm.
+    - [ ] It costs 142 instructions for each answer that is acknowledged before the next
+          (the pool's take and give): 17,554.4 became 17,838.9 for a request of 120 bytes
+          and an answer of 300 at both ends with the simulated wire, +1.6 %. To be counted
+          again over HTTP in an image, when the receiving half is there.
+    - [ ] Its nine mutation entries are written and have not run: after the review.
+  - [ ] Receiving: each connection still holds its receive ring for life (16,384,000 bytes
+        in the same test; in hello_web 128 KiB each, `web_host::tcp_rx`).
 - [ ] 0297 step 3: the contract, its suite, and the adapter.
 - [ ] 0297 steps 4 to 6: TLS and HTTP/1.1; HTTP/2, QUIC and HTTP/3; PostgreSQL's column as
       a stream, memcached, DNS and the clients, and the old reads go.

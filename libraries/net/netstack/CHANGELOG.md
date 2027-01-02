@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed (decision 0297): a TCP connection holds a send buffer only while something that
+  a write copied is unacknowledged, and not for its whole life: 16 KiB less for each
+  connection that waits. The pools, their sizes and every call are as before. A send pool
+  without memory ends the program at the write (decision 0295); it no longer refuses the
+  connection.
+
 - Changed: memory that runs out ends the program (decision 0295). `hold_datagrams` no
   longer looks whether its page source has room for others before it takes a block: a
   flood can fill all that a program asked for, so a machine has to have it. It is false

@@ -52,6 +52,15 @@ write with `io::more` took doesn't wait. Streams of short writes, with send buff
 to 16 KiB, are as fast as with `io::flush` where nothing is held, and take at most half as
 long again elsewhere.
 
+## netstack_held_memory_test
+
+`tests/netstack_held_memory_test.cpp` (4 cases) counts the bytes that 1,000 connections of
+a server hold in its two pools while they do nothing: established, a second after each
+sent a small answer, and half-open. The send buffer of one connection comes with its first
+copied byte, not for an empty write or a lent one, and is back once all is acknowledged,
+the peer resets, or the program aborts or closes; a writer that waits for room goes on,
+over one send buffer.
+
 ## netstack_full_card_test
 
 `tests/netstack_full_card_test.cpp` (14 cases): with a card that refuses, a datagram over
@@ -145,8 +154,8 @@ closing one of two listeners resetting its own interleaved half-open connections
 the other's, a SYN to its port then reset; a connected UDP socket taking its peer's
 datagrams whichever of it and the port's unconnected socket was bound first.
 `tests/netstack_buffers_test.cpp` covers the connections' buffers (decision 0113 item 8)
-over paged pools: a receive and a send buffer leased per connection and both returned when
-its slot is freed, an idle stack holding none; and a stack whose pools are missing or too
+over paged pools: a receive buffer leased per connection and returned when its slot is
+freed, an idle stack holding none; and a stack whose pools are missing or too
 small refused at construction.
 
 `tests/netstack_room_test.cpp` and `tests/netstack_ipv6_room_test.cpp` cover who gives way

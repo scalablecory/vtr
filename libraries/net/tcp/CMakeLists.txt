@@ -22,7 +22,7 @@ set(tcp_test_sources
   tests/tcp_test_congestion.cpp tests/tcp_test_acks_timers.cpp tests/tcp_test_pacing.cpp
   tests/tcp_test_rfc9293.cpp tests/tcp_test_peers.cpp tests/tcp_test_reordering.cpp
   tests/tcp_test_ending.cpp tests/tcp_test_packets.cpp tests/tcp_test_held.cpp
-  tests/tcp_test_shut_window.cpp)
+  tests/tcp_test_shut_window.cpp tests/tcp_test_send_ring.cpp)
 vtr_test(NAME tcp_test SOURCES ${tcp_test_sources} DEPS tcp)
 vtr_test(NAME tcp_orphan_test SOURCES tests/tcp_orphan_test.cpp DEPS tcp)
 # The same cases against other builds: the library's source compiled into the test with

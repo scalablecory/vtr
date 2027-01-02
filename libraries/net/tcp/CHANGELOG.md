@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added (decision 0297): `connection::reset` takes the size of a send ring alone, whose
+  memory comes with `lend_send_ring` and goes with `return_send_ring`, so a connection
+  that has nothing to send needs none. The form with two spans is as before.
+  Usage guide unchanged: its programs have few connections and give each its ring.
+
 - Fixed: while the peer's window was shut, what the peer sent was acknowledged with a
   number one past that window, behind our probe. The peer, Linux's TCP too, dropped such
   an ACK and sent its data again with a growing wait, so an answer beside an unread upload

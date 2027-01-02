@@ -44,6 +44,12 @@ window takes one past its edge and what it doesn't. Its last case is the whole o
 bytes each second come at their own pace for ten minutes beside an upload that nobody
 reads.
 
+`tcp_test_send_ring.cpp` (6 cases) holds a send ring whose memory is lent and given back:
+without memory it has the room, copies small owned writes and holds a promised tail as
+with it; it goes back with the last acknowledgment, other memory serves the next write, a
+lent write doesn't hold it, a reset connection gives it back; and a write without it
+panics.
+
 `tcp_test_packets.cpp` holds the cases of `packet.hpp`, `make_first_numbers` and
 `limited_connection` (decision 0240): two connections that talk through whole packets of
 either family, with data that lies in the buffer already and with a device's checksums, and

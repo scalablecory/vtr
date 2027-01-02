@@ -18,6 +18,8 @@ vtr_test(NAME netstack_orphan_test SOURCES tests/netstack_orphan_test.cpp
   DEPS netstack executor simulation)
 vtr_test(NAME netstack_levels_test SOURCES tests/netstack_levels_test.cpp
   DEPS netstack executor simulation)
+vtr_test(NAME netstack_held_memory_test SOURCES tests/netstack_held_memory_test.cpp
+  DEPS netstack executor simulation)
 vtr_test(NAME netstack_full_card_test SOURCES tests/netstack_full_card_test.cpp
   DEPS netstack executor simulation)
 vtr_test(NAME netstack_unpinged_test SOURCES tests/netstack_unpinged_test.cpp
