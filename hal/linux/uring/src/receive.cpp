@@ -150,9 +150,11 @@ bool receive_state::receive() noexcept {
   // One submission for many arrivals: the kernel ends it once `total` bytes came, the last
   // arrival whole. So what comes unasked is less than two buffers' bytes, which has to fit. It
   // tries the socket before it polls, which takes a buffer for the moment: one has to be there.
+  // (`ready` also counts buffers that the kernel has filled and we have not heard of yet. With
+  // none but those it finds no buffer, and the next receive is a single one.)
   const std::uint32_t arrival = buffers->largest_arrival(), total = arrival / 2 + 1;
   const bool flows = pieces.size() == 0 && arrival + total - 1 <= most &&
-                     buffers->stats().ready != 0 && buffers->kernel_bounds();
+                     buffers->stats().ready != 0 && buffers->flows();
   ::io_uring_sqe* const sqe = submit(!behind.empty() ? operation::behind
                                      : flows         ? operation::flows
                                                      : operation::selects,
@@ -275,12 +277,6 @@ void receive_state::end(std::int64_t result) noexcept {
   if (!goes_on) {
     does = operation::none;
     slot = nullptr;
-  }
-  if (did == operation::flows && result == -EINVAL) {
-    // A kernel without the bound. Once more, as `selects`; a fault of the socket comes again.
-    if (buffers != nullptr)
-      buffers->kernel_refused_bound();
-    result = -EAGAIN;
   }
 
   if (did == operation::behind)

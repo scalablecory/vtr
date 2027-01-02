@@ -312,13 +312,16 @@ or built; the decision record comes first (the next free number), with an
         arrivals. The server's two operations of a kept small request take 1,611
         instructions of user space, where 1,924 are without it and a read takes 1,748; the
         two `io_uring_enter` stay.
-    - [ ] What a kernel without the bound answers is not tested: the fallback is taken
-          from its source, and only one of 6.18 is here. Nor is it known what the kernel's
-          own part of a request costs, with it or without.
+    - [x] Kernels exist that have the bound and lose the end when it comes with bytes
+          (CVE-2026-23473): a trial plays that race once in a process, and a kernel that
+          fails it, or has no bound, gets the single receives (`detail/flow_trial.hpp`).
+    - [ ] The trial has run on 6.18.58 alone, which passes. On a kernel with the fault, or
+          before 6.17, it has not. Nor is it known what the kernel's own part of a request
+          costs, with the flow or without.
     - What it takes before anybody asked is bounded by the kernel: `optlen` is a total
       after which the receive ends, `len` the most of one arrival, so at most `optlen - 1
       + len` bytes come (Linux 6.17; an older kernel refuses `len` there, from memory of
-      its source, and gets the single receives). With half a buffer and a buffer that is
+      its source). With half a buffer and a buffer that is
       less than two buffers, as one submission and not as a rate: a reader who is slow
       gets no more. It is begun only by a wait with nothing here, and only when
       `most_unread` has room for both, so `full` says what it said. Everything else waits

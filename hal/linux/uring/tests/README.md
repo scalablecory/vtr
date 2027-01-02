@@ -73,7 +73,7 @@ qemu-user).
   from its pool, what it gives back, a receive with no spare taking one, ids past one
   block; its refusals and its panic when destroyed with a lease out; bounded SEND length
   and scripted zero, negative and canceled completions on real ring and socket state.
-- `uring_receive_test` (38 cases): the receive contract over loopback through
+- `uring_receive_test` (40 cases): the receive contract over loopback through
   `tcp_receive_stream`, with buffers of 2,048 and 256 bytes, with none kept ready and with
   four for both streams, and the byte stream contract through `io::read_by_lease`; one
   submission for many requests, what it brings unasked and its bound, and the ends that

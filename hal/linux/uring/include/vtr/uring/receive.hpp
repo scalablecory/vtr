@@ -6,7 +6,8 @@
 // request (IORING_RECV_MULTISHOT with a total, Linux 6.17). It goes on when the wait is over, so
 // bytes may come that nobody asked for yet: less than two buffers' in all before it ends by
 // itself, copied into pages, so that they hold no buffer. It is not begun while the kernel's ring
-// is empty, nor on a stream whose `most_unread` is smaller than that; then, and on an older kernel,
+// is empty, nor on a stream whose `most_unread` is smaller than that; then, and on an older kernel
+// or one that loses the end of such a receive (detail/flow_trial.hpp),
 // a receive is in the kernel only while somebody waits.
 //
 // What a wait(beyond) leaves with the reader is at most `beyond` bytes and two buffers' more, and
