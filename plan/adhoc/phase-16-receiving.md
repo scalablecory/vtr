@@ -269,10 +269,9 @@ or built; the decision record comes first (the next free number), with an
           window). Each backlog pays one question and one slot. It comes back with a
           buffer after a filled slot, which a stranger then holds who sends 272 bytes and
           is silent.
-    - [ ] `settle` costs io_uring's kept small request 21 instructions of user space, 1.1
-          % (1,934 to 1,955 for the server's two operations; a read takes 1,748): the call
-          is made with nothing there too. A test of the size before the call would win
-          most of them.
+    - [x] A wait for a first byte on io_uring looks at no block: the server's two
+          operations of a kept small request take 1,924 instructions of user space, before
+          1,955 (a read takes 1,748).
     - [ ] Without a mutation entry yet, of IOCP's and RIO's streams: each order in
           `receive_wait.hpp`'s `is_over` and its `refuse`; on IOCP `leave_line`, the
           growth of `room`, `in_event` and the buffers' count; on RIO the two `hear_ends`
@@ -312,9 +311,30 @@ or built; the decision record comes first (the next free number), with an
       not before.
 - [ ] 0297 steps 4 to 6: TLS and HTTP/1.1; HTTP/2, QUIC and HTTP/3; PostgreSQL's column as
       a stream, memcached, DNS and the clients, and the old reads go.
-  - [ ] With step 4, on io_uring: a multishot receive with selected buffers, which saves a
-        submission for each request. Counted with HTTP/1.1 on top, and with the bytes that
-        it takes before anybody asked for them.
+  - [ ] On io_uring: a multishot receive with selected buffers, one submission for many
+        arrivals. A prototype took 1,584 instructions for the kept small request, where
+        1,924 are without it and a read takes 1,748; the two `io_uring_enter` stay.
+    - What it takes before anybody asked is bounded by the kernel: `optlen` is a total
+      after which the receive ends, `len` the most of one arrival, so at most `optlen - 1
+      + len` bytes come (Linux 6.17; an older kernel refuses `len` there, from memory of
+      its source, and gets the single receives). With half a buffer and a buffer that is
+      less than two buffers, as one submission and not as a rate: a reader who is slow
+      gets no more. It is begun only by a wait with nothing here, and only when
+      `most_unread` has room for both, so `full` says what it said. Everything else waits
+      in the kernel's socket buffer, whose window only receives move.
+    - Bytes that nobody waits for hold no buffer: they are copied behind the last block of
+      pages, or into a new one. The bound counts memory then too, whatever the pieces.
+      What a reader looks at stays where it is. An idle connection has the operation and
+      no buffer, since the kernel polls first.
+    - Who ends it: its total (the last arrival has no `IORING_CQE_F_MORE`); the peer's
+      end or reset (told to the next wait if none is out); `ENOBUFS` (with a wait as
+      before, without one nothing: the next wait begins anew); a canceled token (the
+      cancel's end may reach the next wait, which begins anew); `close()` with its
+      descriptor, and the state lives until the last completion; the buffers, which may go
+      before that on a closed stream. A destroyed wait ends nothing.
+    - A wait for more than lies here, while it is out: what lies here moves to a block
+      first, and arrivals are copied behind it, until the total. Then the receives behind
+      the block go on.
 - [x] QUIC and HTTP/3: each stream takes its record from a pool when it opens, any number of
       them, as HTTP/2's do (`plan/rules-memory.md`, "Inside a connection too"). The design,
       its table of walks and the numbers: [the streams](phase-16-quic-streams.md).
