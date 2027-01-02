@@ -20,7 +20,7 @@ template <class Handler, std::size_t Buffers = 1, class Frames = frame_set>
 struct one_connection {
   simulated_world world;
   fixed_buffer_pool<16384, Buffers> conn_pool;
-  fixed_buffer_pool<4096, 1> resp_pool;
+  fixed_buffer_pool<4096, 2> resp_pool; // an answer on its way, and the next one
   http::server_config cfg;
   http::server_stats stats;
   alloc::arena_memory memory;
@@ -52,15 +52,15 @@ struct one_connection {
   // The task has gone with a read under way, whose memory the system writes on.
   void check_kept() {
     REQUIRE(!on.kept.empty());
-    CHECK(conn_pool.try_acquire().empty()); // no other connection's, while the system has it
+    CHECK_EQ(conn_pool.in_use(), 1u); // no other connection's, while the system has it
     const auto room = on.kept.spare();
     std::memset(room.data(), 0xee, room.size()); // on linux-asan: it is memory still
     on.kept.reset();
     check_all_back();
   }
   void check_all_back() {
-    CHECK(!conn_pool.try_acquire().empty());
-    CHECK(!resp_pool.try_acquire().empty());
+    CHECK_EQ(conn_pool.in_use(), 0u);
+    CHECK_EQ(resp_pool.in_use(), 0u);
     CHECK_EQ(frames.in_use(), 0u);
   }
 };

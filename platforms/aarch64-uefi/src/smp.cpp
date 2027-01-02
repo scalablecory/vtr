@@ -3,6 +3,7 @@
 // from the memory provider; hal/aarch64 starts them.
 #include <string_view>
 #include <vtr/allocators/pool.hpp>
+#include <vtr/core/out_of_memory.hpp>
 #include <vtr/devicetree/devicetree.hpp>
 #include <vtr/platform/platform.hpp>
 
@@ -50,25 +51,16 @@ unsigned start_cores(unsigned n, core_main main) noexcept {
   if (n <= 1)
     return 1;
   auto mem = memory().allocate((n - 1) * aarch64::core_memory_bytes, 4096);
-  if (!mem) {
-    print("vtr: no memory for %u more cores\n", n - 1);
-    return 1;
-  }
+  if (!mem)
+    out_of_memory("the cores' stacks", (n - 1) * aarch64::core_memory_bytes);
   aarch64::core_spec spec[max_cores - 1];
   // Each core's coroutine frames come from its own default-pool state (decision 0040;
   // vtr_cpu_index is this_core(), and cores are numbered 1, 2, ... as they answer). The
-  // states are made here, before the cores run: a core whose memory is short is not
-  // started, rather than panicking at its first frame.
+  // states are made here, before the cores run.
   for (unsigned i = 1; i < n; ++i) {
-    if (!alloc::default_pool::prepare_cpu(i)) {
-      print("vtr: no memory for core %u's coroutine frames: %u cores started\n", i, i);
-      n = i;
-      break;
-    }
+    alloc::default_pool::prepare_cpu(i);
     spec[i - 1] = {ids[i], mem->data() + (i - 1) * aarch64::core_memory_bytes};
   }
-  if (n <= 1)
-    return 1;
   return 1 + aarch64::start_cores(spec, n - 1, &enter, reinterpret_cast<void*>(main));
 }
 

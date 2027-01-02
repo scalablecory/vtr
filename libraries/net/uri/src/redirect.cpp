@@ -28,8 +28,7 @@ follow_redirect(std::string_view from, std::string_view location, alloc::arena& 
     return std::unexpected(redirect_refusal::malformed);
   const auto whole = resolve(from, location, arena);
   if (!whole)
-    return std::unexpected(whole.error() == outcome::no_room ? redirect_refusal::no_room
-                                                             : redirect_refusal::malformed);
+    return std::unexpected(redirect_refusal::malformed);
   auto next = parse(*whole);
   if (!next)
     return std::unexpected(redirect_refusal::malformed);
@@ -48,8 +47,6 @@ follow_redirect(std::string_view from, std::string_view location, alloc::arena& 
   }
   const std::size_t size = next->size();
   auto* out = static_cast<char*>(arena.allocate(size, 1));
-  if (out == nullptr)
-    return std::unexpected(redirect_refusal::no_room);
   next->write(std::span(out, size));
   const std::string_view address(out, size);
   return redirect{.address = address, .same_origin = same_origin(from, address)};

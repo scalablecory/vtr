@@ -16,8 +16,6 @@ foreach(t postgres_batch_test postgres_care_test postgres_database_test postgres
     postgres_trouble_test postgres_turn_test)
   vtr_test(NAME ${t} SOURCES tests/${t}.cpp DEPS postgres network-testing simulation)
 endforeach()
-vtr_test(NAME postgres_memory_test SOURCES tests/postgres_memory_test.cpp
-  DEPS postgres network-testing REFUSES_NTH)
 vtr_benchmark(NAME postgres_bench SOURCES benchmarks/postgres_bench.cpp DEPS postgres net-system)
 vtr_example(NAME lamp_shop SOURCES examples/lamp_shop.cpp examples/lamp_shop.hpp
     examples/lamp_server.py

@@ -669,33 +669,6 @@ TEST_CASE("netstack-ipv6: a forged, altered or stale SYN cookie over IPv6 is res
   CHECK_EQ(t.h.net.stats().tcp_syn_cookies_accepted, 1u);
 }
 
-TEST_CASE("netstack-ipv6: a SYN cookie's ACK that finds no buffer is dropped and counted, and "
-          "its retransmission makes the connection once pages return") {
-  lab t;
-  auto listener = t.h.net.tcp6_listen(80);
-  REQUIRE(t.link_local_up()); // its frames' slab taken (DAD)
-  t.peer.send(icmp6_frame(t.mac(), peer_ll, t.ll(), ns_msg(t.ll(), true))); // the peer's MAC
-  advance(t.n, milliseconds(1));
-  // No pool may grow: the connections' pools are empty, a frame for the SYN-ACK free.
-  t.h.pages.page_limit = t.h.pages.pages_held();
-  std::size_t from = t.peer.captured.size();
-  send_tcp6(t, syn6(41004));
-  auto out = tcp6_to(t.peer, 41004, from);
-  REQUIRE(out.size() == 1u); // answered with a cookie
-  REQUIRE(out[0].has(tcp::flag::syn) && out[0].has(tcp::flag::ack));
-  CHECK_EQ(t.h.net.stats().tcp_syn_cookies_sent, 1u);
-  send_tcp6(t, ack6(41004, tcp::seq{7001}, out[0].sequence + 1));
-  CHECK_EQ(t.h.net.stats().tcp_syn_cookies_accepted, 0u);
-  CHECK_EQ(t.h.net.stats().tcp_syn_dropped, 1u);
-  CHECK_EQ(t.h.net.stats().tcp_resets_sent, 0u);
-  CHECK_EQ(t.h.net.connections_in_use(), 0u);
-  t.h.pages.recover();
-  send_tcp6(t, ack6(41004, tcp::seq{7001}, out[0].sequence + 1));
-  CHECK_EQ(t.h.net.stats().tcp_syn_cookies_accepted, 1u);
-  CHECK_EQ(t.h.net.stats().tcp_syn_dropped, 1u);
-  CHECK_EQ(t.h.net.connections_in_use(), 1u);
-}
-
 TEST_CASE("netstack-ipv6: as many connections as the stack has wait to be accepted, and none is "
           "refused") {
   lab t;

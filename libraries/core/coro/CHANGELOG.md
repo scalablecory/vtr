@@ -4,6 +4,18 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Without memory for a frame or for `callback`'s table the program ends (decision 0295). A
+  coroutine's call, `start`, `when_all` and `callback` throw no `out_of_space` for it,
+  `make_detached` never returns a null handle, and `start_detached` is always true. A
+  frame that finds no slot in `fixed_frames`, or is too large for one, ends the program
+  too. Only an allocator with a limit (`alloc::can_refuse`) still makes the coroutine's
+  call throw. The hazard "A refused frame throws from the coroutine's call" becomes "A
+  frame for which there is no memory ends the program". The example `coro_refusals` is
+  gone.
+
+- In a hosted program a `std::bad_alloc` that leaves a coroutine ends the program there.
+  It is not kept for who awaits, and no `on_failure` hook sees it (decision 0295).
+
 - New: `when_all` of a `std::vector` of tasks (`vtr/coro/when_all_range.hpp`), for a
   number that is known only when the program runs. The results come in a vector with the
   same allocator; a failure is treated as in the older `when_all`. In an image, a

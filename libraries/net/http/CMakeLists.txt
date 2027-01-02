@@ -50,11 +50,11 @@ vtr_test(NAME http_room_test SOURCES tests/http_room_test.cpp DEPS http arena po
 vtr_test(NAME http_ending_test SOURCES tests/http_ending_test.cpp DEPS http)
 vtr_test(NAME http_stop_test SOURCES tests/http_stop_test.cpp DEPS http executor simulation)
 vtr_test(NAME http_rooms_test SOURCES tests/http_rooms_test.cpp
-  DEPS http executor simulation REFUSES_NTH)
+  DEPS http executor simulation)
 vtr_test(NAME http_rooms_random_test SOURCES tests/http_rooms_random_test.cpp
-  DEPS http executor netstack simulation tls-connect REFUSES_NTH)
+  DEPS http executor netstack simulation tls-connect)
 vtr_test(NAME http_rooms_short_test SOURCES tests/http_rooms_short_test.cpp
-  DEPS http executor netstack simulation tls-connect REFUSES_NTH)
+  DEPS http executor netstack simulation tls-connect)
 vtr_test(NAME http_abandoned_read_test SOURCES tests/http_abandoned_read_test.cpp
   DEPS http executor simulation)
 vtr_test(NAME http_kept_read_test SOURCES tests/http_kept_read_test.cpp
@@ -66,13 +66,13 @@ vtr_test(NAME http_kept_read_streams_test SOURCES tests/http_kept_read_streams_t
 vtr_test(NAME http_kept_read_linux_test SOURCES tests/http_kept_read_linux_test.cpp
   DEPS http uring executor pools)
 vtr_test(NAME http_late_reset_test SOURCES tests/http_late_reset_test.cpp
-  DEPS http executor netstack simulation tls-connect REFUSES_NTH)
+  DEPS http executor netstack simulation tls-connect)
 vtr_test(NAME http_rooms_streams_test SOURCES tests/http_rooms_streams_test.cpp
   DEPS http netstack executor simulation)
 vtr_test(NAME http_rooms_linux_test SOURCES tests/http_rooms_linux_test.cpp
   DEPS http uring executor)
 vtr_test(NAME http_rooms_ends_test SOURCES tests/http_rooms_ends_test.cpp
-  DEPS http executor simulation REFUSES_NTH)
+  DEPS http executor simulation)
 vtr_test(NAME http_prepared_test SOURCES tests/http_prepared_test.cpp DEPS http)
 vtr_test(NAME http_date_test SOURCES tests/http_date_test.cpp DEPS http)
 vtr_test(NAME http_scan_test SOURCES tests/http_scan_test.cpp DEPS http)

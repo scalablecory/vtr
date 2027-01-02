@@ -100,7 +100,7 @@ pool until its transaction has ended.
   and one it cannot free; a stall; a full queue and an abandoned transaction; the address
   and check rules (the reserved 7-bit addresses at compile time).
 - `i2c_chip_test`: `chip.hpp` on the simulated controller: what goes over the wire; the
-  buffer's way back after success, each failure, a stop and a limit; an empty pool; a full
+  buffer's way back after success, each failure, a stop and a limit; a full
   buffer and one byte more; two chips at once; `when_ready`'s pace, limit, last try, stop
   and other failures.
 - `i2c_immediate_test`: `immediate` over a scripted driver: the contract suite but for four

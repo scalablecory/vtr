@@ -1,7 +1,7 @@
 // Fuzzes the JSON binding with any bytes as a request body, and checks:
-// - through a router, a POST of a described type answers 201 (read), 400 (refused, with an RFC 9457
-//   body that itself reads back as a problem with status 400 and a pointer that starts with "/" or
-//   is empty) or 413 (the arena's memory refused), and the arena is rewound after a refusal;
+// - through a router, a POST of a described type answers 200 (read) or 400 (refused, with an RFC
+//   9457 body that itself reads back as a problem with status 400 and a pointer that starts with
+//   "/" or is empty), and the arena is rewound after a refusal;
 // - `json::read` of a type with every member kind, when it accepts the text, writes a text
 //   that reads back to a value that writes the same text (integers, doubles, strings with
 //   escapes and surrogate pairs, optionals, nesting and arrays round-trip);
@@ -116,14 +116,11 @@ std::string written(const rich& value, std::size_t text_size) {
 
 void through_router(std::string_view text) {
   // Room for the problem with a pointer as long as the text, each byte escaped to six at
-  // most: one that does not fit is answered without it.
+  // most.
   const auto buffer_size = static_cast<std::uint32_t>(2048 + 6 * text.size());
   std::vector<std::byte> memory(vtr::buffer_pool::memory_required(buffer_size, 1));
   vtr::buffer_pool pool(memory, buffer_size, 1);
-  // Every allocation a block of its own, at most eight at once: a body that decodes more
-  // strings than that is refused (413).
-  vtr::alloc::testing::test_memory source;
-  source.max_live = 8;
+  vtr::alloc::testing::test_memory source; // every allocation a block of its own
   const vtr::http::field type{"Content-Type", "application/json"};
   vtr::http::request_head head{};
   head.method = "POST";
@@ -146,9 +143,7 @@ void through_router(std::string_view text) {
     store s(body.size() + 1);
     const auto p = json::read<problem>(body, s);
     check(p.has_value() && p->status == 400 && p->title.view() == "Bad Request");
-    check(!p->pointer.has_value() || p->pointer->empty() || p->pointer->front() == '/');
-    check(arena.used() == 0);
-  } else if (rs.status == 413) {
+    check(p->pointer.has_value() && (p->pointer->empty() || p->pointer->front() == '/'));
     check(arena.used() == 0);
   } else {
     check(rs.status == 200 && (body == "yes" || body == "no"));

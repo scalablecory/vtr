@@ -183,11 +183,7 @@ task<given<std::span<const T>, S>> ask_all_into(pool& from, loan in, alloc::aren
     if (!got)
       co_return std::nullopt;
   const rows<T> all(std::move(got->came), places_in<T>(*got.operator->()));
-  try {
-    co_return all.keep(into);
-  } catch (const out_of_space&) { // the arena is full, and the statement has been done
-  }
-  pool::rows_of_no_use(question_of(in, said, with, wanted_by<T>, false), error::no_memory);
+  co_return all.keep(into);
 }
 template <bool S, class... V>
 task<given<std::uint64_t, S>> ask_count(pool& from, loan in, statement_text said,

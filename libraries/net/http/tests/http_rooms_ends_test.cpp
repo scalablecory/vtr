@@ -133,16 +133,3 @@ TEST_CASE("rooms: failure_response's answer of several buffers arrives whole, wh
           "takes") {
   CHECK_BOTH(failure_response_of_several_buffers);
 }
-
-TEST_CASE("rooms: a throw after refused memory gets one answer, failure_response's") {
-  CHECK_BOTH(throw_after_refused_memory);
-}
-
-TEST_CASE("rooms: a refused wait that the handler keeps to itself ends as a 503, not as a shorter "
-          "page") {
-  CHECK_BOTH(refused_wait_kept_quiet);
-}
-
-TEST_CASE("rooms: a block refused at any place never ends as a shorter answer that looks whole") {
-  CHECK_BOTH(refused_at_any_place);
-}

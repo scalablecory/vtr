@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: memory that runs out ends the program (decision 0295). `hold_datagrams` no
+  longer looks whether its page source has room for others before it takes a block: a
+  flood can fill all that a program asked for, so a machine has to have it. It is false
+  for a closed socket alone.
+  Usage guide unchanged: its programs do not call `hold_datagrams`.
 - Added: `stack::has_room(frames)` and `udp_socket::room_to_send()`: whether the network card
   takes another frame, asked before a packet is made. `attach` has an optional last argument
   for it, `card_calls` (`transmitter.hpp`), which `attach_device` gives for an

@@ -8,6 +8,8 @@
 // guide: playlist
 template <vtr::alloc::allocator Memory = vtr::alloc::default_pool>
 class playlist {
+  static_assert(!vtr::alloc::can_refuse<Memory>, "a playlist has no answer for a full limit");
+
 public:
   explicit playlist(Memory& memory) : memory_(memory) {}
   playlist(const playlist&) = delete;
@@ -18,14 +20,10 @@ public:
     }
   }
 
-  // False when there is no memory for it; the playlist is then as it was.
-  bool add(const char* title) {
+  void add(const char* title) {
     song* added = vtr::alloc::create<song>(memory_, title);
-    if (!added)
-      return false;
     *end_ = added;
     end_ = &added->next;
-    return true;
   }
   void show() const {
     for (const song* s = first_; s; s = s->next)

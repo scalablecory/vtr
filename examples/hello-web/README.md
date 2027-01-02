@@ -326,35 +326,30 @@ HTTPS probes. Presence and absence of TLS, both probe selections, resource arith
 connection counts and RAM bounds are checked offline; regression mutations are in
 `tools/tests/hello_qemu_limits_mutations.json`.
 
-- `hello_web_h3_twin` (`sim/twin_h3.cpp`, 19 cases; its client in `sim/h3_client.hpp`):
-  hello.cpp over HTTP/3 on the
-  simulated UDP with `http3::testing::client` pinning the key: the greeting, an item, a
-  404 and `/metrics`, no Alt-Svc over HTTP/3, the service's counts and the host's 2048
-  octets advertised as its receive limit (its datagram buffers); `/metrics`' `http3` row
-  (a 200, a 404 and a 431 the connection answered itself) and `h3` object; Alt-Svc on port
-  80 (every TLS alternative) and on TCP 443 (h3 alone); two pipelined requests on port 80
-  counted on their connection, the first ended when sent; a QUIC handshake logged as an
-  operation to its confirmation, and one the client refuses to its alert; the QUIC
-  connection an operation, the parent of its handshake and requests, each request ending
-  when its response's FIN went (with a 2 KiB client window `/waterfall.js` a round trip
-  after `/`), and closed after 2 requests; a later connection in the same slot counting
-  its own requests; a `/log` stream
-  over HTTP/2 on TCP 443 logged from the client's address; an HTTP/2 connection on TCP 443
-  read frame by frame (`sim/h2_frames.hpp`), one ALTSVC frame on stream 0 naming h3 for
-  its first request's origin before the response's HEADERS; an HTTP/2 response on TCP 443
-  that its client's 8-byte stream window holds back telling "stream's window, 30.0 s
-  left" once, through the Alt-Svc handler and `/metrics`' counter, and "resumed" once
-  when the client reopens the window; with a router's
-  advertisement,
-  HTTP/3 at the SLAAC address and then at the IPv4 one on the same dual-stack socket, and
-  Alt-Svc on IPv6 TCP connections to both ports, then HTTP/3 there; a POST past the QUIC
-  stream's window pulled as it arrives (201), one past `max_body` 413; a POST answered 201
-  and read back, `/fail` a 500 counted as a handler failure, `/log` streaming until the
-  client goes silently, then ended by the server's idle timeout and logged from the
-  client's address; three seeds of link loss, jitter and duplication; a connection whose
-  state the heap refuses closed at once (`refused_connections`), the next one served;
-  HTTP/3's slots refused at start, so neither TCP port announces it, HTTP/2 sends no
-  ALTSVC frame, and no QUIC connection is served. Mutations in `tests/mutations.json`.
+- `hello_web_h3_twin` (`sim/twin_h3.cpp`, 17 cases; its client in `sim/h3_client.hpp`):
+  hello.cpp over HTTP/3 on the simulated UDP with `http3::testing::client` pinning the
+  key: the greeting, an item, a 404 and `/metrics`, no Alt-Svc over HTTP/3, the service's
+  counts and the host's 2048 octets advertised as its receive limit (its datagram
+  buffers); `/metrics`' `http3` row (a 200, a 404 and a 431 the connection answered
+  itself) and `h3` object; Alt-Svc on port 80 (every TLS alternative) and on TCP 443 (h3
+  alone); two pipelined requests on port 80 counted on their connection, the first ended
+  when sent; a QUIC handshake logged as an operation to its confirmation, and one the
+  client refuses to its alert; the QUIC connection an operation, the parent of its
+  handshake and requests, each request ending when its response's FIN went (with a 2 KiB
+  client window `/waterfall.js` a round trip after `/`), and closed after 2 requests; a
+  later connection in the same slot counting its own requests; a `/log` stream over HTTP/2
+  on TCP 443 logged from the client's address; an HTTP/2 connection on TCP 443 read frame
+  by frame (`sim/h2_frames.hpp`), one ALTSVC frame on stream 0 naming h3 for its first
+  request's origin before the response's HEADERS; an HTTP/2 response on TCP 443 that its
+  client's 8-byte stream window holds back telling "stream's window, 30.0 s left" once,
+  through the Alt-Svc handler and `/metrics`' counter, and "resumed" once when the client
+  reopens the window; with a router's advertisement, HTTP/3 at the SLAAC address and then
+  at the IPv4 one on the same dual-stack socket, and Alt-Svc on IPv6 TCP connections to
+  both ports, then HTTP/3 there; a POST past the QUIC stream's window pulled as it arrives
+  (201), one past `max_body` 413; a POST answered 201 and read back, `/fail` a 500 counted
+  as a handler failure, `/log` streaming until the client goes silently, then ended by the
+  server's idle timeout and logged from the client's address; three seeds of link loss,
+  jitter and duplication. Mutations in `tests/mutations.json`.
 - `hello_web_dashboard_waits` (`tests/dashboard_waits_test.py`, 11 cases; skipped
   without Node): log.js, zones.js and waterfall.js in Node, given /log's lines. A wait
   after the row's state, or alone when both do not fit. The time left counting down,
@@ -389,17 +384,17 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   servers' time within a second as JSON (its quality, stratum, offset and age) and Date on
   every response; 503 while the name is NXDOMAIN (the lookups backing off); each NTP
   lookup's wait for the server's answer, and on a link losing 20 % each round's wait once
-  with its own deadline (2.0 s, then 4.0 s), the lookup ending after; `/ntp` with
-  four distinct sources from a pool of six, as text for no Accept, curl's and a browser's,
-  as JSON when preferred (its members and units checked against the status), 406 for
-  neither, each with `Vary: Accept`; DENY and RSTR sources, an unreachable one and a
-  falseticker each replaced from the pool; a server that sends RATE to the client's
-  initial burst kept, polled a step slower and refusing nothing more for an hour, the kiss
-  logged once and counted on `/ntp` (its row's own poll and kiss in the text); with one
-  server and no RTC, the Linux host's case, right after the step of years `/now`'s offset
-  is what the step left and `/ntp`'s JSON says synchronized; slews after the step; three
-  seeds of loss, duplication and reordering; a stop ending the service; `/fail`'s page
-  with its trace naming the raise and `take`, no frame marked, and at least three awaited
+  with its own deadline (2.0 s, then 4.0 s), the lookup ending after; `/ntp` with four
+  distinct sources from a pool of six, as text for no Accept, curl's and a browser's, as
+  JSON when preferred (its members and units checked against the status), 406 for neither,
+  each with `Vary: Accept`; DENY and RSTR sources, an unreachable one and a falseticker
+  each replaced from the pool; a server that sends RATE to the client's initial burst
+  kept, polled a step slower and refusing nothing more for an hour, the kiss logged once
+  and counted on `/ntp` (its row's own poll and kiss in the text); with one server and no
+  RTC, the Linux host's case, right after the step of years `/now`'s offset is what the
+  step left and `/ntp`'s JSON says synchronized; slews after the step; three seeds of
+  loss, duplication and reordering; a stop ending the service; `/fail`'s page with its
+  trace naming the raise and `take`, no frame marked, and at least three awaited
   coroutines after it, then the next request served on that connection and on a new one;
   `/fail/plain` escaped in HTML and as is in text, its trace naming `fail_plain()`; the
   event log's lines: each request at its level, a throw as an error, the pool's DNS answer
@@ -409,45 +404,43 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   `status_kiss_shown`, and a server or kiss its columns cannot hold left out; an RTC two
   seconds slow (its time on `/now` and the status line, no Date, then NTP's and the move
   from it), one right (a slew, no step), one failing and one implausible (no time until
-  NTP's), and past the holdover (40 cases, `router_stats::no_room == 0` in each).
-  `sim/twin_ipv6.cpp` (12 cases): a dual-stack and an IPv6-only segment, a router
-  advertising the prefix and a DHCPv6 server (`sim/ipv6_link.hpp`): the SLAAC address and
-  DHCPv6's DNS server, GET over IPv6 and over IPv4 to the one listener, the pool's AAAA
-  records and NTP over IPv6, the log's address, DNS server and mDNS state lines, the
-  status line's IPv6 address without IPv4, vtr.local's AAAA (and A only with IPv4), an
-  address after the name is served probed at once, no DHCPv6 server (no lookup, no spin),
-  three seeds of link faults, and the stack limits web::ipv6 adds. `sim/twin_https.cpp`
-  (16 cases): the same routes over HTTP, HTTPS/1.1 and HTTPS/2 (the client pinning the key
-  the host made), a 60,000-octet POST streaming beside two GETs on one HTTP/2 connection
-  (the GETs completing first), the router's and the server's counters shared by all,
-  `/now` over HTTPS on both versions, the leaf naming the address and vtr.local and
-  `/cert` serving its fingerprint and pin, no dNSName without a label, IPv6 SANs, the leaf
-  reissued on the same key for the SLAAC address and both versions answering over IPv6, a
-  renamed identity naming its new label from the next issue, another host holding
-  vtr.local so the leaf is reissued for vtr-2.local, which a client resolves by mDNS and
-  verifies by name, a wrong pin and a client offering only `h3` refused before any
-  request, three seeds of link faults, and `web::https{}` and
-  `web::https{.credentials = ...}` deducing different types. `sim/twin_mdns.cpp` (5
-  cases): vtr.local by a legacy unicast query once announced, then GET /; DNS-SD naming
-  `_http._tcp` on 80 and `_https._tcp` on 443; another name unanswered; three seeds of
-  loss and duplication. `sim/twin_link_local.cpp` (5 cases): no DHCP, so after the wait a
-  169.254/16 address with prefix 0, vtr.local and GET / on it from a link-local client; a
-  lease replacing it (vtr.local re-announced with the lease) and its loss bringing one
-  back after the wait; the event log's line for each change (bound, given up for a lease,
-  bound again; a warning for one lost to a conflict); an address another host takes
-  replaced; a lease before the wait ends, no claim. `sim/twin_json.cpp` (9 cases): an item
-  as JSON, one posted (escapes and a surrogate pair) answered 201 and read back, its
-  request's quiet "reading body" status; `/items` listed by GET before and after a POST
-  and with every slot full, 405 with `Allow` for DELETE; 415 for no, another and a
-  non-UTF-8 media type; 400 problems for a missing member, a wrong type, a number out of
-  range, a name too long and a cut-off body; 413 past the body limit; a body several times
-  the connection buffer read whole; 507 once the eight slots are full; nothing kept after
-  a refusal; three seeds of link faults. `sim/twin_limits.cpp` (6 cases): under a limit of
-  4 passed by the twin, three plain connections held at once (a quarter kept for HTTPS), a
-  fourth answered 503 with Retry-After and closed, the held ones then served and the next
-  one too, `/metrics` filing the refusal in its `unknown` row; with the connection pool
-  dry, a connection answered 503 at once (decision 0124: nothing waits for a buffer),
-  counted in `no_buffer`, and served again once one ends; the default without a limit;
+  NTP's), and past the holdover (39 cases). `sim/twin_ipv6.cpp` (12 cases): a dual-stack
+  and an IPv6-only segment, a router advertising the prefix and a DHCPv6 server
+  (`sim/ipv6_link.hpp`): the SLAAC address and DHCPv6's DNS server, GET over IPv6 and over
+  IPv4 to the one listener, the pool's AAAA records and NTP over IPv6, the log's address,
+  DNS server and mDNS state lines, the status line's IPv6 address without IPv4,
+  vtr.local's AAAA (and A only with IPv4), an address after the name is served probed at
+  once, no DHCPv6 server (no lookup, no spin), three seeds of link faults, and the stack
+  limits web::ipv6 adds. `sim/twin_https.cpp` (16 cases): the same routes over HTTP,
+  HTTPS/1.1 and HTTPS/2 (the client pinning the key the host made), a 60,000-octet POST
+  streaming beside two GETs on one HTTP/2 connection (the GETs completing first), the
+  router's and the server's counters shared by all, `/now` over HTTPS on both versions,
+  the leaf naming the address and vtr.local and `/cert` serving its fingerprint and pin,
+  no dNSName without a label, IPv6 SANs, the leaf reissued on the same key for the SLAAC
+  address and both versions answering over IPv6, a renamed identity naming its new label
+  from the next issue, another host holding vtr.local so the leaf is reissued for
+  vtr-2.local, which a client resolves by mDNS and verifies by name, a wrong pin and a
+  client offering only `h3` refused before any request, three seeds of link faults, and
+  `web::https{}` and `web::https{.credentials = ...}` deducing different types.
+  `sim/twin_mdns.cpp` (5 cases): vtr.local by a legacy unicast query once announced, then
+  GET /; DNS-SD naming `_http._tcp` on 80 and `_https._tcp` on 443; another name
+  unanswered; three seeds of loss and duplication. `sim/twin_link_local.cpp` (5 cases): no
+  DHCP, so after the wait a 169.254/16 address with prefix 0, vtr.local and GET / on it
+  from a link-local client; a lease replacing it (vtr.local re-announced with the lease)
+  and its loss bringing one back after the wait; the event log's line for each change
+  (bound, given up for a lease, bound again; a warning for one lost to a conflict); an
+  address another host takes replaced; a lease before the wait ends, no claim.
+  `sim/twin_json.cpp` (9 cases): an item as JSON, one posted (escapes and a surrogate
+  pair) answered 201 and read back, its request's quiet "reading body" status; `/items`
+  listed by GET before and after a POST and with every slot full, 405 with `Allow` for
+  DELETE; 415 for no, another and a non-UTF-8 media type; 400 problems for a missing
+  member, a wrong type, a number out of range, a name too long and a cut-off body; 413
+  past the body limit; a body several times the connection buffer read whole; 507 once the
+  eight slots are full; nothing kept after a refusal; three seeds of link faults.
+  `sim/twin_limits.cpp` (5 cases): under a limit of 4 passed by the twin, three plain
+  connections held at once (a quarter kept for HTTPS), a fourth answered 503 with
+  Retry-After and closed, the held ones then served and the next one too, `/metrics`
+  filing the refusal in its `unknown` row; the default without a limit;
   `web::connection_limit` among the options or the default, 0 panicking, each port's
   reserve; the stack's limits for a limit and the options; the memory the boot line
   reports, and its flag past the RAM present.
@@ -456,13 +449,6 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   default pool the router's `pull_body` frame and the connection's frames (exact under
   optimized Clang), each route's arena peak in bytes, every page given back; `/fail`'s
   frame in its arena. Its output is the showcase's memory table.
-- `hello_web_pages_twin` (`sim/twin_pages.cpp`, 4 cases): the twin under a refusing page
-  source (`sim::faulty_allocator`, decision 0113 item 11). A SYN that finds no buffer is
-  dropped with no reset (and with SYN cookies answered by one, the returning ACK dropped
-  too), a host with no page posts no receive buffer and backs off to 64 ms, a refused
-  request arena is answered 503; in each the client is served once pages return, the work
-  while refused is bounded (no spin), and the host then holds the pages, arena runs and
-  TCP slabs of a twin never refused.
 - `hello_web_twin_hyperv` (`sim/twin_hyperv.cpp`, 5 cases, with `sim/hyperv_link.hpp`):
   the cases of `hello_web_twin`, but for `sim/twin_ntp4.cpp`'s, and of
   `hello_web_h3_twin`, over a NetVSC adapter on the simulated VMBus host, started and kept
@@ -544,7 +530,7 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   `hello_web_console_queue` (`tests/console_queue_test.cpp`, 5 cases): the UEFI console's
   queue holds the option's `console_records` from the page heap and gives them back, none
   for 0 or an option that is not valid, and the option's `valid()` takes 1 to the most a
-  `size_t` holds. `hello_web_delivery` (`tests/delivery_test.cpp`, 23 cases): the event
+  `size_t` holds. `hello_web_delivery` (`tests/delivery_test.cpp`, 22 cases): the event
   log's request ends over TLS, against a scripted TCP stream and TLS state: two pipelined
   responses sealed together end at their seal's TCP place, a response sealed apart at its
   own inside a write carrying both, one written by the pump before it was told, a write
@@ -553,8 +539,7 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   window keeps back and not of what waits for the turn's end or the next answer; the
   acknowledgments: one by the first frame whose mark reaches the last byte, two responses
   and a reused slot each by its own, none after a close (the connection's or its
-  transport's) or for a response never sent; no memory for the record or for the
-  connection's coroutine, each refused once; 1,000 connections' answers in one turn, four
+  transport's) or for a response never sent; 1,000 connections' answers in one turn, four
   looks for each; 200 answers of one connection, two looks for each; an answer that is not
   written yet, for which nobody waits until it is, and which ends with its connection; and
   the TLS reads' waits told once per run (the flights, a record's rest

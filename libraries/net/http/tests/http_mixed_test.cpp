@@ -151,25 +151,6 @@ TEST_CASE("http: a held awaited response goes out before the close of a streamed
   }
 }
 
-TEST_CASE("http: an awaited response leaves the last buffer to the streamed request behind it") {
-  // The response has the last response buffer, so it isn't held, and goes before the handler
-  // behind it runs, which then has that buffer for its own answer.
-  mfixture f;
-  std::vector<lease> taken; // every response buffer but one
-  for (lease l = f.resp_pool.try_acquire(); !l.empty(); l = f.resp_pool.try_acquire())
-    taken.push_back(std::move(l));
-  REQUIRE(taken.size() == 8u);
-  taken.pop_back();
-  std::string reply;
-  REQUIRE(f.run(exchange(
-      f, "GET /a HTTP/1.1\r\nHost: a\r\n\r\nGET /s/now HTTP/1.1\r\nHost: a\r\n\r\n", &reply)));
-  CHECK_EQ(f.stats.batched, 0u);
-  CHECK_EQ(f.h.streamed_calls, 1);
-  CHECK_EQ(count(reply, "HTTP/1.1 200 OK\r\n"), 2u);
-  CHECK(reply.find("awaited /a") < reply.find("streamed"));
-  CHECK(reply.find("streamed") != std::string::npos);
-}
-
 TEST_CASE("http: a streamed status outside 200 to 599 left unfinished is answered 500") {
   // The handler sets the status and returns without finish() or a flush, so nothing of the
   // response was sent: the server answers 500 for it, with a held response in front, and
@@ -197,23 +178,6 @@ TEST_CASE("http: a streamed status outside 200 to 599 left unfinished is answere
       CHECK(reply.ends_with("invalid response status\n"));
     }
   }
-}
-
-TEST_CASE("http: a streamed 500 for an unfinished status goes in the connection buffer "
-          "when the response pool is empty") {
-  // Every response buffer but the one the handler's unsent write holds is taken: the 500
-  // goes in the closing connection's buffer.
-  mfixture f;
-  std::vector<lease> taken;
-  for (lease l = f.resp_pool.try_acquire(); !l.empty(); l = f.resp_pool.try_acquire())
-    taken.push_back(std::move(l));
-  REQUIRE(taken.size() == 8u);
-  taken.pop_back();
-  std::string reply;
-  REQUIRE(f.run(exchange(f, "GET /s/status600-buffered HTTP/1.1\r\nHost: a\r\n\r\n", &reply)));
-  CHECK_EQ(f.stats.invalid_status, 1u);
-  CHECK(reply.starts_with("HTTP/1.1 500 "));
-  CHECK(reply.find("never sent") == std::string::npos);
 }
 
 TEST_CASE("http: a streamed status outside 200 to 599 left unfinished outranks a failed body") {

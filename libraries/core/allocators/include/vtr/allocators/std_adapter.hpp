@@ -15,9 +15,10 @@
 // before the aligned one; the size given back on deallocation is the same arithmetic.
 // std::allocator itself is asked for the exact size and alignment (aligned operator new,
 // hosted), with no over-allocation.
-// Running out: from_std and from_pmr return nullptr, whatever the Allocator or resource
-// throws; std_allocator and memory_resource_adapter throw std::bad_alloc, as the standard
-// asks of them, so a container on them may throw it from any call that makes it larger.
+// Running out of memory ends the program here too: where a family allocator is below, in it;
+// for from_std and from_pmr, when the Allocator or resource throws, whatever it throws.
+// A container over an allocator with a limit (limited.hpp) is the one that can be refused: it
+// throws out_of_space (no_space) from any call that makes it larger, and stays as it was.
 #pragma once
 
 #include <cstddef>
@@ -29,6 +30,9 @@
 #include <vtr/allocators/allocator.hpp>
 #include <vtr/allocators/pool.hpp>
 #include <vtr/allocators/provider.hpp>
+#include <vtr/core/failure.hpp>
+#include <vtr/core/out_of_memory.hpp>
+#include <vtr/core/panic.hpp>
 #if __STDC_HOSTED__
 #include <memory_resource>
 #endif
@@ -36,8 +40,16 @@
 namespace vtr::alloc {
 
 namespace adapter_detail {
-// The one place that throws, so that each container's code has a call and no more.
-[[noreturn, gnu::cold, gnu::noinline]] inline void refuse_memory() { throw std::bad_alloc(); }
+// `bytes` bytes from `a`. Throws: out_of_space when `a` has a limit and it is reached.
+template <class A>
+void* take(A&& a, std::size_t bytes,
+           std::size_t align) noexcept(!can_refuse<std::remove_cvref_t<A>>) {
+  void* const block = a.allocate(bytes, align);
+  if constexpr (can_refuse<std::remove_cvref_t<A>>)
+    if (block == nullptr)
+      raise<out_of_space>(errc::no_space);
+  return block;
+}
 
 // An adapter's allocator, as its base: one without state is not kept, since even an empty
 // member makes each container a pointer larger on Windows.
@@ -89,14 +101,11 @@ public:
       const std_allocator<U, A>& o) noexcept // NOLINT(google-explicit-constructor)
       : memory(o.underlying()) {}
 
-  // Throws: std::bad_alloc when A has no memory, or for more bytes than max_request.
-  T* allocate(std::size_t n) {
+  // Throws: out_of_space (no_space) when A has a limit and it is reached; nothing else.
+  T* allocate(std::size_t n) noexcept(!can_refuse<A>) {
     if (n > max_request / sizeof(T))
-      adapter_detail::refuse_memory();
-    void* p = memory::get().allocate(n * sizeof(T), alignof(T));
-    if (!p)
-      adapter_detail::refuse_memory();
-    return static_cast<T*>(p);
+      out_of_memory("std_allocator", SIZE_MAX);
+    return static_cast<T*>(adapter_detail::take(memory::get(), n * sizeof(T), alignof(T)));
   }
   void deallocate(T* p, std::size_t n) noexcept {
     memory::get().deallocate(p, n * sizeof(T), alignof(T));
@@ -114,7 +123,7 @@ public:
 };
 
 // A standard Allocator (of any value type; rebound to 16-byte units) as an allocator of
-// the family. What its allocate throws is a refusal: nullptr.
+// the family. Its allocate throws when it has no memory, and the program ends.
 template <class Alloc>
 class from_std {
   struct alignas(alignment) unit {
@@ -126,20 +135,23 @@ class from_std {
 public:
   explicit from_std(const Alloc& a = Alloc()) noexcept : a_(a) {}
   void* allocate(std::size_t n, std::size_t align = natural) noexcept {
-    if (!valid_alignment(align) || n > max_request || align > max_request)
-      return nullptr;
+    VTR_ASSERT(valid_alignment(align));
+    if (n > max_request || align > max_request)
+      out_of_memory("from_std", n > align ? n : align);
     const std::size_t a = resolve_alignment(n, align);
 #if __STDC_HOSTED__
     // std::allocator serves any alignment (aligned operator new, which is what it calls
     // for an over-aligned type): ask for exactly n bytes at a, nothing over (CA-9).
-    if constexpr (is_std_allocator)
-      return ::operator new(n == 0 ? 1 : n, std::align_val_t{a}, std::nothrow);
+    if constexpr (is_std_allocator) {
+      void* const block = ::operator new(n == 0 ? 1 : n, std::align_val_t{a}, std::nothrow);
+      if (block == nullptr)
+        out_of_memory("from_std", n);
+      return block;
+    }
 #endif
     if (a <= alignment)
       return take(count(n));
     auto* raw = reinterpret_cast<std::byte*>(take(count(n + a)));
-    if (!raw)
-      return nullptr;
     // raw is 16-byte aligned and a is at least 32, so there are at least 16 bytes before
     // the aligned address: room for the original pointer.
     auto* p = reinterpret_cast<std::byte*>(align_up(reinterpret_cast<std::uintptr_t>(raw) + 1, a));
@@ -173,7 +185,7 @@ private:
     try {
       return traits::allocate(a_, n);
     } catch (...) {
-      return nullptr;
+      out_of_memory("from_std", n * sizeof(unit));
     }
   }
   [[no_unique_address]] units a_;
@@ -192,10 +204,7 @@ public:
 
 private:
   void* do_allocate(std::size_t bytes, std::size_t align) override {
-    void* p = a_.allocate(bytes, align);
-    if (!p)
-      adapter_detail::refuse_memory();
-    return p;
+    return adapter_detail::take(a_, bytes, align);
   }
   void do_deallocate(void* p, std::size_t bytes, std::size_t align) override {
     a_.deallocate(p, bytes, align);
@@ -210,19 +219,18 @@ private:
   [[no_unique_address]] A a_{};
 };
 
-// A pmr memory resource as an allocator of the family. What the resource throws from its
-// allocate is a refusal: nullptr.
+// A pmr memory resource as an allocator of the family. The resource's allocate throws when it
+// has no memory, and the program ends.
 class from_pmr {
 public:
   explicit from_pmr(std::pmr::memory_resource* r = std::pmr::get_default_resource()) noexcept
       : r_(r) {}
   void* allocate(std::size_t n, std::size_t align = natural) noexcept {
-    if (!valid_alignment(align))
-      return nullptr;
+    VTR_ASSERT(valid_alignment(align));
     try {
       return r_->allocate(n == 0 ? 1 : n, resolve_alignment(n, align));
     } catch (...) {
-      return nullptr;
+      out_of_memory("from_pmr", n);
     }
   }
   void deallocate(void* p, std::size_t n, std::size_t align = natural) noexcept {

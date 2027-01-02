@@ -127,18 +127,14 @@ cannot change (RFC 9293 3.7.1 sends it only in the SYN): a peer may still send s
 sized for the old MTU, which the link's router reports to it (RFC 1191).
 
 ### Errors
-No failure of the network or of a server ends `run`: it goes on trying, and
-`client_stats` counts what it met. An empty pool (`send_no_buffer`, `receive_no_buffer`),
-a pool of buffers that are too short (`send_short_buffer`), a send that the socket refused
-(`send_errors`) and a failed receive (`receive_errors`) each wait out the attempt's time,
-so none becomes a loop. `unusable_acks` counts the ACKs that gave no lease. `ignored` also
-counts what a server broadcasts to other clients while this one waits for an answer.
-`releases` counts those that were sent. `parse` returns nullopt for what is no DHCP
-message, and `build` 0 for a buffer that is too short: values, because a peer chooses how
-often they come.
-
-A refused coroutine frame leaves `run` as `out_of_space` (`no_space`), after the host's
-`unbind` if an address was bound. No release is sent then. `run` can be called again.
+No failure of the network or of a server ends `run`: it goes on trying, and `client_stats`
+counts what it met. A pool of buffers that are too short (`send_short_buffer`), a send
+that the socket refused (`send_errors`) and a failed receive (`receive_errors`) each wait
+out the attempt's time, so none becomes a loop. `unusable_acks` counts the ACKs that gave
+no lease. `ignored` also counts what a server broadcasts to other clients while this one
+waits for an answer. `releases` counts those that were sent. `parse` returns nullopt for
+what is no DHCP message, and `build` 0 for a buffer that is too short: values, because a
+peer chooses how often they come.
 
 ## Limits and frames
 - One lease, one gateway (option 121's default route, else the first router offered,
@@ -189,14 +185,14 @@ hostname is sent when an address is asked for or confirmed, and not in a renewal
 
 ## Verification
 `dhcp_test` runs the client against scripted servers on a simulated segment, in five
-files: `tests/dhcp_test.cpp` (53 cases: the codec, binding and renewal, silence, NAK,
+files: `tests/dhcp_test.cpp` (52 cases: the codec, binding and renewal, silence, NAK,
 conflicts, expiry, release, INIT-REBOOT, link return, options, buffers and frames),
-`tests/dhcp_refusal_test.cpp` (34 cases: a server that refuses once or always, or is away
+`tests/dhcp_refusal_test.cpp` (33 cases: a server that refuses once or always, or is away
 (the DISCOVER's and a stored address's REQUEST's waits), addresses no host may have, a
 network card that refuses its messages, stops, reruns and `start_over`),
-`tests/dhcp_sweep_test.cpp` (19 cases: a stop, a link's return, a lost address or an empty
-pool at each quarter of a second, a stop at each 10 ms of a slow link, how long a stop
-waits for an answer, each frame refused, a stranger's replies, a year),
+`tests/dhcp_sweep_test.cpp` (16 cases: a stop, a link's return or a lost address
+at each quarter of a second, a stop at each 10 ms of a slow link, how long a stop
+waits for an answer, a stranger's replies, a year),
 `tests/dhcp_lease_times_test.cpp` (12 cases: T1, short leases, a host told each state
 change once, a renewal sent again being none, the waits a host is told with their
 deadlines, and that the end of a lease ends its connections) and

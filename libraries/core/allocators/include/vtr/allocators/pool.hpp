@@ -156,12 +156,15 @@ struct pool_stats {
   std::uint64_t carved = 0;       // blocks taken from the source (the free lists were empty)
   std::uint64_t large = 0;        // requests sent to pages (too large, or aligned beyond 64)
   std::uint64_t large_frees = 0;  // of those, freed (on this pool, CPU)
-  std::uint64_t failures = 0;     // allocations that returned nullptr
   std::uint64_t largest = 0;      // the largest block carved or large request, in bytes
 };
 
 template <allocation_source Source, allocator Large = pages>
 class bucket_pool {
+  static_assert(
+      !can_refuse<Source> && !can_refuse<Large>,
+      "a limit goes over the pool (limited<allocator_ref<bucket_pool<...>>>), not under it");
+
 public:
   explicit bucket_pool(Source source = {}, Large large = {}) noexcept
       : source_(source), large_(large) {}
@@ -175,10 +178,7 @@ public:
   }
 
   void* allocate(std::size_t n, std::size_t align = natural) noexcept {
-    if (!valid_alignment(align)) [[unlikely]] {
-      count(nullptr);
-      return nullptr;
-    }
+    VTR_ASSERT(valid_alignment(align));
     if (!buckets::bucketed(n, align))
       return allocate_large(n, align);
     return allocate_bucket(buckets::index(n, align));
@@ -227,10 +227,8 @@ public:
   }
   void* carve(std::size_t b) noexcept {
     void* p = source_.allocate(buckets::size(b), buckets::block_align(b));
-    if (p) {
-      ++stats_.carved;
-      note_size(buckets::size(b));
-    }
+    ++stats_.carved;
+    note_size(buckets::size(b));
     return p;
   }
   void note_size(std::size_t n) noexcept {
@@ -241,23 +239,13 @@ public:
     void* p = pop(b);
     if (!p)
       p = carve(b);
-    count(p);
+    ++stats_.allocations;
     return p;
-  }
-  void count(void* p) noexcept {
-    if (p)
-      ++stats_.allocations;
-    else
-      ++stats_.failures;
   }
   void* allocate_large(std::size_t n, std::size_t align) noexcept {
     void* p = large_.allocate(n, align);
-    if (p) {
-      ++stats_.large;
-      note_size(n);
-    } else {
-      ++stats_.failures;
-    }
+    ++stats_.large;
+    note_size(n);
     return p;
   }
   void deallocate_large(void* p, std::size_t n, std::size_t align) noexcept {
@@ -369,8 +357,7 @@ inline cpu_state* new_cpu_state() noexcept {
   // translation units disagree on the configuration does not link (CA-3).
   (void)*static_cast<const volatile char*>(&VTR_ALLOC_CONFIG_SYMBOL);
 #endif
-  void* m = untracked_pages::allocate(sizeof(cpu_state));
-  return m ? ::new (m) cpu_state() : nullptr;
+  return ::new (untracked_pages::allocate(sizeof(cpu_state))) cpu_state();
 }
 
 // The blocks on s's free lists.
@@ -531,11 +518,9 @@ inline std::size_t drain(cpu_state& s) noexcept {
   const void* was = s.carver.current_chunk();
   void* p = s.carver.allocate_rounded(size, buckets::block_align(b));
   carved_from(s, was);
-  if (p) {
-    ++s.pool.mutable_stats().carved;
-    s.pool.note_size(size);
-  }
-  s.pool.count(p);
+  ++s.pool.mutable_stats().carved;
+  s.pool.note_size(size);
+  ++s.pool.mutable_stats().allocations;
   return p;
 }
 
@@ -614,7 +599,7 @@ inline thread_local thread_exit tls_exit;
   tls_state = s;
   return s;
 }
-// The running thread's state; nullptr once the thread is exiting, or out of memory.
+// The running thread's state; nullptr once the thread is exiting.
 inline cpu_state* this_state() noexcept {
   if (cpu_state* s = tls_state) [[likely]]
     return s;
@@ -650,31 +635,22 @@ template <class F>
 inline auto with_state(F f) noexcept {
   cpu_state* s = this_state();
 #if __STDC_HOSTED__
-  if (!s && tls_exited) [[unlikely]] {
+  if (!s) [[unlikely]] {
     s = adopt();
     if (!s)
       s = new_cpu_state();
-    if (!s)
-      return f(static_cast<cpu_state*>(nullptr));
-    auto r = f(s);
+    auto r = f(*s);
     abandon(s);
     return r;
   }
 #endif
-  return f(s);
+  return f(*s);
 }
 
 // pool_allocate's path with no state at hand: the thread's (CPU's) first allocation makes
 // its state; a thread that is exiting borrows one (with_state).
 [[gnu::noinline]] inline void* pool_allocate_unattached(std::size_t b) noexcept {
-  if (cpu_state* s = this_state())
-    return allocate_on(*s, b);
-#if __STDC_HOSTED__
-  return with_state(
-      [b](cpu_state* s) noexcept -> void* { return s ? allocate_on(*s, b) : nullptr; });
-#else
-  return nullptr; // no pages for the CPU's state
-#endif
+  return with_state([b](cpu_state& s) noexcept { return allocate_on(s, b); });
 }
 
 // Out of line: one copy, not one in every coroutine's operator new. A leaf when the state
@@ -705,12 +681,6 @@ inline void pool_deallocate(void* p, std::size_t b) noexcept {
 }
 } // namespace detail
 
-#ifdef VTR_ALLOC_TEST_REFUSES
-// Whether default_pool refuses the request being made. Only in a test program built with
-// vtr_test's REFUSES_NTH, which defines the macro; testing/refuse_nth.hpp has the body.
-bool test_refuses() noexcept;
-#endif
-
 // The thread-safe bucketed pool singleton (see the top of this header).
 struct default_pool {
   // Requests up to this size (and aligned to at most 64) come from buckets; others from
@@ -722,13 +692,8 @@ struct default_pool {
   // time (review CA-10: out of line, every frame free computed it).
   VTR_ALLOC_FORCE_INLINE static void* allocate(std::size_t n,
                                                std::size_t align = natural) noexcept {
-#ifdef VTR_ALLOC_TEST_REFUSES
-    if (test_refuses())
-      return nullptr;
-#endif
-    if (!valid_alignment(align)) [[unlikely]]
-      return nullptr;
-    if (!buckets::bucketed(n, align, max_bucketed)) [[unlikely]]
+    // A wrong alignment goes the long way too, where the pages check it.
+    if (!valid_alignment(align) || !buckets::bucketed(n, align, max_bucketed)) [[unlikely]]
       return allocate_large(n, align);
     return detail::pool_allocate(buckets::index(n, align));
   }
@@ -744,10 +709,6 @@ struct default_pool {
   template <std::size_t N, std::size_t A = natural>
   static void* allocate() noexcept {
     static_assert(valid_alignment(A));
-#ifdef VTR_ALLOC_TEST_REFUSES
-    if (test_refuses())
-      return nullptr;
-#endif
     if constexpr (!buckets::bucketed(N, A, max_bucketed))
       return allocate_large(N, A);
     else
@@ -781,23 +742,17 @@ struct default_pool {
   }
 #if !__STDC_HOSTED__
   // Makes CPU `cpu`'s state and takes its first arena chunk now, before the CPU runs, so
-  // a CPU that could not have its memory is not started instead of panicking at its first
-  // frame. False when the pages are short (or `cpu` is not below VTR_ALLOC_MAX_CPUS). Only
-  // while the CPU is not running: its state is unsynchronized.
-  static bool prepare_cpu(std::size_t cpu) noexcept {
-    if (cpu >= detail::max_cpus)
-      return false;
+  // a machine without the memory for it ends at its start and not at that CPU's first frame.
+  // `cpu` is below VTR_ALLOC_MAX_CPUS (asserted). Only while the CPU is not running: its
+  // state is unsynchronized.
+  static void prepare_cpu(std::size_t cpu) noexcept {
+    VTR_ASSERT(cpu < detail::max_cpus);
     detail::cpu_state*& slot = detail::state_at(cpu);
     if (!slot)
       slot = detail::new_cpu_state();
-    if (!slot)
-      return false;
     void* p = detail::allocate_on(*slot, 0);
-    if (!p)
-      return false;
     ++slot->pool.mutable_stats().frees;
     detail::free_own(*slot, p, 0);
-    return true;
   }
 #endif
   // This CPU's (thread's) arena chunks: held now (the current chunk and the spare
@@ -819,12 +774,8 @@ private:
   static void* allocate_large(std::size_t n, std::size_t align) noexcept {
     void* p = pages::allocate(n, align);
     if (detail::cpu_state* s = detail::current_state()) {
-      if (p) {
-        ++s->pool.mutable_stats().large;
-        s->pool.note_size(n);
-      } else {
-        ++s->pool.mutable_stats().failures;
-      }
+      ++s->pool.mutable_stats().large;
+      s->pool.note_size(n);
     }
     return p;
   }
@@ -842,23 +793,19 @@ private:
 struct cpu_bump {
   static constexpr bool deallocate_is_noop = true;
   static void* allocate(std::size_t n, std::size_t align = natural) noexcept {
-    return detail::with_state([n, align](detail::cpu_state* s) noexcept -> void* {
-      if (!s)
-        return nullptr;
-      const void* was = s->carver.current_chunk();
-      void* p = s->carver.allocate(n, align);
-      detail::carved_from(*s, was);
+    return detail::with_state([n, align](detail::cpu_state& s) noexcept -> void* {
+      const void* was = s.carver.current_chunk();
+      void* p = s.carver.allocate(n, align);
+      detail::carved_from(s, was);
       return p;
     });
   }
   template <std::size_t N, std::size_t A = natural>
   static void* allocate() noexcept {
-    return detail::with_state([](detail::cpu_state* s) noexcept -> void* {
-      if (!s)
-        return nullptr;
-      const void* was = s->carver.current_chunk();
-      void* p = s->carver.template allocate<N, A>();
-      detail::carved_from(*s, was);
+    return detail::with_state([](detail::cpu_state& s) noexcept -> void* {
+      const void* was = s.carver.current_chunk();
+      void* p = s.carver.template allocate<N, A>();
+      detail::carved_from(s, was);
       return p;
     });
   }

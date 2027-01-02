@@ -123,30 +123,6 @@
  },
  {
   "file": "libraries/io/executor/include/vtr/exec/executor.hpp",
-  "from": "    --stats_.live_tasks;\n    return false;",
-  "to": "    return false;",
-  "test": "executor_refused_test",
-  "filter": "frame of a spawned task is refused",
-  "why": "a spawn without memory leaves no live task, for which drain would wait"
- },
- {
-  "file": "libraries/io/executor/include/vtr/exec/scope.hpp",
-  "from": "    child_done(&hook_);\n    return false;",
-  "to": "    return false;",
-  "test": "executor_refused_test",
-  "filter": "a scope ends",
-  "why": "a scope's spawn without memory leaves no live child, for which join would wait"
- },
- {
-  "file": "libraries/io/executor/include/vtr/exec/event_loop.hpp",
-  "from": "    raise<out_of_space>(errc::no_space);\n  event_loop(",
-  "to": "    (void)0;\n  event_loop(",
-  "test": "executor_refused_test",
-  "filter": "run without memory",
-  "why": "run throws when its starter's frame is refused"
- },
- {
-  "file": "libraries/io/executor/include/vtr/exec/executor.hpp",
   "from": "        ex->look_after_ = ex->stats_.resumed + ex->ready_count_;",
   "to": "        (void)0;",
   "test": "executor_test",

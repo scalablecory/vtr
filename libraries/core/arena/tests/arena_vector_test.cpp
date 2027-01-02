@@ -1,5 +1,5 @@
-// arena_vector (decision 0251 item 4): order, growth in place and into a new piece, growth
-// near the memory's end, refusals that change nothing, its own elements as arguments, moves.
+// arena_vector (decision 0251 item 4): order, growth in place and into a new piece, a full
+// arena, its own elements as arguments, moves.
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -22,6 +22,7 @@ using alloc::arena;
 using alloc::arena_vector;
 using alloc::testing::test_memory;
 using vtr::testing::panics;
+using vtr::testing::panics_saying;
 
 namespace {
 
@@ -33,6 +34,12 @@ bool counts_up(const arena_vector<int>& list, int count) {
     if (list[static_cast<std::size_t>(i)] != i)
       return false;
   return true;
+}
+
+// Adds the numbers from the list's size up to `count`.
+void count_up_to(arena_vector<int>& list, int count) {
+  for (int i = static_cast<int>(list.size()); i < count; ++i)
+    list.push_back(i);
 }
 
 struct wide { // aligned to more than the arena's own 16
@@ -55,8 +62,7 @@ TEST_CASE("arena_vector: elements lie side by side in the order they were added"
   arena_vector<int> list(a);
   CHECK(list.empty());
   CHECK_EQ(memory.takes, 0u);
-  for (int i = 0; i < 5000; ++i)
-    REQUIRE(list.push_back(i));
+  count_up_to(list, 5000);
   CHECK(counts_up(list, 5000));
   CHECK_EQ(list.front(), 0);
   CHECK_EQ(list.back(), 4999);
@@ -67,11 +73,10 @@ TEST_CASE("arena_vector: the newest piece grows where it is") {
   test_memory memory(nullptr, 4096);
   arena a(memory);
   arena_vector<int> list(a);
-  REQUIRE(list.push_back(0));
+  list.push_back(0);
   CHECK_EQ(list.capacity(), 16u); // 64 bytes
   const int* const first = list.data();
-  for (int i = 1; i < 500; ++i)
-    REQUIRE(list.push_back(i));
+  count_up_to(list, 500);
   CHECK(list.data() == first);
   CHECK_EQ(a.used(), list.capacity() * sizeof(int));
   CHECK_EQ(memory.takes, 1u);
@@ -81,79 +86,59 @@ TEST_CASE("arena_vector: with a piece behind it, the list moves to one twice the
   test_memory memory(nullptr, 4096);
   arena a(memory);
   arena_vector<int> list(a);
-  for (int i = 0; i < 16; ++i)
-    REQUIRE(list.push_back(i));
+  count_up_to(list, 16);
   const int* const first = list.data();
   REQUIRE(a.allocate(1) != nullptr);
-  REQUIRE(list.push_back(16));
+  list.push_back(16);
   CHECK(list.data() != first);
   CHECK_EQ(list.capacity(), 32u);
   CHECK(counts_up(list, 17));
 }
 
-TEST_CASE("arena_vector: where twice the size is not to be had, it grows by less") {
+TEST_CASE("arena_vector: a list that no longer fits into the arena ends the program") {
   vtr::fixed_buffer_pool<1024, 1> pool;
   auto a = alloc::arena_from(pool, alloc::only);
   arena_vector<int> list(a);
-  int added = 0;
-  for (; added < 129; ++added)
-    REQUIRE(list.push_back(added));
-  // The page has room for fewer than 256, so half of the doubling, and not one element.
-  CHECK_EQ(list.capacity(), 192u);
-  while (added < 10'000 && list.push_back(added))
-    ++added;
-  // All of the page but the header, and no element lost.
-  CHECK_EQ(static_cast<std::size_t>(added), (1024 - arena::header_bytes) / sizeof(int));
-  CHECK(counts_up(list, added));
+  constexpr int fits = (1024 - arena::header_bytes) / sizeof(int);
+  list.reserve(fits); // all of the page but the header
+  CHECK_EQ(list.capacity(), static_cast<std::size_t>(fits));
+  count_up_to(list, fits);
+  CHECK(counts_up(list, fits));
+  const std::string told =
+      "out of memory: arena, " + std::to_string(2 * fits * sizeof(int)) + " bytes";
+  CHECK(panics_saying(told.c_str(), [&] { list.push_back(0); }));
 }
 
-TEST_CASE("arena_vector: a refusal leaves the list as it was, and it goes on after") {
-  test_memory memory; // each piece is a run: no growth in place
+TEST_CASE("arena_vector: a count no memory could hold ends the program, also where its bytes "
+          "wrap") {
+  test_memory memory(nullptr, 4096);
   arena a(memory);
   arena_vector<int> list(a);
-  for (int i = 0; i < 16; ++i)
-    REQUIRE(list.push_back(i));
-  const int* const first = list.data();
-  memory.none = true;
-  const int more[] = {16, 17, 18};
-  CHECK(!list.push_back(16));
-  CHECK(!list.append(more));
-  CHECK(!list.reserve(17));
-  CHECK(list.data() == first);
-  CHECK_EQ(list.capacity(), 16u);
-  CHECK(counts_up(list, 16));
-  memory.none = false;
-  CHECK(list.append(more));
-  CHECK(counts_up(list, 19));
-}
-
-TEST_CASE("arena_vector: a count no memory could hold is refused without a piece taken") {
-  test_memory memory;
-  arena a(memory);
-  arena_vector<int> list(a);
-  REQUIRE(list.push_back(1));
-  const std::size_t takes = memory.takes;
-  CHECK(!list.reserve(SIZE_MAX));
-  CHECK(!list.reserve(SIZE_MAX / sizeof(int) + 2)); // its bytes wrap to 4
-  CHECK(!list.reserve(alloc::max_request / sizeof(int) + 1));
-  CHECK_EQ(memory.takes, takes);
-  CHECK_EQ(list.size(), 1u);
+  list.push_back(1);
+  const std::string most = "out of memory: arena, " + std::to_string(SIZE_MAX) + " bytes";
+  CHECK(panics_saying(most.c_str(), [&] { list.reserve(SIZE_MAX); }));
+  CHECK(panics_saying(most.c_str(), [&] { list.reserve(SIZE_MAX / sizeof(int) + 2); }));
+  // More elements than a size can count, with those the list has.
+  const std::span<const char> endless(reinterpret_cast<const char*>(list.data()), SIZE_MAX);
+  arena_vector<char> text(a);
+  text.push_back('a');
+  CHECK(panics_saying(most.c_str(), [&] { text.append(endless); }));
 }
 
 TEST_CASE("arena_vector: append takes all, an empty span, and text without its 0") {
   test_memory memory(nullptr, 4096);
   arena a(memory);
   arena_vector<char> text(a);
-  CHECK(text.append(""));
+  text.append("");
   CHECK_EQ(memory.takes, 0u);
-  CHECK(text.append("hello"));
-  CHECK(text.append(std::string_view(", world")));
-  CHECK(text.push_back('!'));
+  text.append("hello");
+  text.append(std::string_view(", world"));
+  text.push_back('!');
   CHECK(std::string_view(text) == "hello, world!");
   arena_vector<int> list(a);
-  CHECK(list.append({}));
+  list.append({});
   const int more[] = {0, 1, 2};
-  CHECK(list.append(more));
+  list.append(more);
   CHECK(counts_up(list, 3));
 }
 
@@ -162,15 +147,15 @@ TEST_CASE("arena_vector: append takes every kind of text whole, zeros inside it 
   arena a(memory);
   arena_vector<char> text(a);
   const std::string owned = "a string, ";
-  REQUIRE(text.append(owned));
-  REQUIRE(text.append("a\0b"));
+  text.append(owned);
+  text.append("a\0b");
   const std::array<char, 2> array{'x', 'y'}; // no 0 at its end
-  REQUIRE(text.append(array));
+  text.append(array);
   const char* const pointer = "z";
-  REQUIRE(text.append(pointer));
+  text.append(pointer);
   CHECK(std::string_view(text) == std::string_view("a string, a\0bxyz", 16));
   static const char no_text[4] = {'a', 'b', 'c', 'd'};
-  CHECK(panics([&] { (void)text.append(no_text); }));
+  CHECK(panics([&] { text.append(no_text); }));
   CHECK(!takes<char (&)[4]>); // what a char array written to holds is not known
   CHECK(takes<const char (&)[4]> && takes<std::string>);
 }
@@ -179,42 +164,20 @@ TEST_CASE("arena_vector: elements it was cut back from can be added again") {
   test_memory memory;
   arena a(memory);
   arena_vector<int> list(a);
-  for (int i = 0; i < 10; ++i)
-    REQUIRE(list.push_back(i));
+  count_up_to(list, 10);
   const std::span<const int> tail(list.data() + 2, 8);
   list.truncate(1);
-  REQUIRE(list.append(tail)); // from one place further on, over itself
+  list.append(tail); // from one place further on, over itself
   CHECK_EQ(list.size(), 9u);
   for (std::size_t i = 1; i < 9; ++i)
     CHECK_EQ(list[i], static_cast<int>(i + 1));
-}
-
-TEST_CASE("arena_vector: one refused growth is one refusal, and a smaller one granted is none") {
-  vtr::fixed_buffer_pool<4096, 1> pool;
-  auto a = alloc::arena_from(pool, alloc::only);
-  arena_vector<int> list(a);
-  while (list.size() < 5000 && list.push_back(0)) {
-  }
-  // The buffer's last bytes are reached by growing by less than the list's size.
-  CHECK_EQ(list.size(), (4096 - arena::header_bytes) / sizeof(int));
-  CHECK_EQ(a.memory()->stats.refusals, 1u);
-  CHECK(!list.push_back(0));
-  CHECK_EQ(a.memory()->stats.refusals, 2u);
-
-  alignas(16) std::byte room[256];
-  arena alone(room); // with no supply there is nothing to count in
-  arena_vector<int> in_room(alone);
-  while (in_room.size() < 5000 && in_room.push_back(0)) {
-  }
-  CHECK_EQ(in_room.size(), (256 - arena::header_bytes) / sizeof(int));
 }
 
 TEST_CASE("arena_vector: a list that moves each time holds at most four times its bytes") {
   test_memory memory;
   arena a(memory);
   arena_vector<int> list(a);
-  for (int i = 0; i < 65537; ++i)
-    REQUIRE(list.push_back(i));
+  count_up_to(list, 65537);
   CHECK_EQ(a.used(), 2 * list.capacity() * sizeof(int) - 64);
   CHECK(a.used() <= 4 * list.size() * sizeof(int));
   CHECK(a.used() > 3 * list.size() * sizeof(int));
@@ -224,13 +187,12 @@ TEST_CASE("arena_vector: its own elements can be added while it moves") {
   test_memory memory; // each growth moves it, and the old piece stays until the release
   arena a(memory);
   arena_vector<int> list(a);
-  for (int i = 0; i < 16; ++i)
-    REQUIRE(list.push_back(i));
-  REQUIRE(list.push_back(list.front()));
+  count_up_to(list, 16);
+  list.push_back(list.front());
   CHECK_EQ(list.back(), 0);
   list.truncate(16);
-  REQUIRE(list.append(list));
-  REQUIRE(list.append(list));
+  list.append(list);
+  list.append(list);
   CHECK_EQ(list.size(), 64u);
   for (std::size_t i = 0; i < 64; ++i)
     CHECK_EQ(list[i], static_cast<int>(i % 16));
@@ -240,14 +202,13 @@ TEST_CASE("arena_vector: reserve holds the list in place up to its count") {
   test_memory memory;
   arena a(memory);
   arena_vector<int> list(a);
-  REQUIRE(list.reserve(100));
+  list.reserve(100);
   CHECK(list.capacity() >= 100u);
   const int* const first = list.data();
-  for (int i = 0; i < 100; ++i)
-    REQUIRE(list.push_back(i));
+  count_up_to(list, 100);
   CHECK(list.data() == first);
   CHECK_EQ(memory.takes, 1u);
-  CHECK(list.reserve(50));
+  list.reserve(50);
   CHECK_EQ(memory.takes, 1u);
 }
 
@@ -255,8 +216,7 @@ TEST_CASE("arena_vector: truncate, pop_back and clear drop elements and keep the
   test_memory memory;
   arena a(memory);
   arena_vector<int> list(a);
-  for (int i = 0; i < 10; ++i)
-    REQUIRE(list.push_back(i));
+  count_up_to(list, 10);
   list.truncate(20);
   CHECK(counts_up(list, 10));
   list.truncate(5);
@@ -276,21 +236,20 @@ TEST_CASE("arena_vector: a moved list takes its elements along and leaves an emp
   arena a(memory);
   arena other(memory);
   arena_vector<int> list(a);
-  for (int i = 0; i < 20; ++i)
-    REQUIRE(list.push_back(i));
+  count_up_to(list, 20);
   arena_vector<int> moved(std::move(list));
   CHECK(counts_up(moved, 20));
   CHECK(list.empty()); // NOLINT(bugprone-use-after-move): empty by contract
   CHECK_EQ(list.capacity(), 0u);
   arena_vector<int> assigned(other);
-  REQUIRE(assigned.push_back(9));
+  assigned.push_back(9);
   assigned = std::move(moved);
   CHECK(counts_up(assigned, 20));
   CHECK(moved.empty()); // NOLINT(bugprone-use-after-move): empty by contract
   const std::size_t used = other.used();
-  REQUIRE(assigned.reserve(100)); // from its elements' arena
+  assigned.reserve(100); // from its elements' arena
   CHECK_EQ(other.used(), used);
-  CHECK(moved.push_back(0)); // NOLINT(bugprone-use-after-move): and usable
+  moved.push_back(0); // NOLINT(bugprone-use-after-move): and usable
   CHECK(counts_up(moved, 1));
 }
 
@@ -299,7 +258,7 @@ TEST_CASE("arena_vector: elements keep their type's alignment, in place and move
   arena a(memory);
   arena_vector<wide> list(a);
   for (int i = 0; i < 100; ++i) {
-    REQUIRE(list.push_back(wide{i}));
+    list.push_back(wide{i});
     REQUIRE(reinterpret_cast<std::uintptr_t>(list.data()) % 64 == 0);
     REQUIRE(a.allocate(1) != nullptr);
   }

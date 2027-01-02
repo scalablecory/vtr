@@ -277,9 +277,9 @@ without when there are none. We have not run it on a machine that has some.
 - **A real-time thread waits for ever.** The heap's lock gives way with `sched_yield`,
   which lets no thread of lower priority run. A `SCHED_FIFO` thread makes its allocations
   and its frees before it raises its priority.
-- **`allocate` returns `nullptr`:** Linux refused, as it does at a limit of `ulimit -v`.
-  More often it promises memory that it does not have, and kills a program once it is
-  used.
+- **The program ends with `out of memory: general heap`:** Linux had no more for it, as at
+  a limit of `ulimit -v`. More often Linux promises memory that it does not have, and
+  kills a program once it is used, without that line.
 
 ## Testing your program
 

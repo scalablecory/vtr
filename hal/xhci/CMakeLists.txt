@@ -23,12 +23,6 @@ vtr_test(NAME xhci_sockets_test SOURCES tests/xhci_sockets_test.cpp
   DEPS xhci executor pools simulation)
 vtr_test(NAME xhci_controller_test SOURCES tests/xhci_controller_test.cpp
   DEPS xhci executor pools simulation pci)
-foreach(t xhci_next_port_test xhci_shared_bus_test xhci_root_watch_test xhci_sockets_test)
-  if(TARGET ${t}) # a page source of its own (vtr/allocators/testing/refused_frames.hpp)
-    set_target_properties(${t} PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
-    target_compile_definitions(${t} PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
-  endif()
-endforeach()
 vtr_fuzz(NAME xhci_event_fuzz SOURCES fuzz/event_fuzz.cpp DEPS xhci executor pools simulation
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_fuzz(NAME xhci_caps_fuzz SOURCES fuzz/caps_fuzz.cpp DEPS xhci executor pools simulation

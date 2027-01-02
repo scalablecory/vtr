@@ -24,10 +24,8 @@ Three records written after or beside that research bind the design:
 
 - 0113: memory comes from a commit-only page provider, natively through the system page
   heap's chunks, over an identity map that DMA relies on. Nothing is carved at boot.
-- 0124: nothing has a ceiling or compile-time size of its own that load can reach, and
-  exhaustion is answered at once, never waited out.
-- 0096: exhaustion is a value where the caller can answer it, a broken contract panics,
-  and `operator new` throws `std::bad_alloc`.
+- 0124: nothing has a ceiling or compile-time size of its own that load can reach.
+- 0096: a broken contract panics. Without memory the program ends (decision 0295).
 
 ## Alternatives
 
@@ -88,8 +86,7 @@ Three records written after or beside that research bind the design:
   - Global `operator new` and `delete`, `malloc` and `free` route to the heap in no-OS
     images. An image that allocates nothing links none of it, which a footprint gate
     shows.
-  - `operator new` throws `std::bad_alloc`; code that can degrade uses a form that
-    returns null.
+  - `operator new` ends the program when there is no memory (decision 0295).
   - Interrupt handlers never allocate.
   - The choosing rule is performance and determinism: the heap where a size or lifetime
     is irregular or rare; a pool or an arena where it is per request, per packet, per
@@ -199,13 +196,12 @@ Three records written after or beside that research bind the design:
   not from `platform::memory()`: a run above half a chunk goes to the platform's provider
   directly, aligned to its size, under the page heap's lock (0113 item 3). The platform's
   provider has no lock of its own.
-- **14. Exhaustion and misuse** (0096 item 4, 0124). Every allocating operation of the
-  heap returns null at once when the provider refuses, leaves the heap as it was, and is
-  counted; nothing waits or retries. No table has a compile-time size load can reach: the
-  map of the heap's own segments, which the foreign-pointer check reads, grows from the
-  provider, and a refusal there fails the one segment being added. The cache of freed
-  large segments is bounded because it is a cache: past its bound memory goes back.
-  Misuse panics. No operation throws but `operator new`.
+- **14. Exhaustion and misuse** (0096 item 4, 0295). Every allocating operation of the
+  heap ends the program when the provider refuses; nothing waits. No table has a
+  compile-time size load can reach: the map of the heap's own segments, which the
+  foreign-pointer check reads, grows from the provider, and a refusal there fails the one
+  segment being added. The cache of freed large segments is bounded because it is a cache:
+  past its bound memory goes back. Misuse panics. No operation throws but `operator new`.
 - **15. The API** is the family's `allocator` concept plus `deallocate(p)`,
   `usable_size(p)`, `reallocate`, `collect()`, `give_back()` and `stats()`. The standard
   and `pmr` adapters and `create<T>` work over it unchanged.

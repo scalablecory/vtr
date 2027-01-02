@@ -2,12 +2,10 @@
 #include <algorithm>
 #include <random>
 #include <vector>
-#include <vtr/allocators/testing/refuse_nth.hpp>
 #include <vtr/quic/detail/id_table.hpp>
 #include <vtr/testing/testing.hpp>
 
 using vtr::quic::detail::id_table;
-using vtr::refused_frames::refuse_nth;
 
 namespace {
 
@@ -111,41 +109,4 @@ TEST_CASE("quic id table: more equal hashes at the end than there is room for ar
   CHECK(table.insert(1, 5000));
   CHECK_EQ(under(table, 1).size(), 1u);
   CHECK(table.bytes() < 100'000); // it did not grow without an end
-}
-
-TEST_CASE("quic id table: without memory to grow an entry is refused, the others stay, and it goes "
-          "on when there is some") {
-  id_table table;
-  {
-    const refuse_nth none(1, refuse_nth::every_later);
-    CHECK(!table.insert(1, 1));
-    CHECK_EQ(table.bytes(), 0u);
-  }
-  std::uint32_t count = 0;
-  REQUIRE(table.insert(1 << 28, ++count));
-  {
-    refuse_nth none(1, refuse_nth::every_later);
-    while (count < 1000 && table.insert((count + 1) << 26, count + 1))
-      ++count;
-    CHECK(none.refused() != 0);
-    CHECK(count < 1000);
-    CHECK_EQ(table.size(), std::size_t{count});
-    CHECK(table.in_order());
-  }
-  CHECK(table.insert((count + 1) << 26, count + 1));
-  CHECK_EQ(table.size(), std::size_t{count} + 1);
-}
-
-TEST_CASE("quic id table: without memory to shrink it stays large and right") {
-  id_table table;
-  for (std::uint32_t i = 1; i <= 100; ++i)
-    REQUIRE(table.insert(i * 0x01234567u, i));
-  const std::size_t large = table.bytes();
-  refuse_nth none(1, refuse_nth::every_later);
-  for (std::uint32_t i = 1; i < 100; ++i)
-    table.erase(i * 0x01234567u, i);
-  CHECK(none.refused() != 0);
-  CHECK_EQ(table.bytes(), large);
-  CHECK(table.in_order());
-  CHECK_EQ(under(table, 100 * 0x01234567u).size(), 1u);
 }

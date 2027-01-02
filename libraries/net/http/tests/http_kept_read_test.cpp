@@ -275,7 +275,7 @@ void any_connection(sim::trial& trial, std::reference_wrapper<cells> seen) {
     }
     one.run_for(milliseconds(below(3)));
     if constexpr (http::resting_handler<Handler>)
-      all.quiet += !one.conn_pool.try_acquire().empty();
+      all.quiet += one.conn_pool.available() != 0;
   }
   for (int n = 0; n < 50; ++n) { // all goes now
     one.on.writes_wait = false;
@@ -301,8 +301,8 @@ void any_connection(sim::trial& trial, std::reference_wrapper<cells> seen) {
   all.cut_between += act >= last_act::resets && got.size() < came.size();
   one.serving.reset();
   one.on.kept.reset();
-  trial.must(one.frames.in_use() == 0 && !one.conn_pool.try_acquire().empty() &&
-                 !one.resp_pool.try_acquire().empty(),
+  trial.must(one.frames.in_use() == 0 && one.conn_pool.available() != 0 &&
+                 one.resp_pool.in_use() == 0,
              "all memory is back");
 }
 template <class Handler>
@@ -505,7 +505,7 @@ TEST_CASE("http kept read: what comes while the last answer's read is ended is d
     one.on.take_write(); // the read is canceled, and the system hasn't said so yet
     one.on.reset = false;
     REQUIRE(one.on.reading);
-    CHECK(one.conn_pool.try_acquire().empty()); // the read's, and nobody else's
+    CHECK_EQ(one.conn_pool.available(), 0u); // the read's, and nobody else's
     const std::string next = get();
     one.on.comes = next;
     one.run_for(milliseconds(50));
@@ -637,109 +637,15 @@ TEST_CASE("http kept read: a connection that is destroyed while its answer goes 
     one.check_kept();
   }
 }
-TEST_CASE("http kept read: with any one block refused, a connection's answers are whole and its "
-          "memory comes back") {
-  const auto each = []<class Handler>(std::type_identity<Handler>) {
-    for (std::size_t nth = 0;; ++nth) {
-      REQUIRE(nth < 100);
-      kept_twin<Handler> one;
-      one.frames.refuse_after = nth;
-      one.frames.refusals = 1;
-      const std::string next = get();
-      try {
-        one.begin();
-        one.run_for(milliseconds(5));
-        one.on.comes = next;
-        one.run_for(milliseconds(5));
-      } catch (const vtr::out_of_space&) { // the connection's own frame
-      }
-      const bool refused = one.frames.refused != 0;
-      const std::size_t said = count(one.on.went, "HTTP/1.1 200 ");
-      CHECK_EQ(one.answers(), said);
-      if (!refused)
-        CHECK_EQ(said, 2u);
-      one.serving.reset();
-      if (one.on.kept.empty())
-        one.check_all_back();
-      else
-        one.check_kept();
-      if (!refused)
-        break;
-    }
-  };
-  each(std::type_identity<waits_h>{});
-  each(std::type_identity<pulls_h>{});
-  each(std::type_identity<mixes_h>{});
-}
-TEST_CASE("http kept read: a refused block ends the read, and then run(), and leaves the "
-          "connection's read to nobody") {
-  // As a server's task, which catches the refusal and closes the stream beside the connection.
-  unsigned under_way = 0;
-  for (std::size_t nth = 0; nth < 30; ++nth) {
-    kept_twin<waits_h> one;
-    one.frames.refuse_after = nth;
-    one.frames.refusals = 1;
-    keeping_stream stream(one.on);
-    http::connection<keeping_stream, exec::executor, waits_h, frame_set> c(
-        stream, one.world.ex, one.conn_pool, one.resp_pool, one.handler, one.cfg, one.stats,
-        one.frames, one.memory);
-    std::optional<task<void>> run;
-    try {
-      run.emplace(c.run(one.stop.token()));
-    } catch (const vtr::out_of_space&) {
-      continue;
-    }
-    run->handle().resume();
-    (void)one.world.run_until([&] { return run->handle().done() || one.on.poll(); },
-                              milliseconds(5));
-    const bool refused = run->handle().done();
-    if (refused) {
-      CHECK(!one.on.reading);
-      CHECK(run->handle().promise().failure != nullptr); // the refusal goes on
-      under_way += one.on.cancels;
-    }
-    run.reset(); // where nothing ended it: given up here, and the connection is still there
-    CHECK(!one.on.reading);
-    CHECK_EQ(one.on.kept.empty(), refused);
-    one.on.kept.reset();
-    one.check_all_back();
-  }
-  if (!vtr::testing::elides_awaited_frames) // (Clang has no frame there to refuse)
-    CHECK(under_way > 0);
-}
 TEST_CASE("http kept read: a client that goes behind a handler touches nothing that the handler's "
           "frames had") {
-  { // while the answer goes out
-    kept_twin<waits_h, 1, ended_frames> one;
-    one.answer_on_its_way();
-    one.on.reset = true;
-    REQUIRE(one.on.poll()); // the read
-    CHECK(one.frames.untouched());
-    one.answer_goes();
-    CHECK(one.ended());
-  }
-  // While a refused block ends the connection, and its read before it.
-  unsigned under_way = 0;
-  for (std::size_t nth = 0; nth < 30; ++nth) {
-    kept_twin<waits_h, 1, ended_frames> one;
-    one.frames.refuse_after = nth;
-    one.frames.refusals = 1;
-    try {
-      one.begin();
-    } catch (const vtr::out_of_space&) { // the connection's own frame
-      continue;
-    }
-    (void)one.world.run_until([&] { return one.ended(); }, milliseconds(5));
-    if (one.frames.refused != 0 && one.on.reading) {
-      ++under_way;
-      one.on.reset = true;
-      REQUIRE(one.on.poll());
-      CHECK(one.ended());
-    }
-    CHECK(one.frames.untouched());
-  }
-  if (!vtr::testing::elides_awaited_frames) // (Clang has no frame there to refuse)
-    CHECK(under_way > 0);
+  kept_twin<waits_h, 1, ended_frames> one;
+  one.answer_on_its_way();
+  one.on.reset = true;
+  REQUIRE(one.on.poll()); // the read
+  CHECK(one.frames.untouched());
+  one.answer_goes();
+  CHECK(one.ended());
 }
 TEST_CASE("http kept read: whatever comes at whatever time, each request has its own answer, in "
           "order") {

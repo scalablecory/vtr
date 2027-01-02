@@ -167,8 +167,9 @@ What it costs: each connection takes one buffer of `requests` for as long as it 
 each response a buffer of `answers` at a time. Coroutine frames come from the default
 pool. With GCC 14 the first streamed request of a connection takes 14 frames (the largest
 1104 bytes) and each further one 8 more; with Clang 20 at `-O2` the 14 are elided into
-the connection's own frame (the README's "Ownership, cancellation, allocation"). A pool
-that is empty is answered at once, 503 or a close (below); nothing waits for a buffer.
+the connection's own frame (the README's "Ownership, cancellation, allocation"). Give
+each pool enough for `connections` at once: one that is empty, and can't grow, ends the
+program.
 
 Link `vtr::http`, and for the program as it stands `vtr::uring`, `vtr::executor` and
 `vtr::pools`.
@@ -329,11 +330,9 @@ GET /
 By the type of `out`, `vtr::http::room_stream auto&`, the handler says that it takes
 rooms; the same handler serves HTTP/2. This answer is one send with a `Content-Length`,
 since the handler doesn't wait behind its first write. What is written when it does wait
-goes then, as one chunk. Give the pool of answers two buffers or more for each such
-response at once: with one it can be answered 503.
-
-When memory is refused, a handler's own coroutine ends with a 500. When it is the
-connection's own, the connection ends and the client gets no answer.
+goes then, as one chunk. Give the pool of answers five buffers for each such
+response at once (four on their way, and the head), or take a `paged_buffer_pool`, which
+grows: an empty pool that can't ends the program.
 
 Many lines from one room, and a file of which three parts are read at once, are in
 [http2's guide](../http2/USAGE.md#write-into-the-responses-own-buffer).
@@ -434,14 +433,14 @@ second keeps `read` going for ever.
 
 ## When it goes wrong
 
-The server answers what it can tell from the wire before or without the handler. A
-handler whose `body.read()` fails learns the reason from `piece.error()`, a
-`vtr::io::error`: `timed_out` (408), `invalid_argument` (413, 431 or 400),
-`no_buffer_space` (503), or `connection_reset` when the client stopped sending (400) or
-went. From that failure on the handler's response is given up: what it writes, flushes or
-finishes after it is not sent, and the server sends the answer below, as long as no buffer
-of the response has gone out; when one has, the connection closes and the client sees the
-response cut short, never a whole one. A client that went (a reset) gets nothing.
+The server answers what it can tell from the wire before or without the handler. A handler
+whose `body.read()` fails learns the reason from `piece.error()`, a `vtr::io::error`:
+`timed_out` (408), `invalid_argument` (413, 431 or 400), or `connection_reset` when the
+client stopped sending (400) or went. From that failure on the handler's response is given
+up: what it writes, flushes or finishes after it is not sent, and the server sends the
+answer below, as long as no buffer of the response has gone out; when one has, the
+connection closes and the client sees the response cut short, never a whole one. A client
+that went (a reset) gets nothing.
 
 `canceled` is another matter: the program stops (the token that `serve` was given), and
 the rest of the body is not waited for. The handler may still answer: what it writes after
@@ -464,8 +463,7 @@ waits for the connections: whatever is still being sent ends then.
 | sent broken framing: two different lengths, a bad chunk, `Transfer-Encoding` with `Content-Length` | 400 | `bad_requests` |
 | closed its side before the end of its body (a declared length, or the last chunk) | 400, whatever the handler wrote after; after the head went out, a cut connection | `bad_requests` |
 | asked for an `Expect` other than `100-continue`, a transfer coding other than chunked, or an HTTP version other than 1.x | 417, 501, 505 | `bad_requests` |
-| came when `connections` were open | 503 with `Retry-After: 1`, or a close when no response buffer is free | `rejected_connections` |
-| came when a pool or the memory was empty | 503, or a close with no answer when no response buffer is left | `no_buffer`, `arena_refusals`, `frame_refusals` (not every path counts) |
+| came when `connections` were open | 503 with `Retry-After: 1`, or a close when `answers` has lent all its buffers | `rejected_connections` |
 | met a handler that threw | 500 before the head went out; after it, a cut connection | `handler_failures` |
 
 A client that sends its next request before it has the answer to the last one (pipelining)
@@ -552,8 +550,8 @@ The client returns its failures as values of `vtr::errc`:
 | `connection refused` | from `connect`: nobody listens there |
 | `canceled` | no answer within `head_timeout`, no next piece within `read_timeout`, or not the whole body within `body_timeout`; `client_stats::timeouts` counts it |
 | `connection reset` | the server closed inside the head, or before the body's end; `bad_responses` |
-| `I/O failure` | an answer that is not HTTP/1.1, broken framing, a head over `limits.max_head` or trailers over `max_trailer`, or a head the arena refused; `bad_responses` |
-| `message too long` | a head or a chunk's trailers that fill a buffer of the pool; `bad_responses` |
+| `I/O failure` | an answer that is not HTTP/1.1, broken framing, or trailers over `max_trailer`; `bad_responses` |
+| `message too long` | a head over `limits.max_head`, or a head or a chunk's trailers that fill a buffer of the pool; `bad_responses` |
 | `no buffer space` | from `receive`: the pool had no buffer for the answer |
 | anything else (`broken pipe`, ...) | the stream's own failure, passed on |
 
@@ -638,8 +636,7 @@ vtr::task<void> talk(bench& b, std::string_view request, std::size_t piece, std:
 `vtr::simulation` gives the world and the streams (`vtr/sim/world.hpp`,
 `vtr/sim/devices.hpp`), and the test links `vtr::simulation` beside `vtr::http`,
 `vtr::executor` and `vtr::pools`. `serve_connection` serves one connection, where `serve`
-serves a listener; unlike `serve`, it lets the `vtr::out_of_space` of a refused frame
-escape, so a program that spawns it under memory pressure catches it there. The same
+serves a listener. The same
 handler, unchanged, is the one the first program serves; cut the request anywhere up to
 a client buffer's 4096 bytes (`piece`) and the answer stays the same.
 

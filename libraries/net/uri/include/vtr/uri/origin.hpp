@@ -41,8 +41,7 @@ namespace vtr::uri {
 // link itself may mean something else to a browser. outcome::malformed when it is no address,
 // has another origin than `home`, or has a name and password before its host (RFC 9110 4.2.4:
 // treat it as an error, it hides where the link goes); and for a `home` with no origin.
-// outcome::no_room when the arena is full. It takes at most 2 * (home.size() + link.size()) + 9
-// bytes of it.
+// Takes at most 2 * (home.size() + link.size()) + 9 bytes of `arena`.
 [[nodiscard]] std::expected<std::string_view, outcome>
 resolve_same_origin(std::string_view home, std::string_view link, alloc::arena& arena) noexcept;
 

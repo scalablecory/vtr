@@ -4,8 +4,8 @@
 // http3::testing::client on host 4, with fixed seeds and link faults; the Alt-Svc each TCP
 // port announces, over IPv4 and over IPv6; HTTP/3 at the SLAAC address a router's
 // advertisement gives (ipv6_link.hpp) on the same dual-stack socket as at the IPv4 one
-// (decision 0108 items 14 and 29); the awaited, pulling and streaming routes over HTTP/3;
-// and a refused allocation answered at once.
+// (decision 0108 items 14 and 29); and the awaited, pulling and streaming routes over
+// HTTP/3.
 #include <array>
 #include <cstdint>
 #include <deque>
@@ -74,11 +74,8 @@ task<void> get_plain(net::stack& client, buffer_pool& pool, Endpoint to, std::st
 
 // hello's twin with a QUIC client beside it.
 struct h3_twin : hello_twin::twin {
-  explicit h3_twin(std::uint64_t seed = 1, sim::link_config link = {},
-                   void (*on_arenas)(alloc::arena_memory&) = nullptr)
-      : hello_twin::twin(seed, link, {}, std::nullopt, true, web_host::default_arena_page_bytes,
-                         on_arenas),
-        client(sim.ex) {
+  explicit h3_twin(std::uint64_t seed = 1, sim::link_config link = {})
+      : hello_twin::twin(seed, link), client(sim.ex) {
     REQUIRE(started == 0);
     REQUIRE(env.identity != nullptr);
     REQUIRE(env.h3 != nullptr);
@@ -525,48 +522,6 @@ TEST_CASE("hello-web h3 twin: the awaited, pulling and streaming routes run over
   CHECK(lines[1].starts_with("I http 10.0.0.4 GET /log HTTP/3 200 "));
 }
 
-namespace {
-
-// A heap that refuses every take (the arena memory's hooks).
-void* refuse(void*, std::size_t, std::size_t) noexcept { return nullptr; }
-
-// The arenas' own take, while `refuse_at_start` stands in for it.
-void* (*arena_take)(void*, std::size_t, std::size_t) noexcept = nullptr;
-void refuse_at_start(alloc::arena_memory& memory) noexcept {
-  arena_take = memory.take;
-  memory.take = refuse;
-}
-
-} // namespace
-
-TEST_CASE("hello-web h3 twin: with HTTP/3's slots refused at start, no port announces it") {
-  h3_twin host(1, {}, refuse_at_start);
-  // Every part has started (HTTP/3's slots refused): the heap is back for the requests.
-  host.env.arenas->take = arena_take;
-  const auto plain = host.request("/");
-  CHECK_EQ(plain.code, 200);
-  CHECK(plain.head.find("Alt-Svc") == std::string::npos);
-  using tls_side_type = hello_tls::client_tls<pinned, web_host::uptime_clock<exec::executor>>;
-  tls_side_type tls_side(host.sim.ex, pinned{});
-  tls_side.auth.pin = std::string(host.env.identity->pin());
-  hello_tls::reply secure;
-  fixed_buffer_pool<4096, 8> pool;
-  REQUIRE(host.sim.run(hello_tls::get_secure(host.sim.hosts[2]->net, pool, tls_side,
-                                             io::ipv4_endpoint{addr(2), 443}, "/", &secure),
-                       seconds(120)));
-  CHECK_EQ(secure.code, 200);
-  CHECK(secure.head.find("Alt-Svc") == std::string::npos);
-  hello_tls::h2_seen over_h2;
-  REQUIRE(host.sim.run(hello_tls::h2_frames(host.sim.hosts[2]->net, tls_side,
-                                            io::ipv4_endpoint{addr(2), 443}, {{}}, {}, 1, &over_h2),
-                       seconds(120)));
-  REQUIRE(over_h2.h2);
-  CHECK_EQ(over_h2.payloads(http2::frame_type::headers, 1).size(), 1u);
-  CHECK(over_h2.payloads(http2::frame_type::altsvc, 0).empty());
-  const auto none = host.fetch_all({get("/")}, seconds(120));
-  CHECK(!none[0].done);
-  CHECK_EQ(host.env.h3->connections, 0u);
-}
 TEST_CASE("hello-web h3 twin: pages over a lossy, reordering link, three fixed seeds") {
   for (std::uint64_t seed : {3u, 7u, 11u}) {
     h3_twin host(
@@ -578,20 +533,4 @@ TEST_CASE("hello-web h3 twin: pages over a lossy, reordering link, three fixed s
     CHECK_EQ(got[1].response_body, R"({"id":2,"name":"ship"})"sv);
     CHECK_EQ(got[2].status, 200u);
   }
-}
-
-TEST_CASE("hello-web h3 twin: a connection whose state the heap refuses is closed at once") {
-  h3_twin host;
-  const auto first = host.fetch_all({get("/")});
-  REQUIRE(first[0].status == 200u);
-  auto* const take = host.env.arenas->take;
-  host.env.arenas->take = refuse;
-  const instant asked = host.sim.ex.now();
-  const auto refused = host.fetch_all({get("/")}, seconds(20));
-  CHECK(!refused[0].done || refused[0].status != 200u);
-  CHECK(host.sim.ex.now() - asked < seconds(5)); // closed, not waited out
-  CHECK_EQ(host.env.h3->refused_connections, 1u);
-  host.env.arenas->take = take;
-  const auto again = host.fetch_all({get("/")});
-  CHECK_EQ(again[0].status, 200u);
 }

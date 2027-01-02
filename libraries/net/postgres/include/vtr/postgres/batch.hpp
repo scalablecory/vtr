@@ -77,7 +77,7 @@ struct batched {
   request* sent = nullptr; // while it is on its way; the pool's
   batched* next = nullptr;
   values_view (*values)(const batched& one) noexcept = nullptr;
-  // Puts what came into the arena. Throws: out_of_space (no_memory).
+  // Puts what came into the arena.
   void (*take)(batched& one, request& came, alloc::arena& into) = nullptr;
 };
 inline void fail(batched& one, const opening_failure& why) noexcept {
@@ -127,7 +127,7 @@ struct batched_call : batched_for<Result> {
   std::tuple<V...> with;
 };
 
-// A value that looks at nothing outside of the arena. Throws: out_of_space (no_memory).
+// A value that looks at nothing outside of the arena.
 template <class V>
 V lasting(alloc::arena& into, const V& value) {
   return kept(into, value);
@@ -138,8 +138,6 @@ std::span<const E> lasting(alloc::arena& into, const std::span<const E>& list) {
   if (list.empty())
     return {};
   auto* const all = static_cast<E*>(into.allocate(list.size_bytes(), alignof(E)));
-  if (all == nullptr)
-    raise_error(error::no_memory);
   std::size_t at = 0;
   for (const E& each : list)
     ::new (all + at++) E(lasting(into, each));
@@ -188,8 +186,7 @@ public:
   batch& operator=(const batch&) = delete;
   ~batch() { const detail::unsent_ones gone(*pool_, first_); }
 
-  // As those of a database, but that they only add the statement. Each throws: out_of_space
-  // (no_memory), when the arena is full.
+  // As those of a database, but that they only add the statement.
   template <row_type T, class... Values>
   answer<std::optional<T>> one(statement<runs_in::shared_connection, Values...> text,
                                Values... values) {
@@ -260,8 +257,6 @@ private:
     call* const made = arena_->make<call>(std::apply(
         [&](const V&... value) { return std::tuple<V...>(detail::lasting(*arena_, value)...); },
         with.values));
-    if (made == nullptr)
-      raise_error(error::no_memory);
     made->said = said;
     if (said.hash == 0) // a literal stays by itself
       made->said.text = detail::lasting(*arena_, said.text);

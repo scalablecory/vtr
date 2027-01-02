@@ -1,11 +1,8 @@
 // Where a client goes after a redirect (redirect.hpp), and where it does not.
-#include <cstddef>
-#include <span>
 #include <string>
 #include <string_view>
 #include <vtr/arena/arena.hpp>
 #include <vtr/arena/testing/memory.hpp>
-#include <vtr/arena/testing/room.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/uri/redirect.hpp>
 
@@ -28,11 +25,9 @@ std::string next(std::string_view from, std::string_view location) {
   case redirect_refusal::other_scheme:
     return "other_scheme";
   case redirect_refusal::insecure:
-    return "insecure";
-  case redirect_refusal::no_room:
     break;
   }
-  return "no_room";
+  return "insecure";
 }
 
 constexpr std::string_view page = "https://shop.example/a/b?c=1";
@@ -94,21 +89,4 @@ TEST_CASE("redirect: the fragment is the new one, else the old one") {
 
 TEST_CASE("redirect: escapes stay as they are, for an address may be signed") {
   CHECK_EQ(next(page, "/%7euser/%2f?sig=%41%2B+"), "https://shop.example/%7euser/%2f?sig=%41%2B+");
-}
-
-TEST_CASE("redirect: a full arena is no_room, at each of its two pieces") {
-  bool at_the_first = false, at_the_second = false, fits = false;
-  for (std::size_t bytes = 0; bytes <= 128; ++bytes) {
-    alloc::testing::room_for<128> room;
-    alloc::arena arena(std::span(room.bytes).first(alloc::arena::header_bytes + bytes));
-    const auto found = uri::follow_redirect(page, "/x", arena);
-    if (found) {
-      fits = true;
-      CHECK_EQ(found->address, "https://shop.example/x");
-      continue;
-    }
-    CHECK(found.error() == redirect_refusal::no_room && !fits);
-    (arena.used() == 0 ? at_the_first : at_the_second) = true;
-  }
-  CHECK(at_the_first && at_the_second && fits);
 }

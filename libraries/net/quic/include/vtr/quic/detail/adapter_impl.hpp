@@ -249,9 +249,9 @@ bool driver<Socket, Timers, Frames>::take_turn(Handler& handler, connection& c, 
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Frames>
 bool driver<Socket, Timers, Frames>::can_receive() noexcept {
-  if (reserve_.empty())
+  if (reserve_.empty() && pool_->can_lend())
     reserve_ = pool_->try_acquire();
-  return !pool_->try_acquire().empty();
+  return pool_->can_lend();
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Frames>
@@ -288,7 +288,7 @@ template <io::datagram_socket Socket, io::timer_service Timers, class Frames>
 vtr::lease driver<Socket, Timers, Frames>::next_datagram(connection& c, endpoint_type& to,
                                                          send_end& ended) noexcept {
   // Before send(), which notes what it makes as sent.
-  vtr::lease out = has_room() ? pool_->try_acquire() : vtr::lease{};
+  vtr::lease out = has_room() && pool_->can_lend() ? pool_->try_acquire() : vtr::lease{};
   if (out.empty()) {
     ++stats_->no_buffer;
     ended = send_end::held;
@@ -380,8 +380,8 @@ public:
         const time::instant now = by.timers_->now();
         time::instant again = now; // others have a turn, and then this goes on
         if (by.backlog_.may_give()) {
-          in = by.pool_->try_acquire();
-          if (!in.empty()) {
+          if (by.pool_->can_lend()) {
+            in = by.pool_->try_acquire();
             by.source_ = by.backlog_.pop(in);
             known_ = wait_result::datagram;
             return;
@@ -444,9 +444,10 @@ private:
     if (resting) {
       at = at < by_.receive_at_ ? at : by_.receive_at_;
     } else {
-      if (by_.reserve_.empty())
+      if (by_.reserve_.empty() && by_.pool_->can_lend())
         by_.reserve_ = by_.pool_->try_acquire();
-      buf = by_.pool_->try_acquire();
+      if (by_.pool_->can_lend())
+        buf = by_.pool_->try_acquire();
     }
     dropping_ = buf.empty();
     link_.emplace(stop);

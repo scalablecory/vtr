@@ -25,8 +25,7 @@
 // Allocates: nothing for the first 32 callbacks awaited at once on a thread. When there are
 // more than ever before, the table grows, from the default pool.
 // Throws, from the await: what `done.fail` was given; what making a T from the arguments of
-// `done(...)` throws (`done` itself throws nothing); what `begin` throws; `out_of_space`
-// (`no_space`), with `begin` not called, when the table cannot grow.
+// `done(...)` throws (`done` itself throws nothing); what `begin` throws.
 #pragma once
 
 #include <concepts>
@@ -48,8 +47,8 @@ struct wait_number {
   std::uint32_t place = 0;
   std::uint32_t turn = 0; // 0: no wait
 };
-// Lists `wait` until take_wait. Throws: out_of_space (no_space) when the table cannot grow.
-wait_number list_wait(void* wait);
+// Lists `wait` until take_wait. Panics at some 4 billion waits at once.
+wait_number list_wait(void* wait) noexcept;
 // The wait of that number, which is no longer listed after this; null when it is not.
 void* take_wait(wait_number number) noexcept;
 

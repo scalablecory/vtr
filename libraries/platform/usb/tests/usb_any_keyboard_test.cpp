@@ -4,7 +4,6 @@
 
 #include <optional>
 #include <vector>
-#include <vtr/allocators/testing/refused_frames.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
@@ -95,33 +94,6 @@ TEST_CASE("usb any_keyboard: it starts again after a stop of its controller, and
       const usb::key key = co_await on.part.pressed();
       CHECK_EQ(key.ascii, 'a');
     }
-  }(b));
-}
-
-TEST_CASE("usb any_keyboard: a start without memory or a buffer throws, and works later") {
-  keys_bench b;
-  const auto start = [&b] {
-    try {
-      b.part.start();
-    } catch (const vtr::out_of_space& e) {
-      return e.code() == errc::no_buffer_space || e.code() == errc::no_space;
-    }
-    return false;
-  };
-  {
-    const refused_frames::emptied_pool none;
-    CHECK(start());
-  }
-  {
-    std::vector<lease> taken;
-    while (b.buffers.available() != 0)
-      taken.push_back(b.buffers.try_acquire());
-    CHECK(start());
-  }
-  b.run([](keys_bench& on) -> task<void> {
-    type(on.first, "a");
-    const usb::key key = co_await on.part.pressed();
-    CHECK_EQ(key.ascii, 'a');
   }(b));
 }
 

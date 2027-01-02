@@ -136,9 +136,10 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   grown.
 - A server's endpoint has one block of memory, the index of its connections' IDs, from
   `alloc::default_pool`. It doubles when it is half full and gives memory back as
-  connections end. Without memory for a new client's IDs the client is refused with
-  CONNECTION_REFUSED; without memory for more IDs a connection has fewer spare ones, and
-  the rest with a later datagram.
+  connections end.
+- **Without memory the program ends** (decision 0295): when the heap has nothing more for
+  the index, a handshake, a ring, the backlog or a frame. A datagram pool that doesn't
+  grow is a limit that the program chose: the driver asks it first, and a send waits.
 - An endpoint and the connections in its slots may end in either order, and another
   endpoint over the same slots takes the connections over. It needs records of closed
   connections (`closed_connection`) of its own while the first one lives.
@@ -180,19 +181,18 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   once, since over a long path its bytes would be missed.
 - A driver whose socket hands out what waits keeps that in blocks of 32 KiB from the page
   heap: none until it first has worked for 0.1 ms without a look, then at most 257, and
-  two when it is done with a crowd. What finds no memory there is dropped and counted in
-  `driver_stats::no_buffer`; what finds no datagram buffer stays, and is tried again after
-  a millisecond.
-- An empty datagram pool is answered at once (decision 0124), never waited out: a send
-  stays with its connection, a datagram that arrives is received into the driver's one
-  reserve buffer and dropped, and a send the socket refuses with `no_buffer_space` is
-  dropped (loss recovery sends it again); each is counted in `driver_stats::no_buffer`.
-  The driver then suspends on the next receive. A connection that found no buffer keeps
-  its turn: it is tried again when a datagram finds one, at a `wake()`, or after 1 ms,
-  doubling to 16 ms. So does one whose socket says that its network card has no room
-  (`room_to_send()`, as `net::udp_socket` has it): it is asked before a datagram is made,
-  so none is lost there. The reserve is taken by the first wait that finds a buffer and
-  held until the driver goes.
+  two when it is done with a crowd. What finds no datagram buffer stays, and is tried
+  again after a millisecond.
+- An empty datagram pool that doesn't grow is answered at once (decision 0124), never
+  waited out: a send stays with its connection, a datagram that arrives is received into
+  the driver's one reserve buffer and dropped, and a send the socket refuses with
+  `no_buffer_space` is dropped (loss recovery sends it again); each is counted in
+  `driver_stats::no_buffer`. The driver then suspends on the next receive. A connection
+  that found no buffer keeps its turn: it is tried again when a datagram finds one, at a
+  `wake()`, or after 1 ms, doubling to 16 ms. So does one whose socket says that its
+  network card has no room (`room_to_send()`, as `net::udp_socket` has it): it is asked
+  before a datagram is made, so none is lost there. The reserve is taken by the first wait
+  that finds a buffer and held until the driver goes.
 - A datagram that the socket fails to send for another reason (no route, a refusal that
   ICMP reports) is lost, as on the way, and counted in `driver_stats::socket_errors`: its
   connection's timers send it again, and no other connection waits. After a failed receive
@@ -331,13 +331,14 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   packets than that were sent behind it (a receiver acknowledging at a high rate over a
   long path) is no longer kept: no sample, counted in `missed_rtt_samples`. Fewer samples,
   never a wrong one.
-- **A refused Initial is answered.** Every refusal (no slot, no TLS session, or no memory
-  for the handshake, for a client that has proved its address) costs one unpadded Initial
-  with CONNECTION_REFUSED (RFC 9000 5.2.2), smaller than the Initial that caused it, so it
-  amplifies nothing. So at a server that is full of connected clients a new one learns at
-  once, after a Retry, that there is no place. Only when a handshake younger than half a
-  second holds a place that may soon be free does it hear nothing; it asks again by itself
-  after about a second, and is then taken or refused.
+- **A refused Initial is answered.** Every refusal (no slot, no TLS session, or a
+  handshake past a limit that the program set on its memory, for a client that has proved
+  its address) costs one unpadded Initial with CONNECTION_REFUSED (RFC 9000 5.2.2),
+  smaller than the Initial that caused it, so it amplifies nothing. So at a server that is
+  full of connected clients a new one learns at once, after a Retry, that there is no
+  place. Only when a handshake younger than half a second holds a place that may soon be
+  free does it hear nothing; it asks again by itself after about a second, and is then
+  taken or refused.
 - **A burst larger than 8 MiB is cut.** While a server works, its socket holds what comes,
   and the system drops the rest without a word. Over a socket that hands out what waits
   (`io::waiting_datagram_socket`: Linux's, and the simulator's) the driver takes it out
@@ -381,10 +382,10 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
   inside the `tls_factory`, who gives way, closed or not, before its address is proven,
   and an endpoint that takes no clients. `quic_endpoint_churn_test`: 16 random lives of 14
   clients for 6 slots, each datagram compared with a model that walks over all
-  connections. `quic_endpoint_names_test` (12) and `quic_id_table_test` (6): the index,
-  also without memory. `quic_turns_test` (27): who has a turn at a server of up to 400
+  connections. `quic_endpoint_names_test` (9) and `quic_id_table_test` (4): the index.
+  `quic_turns_test` (27): who has a turn at a server of up to 400
   connections, also when sends or receives fail, and again over a socket whose sends cost
-  less together (`quic_turns_together_test`). `quic_together_test` (20): how sends that
+  less together (`quic_turns_together_test`). `quic_together_test` (19): how sends that
   are on their way at once end. `quic_larger_datagrams_test` (19): the probe, what its
   loss means, and paths that take less than they did, one way only or some of the time;
   `quic_small_link_test` (2): both sides over io_uring's sockets, whose link takes it or

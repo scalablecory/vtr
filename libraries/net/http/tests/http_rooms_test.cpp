@@ -224,24 +224,6 @@ struct room_parts : text_parts {
   }
 };
 
-// Each frame is refused in its turn, over HTTP/1.0: how many of them cut an answer that had begun.
-// A refusal before that is answered (`answers_first`), but for text whose first send it was.
-template <class Site>
-int cut_by_a_refusal(bool answers_first) {
-  int cut = 0;
-  (void)each_refused<Site>(
-      get("/parts", "1.0"), [](auto&) {}, [](auto&, const wire_answer& s) { return s.closed; },
-      [&](const wire_answer& s, bool refused, bool connections_own) {
-        CHECK(refused || !s.broken);
-        if (s.status == 200)
-          CHECK(s.broken || s.got == "part part part ");
-        else
-          CHECK(refused &&
-                (s.status >= 500 || (s.status == 0 && (connections_own || !answers_first))));
-        cut += s.status == 200 && s.broken;
-      });
-  return cut;
-}
 template <class Site>
 void ends_before_its_body() {
   over_http1::twin<Site> f(ends::options{});
@@ -343,12 +325,6 @@ TEST_CASE("http rooms: over HTTP/1.0 the close ends the body, and a throw in it 
   CHECK_EQ(chunked.got, "half");
   CHECK(chunked.reset); // no last chunk says so, and an orderly close loses nothing
   CHECK(!chunked.broken);
-}
-
-TEST_CASE("http rooms: over HTTP/1.0 an answer that a refused frame cuts ends with a reset, with "
-          "rooms and as text") {
-  CHECK(cut_by_a_refusal<room_parts>(true) > 0); // (Clang takes few frames: one for the text)
-  CHECK(cut_by_a_refusal<text_parts>(false) > 0);
 }
 
 TEST_CASE(

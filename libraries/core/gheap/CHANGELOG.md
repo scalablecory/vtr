@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Without memory the program ends, with the bytes asked for (decision 0295): `allocate`
+  and `reallocate` never return null, `store_stats::refusals` is gone, and an alignment
+  that is no power of two panics.
 - Experimental: `block_page<Sync, Hardening>` (decision 0205 items 3, 4 and 8), a page of
   equal blocks its owner allocates from and any heap frees to, with the single-core and
   unhardened shapes held to hand-written size by `gheap_page_footprint`.

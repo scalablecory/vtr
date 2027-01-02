@@ -1,10 +1,7 @@
-// Every operation, broken off at each of its steps: a coroutine frame refused, or a request
-// that the device fails. What it leaves must not turn into another file's loss: no two names
-// for one file while the volume takes writes, and a volume that says needs_repair() gets well
-// by repair() without a remount.
+// Every operation, broken off at each of its steps by a request that the device fails. What it
+// leaves must not turn into another file's loss: no two names for one file while the volume
+// takes writes, and a volume that says needs_repair() gets well by repair() without a remount.
 #include "harness.hpp"
-
-#include <vtr/allocators/testing/refuse_nth.hpp>
 
 #include <cstdio>
 #include <functional>
@@ -15,16 +12,12 @@ namespace {
 using namespace vtr;
 using namespace vtr::exfat::testing;
 using exfat::error;
-using refused_frames::refuse_nth;
 using volume_fs = fs<small_vol>;
 using operation = std::function<exfat::result<void>(volume_fs&)>;
 
-enum class fault { frame, frames, request, requests }; // the n-th alone, or it and all later
-constexpr fault every_fault[] = {fault::frame, fault::frames, fault::request, fault::requests};
-constexpr const char* name_of(fault f) {
-  constexpr const char* names[] = {"frame", "frames from", "request", "requests from"};
-  return names[static_cast<int>(f)];
-}
+enum class fault { request, requests }; // the n-th alone, or it and all later
+constexpr fault every_fault[] = {fault::request, fault::requests};
+constexpr const char* name_of(fault f) { return f == fault::request ? "request" : "requests from"; }
 
 // The requests of the operation under test: which one fails (from 1), and whether the later do.
 long asked = 0, failing = 0;
@@ -45,33 +38,14 @@ bool completed = false; // the last broken_at()'s operation succeeded all the sa
 // Runs `op` with the fault at its step `n`, from 1; false when it has fewer steps.
 template <class Fs>
 bool broken_at(Fs& f, const auto& op, fault kind, std::size_t n) {
-  bool reached = false;
-  completed = false;
-  const bool lasting = kind == fault::frames || kind == fault::requests;
-  try {
-    if (kind == fault::frame || kind == fault::frames) {
-      const refuse_nth refusal(n, lasting ? refuse_nth::every_later : 1);
-      struct at_end {
-        const refuse_nth& from;
-        bool& to;
-        ~at_end() { to = from.refused() != 0; }
-      } note{refusal, reached};
-      completed = op(f).has_value();
-    } else {
-      asked = 0;
-      failing = static_cast<long>(n);
-      later_too = lasting;
-      before_request = fail_that_one;
-      completed = op(f).has_value();
-    }
-  } catch (const out_of_space&) {
-  }
-  if (before_request) {
-    before_request = nullptr;
-    f.drive.dev.fail_next(0);
-    reached = asked > failing; // the last call was before the poll that ended it
-  }
-  return reached;
+  asked = 0;
+  failing = static_cast<long>(n);
+  later_too = kind == fault::requests;
+  before_request = fail_that_one;
+  completed = op(f).has_value();
+  before_request = nullptr;
+  f.drive.dev.fail_next(0);
+  return asked > failing; // the last call was before the poll that ended it
 }
 
 const auto kept = pattern(2, 5000), moved = pattern(1, 3000);
@@ -323,20 +297,16 @@ TEST_CASE("exfat step: an operation broken off at any step costs no other file, 
   for (const bool full : {false, true}) {
     const auto start = image(full);
     for (const named& each : ops) {
-      tally frames, requests;
+      tally requests;
       for (const fault kind : every_fault)
-        sweep(kind == fault::frame || kind == fault::frames ? frames : requests, start, kind,
-              each.op, each.intact);
-      CHECK_EQ(std::string(each.name) + ": " + frames.trouble, std::string(each.name) + ": ");
+        sweep(requests, start, kind, each.op, each.intact);
       CHECK_EQ(std::string(each.name) + ": " + requests.trouble, std::string(each.name) + ": ");
       CHECK(requests.points > 1);
       // One: the device fails for good just when a cluster is to be given back.
       CHECK(!each.gives_back || requests.lost <= 1);
-      for (const tally* t : {&frames, &requests})
-        std::printf(
-            "%-8s %s %-8s: %3d steps, %2d repairs, %2d with lost clusters, %2d long chains\n",
-            each.name, full ? "full" : "room", t == &frames ? "frames" : "requests", t->points,
-            t->repairs, t->lost, t->long_chains);
+      std::printf("%-8s %s: %3d steps, %2d repairs, %2d with lost clusters, %2d long chains\n",
+                  each.name, full ? "full" : "room", requests.points, requests.repairs,
+                  requests.lost, requests.long_chains);
     }
   }
 }

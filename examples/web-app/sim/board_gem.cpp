@@ -54,7 +54,6 @@ app_host::app_host(network& n, std::uint64_t seed)
   net::report_address_loss(*st, *dhcp);
   e.h = this;
   service.emplace(e);
-  route_arenas(service->arena_pages, heap);
   adapter->on_change(
       [](void* p) noexcept { static_cast<app_host*>(p)->service->address_changed(); }, this);
   watch.emplace(own_ex, *phy_dev, nic, *dhcp, *service, &print);
@@ -91,11 +90,6 @@ buffer_pool* app_host::pool(resource r) noexcept {
   default:
     return nullptr;
   }
-}
-
-void app_host::refuse_growth(const buffer_pool* p, bool refuse) noexcept {
-  refuse_growth_of(
-      {&conn_pool, &resp_pool, &mdns_pool, &dhcp_pool, &tx_pool, &rx_pool, &reasm_pool}, p, refuse);
 }
 
 bool app_host::device_clean() const {

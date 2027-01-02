@@ -206,16 +206,19 @@ TEST_CASE("web json containers: a span has its elements in the request's arena")
   CHECK_EQ(got.body, R"({"x":7,"y":6})");
 }
 
-TEST_CASE("web json containers: a full heap is 503, and the next request is answered") {
+TEST_CASE("web json containers: a container's want of memory has no answer, it leaves the router") {
   fixture f;
-  heap_is_full = true;
-  const auto got = ask(f.app, "POST", "/keep", R"({"numbers":[1,2,3]})");
-  heap_is_full = false;
-  CHECK_EQ(got.status, 503);
-  CHECK_EQ(got.body, "Service Unavailable\n");
-  CHECK_EQ(f.kept.called, 0);
-  CHECK_EQ(f.app.stats().refused, 1u);
   CHECK_EQ(ask(f.app, "POST", "/keep", R"({"numbers":[1,2,3]})").body, "three");
+  heap_is_full = true;
+  bool left = false;
+  try {
+    (void)ask(f.app, "POST", "/keep", R"({"numbers":[1,2,3]})");
+  } catch (const std::bad_alloc&) {
+    left = true;
+  }
+  heap_is_full = false;
+  CHECK(left);
+  CHECK_EQ(f.kept.called, 1);
 }
 
 TEST_CASE("web json containers: what check() finds is a 422, and no handler sees it") {

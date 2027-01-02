@@ -531,36 +531,6 @@ namespace {
 constexpr unsigned spin_limit = 20; // seconds of real time; each case takes milliseconds
 } // namespace
 
-TEST_CASE("dhcp: an empty buffer pool paces retries instead of spinning") {
-  // Every buffer is held for a minute: sends and receives fail. A receive failure used to
-  // end the attempt at once, so the DISCOVER loop never suspended. Run in a child with
-  // spin_limit seconds, so a spin fails the test instead of hanging it.
-  const auto waits = [] {
-    setup s;
-    std::vector<lease> held;
-    for (lease l = s.pool.try_acquire(); !l.empty(); l = s.pool.try_acquire())
-      held.push_back(std::move(l));
-    bool ok = false;
-    std::uint64_t discovers_starved = 0, no_buffer = 0;
-    const bool ran = s.n.run(scenario(
-        s,
-        [&](setup& st, setup::client_type& c) {
-          if (!held.empty() && st.n.ex.now() >= instant{seconds(60).ns}) {
-            discovers_starved = c.stats().discovers;
-            no_buffer = c.stats().receive_no_buffer;
-            held.clear();
-          }
-          return held.empty() && c.current() == dhcp::state::bound;
-        },
-        seconds(200), &ok));
-    // Backoff 4, 8, 16, 32 s (+/- 1 s): about five attempts in the minute, each waited out.
-    const bool paced = discovers_starved >= 3 && discovers_starved <= 8 && no_buffer >= 3 &&
-                       no_buffer <= discovers_starved;
-    return ran && ok && paced;
-  };
-  CHECK(vtr::testing::holds_in_child(waits, spin_limit));
-}
-
 namespace {
 // The client is not converted yet: the socket's thrown io_failure comes back as its code.
 using failing_socket = io::legacy_datagram_socket<io::testing::failing_datagram_socket>;

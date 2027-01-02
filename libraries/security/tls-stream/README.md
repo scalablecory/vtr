@@ -113,14 +113,9 @@ that floods KeyUpdate requests and never reads holds a connection only until the
 timeout.
 
 Frames: the state's coroutines take their frames from `Frames` (decision 0040, the default
-pool by default); each pump start also takes a starter frame from the default pool. When a
-frame of the pump is refused (memory is out), the stream is broken and its operations
-throw `out_of_space` (`no_space`): what was queued is never sent, and the transport's
-output ends. A read or write that is refused a frame of its own throws the same and took
-nothing, and the stream goes on. A write that waits for the pump takes no frame for that.
-A read that waits for room in `out` does, and an operation of the transport: when either
-is refused, the read throws `out_of_space`, and the stream goes on. Whoever gives up
-then after an `io::more` calls `abort()`, not `close()`.
+pool by default); each pump start also takes a starter frame from the default pool.
+Without memory for one the program ends (decision 0295). A write that waits for the pump
+takes no frame for that.
 
 ### Errors
 
@@ -223,8 +218,6 @@ inside the first read or write (the composition runs `handshake()` and bounds it
 - `tls_stream_resting_test` (13 cases): when a stream gives its large buffers back, and
   what keeps them; the next record of any size in any pieces, a KeyUpdate, what is written
   meanwhile, and its end; that nothing is left in them, nor in the small ones at the end.
-- `tls_stream_refused_test`: each frame of a connection's life refused in its turn; that
-  connection fails, without a panic or an endless wait.
 - `hello_web_delivery`, `hello_web_events_h2_twin`, `hello_web_events_twin`
   (`examples/hello-web`): the hook's observer, the event log's request ends over TLS, and
   the handshake's and a split record's waits.

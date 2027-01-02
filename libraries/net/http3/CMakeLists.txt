@@ -20,8 +20,6 @@ vtr_test(NAME http3_server_test SOURCES tests/http3_server_test.cpp
   DEPS http3 executor simulation random)
 vtr_test(NAME http3_server_bounds_test SOURCES tests/http3_server_bounds_test.cpp
   DEPS http3 executor simulation random)
-vtr_test(NAME http3_refused_frame_test SOURCES tests/http3_refused_frame_test.cpp
-  DEPS http3 executor simulation random REFUSES_NTH)
 vtr_test(NAME http3_server_sessions_test SOURCES tests/http3_server_sessions_test.cpp
   DEPS http3 executor simulation random)
 vtr_test(NAME http3_server_many_test SOURCES tests/http3_server_many_test.cpp
@@ -33,7 +31,7 @@ vtr_test(NAME http3_server_cut_test SOURCES tests/http3_server_cut_test.cpp
 vtr_test(NAME http3_cut_test SOURCES tests/http3_cut_test.cpp
   DEPS http3 executor simulation random)
 vtr_test(NAME http3_late_status_test SOURCES tests/http3_late_status_test.cpp
-  DEPS http3 executor simulation random REFUSES_NTH)
+  DEPS http3 executor simulation random)
 vtr_test(NAME http3_refused_head_test SOURCES tests/http3_refused_head_test.cpp
   DEPS http3 executor simulation random)
 vtr_test(NAME http3_unread_body_test SOURCES tests/http3_unread_body_test.cpp
@@ -41,7 +39,7 @@ vtr_test(NAME http3_unread_body_test SOURCES tests/http3_unread_body_test.cpp
 vtr_test(NAME http3_flush_lost_test SOURCES tests/http3_flush_lost_test.cpp
   DEPS http3 executor simulation random)
 vtr_test(NAME http3_flushed_test SOURCES tests/http3_flushed_test.cpp
-  DEPS http3 executor simulation random REFUSES_NTH)
+  DEPS http3 executor simulation random)
 vtr_test(NAME http3_rounds_test SOURCES tests/http3_rounds_test.cpp
   DEPS http3 executor simulation random)
 vtr_test(NAME http3_server_alone_test SOURCES tests/http3_server_alone_test.cpp
@@ -51,13 +49,9 @@ vtr_test(NAME http3_for_one_test SOURCES tests/http3_for_one_test.cpp
 # What depends on when a datagram was sent, again over a socket whose sends cost less together:
 # quic's driver has several on their way there (http3_server_scenario.hpp).
 foreach(test http3_server http3_server_many http3_server_stop http3_cut http3_flush_lost
-    http3_flushed http3_refused_frame http3_rounds)
-  set(refuses "")
-  if(test STREQUAL "http3_flushed" OR test STREQUAL "http3_refused_frame")
-    set(refuses REFUSES_NTH)
-  endif()
+    http3_flushed http3_rounds)
   vtr_test(NAME ${test}_together_test SOURCES tests/${test}_test.cpp
-    DEPS http3 executor simulation random ${refuses})
+    DEPS http3 executor simulation random)
   if(TARGET ${test}_together_test)
     target_compile_definitions(${test}_together_test PRIVATE SENDS_TOGETHER=1)
   endif()

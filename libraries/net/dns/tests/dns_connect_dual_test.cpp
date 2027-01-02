@@ -539,31 +539,6 @@ TEST_CASE("dns connect dual: a stop mid-race cancels each attempt and the lookup
   CHECK(t.took < milliseconds(410));
 }
 
-TEST_CASE("dns connect dual: a refused frame, whichever it is, throws out_of_space once the "
-          "children already started have ended") {
-  // The connect's own frame (unless its caller's holds it) and two lookups, then attempts.
-  constexpr std::size_t before_attempts = vtr::testing::elides_awaited_frames ? 2 : 3;
-  std::size_t nth = 0;
-  for (bool refused = true; refused; ++nth) {
-    REQUIRE(nth < 20);
-    race_lab t;
-    t.racing.hole = t.six(4); // the first attempt is still under way when the second starts
-    t.lookups.aaaa = {answer_of(t.six(4)), milliseconds(1)};
-    t.lookups.a_reply = {answer_of(addr(3)), milliseconds(1)};
-    t.frames.refuse_after = nth;
-    t.frames.refusals = 1;
-    bool threw = false;
-    REQUIRE(t.sim.run(race_lab::run_refused(t, &threw), seconds(120)));
-    refused = t.frames.refused != 0;
-    CHECK_EQ(threw, refused);
-    CHECK_EQ(t.frames.in_use(), 0u);
-    CHECK_EQ(t.racing.ended, t.racing.started);
-    // Nothing more is tried after the refusal.
-    CHECK_EQ(t.racing.started, nth > before_attempts ? nth - before_attempts : 0u);
-  }
-  CHECK_EQ(nth, before_attempts + 2 + 1); // two attempts, and the round with none refused
-}
-
 TEST_CASE("dns connect dual: local_name is said unless the other lookup failed for a reason of its "
           "own") {
   const auto ends = [](dns::status six, dns::status four) {

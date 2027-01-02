@@ -8,9 +8,9 @@
 //   if (why)
 //     why.raise(); // on another
 //
-// One of vtr's kinds comes out as it went in: the kind, the code, the domain and the detail. So
-// does std::bad_alloc. Any other exception becomes a std::runtime_error with the words of its
-// what(), as far as they fit.
+// One of vtr's kinds comes out as it went in: the kind, the code, the domain and the detail. Any
+// other exception becomes a std::runtime_error with the words of its what(), as far as they fit.
+// A std::bad_alloc ends the program (vtr/core/bad_alloc.hpp).
 #pragma once
 
 #include <array>
@@ -18,9 +18,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
-#include <new>
 #include <stdexcept>
 #include <type_traits>
+#include <vtr/core/bad_alloc.hpp>
 #include <vtr/core/failure.hpp>
 
 namespace vtr {
@@ -41,9 +41,8 @@ public:
       throw;
     } catch (const failure& thrown) {
       out.keep(thrown);
-    } catch (const std::bad_alloc&) {
-      out.what_ = is::no_memory;
     } catch (const std::exception& thrown) {
+      end_on_bad_alloc(&thrown);
       out.keep(thrown.what());
     } catch (...) {
       out.keep("an exception that is no std::exception");
@@ -72,8 +71,6 @@ public:
       throw vtr::invalid_argument(code_, domain_, detail_);
     case is::out_of_space:
       throw vtr::out_of_space(code_, domain_, detail_);
-    case is::no_memory:
-      throw std::bad_alloc();
     case is::nothing:
     case is::other:
       break;
@@ -92,7 +89,6 @@ private:
     state_conflict,
     invalid_argument,
     out_of_space,
-    no_memory,
     other,
   };
 

@@ -33,6 +33,7 @@ The rooms, and what can be done with them, are in `house.hpp`, which comes
 #include <print>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/http/server.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/uring/legacy.hpp>
 #include <vtr/web/router.hpp>
 
@@ -63,12 +64,12 @@ int main(int argc, char** argv) {
 
   vtr::uring::monotonic_clock clock;
   vtr::exec::executor executor{vtr::time::clock_ref(clock)};
-  static vtr::fixed_buffer_pool<16384, 64> requests;
-  static vtr::fixed_buffer_pool<4096, 64> answers;
+  vtr::paged_buffer_pool<> requests{16384};
+  vtr::paged_buffer_pool<> answers{4096};
   const vtr::http::server_config config;
   vtr::http::server_stats stats;
   vtr::io::cancel_source stop;
-  constexpr unsigned connections = 48; // fewer than the 64 buffers of `requests`
+  constexpr unsigned connections = 48;
   vtr::exec::run(executor,
                  vtr::http::serve(*listener, executor, executor, requests, answers, app, config,
                                   stats, connections, stop.token()),
@@ -116,8 +117,8 @@ Link `vtr::web-json`, and for this server on Linux `vtr::uring`, `vtr::executor`
 
 ### What it costs, and who can reach it
 
-Two lines of `main` are the server's memory: 64 buffers of 16 KB for what comes in, one
-for each connection and some to spare, and 64 of 4 KB for the answers. A body is kept
+Two lines of `main` are the server's memory: buffers of 16 KB for what comes in, one for
+each connection, and of 4 KB for the answers, as many as the clients need. A body is kept
 beside them, in memory that is taken for the request and given back after it. With the 500
 and 4096 bytes allowed here that is little. [Without a limit](#set-limits) a body may have
 64 KB, which is 3 MB for 48 clients, and what is made of it can be a multiple.
@@ -298,10 +299,9 @@ can hold 177 readings of 23 bytes, 16 bytes each in memory. `json::most_memory` 
 the most for any body of that length, and the `static_assert` holds you to it when
 somebody gives the struct another member. A struct in which nothing is required is the bad
 case, as `[{},{},...]` then makes one from 3 bytes ([the
-numbers](../../formats/json/USAGE.md#how-much-a-text-can-take)). When the heap has no more
-for a `std::string` or a `std::vector`, the answer is 503. When the request's own memory
-has no more, for a `std::span` or a text with escapes, it is 413. The server goes on after
-both.
+numbers](../../formats/json/USAGE.md#how-much-a-text-can-take)). Nothing
+answers for memory that is not there: the program ends. So multiply the most for one body
+by the number of connections, and see that the computer has it.
 
 An object like `house` needs no lock: there is one core, and one of these functions runs
 to its end before the next begins. For the same reason nobody else is served while a
@@ -324,13 +324,10 @@ away. With `web::delete_`, give each room a number of its own and look for it.
 413. The server's own limit, `config.limits.max_body`, holds as well: 64 KB, unless you
 set it before `serve` gets the `config`. The smaller of the two counts.
 
-**An answer has to fit into the free buffers of `answers`,** as a whole, and all clients
-share them. In a trial with the 64 of 4 KB above, a list of 248 KB went out, and one of
-270 KB was a 500. A client has 30 seconds for each buffer, so one that reads slowly on
-purpose can hold a long list for many minutes. Meanwhile a long list for somebody else is
-a 500, and when no buffer is left at all, every request is a 503. So give long lists out
-in pieces, such as `/rooms?from=100`, with a parameter
-`web::query<"from", std::uint32_t, 0>`, or set more memory aside.
+**An answer is in memory as a whole until it has gone.** A client has 30 seconds for each
+buffer of 4 KB, so one that reads slowly on purpose can hold a long list for many minutes,
+and 48 of them hold it 48 times. So give long lists out in pieces, such as
+`/rooms?from=100`, with a parameter `web::query<"from", std::uint32_t, 0>`.
 
 ## When it goes wrong
 
@@ -340,12 +337,12 @@ in pieces, such as `/rooms?from=100`, with a parameter
 | 400 | the request is broken, or a number in the path is too large for its type | text |
 | 404 | no such path, `/rooms/seven` and `/rooms/-1` among them, or your `web::not_found()` | text |
 | 405 | the path exists, with another method | text |
-| 413 | the body is larger than its limit, or the request's memory has no room for its spans and texts | text, which differs with the limit |
+| 413 | the body is larger than its limit | text, which differs with the limit |
 | 415 | `Content-Type` is missing or is not JSON, or names another `charset` than UTF-8, or the body is compressed | text |
 | 422 | your `check()` found something | JSON, as for the 400, with your two texts |
 | 422 | your `web::unprocessable()` | text |
-| 500 | your function or `check()` threw; the answer found too few buffers, or holds an infinite number, a NaN, or text that is not UTF-8 | none |
-| 503 | all connections are taken, no buffer is left to begin an answer, or the heap has no room for the body's strings and vectors, or for what your `check()` takes of it; or your `web::unavailable(seconds)` | none for the first, else text |
+| 500 | your function or `check()` threw; the answer holds an infinite number, a NaN, or text that is not UTF-8 | none |
+| 503 | all connections are taken; or your `web::unavailable(seconds)` | none for the first, else text |
 | 507 | your `web::insufficient_storage()` | text, `Insufficient Storage` |
 
 HTTP itself adds a few, such as 408 for a body that comes too slowly and 431 for a head
@@ -428,7 +425,7 @@ answer it, and 0.35 µs to write one, without the network
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `static vtr::fixed_buffer_pool<16384, 64> requests;` breaks 1: half of `main` is memory
+- `vtr::paged_buffer_pool<> requests{16384};` breaks 1: half of `main` is memory
   and plumbing that a newcomer copies without understanding it. Wanted: the one line of
   `web::run`, as a library that a program outside this repository can link.
 - `return web::insufficient_storage();` breaks 2: from inside a function the client learns

@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Without memory the program ends, as `gheap` says (decision 0295). Null and `errno` are
+  left for what no machine could serve, such as a product that overflows.
+- Known hazard (README): A program without memory ends.
 - A usage guide (`USAGE.md`), and an example that runs a faulty program with the library
   preloaded.
 - Experimental: the C allocation functions over the general heap, to link or to preload

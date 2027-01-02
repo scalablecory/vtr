@@ -9,6 +9,8 @@
 
 #include <vtr/http/server.hpp> // IWYU pragma: keep
 
+#include <vtr/core/bad_alloc.hpp>
+
 namespace vtr::http {
 
 // Reads more of a body (appending, up to `in`'s capacity) until the phase's deadline.
@@ -889,6 +891,7 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr:
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 void connection<Stream, Timers, Handler, Frames>::handler_failed(
     const request_head& head, const std::exception* what) noexcept {
+  vtr::end_on_bad_alloc(what);
   ++stats_->handler_failures;
   if constexpr (requires { h_->on_failure(head, what); }) {
     static_assert(noexcept(h_->on_failure(head, what)),

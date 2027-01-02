@@ -19,7 +19,7 @@ picks. Header-only and freestanding.
 - Adapters to and from standard and pmr allocators.
 - Two allocators as one, the second for what the first has no room for.
 - An allocator with a limit, for what strangers make a program allocate.
-- For tests, an allocator that counts and refuses.
+- For tests, an allocator that counts.
 
 API: `vtr/allocators/allocator.hpp` (the concept, `create`, `destroy`),
 `vtr/allocators/pool.hpp` (`default_pool`), `vtr/allocators/std_adapter.hpp`,
@@ -33,7 +33,7 @@ Examples: `examples/allocators_example.cpp` (sounds in fast memory while there i
 `examples/allocators_playlist.cpp` (a class that takes its memory from anywhere),
 `examples/allocators_jobs.cpp` (a list in the pool, and what the pool counts),
 `examples/allocators_speed.cpp` (the pool beside `malloc`) and
-`examples/allocators_playlist_test.cpp` (a test that counts and refuses).
+`examples/allocators_playlist_test.cpp` (a test that counts).
 
 Coroutine frames take any allocator of the family (`coro`), the default pool by default.
 `held_allocator<A>` keeps one in a class (a pointer, or nothing for a stateless A), and
@@ -65,7 +65,8 @@ Footprint gate: `allocators_footprint`.
 Each header opens with its contract; these lines say only what lives where.
 
 - `include/vtr/allocators/provider.hpp`: backing-memory providers (decision 0014):
-  `memory_provider`, `span_provider`, `region_provider<N>`.
+  `memory_provider`, `span_provider`, `region_provider<N>`, and `answers_when_out<P>`,
+  false for one over a source that ends the program.
 - `include/vtr/allocators/paging.hpp`: `paging_provider` (decision 0205 item 11), a memory
   provider that also says its page sizes, takes a request for huge pages and decommits;
   `may_take_pages<P>`, false for one that says it never decommits; `page_size_set`;
@@ -73,12 +74,14 @@ Each header opens with its contract; these lines say only what lives where.
 - `include/vtr/allocators/heap.hpp`: independent heaps, `heap` and `free_list_heap`, which
   is an allocator of the family too.
 - `include/vtr/allocators/first_of.hpp`: `first_of<First, Second>`, `global<object>` and
-  the concept `knows_its_own` (`owns(p)`).
+  the concepts `knows_its_own` (`owns(p)`) and `tells_when_full` (`try_allocate`, or a
+  limit).
 - `include/vtr/allocators/limited.hpp`: `limited<Memory, Sync>`, at most so many bytes
   out.
 - `include/vtr/allocators/allocator.hpp`: the family's concept (decision 0040),
   `allocator` and `allocation_source`, natural alignment, `create`/`destroy`,
-  `allocator_ref`, the `concurrent` and `local` sync policies.
+  `allocator_ref`, `can_refuse<A>` (true for one with a limit), the `concurrent` and
+  `local` sync policies.
 - `include/vtr/allocators/pages.hpp`: `page_heap<Sync>` (one region), the system page
   source's functions (`take_system_chunks`, `give_system_chunks`, and when hosted
   `cool_system_pages`), `system_chunks`,
@@ -101,20 +104,14 @@ Each header opens with its contract; these lines say only what lives where.
 - `include/vtr/allocators/single_instance.hpp`: `single_instance_pool<Source>`.
 - `include/vtr/allocators/std_adapter.hpp`: `std_allocator<T, A>`,
   `memory_resource_adapter<A>`, `from_std<Alloc>`, `from_pmr`.
+- `include/vtr/allocators/new_or_crash.hpp`: a hosted program's `new` that ends it without
+  memory; included once, in the file with `main`.
 - `include/vtr/allocators/testing/counting.hpp`: `counting<Memory>`, which counts blocks
-  and bytes and refuses past `allow(n)`.
+  and bytes.
 - `include/vtr/allocators/testing/free_blocks.hpp`: `take_free_blocks`, which tells how much
   of the default pool an operation used (the examples `*_cost.cpp` of the storage libraries).
 - `include/vtr/allocators/testing/provider_contract.hpp`: the contract suites for
   providers, `provider_contract` and, for a paging provider, `paging_contract`.
-- `include/vtr/allocators/testing/refused_frames.hpp`: a default pool that a test can
-  empty (`emptied_pool`), to see what a refused coroutine frame does.
-- `include/vtr/allocators/testing/refuse_nth.hpp`: `refuse_nth`, which refuses exactly the
-  n-th request to the default pool, so that a test gives each frame of an operation its
-  turn (`vtr_test`'s `REFUSES_NTH`; `coro_refuse_nth_test` tests it).
-- `include/vtr/allocators/testing/refusing_pages.hpp`: a system page source that a test
-  can close (`no_more_pages`), to see what a program does when the machine has no memory
-  left.
 - `examples/playlist.hpp`: the class that two of the examples share.
 
 ## Ownership, cancellation, allocation
@@ -131,12 +128,20 @@ is, an old pointer to it is not found. Other builds have no code for it.
 
 ### Errors
 
-A provider answers `alloc_error` as a value, and an allocator `nullptr`: running out is
-the caller's to answer. `from_pmr` and `from_std` are such allocators, and a conversion
-boundary: whatever the resource or allocator under them throws from its `allocate` is a
-refusal, `nullptr`. The other way the standard asks for an exception: `std_allocator` and
-`memory_resource_adapter` throw `std::bad_alloc` when their allocator refuses, and the
-first for a size past `max_request` too (decision 0256 item 20). Nothing else here throws.
+**Without memory the program ends** (decision 0295). Each source says it where it has
+none, with its name and the bytes asked for (`vtr::out_of_memory`), so an allocator's
+answer needs no look: `page heap` (the default pool's memory comes from there too),
+`free-list heap`, `pool chunks` and `std_allocator` (a size past `max_request`),
+`from_std` and `from_pmr` (whatever the allocator or resource under them throws). An
+alignment that is no power of two is a fault of the caller and panics.
+
+Two things answer instead. A provider lies below the sources and returns `alloc_error` as
+a value; `pages_provider` and what maps it lie above one and end the program
+(`answers_when_out`). And an allocator with a limit refuses past it: `limited`, and what
+passes its answer on, has `can_refuse` and returns `nullptr`. Over such a one
+`std_allocator` and `memory_resource_adapter` throw `out_of_space` (`no_space`), and the
+container is as it was. `try_allocate`, of `free_list_heap` and `first_of`, is for who has
+another heap to ask. Nothing else here throws.
 
 ### Concurrency
 
@@ -180,7 +185,8 @@ first for a size past `max_request` too (decision 0256 item 20). Nothing else he
 - The chunk page heap: each chunk's first page is its header (a held-page count and the
   side table, 4 bytes a page), 1/512 of a 2 MiB chunk; runs of up to half a chunk come
   from chunks, larger ones from the source for themselves. Pages are indexed from a base
-  fixed at the first chunk: chunks within 8 TiB of the first are served, others refused.
+  fixed at the first chunk: chunks within 8 TiB of the first are served, and one that is
+  farther away counts as no memory.
   It holds its current chunk and at most one wholly free spare; 64-bit targets only.
 - When hosted, at most 79 free runs of a size from 16 to 64 KiB keep their memory, 39 of
   128 KiB, and 4 of 1 MiB (`warm_runs`, and a quarter more before any goes back); the
@@ -202,10 +208,12 @@ first for a size past `max_request` too (decision 0256 item 20). Nothing else he
 
 ## Known hazards
 - **The free-list heap fragments.** It is first fit, so a long run of mixed sizes can
-  leave a request failing with enough memory free in pieces. It is for setup and
+  end the program with enough memory free in pieces. It is for setup and
   long-lived objects; no request path in the tree takes memory from it.
-- **A container on `std_allocator` may throw `std::bad_alloc`** from any call that makes it
-  larger, as with `std::allocator`. In a function that is `noexcept` that ends the program.
+- **What a stranger can make large ends the program** when nothing bounds it: give it a
+  limit (`limited`), or refuse the size before asking for memory.
+- **A container over a limit may throw `out_of_space`** from any call that makes it
+  larger. In a function that is `noexcept` that ends the program.
 - **Single-owner types are not thread-safe**: a heap, a `bucket_pool`, a
   `single_instance_pool` or a local chunk carver used from two threads, or from an
   interrupt handler, corrupts it.
@@ -281,13 +289,14 @@ first for a size past `max_request` too (decision 0256 item 20). Nothing else he
   so.
 
 ## Verification
-- `allocators_test` (25 cases): the providers against the shared contract, the heap under
+- `allocators_test` (28 cases): the providers against the shared contract, the heap under
   a random load of sizes and alignments, `first_of`, `limited` (four threads at once too),
-  the counting allocator, and a container that finds no memory.
+  the counting allocator, and a container at its limit.
 - `allocator_family_test`: every allocator of the family at sizes 1 to 40000 and
-  alignments up to 64 KiB, exhaustion, four threads, and the adapters.
+  alignments up to 64 KiB, four threads, and the adapters.
 - `allocators_chunk_heap_test` (13 cases, 12 under the sanitizers): the page heap's
-  growth, give-back, refusals and races.
+  growth, give-back and races.
+- In the three above, each source without memory ends a child process with its message.
 - `allocators_cold_runs_test` (13 cases): which free runs give their memory back and when,
   that nobody has one meanwhile, and random loads against a list of what is held.
 - `allocators_giveback_test` (9 cases): the default pool's chunks given back.
@@ -295,7 +304,9 @@ first for a size past `max_request` too (decision 0256 item 20). Nothing else he
   in all and in one free, in four orders; what stays after it; none for a level load.
 - `allocators_poison_test` (4 cases): under linux-asan, a freed block is hidden until it
   is taken again, on every way through the pool; elsewhere nothing is.
-- The last six also run under linux-tsan, and the pool's under linux-asan.
+- The six tests above also run under linux-tsan, and the pool's under linux-asan.
+- `allocators_new_or_crash_test` (5 cases; not under the sanitizers, whose `new` stays):
+  each form of `new` without memory, and ordinary use.
 - The examples' output, compared line for line, but for the times of `allocators_speed`.
 - Mutations: `tests/mutations.json`.
 

@@ -18,9 +18,6 @@ a server that stops after its offer
 an address in use already
     10 s: a neighbor has the address that we were given
     20 s: the address is 2001:db8::51
-no buffer free on this machine
-    10 s: this machine has no buffer free
-   146 s: the address is 2001:db8::50
 a server that dies after a minute, for 4000 s
      6 s: the address is 2001:db8::50
   3604 s: the address is gone

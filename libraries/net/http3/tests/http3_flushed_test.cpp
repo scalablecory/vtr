@@ -1,8 +1,8 @@
 // http3::server and a streaming handler that flushes: when flush() says true, each byte that the
 // response wrote before has been in a datagram that the socket took, whatever holds it up before
 // that. What happens while it waits is asked one by one: the client's window, the congestion
-// window, a refused datagram, no buffer, a lost datagram, a reset, the connection's end, the
-// server's stop, another stream's flush, no memory for the flush.
+// window, a refused datagram, a lost datagram, a reset, the connection's end, the
+// server's stop, another stream's flush.
 #include "http3_server_scenario.hpp"
 
 #include <coroutine>
@@ -12,11 +12,9 @@
 #include <string>
 #include <string_view>
 #include <vector>
-#include <vtr/allocators/testing/refuse_nth.hpp>
 #include <vtr/quic/larger_datagrams.hpp>
 
 using namespace http3_server_scenario;
-using refused_frames::refuse_nth;
 
 namespace {
 
@@ -148,7 +146,6 @@ enum class how : std::uint8_t {
   twice,      // write, flush(), and a second flush(), which is the one that is told
   again,      // write, flush(), write, and a second flush(), which is the one that is told
   head_too,   // write and flush(), the head with them, which has gone before in the others
-  no_memory,  // write, and flush() without memory for its frame; then one with it
   last_word,  // at the server's stop, write and flush()
   // write, flush(), and when the client has it, finish(), whose datagram is refused, and the
   // flush() that is told
@@ -207,18 +204,6 @@ struct teller {
       }
       if (all.way == how::again)
         CHECK(co_await out.write(std::string_view(text)));
-      if (all.way == how::no_memory) {
-        bool refused = false;
-        try {
-          const refuse_nth refusal(1);
-          auto (std::remove_reference_t<decltype(out)>::* volatile ask)() =
-              &std::remove_reference_t<decltype(out)>::flush;
-          auto waits = (out.*ask)();
-        } catch (const vtr::out_of_space&) {
-          refused = true;
-        }
-        CHECK(refused);
-      }
       mine_told.asked = all.ex->now();
       mine_told.inserts = all.ours->unacknowledged(encoder_stream);
       const std::uint64_t turns = all.driver->turns;
@@ -544,25 +529,6 @@ TEST_CASE("http3 flush: a datagram that is lost on the way was on the wire") {
   CHECK(at.arrived());
 }
 
-TEST_CASE("http3 flush: without a buffer for the datagram it waits until there is one") {
-  teller handler{.stays = time::seconds(1)};
-  quiet at(handler);
-  std::vector<lease> taken;
-  for (lease one = at.sc.fx.datagrams.try_acquire(); !one.empty();
-       one = at.sc.fx.datagrams.try_acquire())
-    taken.push_back(std::move(one));
-  at.sc.ss.keeps = &taken;
-  const std::size_t before = taken.size();
-  CHECK(!at.heard(time::milliseconds(300)));
-  CHECK(taken.size() > before); // the driver's own, too
-  CHECK(at.sc.dstats.no_buffer != 0u);
-  at.sc.ss.keeps = nullptr;
-  taken.clear();
-  REQUIRE(at.heard(time::milliseconds(20)));
-  CHECK(handler.answers[0].said == true);
-  CHECK_EQ(handler.answers[0].datagrams, 1u);
-}
-
 TEST_CASE(
     "http3 flush: without room on the card it waits until there is some, and nothing counts as "
     "sent before") {
@@ -687,13 +653,4 @@ TEST_CASE("http3 flush: the answer comes with the turn that sent the bytes, howe
     CHECK(handler.chatted > 64u);
   CHECK_EQ(handler.answers[0].turns, 2u);
   CHECK(handler.answers[0].datagrams <= 65u);
-}
-
-TEST_CASE("http3 flush: without memory for its frame it throws, and the response goes on") {
-  teller handler{.way = how::no_memory, .stays = time::seconds(1)};
-  quiet at(handler);
-  REQUIRE(at.heard());
-  CHECK(handler.answers[0].said == true);
-  CHECK(handler.answers[0].bytes > handler.size);
-  CHECK(at.arrived());
 }

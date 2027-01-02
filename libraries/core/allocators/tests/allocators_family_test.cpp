@@ -4,6 +4,7 @@
 // (detail/chunk_carver.hpp) is tested here directly.
 #include <vtr/allocators/allocator.hpp>
 #include <vtr/allocators/detail/chunk_carver.hpp>
+#include <vtr/allocators/limited.hpp>
 #include <vtr/allocators/pages.hpp>
 #include <vtr/allocators/pool.hpp>
 #include <vtr/allocators/single_instance.hpp>
@@ -21,11 +22,13 @@
 #include <set>
 #include <thread>
 #include <vector>
+#include <vtr/testing/panics.hpp>
 #if defined(__GLIBC__)
 #include <malloc.h> // malloc_usable_size
 #endif
 
 using namespace vtr::alloc;
+using vtr::testing::panics_saying;
 
 namespace {
 
@@ -36,12 +39,9 @@ struct counting {
   std::atomic<long> allocations{0};
   std::atomic<std::size_t> bytes{0};
   std::atomic<long> mismatches{0};
-  bool fail = false;
   std::mutex m;
   std::map<void*, std::pair<std::size_t, std::size_t>> held;
   void* allocate(std::size_t n, std::size_t align = natural) noexcept {
-    if (fail)
-      return nullptr;
     const std::size_t a = resolve_alignment(n, align);
     void* p = ::operator new(n, std::align_val_t{a}, std::nothrow);
     ++live;
@@ -181,27 +181,31 @@ TEST_CASE("family: page heap aligns runs to any power of two and recycles what i
   CHECK_EQ(gap.size(), 4u);
   CHECK_EQ(h.fresh_pages(), fresh); // all four from the skipped pages
   h.deallocate(big, page_bytes, 64 * 1024);
-  CHECK(h.allocate(16 * page_bytes) == big);   // the same order: 16 pages
-  CHECK(h.allocate(page_bytes, 3) == nullptr); // not a power of two
+  CHECK(h.allocate(16 * page_bytes) == big); // the same order: 16 pages
+  CHECK(panics_saying("valid_alignment", [&] { (void)h.allocate(page_bytes, 3); }));
   static_assert(page_heap<>::order_of(1, 64 * 1024) == 4 && page_heap<>::order_of(1, 64) == 0);
 }
 
-TEST_CASE("family: page heap untracked pages are aligned, and exhaustion fails cleanly") {
+TEST_CASE("family: page heap untracked pages are aligned, and a full heap ends the program") {
   region r(1 << 20);
   page_heap<local> h(r.span());
   const std::size_t cap = h.capacity_pages();
   void* p = h.allocate_untracked(10, 64 * 1024);
   REQUIRE(p);
   CHECK_EQ(reinterpret_cast<std::uintptr_t>(p) % (64 * 1024), 0u);
-  CHECK(h.allocate_untracked(10, 3) == nullptr); // not a power of two
-  CHECK(h.allocate_untracked(cap * page_bytes) == nullptr);
-  while (h.allocate(page_bytes)) {
-  }
-  CHECK(h.fresh_pages() <= cap);
-  CHECK(h.allocate(1) == nullptr);
-  CHECK(h.allocate(std::size_t{1} << 62) == nullptr); // past the largest order
+  CHECK(panics_saying("valid_alignment", [&] { (void)h.allocate_untracked(10, 3); }));
+  CHECK(panics_saying("out of memory: page heap, 1048576 bytes",
+                      [&] { (void)h.allocate_untracked(1 << 20); })); // the heap's own page is gone
+  while (h.fresh_pages() < cap)
+    (void)h.allocate(page_bytes);
+  CHECK(panics_saying("out of memory: page heap, 4096 bytes", [&] {
+    for (std::size_t i = 0; i <= cap; ++i) // what the alignment skipped is there still
+      (void)h.allocate(1);
+  }));
+  CHECK(panics_saying("out of memory: page heap, ", // past the largest order
+                      [&] { (void)h.allocate(SIZE_MAX / 4 + 1); }));
   page_heap<> empty;
-  CHECK(empty.allocate(1) == nullptr);
+  CHECK(panics_saying("out of memory: page heap, 4096 bytes", [&] { (void)empty.allocate(1); }));
   std::byte tiny[100];
   page_heap<> too_small(tiny);
   CHECK_EQ(too_small.capacity_pages(), 0u);
@@ -356,15 +360,10 @@ TEST_CASE("family: the chunk carver prepads an unaligned bump pointer exactly") 
   check_prepadding<pool_detail::chunk_carver<pages, local>>();
 }
 
-TEST_CASE("family: the chunk carver reports out of memory from its source") {
+TEST_CASE("family: the chunk carver ends the program at a size that it cannot round") {
   counting c;
   pool_detail::chunk_carver<counting_ref, local> a(counting_ref{&c}, {.chunk_bytes = 4096});
-  c.fail = true;
-  CHECK(a.allocate(16) == nullptr);
-  CHECK(a.allocate(100000) == nullptr);
-  CHECK(a.allocate(SIZE_MAX) == nullptr);
-  c.fail = false;
-  CHECK(a.allocate(16) != nullptr);
+  CHECK(panics_saying("out of memory: pool chunks, ", [&] { (void)a.allocate(SIZE_MAX); }));
 }
 
 TEST_CASE("family: chunk carver chunks aligned to their size name their owner") {
@@ -654,7 +653,6 @@ TEST_CASE("family: single-instance pool returns its one block again and again") 
     CHECK_EQ(s.block_size(), 400u);
     CHECK_EQ(c.live.load(), 1); // the old block went back
     s.deallocate(bigger, 400);
-    CHECK(s.allocate(0) == nullptr); // a size of 0 is refused, the block kept
     CHECK(s.allocate(300) == bigger);
     s.deallocate(bigger, 300);
   }
@@ -681,7 +679,8 @@ TEST_CASE("family: single-instance pool replaces a block not aligned enough") {
     s.deallocate(q, 24, 256);
     CHECK(s.allocate(24) == q); // less alignment: the block serves
     s.deallocate(q, 24);
-    CHECK(s.allocate(24, 24) == nullptr); // not a power of two: refused, as elsewhere
+    CHECK(panics_saying("valid_alignment", [&] { (void)s.allocate(24, 24); }));
+    CHECK(panics_saying("n != 0", [&] { (void)s.allocate(0); }));
   }
   {
     // A block taken for a small explicit alignment is still natural for its size, so a
@@ -700,7 +699,7 @@ TEST_CASE("family: single-instance pool replaces a block not aligned enough") {
   CHECK_EQ(c.mismatches.load(), 0); // the destructor freed each block as it was taken
 }
 
-TEST_CASE("family: single-instance pool over an arena, the default pool or a failing source") {
+TEST_CASE("family: single-instance pool over an arena, the default pool or a limit") {
   pool_detail::chunk_carver<pages, local> a;
   single_instance_pool<allocator_ref<decltype(a)>> over_arena(a);
   void* p = over_arena.allocate(128);
@@ -712,34 +711,37 @@ TEST_CASE("family: single-instance pool over an arena, the default pool or a fai
   over_pool.deallocate(q, 64);
   CHECK(over_pool.allocate(64) == q);
   over_pool.deallocate(q, 64);
-  counting c;
-  c.fail = true;
-  single_instance_pool<counting_ref> failing(counting_ref{&c});
-  CHECK(failing.allocate(10) == nullptr);
-  CHECK_EQ(failing.acquisitions(), 0u);
-  c.fail = false;
-  void* r = failing.allocate(10); // the source recovered: the pool works
+  limited<> ten(10);
+  single_instance_pool<allocator_ref<limited<>>> within(ten);
+  CHECK(within.allocate(11) == nullptr);
+  CHECK_EQ(within.acquisitions(), 0u);
+  void* r = within.allocate(10); // after a refusal the pool works
   CHECK(r != nullptr);
-  failing.deallocate(r, 10);
+  within.deallocate(r, 10);
 }
 
-// CA-1: a size near SIZE_MAX (an overflowed multiplication) must fail, not round up to a
-// zero-byte block.
-TEST_CASE("family: a size near SIZE_MAX fails at every allocator") {
+// CA-1: a size near SIZE_MAX (an overflowed multiplication) must end the program, not round
+// up to a zero-byte block.
+TEST_CASE("family: a size near SIZE_MAX ends the program at every allocator") {
   constexpr std::size_t huge = SIZE_MAX - 100;
-  CHECK(pages::allocate(huge) == nullptr);
-  CHECK(pages::allocate(huge, 64) == nullptr);
-  CHECK(pages::allocate<SIZE_MAX - 1>() == nullptr);
-  CHECK(untracked_pages::allocate(huge) == nullptr);
-  CHECK(default_pool::allocate(huge) == nullptr);
-  CHECK(default_pool::allocate<SIZE_MAX - 1>() == nullptr);
+  const char* const pages_say = "out of memory: page heap, ";
+  CHECK(panics_saying(pages_say, [] { (void)pages::allocate(huge); }));
+  CHECK(panics_saying(pages_say, [] { (void)pages::allocate(huge, 64); }));
+  CHECK(panics_saying(pages_say, [] { (void)untracked_pages::allocate(huge); }));
+  CHECK(panics_saying(pages_say, [] { (void)default_pool::allocate(huge); }));
   bucket_pool<pages> bp;
-  CHECK(bp.allocate(huge) == nullptr);
+  CHECK(panics_saying(pages_say, [&] { (void)bp.allocate(huge); }));
   single_instance_pool<> once;
-  CHECK(once.allocate(huge) == nullptr);
+  CHECK(panics_saying(pages_say, [&] { (void)once.allocate(huge); }));
   pool_detail::chunk_carver<pages, local> a;
-  CHECK(a.allocate(huge) == nullptr);
-  CHECK(from_std<std::allocator<int>>{}.allocate(huge) == nullptr);
+  CHECK(panics_saying("out of memory: pool chunks, ", [&] { (void)a.allocate(huge); }));
+  CHECK(panics_saying("out of memory: from_std, ",
+                      [] { (void)from_std<std::allocator<int>>{}.allocate(huge); }));
+#if !VTR_ALLOC_PAGES_FROM_NEW // a sanitizer's ::operator new ends the program itself
+  const volatile std::size_t most = max_request; // taken by from_std, refused by the system
+  CHECK(panics_saying("out of memory: from_std, ",
+                      [&] { (void)from_std<std::allocator<int>>{}.allocate(most); }));
+#endif
 }
 
 // ---------------------------------------------------------------- standard adapters
@@ -827,23 +829,16 @@ TEST_CASE("family: standard and pmr allocators as allocators of the family") {
   }
 }
 
-TEST_CASE("family: a pmr resource that throws is a refusal, and serves what still fits") {
+TEST_CASE("family: a pmr resource or standard allocator that throws ends the program") {
   alignas(16) std::byte room[64];
   std::pmr::monotonic_buffer_resource small(room, sizeof room, std::pmr::null_memory_resource());
   from_pmr m(&small);
-  CHECK(m.allocate(4096) == nullptr);
-  CHECK(m.allocate(SIZE_MAX - 100) == nullptr);
-  void* p = m.allocate(16, 16);
-  CHECK(p == room);
-  CHECK(m.allocate(4096, 256) == nullptr);
-}
-
-TEST_CASE("family: a standard allocator that throws is a refusal, at every alignment") {
-  alignas(16) std::byte room[64];
-  std::pmr::monotonic_buffer_resource small(room, sizeof room, std::pmr::null_memory_resource());
+  CHECK(panics_saying("out of memory: from_pmr, 4096 bytes", [&] { (void)m.allocate(4096); }));
   from_std<std::pmr::polymorphic_allocator<int>> s{std::pmr::polymorphic_allocator<int>(&small)};
-  CHECK(s.allocate(4096, 16) == nullptr);  // as it comes
-  CHECK(s.allocate(4096, 256) == nullptr); // over-allocated to align it
+  CHECK(panics_saying("out of memory: from_std, 4096 bytes", // as it comes
+                      [&] { (void)s.allocate(4096, 16); }));
+  CHECK(panics_saying("out of memory: from_std, 4352 bytes", // with room to align it
+                      [&] { (void)s.allocate(4096, 256); }));
   CHECK(s.allocate(16, 16) == room);
 }
 
@@ -857,11 +852,12 @@ struct throws_a_number final : std::pmr::memory_resource {
 };
 } // namespace
 
-TEST_CASE("family: whatever a resource or allocator throws is a refusal") {
+TEST_CASE("family: whatever a resource or allocator throws is no memory") {
   throws_a_number odd;
-  CHECK(from_pmr(&odd).allocate(16) == nullptr);
+  CHECK(panics_saying("out of memory: from_pmr, 16 bytes",
+                      [&] { (void)from_pmr(&odd).allocate(16); }));
   from_std<std::pmr::polymorphic_allocator<int>> s{std::pmr::polymorphic_allocator<int>(&odd)};
-  CHECK(s.allocate(16) == nullptr);
+  CHECK(panics_saying("out of memory: from_std, 16 bytes", [&] { (void)s.allocate(16); }));
 }
 
 // CA-9: from_std<std::allocator> asks for the size and alignment, nothing over: a 100-byte
@@ -952,8 +948,8 @@ TEST_CASE("family: every allocator aligns to what is asked, and naturally by def
   }
   CHECK_EQ(c.live.load(), 0);
   CHECK_EQ(c.mismatches.load(), 0);
-  // An alignment that is not a power of two fails rather than being rounded.
-  CHECK(default_pool::allocate(16, 24) == nullptr);
+  // An alignment that is not a power of two ends the program rather than being rounded.
+  CHECK(panics_saying("valid_alignment", [] { (void)default_pool::allocate(16, 24); }));
   // The natural alignment: a block under 64 bytes never crosses a cache line.
   for (std::size_t n = 1; n <= 64; ++n) {
     void* p = default_pool::allocate(n);

@@ -8,7 +8,6 @@
 #include <cstdio>
 #include <string>
 #include <string_view>
-#include <vtr/allocators/testing/refuse_nth.hpp>
 #include <vtr/http/testing/room_ends.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -21,9 +20,6 @@ namespace ends = vtr::http::testing::room_ends;
 // HTTP/2 for the suite: what the client takes is the window of each stream.
 struct over_http2 {
   using timers = exec::executor;
-  struct refusal {
-    refused_frames::refuse_nth next{1};
-  };
   static constexpr std::size_t buffer = 65536; // of fixture_t's response pool
 
   template <class Site>
@@ -34,7 +30,6 @@ struct over_http2 {
       if (of.transport != 0)
         this->stream_cfg.capacity = of.transport;
       this->scfg.write_timeout = of.write_timeout;
-      this->memory = of.memory;
     }
     std::uint32_t offered;
     peer_stream& ask(const char* path, const char* method = "GET") {
@@ -71,7 +66,7 @@ struct over_http2 {
   };
 };
 
-using ends_site = ends::site<over_http2::timers, over_http2::refusal>;
+using ends_site = ends::site<over_http2::timers>;
 using ends_twin = over_http2::twin<ends_site>;
 
 // Runs one case of the suite; says what failed.
@@ -219,19 +214,6 @@ TEST_CASE("rooms: failure_response answers a throw while a read holds a slice") 
 TEST_CASE(
     "rooms: failure_response's answer of several buffers arrives whole, whatever the window") {
   CHECK(passes(ends::failure_response_of_several_buffers<over_http2>));
-}
-
-TEST_CASE("rooms: a throw after refused memory gets one answer, failure_response's") {
-  CHECK(passes(ends::throw_after_refused_memory<over_http2>));
-}
-
-TEST_CASE("rooms: a refused wait that the handler keeps to itself ends as a 503, not as a shorter "
-          "page") {
-  CHECK(passes(ends::refused_wait_kept_quiet<over_http2>));
-}
-
-TEST_CASE("rooms: a block refused at any place never ends as a shorter answer that looks whole") {
-  CHECK(passes(ends::refused_at_any_place<over_http2>));
 }
 
 // --- what HTTP/2 alone has -------------------------------------------------------------------

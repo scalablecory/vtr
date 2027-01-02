@@ -6,10 +6,10 @@
 #include <vtr/core/failure.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/mdns/testing/browse_messages.hpp>
+#include <vtr/net/testing/full_card.hpp>
 #include <vtr/net_config/machine_name.hpp>
 #include <vtr/net_config/service_browser.hpp>
 #include <vtr/net_config/testing/office.hpp>
-#include <vtr/sim/memory.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
@@ -219,52 +219,17 @@ TEST_CASE("net-config: a browser is refused exactly the config that is not valid
   CHECK((net::lone_browser_config{.seed = secret, .type = net::kind::printers}.valid()));
 }
 
-TEST_CASE("net-config: a browser without memory tries once a second, and asks later") {
-  office o;
-  o.give_addresses();
-  o.add_neighbor("printer", laser);
-  o.run_for(seconds(3));
-  using pages = alloc::allocator_ref<sim::faulty_allocator<>>;
-  sim::faulty_allocator<> source(1);
-  source.fail_after = 0;
-  net::basic_lone_service_browser<alloc::default_pool, pages> printers(
-      o.machine, o.loop, {.seed = secret, .type = "_ipp._tcp"}, {}, pages(source));
-  io::cancel_source stop;
-  o.loop.spawn(printers.run(stop.token()));
-  o.run_for(seconds(20));
-  CHECK_EQ(printers.stats().questions, 0u);
-  CHECK(source.refusals() > 20u);
-  CHECK(source.refusals() <= 45u);
-  CHECK(printers.trouble() == mdns::trouble::no_buffer);
-  source.recover();
-  o.run_for(seconds(3));
-  CHECK(listed(printers) == lines{"Laser"});
-  CHECK(printers.trouble() == mdns::trouble::none);
-  stop.request_cancel();
-  CHECK(o.run_to_the_end());
-}
-
 TEST_CASE("net-config: a browser whose questions the network stack refuses says so, until one goes "
           "out") {
   office o;
   o.give_addresses();
   lone_service_browser printers(o.machine, o.loop, {.seed = secret, .type = "_ipp._tcp"});
-  auto& host = *o.network.hosts.front(); // the machine's
-  host.pages.fail_after = 0;
-  std::vector<lease> taken; // the stack has no buffer left to send with
-  while (taken.size() < 1000) {
-    lease one = host.tx.try_acquire();
-    if (one.empty())
-      break;
-    taken.push_back(std::move(one));
-  }
-  REQUIRE(taken.size() < 1000u);
+  std::optional<net::testing::full_card> card(o.machine);
   io::cancel_source stop;
   o.loop.spawn(printers.run(stop.token()));
   o.run_for(seconds(3));
   CHECK(printers.trouble() == mdns::trouble::not_sent);
-  taken.clear();
-  host.pages.recover();
+  card.reset();
   o.run_for(seconds(10));
   CHECK(printers.trouble() == mdns::trouble::none);
   stop.request_cancel();

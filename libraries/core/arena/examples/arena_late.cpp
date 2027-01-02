@@ -12,12 +12,10 @@ int main() {
   std::string_view winner;
   {
     auto first_party = alloc::arena_from(buffers, alloc::then_heap);
-    if (const auto name = first_party.copy("Anna"))
-      winner = *name;
+    winner = first_party.copy("Anna");
   } // the name goes back here, and the next party gets the same buffer
   auto second_party = alloc::arena_from(buffers, alloc::then_heap);
-  if (!second_party.copy("Otto"))
-    return 1;
+  (void)second_party.copy("Otto");
   std::printf("the winner is %.*s\n", static_cast<int>(winner.size()), winner.data());
   // guide: end
 }

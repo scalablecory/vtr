@@ -196,7 +196,7 @@ Clang 20 in its optimized one:
 <!-- output: examples/coro_cost.clang.out -->
 ```text
 one_question      192 bytes, 2 allocations
-product_page      600 bytes, 4 allocations
+product_page      560 bytes, 4 allocations
 buffer_inside    4304 bytes, 2 allocations
 buffer_scoped     208 bytes, 2 allocations
 buffer_outside    208 bytes, 2 allocations
@@ -246,31 +246,18 @@ struct shop {
     std::printf("%d ms: %d.%02d euros\n", loop.now, total / 100, total % 100);
   }
 };
-
-void run_order(auto& shop) {
-  const auto off = [](const std::exception& e) { std::printf("the order is off: %s\n", e.what()); };
-  try {
-    vtr::start(shop, shop.order(), off);
-  } catch (const vtr::out_of_space& e) { // no room for the order itself
-    off(e);
-  }
-  shop.loop.run();
-}
 ```
 
 <!-- example: examples/coro_memory.cpp#main -->
 ```cpp
-shop<vtr::fixed_frames<3, 512>> roomy{loop}; // the start, the order, and the price it waits for
-run_order(roomy);
-
-shop<vtr::fixed_frames<3, 32>> cramped{loop};
-run_order(cramped);
+shop<vtr::fixed_frames<3, 512>> corner{loop}; // the start, the order, and the price it waits for
+vtr::start(corner, corner.order());
+loop.run();
 ```
 
 <!-- output: examples/coro_memory.out -->
 ```text
 30 ms: 37.49 euros
-the order is off: no space
 every frame fits in 512 bytes: yes
 allocations outside: 0
 ```
@@ -283,10 +270,9 @@ take `std::allocator_arg_t` and the frames as its first two parameters:
 `tax(std::allocator_arg, frames, cents)`. The slots have to outlive the frames in them; if
 they do not, the program ends there.
 
-The cramped order found no room for its own frame. That throws `vtr::out_of_space` from
-the call `shop.order()`, and a refusal of the start's frame throws the same, so one
-`catch` hears of both. A price that finds no room throws inside the order, which goes to
-the handler. To choose the number of bytes, run the program with large slots and print
+A frame that finds no slot, or is larger than one, ends the program, with a line that says
+what it needs: `out of memory: fixed_frames, 576 bytes`. So count the coroutines that live
+at once. To choose the number of bytes, run the program with large slots and print
 `frames.largest()`.
 
 Any object with an `allocate` and a `deallocate` that are `noexcept` will do in place of
@@ -576,9 +562,6 @@ in stock:   2 days, after 45 ms
 sold out:  14 days, after 45 ms
 no answer:  0 days, after 30 ms
 ```
-
-For code that must survive running out of memory,
-[`coro_refusals.cpp`](examples/coro_refusals.cpp) refuses each frame of an order once.
 
 ## Where it stands
 

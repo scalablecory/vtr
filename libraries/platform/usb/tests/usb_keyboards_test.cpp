@@ -1,12 +1,11 @@
 // usb::keyboards over the simulated controller, behind a hub: keys of several keyboards with their
 // sockets, one that is pulled out in the middle and comes back, a queue that is full, a wait that
-// is canceled, a second one, keyboards that refuse a request or find no memory, a controller that
+// is canceled, a second one, keyboards that refuse a request, a controller that
 // stops, and the end of a program while keys are typed.
 #include <memory>
 #include <optional>
 #include <string>
 #include <vector>
-#include <vtr/allocators/testing/refused_frames.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/exec/run.hpp>
@@ -225,40 +224,6 @@ TEST_CASE("usb keyboards: one that refuses the boot protocol is asked again once
     REQUIRE(now.has_value());
     CHECK(now->at == at_first);
   }(b));
-}
-
-TEST_CASE("usb keyboards: without a buffer one asks for it once a second") {
-  bench b;
-  std::vector<lease> taken;
-  while (b.buffers.available() != 0)
-    taken.push_back(b.buffers.try_acquire());
-  exec::run(
-      b.time,
-      [](bench& on) -> task<void> {
-        CHECK(on.keys.connected(at_first, {}, on.first.configurations[0]));
-        co_await on.sleep(milliseconds(3500));
-        CHECK_EQ(on.keys.stats().retries, 4u);
-        CHECK_EQ(on.keys.count(), 1u);
-        co_await on.keys.close();
-        CHECK_EQ(on.keys.count(), 0u);
-      }(b),
-      b.world, b.port);
-  b.port.shutdown();
-}
-
-TEST_CASE("usb keyboards: without memory for its task one is offered again") {
-  bench b;
-  const usb::device found{};
-  const auto& configuration = b.first.configurations[0];
-  {
-    const refused_frames::emptied_pool none;
-    CHECK(!b.keys.connected(at_first, found, configuration));
-  }
-  CHECK_EQ(b.keys.count(), 0u);
-  CHECK_EQ(b.keys.stats().retries, 1u);
-  CHECK(b.keys.wish() == usb::wish::offers);
-  CHECK(b.keys.wish() == usb::wish::none); // once
-  b.port.shutdown();
 }
 
 TEST_CASE("usb keyboards: what is no keyboard is left to others") {

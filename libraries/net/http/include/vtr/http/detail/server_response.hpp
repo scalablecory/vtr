@@ -715,15 +715,26 @@ bool connection<Stream, Timers, Handler, Frames>::next_request_complete(
     std::span<const char> rest) const noexcept {
   if (rest.empty())
     return false;
-  // Room for the entries of a typical head on this (plain) function's stack; a head with
-  // more fields is not looked into, and its response is not held. The arena draws on no
-  // memory past the room.
+  // Room for the entries of a typical head on this (plain) function's stack. The arena draws on
+  // no memory past the room, so a head with more fields is not looked into, and its response is
+  // not held: the lines are counted up to the first empty one, and the parser sees no more.
+  constexpr std::size_t most_fields = 16;
+  std::size_t end = 0;
+  for (std::size_t lines = 0;; ++lines) { // with the request line and the empty one
+    const void* const feed = std::memchr(rest.data() + end, '\n', rest.size() - end);
+    if (feed == nullptr || lines == most_fields + 2)
+      return false;
+    const std::size_t from = std::exchange(
+        end, static_cast<std::size_t>(static_cast<const char*>(feed) - rest.data()) + 1);
+    if (end - from <= 2) // CR LF
+      break;
+  }
   alignas(alloc::arena::fast_align)
-      std::byte scratch[alloc::arena::header_bytes + 16 * field_entry_bytes];
+      std::byte scratch[alloc::arena::header_bytes + most_fields * field_entry_bytes];
   alloc::arena entries(scratch);
   head_parser p;
   request_head h;
-  if (p.feed(rest, cfg_->limits, h, entries) != head_state::complete)
+  if (p.feed(rest.first(end), cfg_->limits, h, entries) != head_state::complete)
     return false;
   if (h.body == framing::none)
     return true;
@@ -735,10 +746,8 @@ bool connection<Stream, Timers, Handler, Frames>::next_request_complete(
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 bool connection<Stream, Timers, Handler, Frames>::try_hold(vtr::lease& out) noexcept {
   if (held_.empty()) {
-    // The last buffer is the next answer's: held, it would cost that request a 503. (A
-    // growing pool with none at hand is asked for one, which then lies ready; its "no" is
-    // among the pool's acquire_failures, though no request was refused.)
-    if (resp_pool_->stats().cached_bytes == 0 && resp_pool_->try_acquire().empty()) [[unlikely]]
+    // The last buffer of a pool that doesn't grow is the next answer's.
+    if (!resp_pool_->can_lend()) [[unlikely]]
       return false;
     held_ = std::move(out);
   } else if (held_.tailroom() >= out.size()) {

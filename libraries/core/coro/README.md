@@ -37,8 +37,7 @@ for a third), `examples/coro_basket.cpp` (as many answers as a list is long),
 `examples/coro_cost.cpp` (what frames cost), `examples/coro_memory.cpp`
 (frames in memory of the program's own), `examples/coro_errors.cpp` (failures, and an
 answer that never comes), `examples/coro_give_up.cpp` (tasks that their owner gives up: a
-shop's pages and a lamp that fades), `examples/coro_page_test.cpp` (a test) and
-`examples/coro_refusals.cpp` (each frame refused once).
+shop's pages and a lamp that fades) and `examples/coro_page_test.cpp` (a test).
 
 Untrusted input: none.
 Footprint gate: `coro_footprint`.
@@ -74,8 +73,8 @@ Footprint gate: `coro_footprint`.
 - `include/vtr/coro/task_awaiter.hpp`: `task_awaiter<T>`, a task as an awaiter, for a
   class whose operations are coroutines and which has to satisfy an I/O concept.
 - `include/vtr/coro/testing/counting_frames.hpp`: a frame allocator for tests that
-  counts its calls (the frames in use, the most at once, the largest) and can refuse
-  frames, and whether the build elides awaited frames.
+  counts its calls (the frames in use, the most at once, the largest) and can have a
+  limit, and whether the build elides awaited frames.
 - `examples/event_loop.hpp`: the event loop and the question that the examples share.
 
 ## Ownership, cancellation, allocation
@@ -134,18 +133,16 @@ pool. The default pool takes its memory from the platform's pages, whose source
 
 ### Errors
 
-coro throws one failure of its own, and carries what a task's body lets escape (decision
-0096 items 5, 6 and 16):
+coro carries what a task's body lets escape (decision 0096 items 5, 6 and 16):
 
-- The call that makes a coroutine throws `out_of_space` (`no_space`) when its frame's
-  allocator refuses (decision 0124); nothing of the coroutine ran, and its by-value
-  arguments are destroyed in the unwinding. `start` throws the same when the frame around
-  the task is refused; the task never ran and is gone. `start_detached`'s refusal is a
-  value instead: `make_detached` returns a null handle and `start_detached` false, the
-  task destroyed unstarted and the hook not called. `when_all` throws it when a wrapper's
-  frame is refused: no child has run, and every task and the wrappers already made are
-  freed; the tasks of a span stay in it, as they were. For the results of a vector it
-  throws what the vector's allocator throws, also before any task runs.
+- Without memory for a frame or for `callback`'s table the program ends, in the allocator,
+  with a line that names it (decision 0295): `out of memory: page heap, 4096 bytes`, or
+  `out of memory: fixed_frames, 576 bytes` when its slots are used up or too small. So a
+  coroutine's call, `start`, `start_detached` and `when_all` have no failure of their own.
+  Only an allocator with a limit (`alloc::can_refuse`) says no: the coroutine's call then
+  throws `out_of_space` (`no_space`), nothing of it ran, and its by-value arguments are
+  destroyed in the unwinding. For the results of a vector, `when_all` throws what the
+  vector's allocator throws, before any task runs.
 - `co_await` of a `task` rethrows the exception that ended its body, after the body's
   frames have unwound; the task keeps it in its promise (an `exception_ptr`) from the
   end of the body until the await or its destruction. Guarantee: the awaiting frame is
@@ -153,11 +150,10 @@ coro throws one failure of its own, and carries what a task's body lets escape (
 - `when_all` keeps the first child's exception, waits for every child, then rethrows it;
   later ones are released unseen, and so are the results of the others. It owns no
   cancellation source, so the other children run on; `exec::when_all` stops them.
-- `co_await callback(...)` throws what `done.fail` was given, what `begin` throws, and
-  `out_of_space` (`no_space`), with `begin` not called, when its table cannot grow. It also
-  throws what making the answer from the arguments of `done(...)` threw: `done` catches
-  that, a conversion boundary, since the task waits for it and the source could do nothing
-  about it. `done` throws nothing.
+- `co_await callback(...)` throws what `done.fail` was given and what `begin` throws. It
+  also throws what making the answer from the arguments of `done(...)` threw: `done`
+  catches that, a conversion boundary, since the task waits for it and the source could do
+  nothing about it. `done` throws nothing.
 - A started task's exception goes to `start`'s handler. It panics as below when there is
   none, when the handler takes a `std::exception` and it is not one, and when the handler
   throws.
@@ -277,13 +273,11 @@ is in phase 12g's T3 line):
   an `http` connection's `run` holds its handler's frame between requests. Keep buffers
   out of frames, and check a component's frames with `tools/frames/frames.py` (`http`'s
   `tests/frames.json`).
-- **A refused frame throws from the coroutine's call.** The default pool refusing (its
-  pages exhausted) or a caller's allocator returning null throws `out_of_space`
-  (`no_space`) from the call that makes the coroutine, before its body runs; arguments
-  taken by value were already moved into the call, so a caller that must keep an object on
-  refusal passes it by reference and the coroutine moves it first (`http::serve`'s
-  connections). A detached starter's frame is taken without a throw. Protocol limits
-  (connections, request heads) bound how many frames a composition holds.
+- **A frame for which there is no memory ends the program.** What others can make a
+  program start (connections, requests) needs a limit of its own, which answers them
+  before a coroutine is made. Frames in `fixed_frames` are counted by the program: one
+  coroutine more than it has slots, or a frame that another compiler makes larger, ends it
+  too.
 - **A stateful allocator must outlive its frames**: the frame's trailer holds its
   address, as does a class that keeps it (`held_allocator`). `fixed_frames` panics when it
   goes first.
@@ -308,27 +302,26 @@ is in phase 12g's T3 line):
 What each test covers is in `tests/README.md`; mutations are in `tests/mutations.json`.
 
 - `coro_test`, `coro_exception_test`, `coro_elide_test`: tasks, frame allocators,
-  `when_all`, exceptions through awaits, refused frames, and the frames that Clang elides.
+  `when_all`, exceptions through awaits, a frame past its allocator's limit, and the
+  frames that Clang elides.
 - `coro_lifetime_test` (12 cases): who frees a task that is awaited, when, and in which
   order; a variable that its task's locals assign to; a result aligned to 64 bytes.
-- `coro_when_all_results_test` (6 cases): results, whoever ends first, and what goes
+- `coro_when_all_results_test` (5 cases): results, whoever ends first, and what goes
   early.
-- `coro_when_all_range_test` (22 cases): the same for a vector and a span, and each misuse
+- `coro_when_all_range_test` (19 cases): the same for a vector and a span, and each misuse
   that panics.
 - `coro_frames_refused_0` to `_11`: what is no allocator does not compile, and why is
   said.
 - `coro_callback_test` (14 cases): answers, failures, late calls, a place used again.
-- `coro_start_test` (8 cases): the handler, a refused frame, an object's frames, and
-  `fixed_frames`.
-- `coro_refused_test` (3 cases): no memory under `when_all`, `callback` and a detached
-  start.
-- `coro_refuse_nth_test` (3 cases): each frame of a call refused in its turn, through
-  `vtr/allocators/testing/refuse_nth.hpp`.
+- `coro_start_test` (9 cases): the handler, an object's frames, and `fixed_frames`, whose
+  end is the program's.
+- `coro_out_of_memory_test` (4 cases): with the pages used up, a coroutine's call, a
+  detached start, a `when_all` and a `callback` each end the program, which says why.
 - `coro_exceptions_qemu` (`tests/freestanding/coro_exceptions.cpp`, with the executor):
   the same on the in-tree runtime on all five no-OS presets, with the pool's slot counts.
 - `coro_frames` and `coro_inline_awaits` (linux-gcc and linux-clang): what a program
   without throw-trace's capture pays for the async frame header.
-- `coro_off_test` (29 cases), `coro_off_frames` and `coro_off_none`: coro's suites and
+- `coro_off_test` (30 cases), `coro_off_frames` and `coro_off_none`: coro's suites and
   frames built without `VTR_ASYNC_FRAMES` where the build has it.
 - The guide's examples, each compared with what it prints.
 - The executor, sync and every coroutine API's tests run on it; asan and tsan presets.

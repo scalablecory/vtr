@@ -1,6 +1,5 @@
 // drive: append(), keep() and load(): what they leave on the card, through failed flushes, power
-// cuts at each write and full cards, and how many flushes they take. What they do without
-// memory is in drive_refused_test and drive_step_test.
+// cuts at each write and full cards, and how many flushes they take.
 #include "kit.hpp"
 
 #include <array>

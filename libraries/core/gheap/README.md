@@ -33,7 +33,7 @@ API: `vtr/gheap/system_heap.hpp` (`system_heap<System>`, the heap a program shar
 
 ```cpp
 using heap = vtr::gheap::heap_over<my_pages, my_random_source>; // no state: one heap for all
-void* block = heap::allocate(5000);                    // nullptr when there is no memory
+void* block = heap::allocate(5000);                    // never nullptr
 block = heap::reallocate(block, 9000);
 heap::deallocate(block);                               // from any thread, size optional
 heap::collect();                                       // when idle; says when to call again
@@ -89,10 +89,11 @@ A block is the caller's from `allocate` to `deallocate`, whichever thread frees 
 is used by one thread or core at a time. The provider outlives the store and the store its
 heaps; a `system_heap` is never destroyed. Nothing waits but for two spin locks: one held
 for a few steps, one across a provider's call, which only a call that needs the provider
-takes. Nothing throws. When the provider refuses, the heap first gives back the wholly
-free memory that it keeps for later, the oldest first, and asks again. An allocation that
-still finds none answers null at once and is counted (`store_stats::refusals`). A free
-never fails.
+takes. Nothing throws. When the provider has no memory, the heap takes the wholly free
+memory that it keeps for later, the oldest first. When that is not enough either, the
+program ends with `out of memory: general heap` and the bytes asked for (decision 0295).
+So does a request for more than `alloc::max_request`, and a thread's first call, a free
+too, when there is no memory for the thread's own heap.
 
 With `hardened`, each of these panics: a double free, or a `reallocate` of a free block; a
 pointer the heap never gave out, or one into a block's middle; a block freed with a size
@@ -102,8 +103,8 @@ With `no_hardening` they are undefined.
 
 ## Limits and frames
 
-No table has a size that load can reach: the segment map grows from the provider, and a
-refusal there refuses the one allocation. The bounds that exist are of work or of a cache:
+No table has a size that load can reach: the segment map grows from the provider. The
+bounds that exist are of work or of a cache:
 
 - a heap holds back at most 32 remote frees, or a page's worth of bytes (`chain_blocks`);
 - 8 full pages are looked at for remote frees before a new page is taken (`full_scan`);
@@ -168,8 +169,9 @@ system pages, or huge ones when that wastes at most an eighth. No coroutines, no
   interrupted corrupts the lists, whatever the policy. Nor, without an operating system,
   may a task that another can preempt on its CPU use it.
 - **Pages of your own must join what comes back.** A provider that hands a run back out
-  only in the pieces it came back in, as `alloc::span_provider` does, soon refuses the
-  heap a run of 2 MiB while most of its memory is free. `pages_in` joins, over an array.
+  only in the pieces it came back in, as `alloc::span_provider` does, soon has no run of
+  2 MiB, and the program ends while most of its memory is free. `pages_in` joins, over an
+  array.
 - **A memory target breaks huge pages**, and so do `give_back()` and the bound on free
   pages. Free pages inside segments in use go back too, and what is left of their huge
   page is mapped in base pages. `give_back()` takes as long as the heap is large, and does
@@ -194,18 +196,18 @@ system pages, or huge ones when that wastes at most an eighth. No coroutines, no
 What each covers is in `tests/README.md`.
 
 - `gheap_page_test` (7 cases), `gheap_heap_test` (10), `gheap_store_test` (18): blocks
-  whole and apart under churn, refusals at every provider call, the cache and its delay.
+  whole and apart under churn, the end without memory, the cache and its delay.
 - `gheap_pages_test` (7): an array as pages, under the providers' contract, its cut ends,
   and the same load twelve times over in one.
 - `gheap_retention_test` (18): the bound on free pages after bursts, swings and idle time,
   whichever heap frees, and the provider's calls counted.
 - `gheap_hardening_test` (19): a panic for each check.
-- `gheap_remote_test` (5), `gheap_system_test` (20), `gheap_reentry_test` (1): threads
+- `gheap_remote_test` (5), `gheap_system_test` (19), `gheap_reentry_test` (1): threads
   freeing each other's blocks, threads that exit, the footprint, and `heap_over`.
 - On Windows (`windows-clang`) all but `gheap_hardening_test`, `gheap_reentry_test`,
   `gheap_model_test` and one case run too.
 - `gheap_model_test` (6): the interleavings of what threads share.
-- `gheap_fuzz`, `gheap_fuzz_check_test` (2): any order of calls, against a model.
+- `gheap_fuzz`, `gheap_fuzz_check_test` (1): any order of calls, against a model.
 - `gheap_page_footprint`, `gheap_heap_footprint`: no larger than by hand.
 - Mutations: `tests/mutations.json`, each killed but two that change only how much work is
   done or have no reachable case, and say so.

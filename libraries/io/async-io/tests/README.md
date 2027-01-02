@@ -41,19 +41,19 @@
   and ended-unresumed), `send_ring` (wrap, `room()` waits and throws) and `reader` (the
   join policies, `until()` across a seam and at `max`, `need()`, `take()`, append storage
   retention, prefilled windows, held remainders and cancellation).
-- `async_io_adapters_test.cpp` (27 cases): `byte_stream_as_stream` over
+- `async_io_adapters_test.cpp` (26 cases): `byte_stream_as_stream` over
   `testing/scripted_stream.hpp` (order, short writes, a write failed partway or whole, a
-  write taking nothing, cancel, the empty source, the panics, including pending reads
+  write taking nothing, cancel, the panics, including pending reads
   dropped before awaiting, and completed unawaited reader-slot reuse) and
   `stream_as_byte_stream` (leftover, early throws, lent writes, terminal shutdown
   ownership through close/abort/moves/destruction, native handle retention, synchronous
   completion, native issue exceptions, consume-once shutdown failure observation, native
   error/EOF precedence, retained input and postclose results).
 
-`async_io_adapter_allocation_test.cpp` (2 cases) is an executable of its own: it injects
-scalar state-allocation refusal, checks retry and counts one stable allocation freed after
-the final native awaiter, plus two shutdown frames allocated and freed through
-`default_pool`. Its replacement global allocation functions affect only that executable.
+`async_io_adapter_allocation_test.cpp` (1 case) is an executable of its own: it counts one
+stable allocation freed after the final native awaiter, plus two shutdown frames allocated
+and freed through `default_pool`. Its replacement global allocation functions affect only
+that executable.
 
 The contract suites in `vtr/io/testing/` run against every implementation in the README's
 table, in each implementation's own tests. The block contract writes from a lease whose

@@ -64,6 +64,7 @@ struct no_extra {};
 // The chunk carver (see the top of this file).
 template <allocation_source Source = pages, sync_policy Sync = concurrent, class Extra = no_extra>
 class chunk_carver {
+  static_assert(!can_refuse<Source>, "a carver has no answer for a limit that is reached");
   struct chunk {
     chunk* next;
     chunk* prev;       // `local` only: the chunk before it on the list, or nullptr
@@ -97,10 +98,11 @@ public:
   ~chunk_carver() { release(); }
 
   // `bytes` (rounded up to 16) aligned to `align` (a power of two, at least 16, or
-  // `natural`: allocator.hpp), or nullptr when the source is out of memory.
+  // `natural`: allocator.hpp).
   void* allocate(std::size_t bytes, std::size_t align = natural) noexcept {
-    if (!valid_alignment(align) || bytes > SIZE_MAX / 4 || align > SIZE_MAX / 4)
-      return nullptr;
+    VTR_ASSERT(valid_alignment(align));
+    if (bytes > max_request || align > max_request)
+      out_of_memory("pool chunks", bytes > align ? bytes : align);
     return allocate_rounded(bytes == 0 ? alignment : align_up(bytes, alignment),
                             resolve_alignment(bytes, align));
   }
@@ -152,8 +154,6 @@ private:
       }
       if (!fresh) {
         fresh = new_chunk(chunk_bytes_, aligned_ ? chunk_bytes_ : alignment);
-        if (!fresh)
-          return nullptr;
         block = take(fresh, n, align); // fits: with its padding, at most half the payload
       }
       if (current_.compare_exchange_strong(c, fresh, std::memory_order_acq_rel,
@@ -334,8 +334,6 @@ private:
   // carver; 16 otherwise, lone chunks included: their block's padding is in `bytes`).
   chunk* new_chunk(std::size_t bytes, std::size_t align) noexcept {
     void* m = source_.allocate(bytes, align);
-    if (!m)
-      return nullptr;
     auto* c = ::new (m) chunk{nullptr, nullptr, bytes, align, owner_, {}, 0, 0, 0, {}};
     c->used.store(0, std::memory_order_relaxed);
     c->next = list_.load(std::memory_order_relaxed);
@@ -353,8 +351,6 @@ private:
   void* allocate_alone(std::size_t n, std::size_t align) noexcept {
     const std::size_t need = n + (align - alignment); // n and align are under SIZE_MAX / 4
     chunk* c = new_chunk(header + need, alignment);
-    if (!c)
-      return nullptr;
     c->used.store(need, std::memory_order_relaxed);
     return align_block(data(c), align);
   }

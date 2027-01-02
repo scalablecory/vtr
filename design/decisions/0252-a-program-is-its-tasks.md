@@ -233,9 +233,10 @@ itself.
   Without an undo the source goes on after a stop and still holds what `begin` gave it: a
   copy of `done`, harmless, and any pointer into the awaiting frame, which is not. Such
   memory is lent only to a source that lets go of it in the undo.
-- **15. `vtr::fixed_frames<Slots, Bytes>`** is memory for so many frames. It refuses what
-  is larger or one too many, and `largest()` says what was asked for, to choose `Bytes`
-  by. It is for a program that wants its bound (no heap, a small chip), not a default.
+- **15. `vtr::fixed_frames<Slots, Bytes>`** is memory for so many frames. One that is
+  larger or one too many ends the program (decision 0295), and `largest()` says what was
+  asked for, to choose `Bytes` by. It is for a program without a heap (a small chip), not
+  a default.
 - **16. `sync`.** `semaphore::take(stop)` gives a `turn` that goes back by itself, and is
   false when `stop` came first. `acquire` and `release` stay. `mutex::lock(stop)` is the
   same for a mutex, whose guard gets `operator bool`.

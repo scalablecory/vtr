@@ -65,8 +65,6 @@ vtr::task<void> pack_all(std::allocator_arg_t, frames_type& frames, std::vector<
       out.weights.push_back(each.weight);
   } catch (const std::runtime_error& e) {
     out.thrown = e.what();
-  } catch (const vtr::out_of_space&) {
-    out.thrown = "out of space";
   }
   out.resumed = true;
 }
@@ -132,24 +130,6 @@ TEST_CASE("coro: destroying a coroutine that waits for a vector destroys the res
     waiting.destroy();
     CHECK_EQ(live, 0);
     CHECK(!out.resumed);
-    CHECK_EQ(frames.in_use(), 0u);
-  }
-}
-
-TEST_CASE("coro: a when_all of a vector that is refused a frame throws, and has run no task") {
-  // In order: the parent's own; each task's; the one around each.
-  for (std::size_t given = 1; given <= 6; ++given) {
-    frames_type frames;
-    std::vector<event> on(3);
-    int live = 0;
-    outcome out;
-    frames.refuse_after = given;
-    frames.refusals = 1;
-    vtr::start_detached(pack_all(std::allocator_arg, frames, on, {1, 2, 3}, live, out));
-    CHECK_EQ(frames.refused, 1u);
-    CHECK_EQ(out.thrown, std::string("out of space"));
-    for (const event& e : on)
-      CHECK(!e.waiter);
     CHECK_EQ(frames.in_use(), 0u);
   }
 }
@@ -271,8 +251,6 @@ vtr::task<void> put_all(std::allocator_arg_t, frames_type& frames, std::array<ev
     co_await vtr::when_all(std::allocator_arg, frames, std::span(puts));
   } catch (const std::runtime_error& e) {
     out.thrown = e.what();
-  } catch (const vtr::out_of_space&) {
-    out.thrown = "out of space";
   }
   for (const vtr::task<void>& each : puts)
     out.left += each.valid() ? 1 : 0;
@@ -304,21 +282,6 @@ TEST_CASE("coro: when_all of a span runs its tasks, and leaves the places empty"
   CHECK_EQ(frames.in_use(), 0u);
 }
 
-TEST_CASE("coro: a when_all of a span that is refused a frame leaves the tasks where they are") {
-  for (std::size_t given = 4; given < 7; ++given) { // behind the parent's and the three tasks'
-    frames_type frames;
-    std::array<event, 3> on;
-    row_seen out;
-    frames.refuse_after = given;
-    frames.refusals = 1;
-    vtr::start_detached(put_all(std::allocator_arg, frames, on, {4, 5, 6}, out));
-    CHECK_EQ(out.thrown, std::string("out of space"));
-    CHECK_EQ(out.left, 3);
-    CHECK(!on[0].waiter);
-    CHECK_EQ(frames.in_use(), 0u);
-  }
-}
-
 TEST_CASE("coro: a coroutine destroyed while it waits for a span takes the tasks with it") {
   frames_type frames;
   std::array<event, 3> on;
@@ -334,38 +297,10 @@ TEST_CASE("coro: a coroutine destroyed while it waits for a span takes the tasks
 namespace {
 vtr::task<void> wait_for(std::allocator_arg_t, frames_type& frames, std::span<vtr::task<void>> all,
                          std::string& said) {
-  try {
-    co_await vtr::when_all(std::allocator_arg, frames, all);
-    said = "done";
-  } catch (const vtr::out_of_space&) {
-    said = "out of space";
-  }
+  co_await vtr::when_all(std::allocator_arg, frames, all);
+  said = "done";
 }
 } // namespace
-
-TEST_CASE("coro: the tasks of a span that was refused a frame can still be run") {
-  frames_type frames;
-  std::array<event, 3> on;
-  std::array<int, 3> places{};
-  std::string said;
-  std::array<vtr::task<void>, 3> puts;
-  for (std::size_t i = 0; i < 3; ++i)
-    puts[i] = put(std::allocator_arg, frames, on[i], 7, places[i]);
-  frames.refuse_after = 3; // the waiting one's, and those around two tasks, are there
-  frames.refusals = 1;
-  vtr::start_detached(wait_for(std::allocator_arg, frames, puts, said));
-  CHECK_EQ(said, std::string("out of space"));
-  CHECK_EQ(frames.in_use(), 3u);
-  // One by itself, as a runner does it, and the others by another wait.
-  puts[0].handle().resume();
-  on[0].fire();
-  CHECK(puts[0].done());
-  vtr::start_detached(wait_for(std::allocator_arg, frames, std::span(puts).subspan<1>(), said));
-  on[1].fire();
-  on[2].fire();
-  CHECK_EQ(said, std::string("done"));
-  CHECK(places == std::array<int, 3>({7, 7, 7}));
-}
 
 TEST_CASE("coro: what is put into the place of a task that has ended stays there") {
   frames_type frames;
@@ -532,7 +467,7 @@ TEST_CASE("coro: a result that ends the last task while its parent is destroyed 
 }
 
 namespace {
-// A standard allocator that counts what is taken from its memory, and can refuse.
+// A standard allocator that counts what is taken from its memory, and can have a limit.
 struct counted_memory {
   int taken = 0;
   int refuse_at = 0; // the piece, counted from 1; none when it is 0
@@ -584,7 +519,7 @@ TEST_CASE("coro: the results of a vector come from the memory that its tasks are
   CHECK_EQ(from.taken, 3); // the tasks, the places and the results
 }
 
-TEST_CASE("coro: a vector whose results find no room throws, and has run no task") {
+TEST_CASE("coro: a vector whose allocator throws for the results has run no task") {
   for (const int piece : {2, 3}) {
     counted_memory from{.taken = 0, .refuse_at = piece};
     int ran = 0;

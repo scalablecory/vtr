@@ -546,15 +546,11 @@ TEST_CASE("full client: on_event reports state changes, a DENY kiss and a remove
 }
 
 TEST_CASE("full client: queried events count successful sends, never failed or skipped polls") {
-  for (int mode = 0; mode < 3; ++mode) {
+  for (const bool broken : {false, true}) {
     fixture f;
-    std::vector<vtr::lease> held;
-    if (mode == 2)
-      for (int i = 0; i < 16; ++i)
-        held.push_back(f.pool.try_acquire());
     event_log log{.adjust = {&f}, .events = {}, .client = nullptr, .servers = {}};
     client_t* client = nullptr;
-    f.ex.spawn(run_events_client(f, 1, &log, &client, mode == 1));
+    f.ex.spawn(run_events_client(f, 1, &log, &client, broken));
     (void)f.run_until([] { return false; }, time::seconds(10));
     std::size_t queries = 0;
     for (std::size_t i = 0; i < log.events.size(); ++i)
@@ -564,12 +560,8 @@ TEST_CASE("full client: queried events count successful sends, never failed or s
         CHECK(log.servers[i] == fixture::server_ep(0));
       }
     CHECK_EQ(queries, f.stats.sent);
-    if (mode == 0)
-      CHECK(queries > 0);
-    else {
-      CHECK_EQ(queries, 0u);
-      CHECK(mode == 1 ? f.stats.socket_errors > 0 : f.stats.no_buffer > 0);
-    }
+    CHECK_EQ(queries > 0, !broken);
+    CHECK_EQ(f.stats.socket_errors > 0, broken);
     f.finish();
   }
 }

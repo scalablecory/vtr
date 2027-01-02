@@ -4,6 +4,7 @@
 #include <print>
 #include <string_view>
 #include <vector>
+#include <vtr/allocators/new_or_crash.hpp>
 #include <vtr/net/system_cores.hpp>
 
 #include "enough_connections.hpp"

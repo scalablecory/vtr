@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Changed (decision 0295): `keep`, `all` into an arena and a batch throw nothing when the
+  arena has no memory: the program ends there. Give them an arena that grows, as the
+  guide's report does.
 - What a connection sends goes with `io::write`: it leaves at the end of the loop's turn,
   with what other connections wrote in it.
   Usage guide unchanged: its caller sees no difference.

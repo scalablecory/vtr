@@ -1,8 +1,8 @@
 // Bodies, responses and fields beyond one buffer on HTTP/2 (decision 0124 item 1; server.hpp,
 // "Memory"): a request body longer than the body's buffer gathered into the stream's arena
 // up to limits.max_body, a buffered response written past its response buffer into further
-// buffers and sent as DATA to its end, and twenty added fields in one HEADERS. Then the
-// refusals: the gathered body's memory refused (503, counted), a body over max_body (413).
+// buffers and sent as DATA to its end, and twenty added fields in one HEADERS. Then a
+// body over max_body (413).
 // Over simulated streams with a virtual clock.
 #include "adapter_fixture.hpp"
 #include <string>
@@ -118,12 +118,6 @@ void idle(bodies_fixture& f, duration span) {
   (void)f.run_until([] { return false; }, span);
 }
 
-// Refuses blocks larger than a page: the stream's head arena is served, a gathered body's
-// run is not.
-void* refuse_large(void*, std::size_t bytes, std::size_t align) noexcept {
-  return bytes > alloc::page_bytes ? nullptr : alloc::default_take(nullptr, bytes, align);
-}
-
 } // namespace
 
 TEST_CASE("h2 bodies: a 60 KiB body reaches a buffered handler whole, then the next request") {
@@ -234,27 +228,6 @@ TEST_CASE("h2 bodies: more added fields than the server's own table go out in on
     expected += many_name(i) + ": v\n";
   CHECK(head(sl.r).find(expected) != std::string::npos);
   CHECK_EQ(f.sstats.oversized_heads, 0u);
-  REQUIRE(f.run(close(c)));
-}
-
-TEST_CASE("h2 bodies: a long body whose memory is refused is answered 503, counted") {
-  bodies_fixture f;
-  alloc::arena_memory memory{};
-  memory.take = &refuse_large;
-  auto s = f.serve_over(memory);
-  client_t c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
-  const std::string body = pattern(40000);
-  slot s1, s2;
-  bool d1 = false, d2 = false;
-  f.ex.spawn(send(c, {.method = "POST", .authority = "h", .body = as_bytes(body)}, s1, &d1));
-  REQUIRE(f.run_until([&] { return d1; }, seconds(5)));
-  CHECK_EQ(s1.r.status, 503);
-  CHECK_EQ(f.sstats.arena_refusals, 1u);
-  // One that fits the body's buffer is served from it.
-  const std::string small = pattern(4000);
-  f.ex.spawn(send(c, {.method = "POST", .authority = "h", .body = as_bytes(small)}, s2, &d2));
-  REQUIRE(f.run_until([&] { return d2; }, seconds(5)));
-  CHECK_EQ(s2.text(), "size 4000 same");
   REQUIRE(f.run(close(c)));
 }
 

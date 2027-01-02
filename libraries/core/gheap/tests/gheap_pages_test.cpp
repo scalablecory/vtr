@@ -138,7 +138,6 @@ TEST_CASE("gheap pages: a heap in an array serves the same load round after roun
       seed = seed * 48271 % 2147483647;
       const std::size_t bytes = 1000 + seed % 300'000;
       void* const picture = heap::allocate(bytes);
-      REQUIRE(picture != nullptr);
       std::memset(picture, 1, bytes);
       pictures.push_back(picture);
       held += bytes;
@@ -148,15 +147,14 @@ TEST_CASE("gheap pages: a heap in an array serves the same load round after roun
   }
 }
 
-TEST_CASE("gheap pages: free memory that the heap keeps is given up for a block it refuses") {
+TEST_CASE("gheap pages: free memory that the heap keeps is given up before it says it has none") {
   using heap = gheap::heap_over<gheap::pages_in<small_board>, noise>;
   void* const one = heap::allocate(5 * mib);
   void* const two = heap::allocate(5 * mib);
-  REQUIRE(one != nullptr && two != nullptr);
   heap::deallocate(one);
   heap::deallocate(two);
   void* const large = heap::allocate(12 * mib);
-  CHECK(large != nullptr);
-  CHECK(heap::allocate(5 * mib) == nullptr); // now it is full
+  CHECK(testing::panics_saying("out of memory: general heap, 5242880 bytes", // now it is full
+                               [] { (void)heap::allocate(5 * mib); }));
   heap::deallocate(large);
 }

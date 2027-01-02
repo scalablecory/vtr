@@ -360,10 +360,10 @@ what the loop does next.
   generations, the slot awaiter, addresses, `pause_until`, the kinds of every code, the
   growing table (7 cases), the accept gate (8 cases), `within` (17 cases), `link_change`
   (3 cases), `must` (5 cases), the legacy forms, the `stream` prototype and the adapters
-  (27 cases).
+  (26 cases).
 - `async_io_within_refused_0` to `_3`: what `within` cannot limit does not compile.
-- `async_io_adapter_allocation_test` (2 cases): the adapter's state and frames under
-  allocation refusal.
+- `async_io_adapter_allocation_test` (1 case): what the adapter takes for its state and
+  frames goes back.
 - The contract suites run against every implementation, in its own tests.
 - The guide's examples: `async_io_first_runs`, `async_io_rude_runs`,
   `async_io_alarm_runs`, `async_io_greet_test_runs`.

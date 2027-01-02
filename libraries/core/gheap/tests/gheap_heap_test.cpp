@@ -1,5 +1,5 @@
 // The heap on one thread, in every policy: sizes and alignments, blocks that do not overlap,
-// memory that goes back, and every point at which the provider can refuse. Its hardening is
+// memory that goes back, and the program's end without memory. Its hardening is
 // gheap_hardening_test's, its remote frees gheap_remote_test's.
 #include "heap_fixture.hpp"
 
@@ -8,6 +8,7 @@
 #include <random>
 #include <vector>
 #include <vtr/gheap/heap.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
@@ -150,64 +151,52 @@ TEST_CASE("gheap: a store gives back everything, its map included, when it is de
       std::vector<void*> blocks;
       for (int i = 0; i < 100; ++i) // more than the map holds without the provider
         blocks.push_back(heap.allocate(Policy::shape.segment_bytes));
-      for (void* block : blocks) {
-        REQUIRE(block != nullptr);
+      for (void* block : blocks)
         heap.deallocate(block);
-      }
     }
     CHECK_EQ(provider.runs(), 0u);
   });
 }
 
-TEST_CASE("gheap: a request nothing can serve, or with a bad alignment, is refused") {
+TEST_CASE("gheap: a request nothing can serve ends the program, as a bad alignment does") {
+  using testing::panics_saying;
   one_heap<plain> one;
-  CHECK(one.heap.allocate(SIZE_MAX) == nullptr);
-  CHECK(one.heap.allocate(alloc::max_request + 1) == nullptr);
-  CHECK(one.heap.allocate(16, alloc::max_request * 2) == nullptr);
-  CHECK(one.heap.allocate(16, 48) == nullptr);
-  CHECK_EQ(one.provider.requests, 0u);
   void* const block = one.heap.allocate(100);
-  CHECK(one.heap.reallocate(block, 100, 48) == nullptr);
-  CHECK(one.heap.reallocate(block, SIZE_MAX) == nullptr);
+  const std::size_t requests = one.provider.requests;
+  CHECK(panics_saying("out of memory: general heap, 18446744073709551615 bytes",
+                      [&] { (void)one.heap.allocate(SIZE_MAX); }));
+  CHECK(panics_saying("out of memory: general heap, 4611686018427387904 bytes",
+                      [&] { (void)one.heap.allocate(alloc::max_request + 1); }));
+  CHECK(panics_saying("out of memory: general heap, 9223372036854775808 bytes",
+                      [&] { (void)one.heap.allocate(16, std::size_t{1} << 63); }));
+  CHECK(panics_saying("out of memory: general heap, 18446744073709551615 bytes",
+                      [&] { (void)one.heap.reallocate(block, SIZE_MAX); }));
+  CHECK(panics_saying("valid_alignment", [&] { (void)one.heap.allocate(16, 48); }));
+  CHECK(panics_saying("valid_alignment", [&] { (void)one.heap.reallocate(block, 100, 48); }));
+  CHECK_EQ(one.provider.requests, requests);
   one.heap.deallocate(nullptr);
   one.heap.deallocate(nullptr, 5, 0);
   CHECK_EQ(one.heap.stats().blocks, 1u);
   one.heap.deallocate(block);
 }
 
-TEST_CASE("gheap: each refusal of the provider is a null pointer and leaves the heap whole") {
-  every_policy([]<class Policy>() {
-    std::size_t reached = 0;
-    for (std::size_t point = 0; point < 40; ++point) {
-      one_heap<Policy> one;
-      one.provider.fail_after = point;
-      std::vector<void*> blocks;
-      std::size_t refused = 0;
-      for (int i = 0; i < 60; ++i) {
-        void* const block = one.heap.allocate(i % 3 == 0 ? Policy::shape.segment_bytes : 9000);
-        refused += block == nullptr;
-        if (block != nullptr) {
-          std::memset(block, 0x11, 9000);
-          blocks.push_back(block);
-        }
-        REQUIRE(one.heap.inconsistency() == nullptr);
-      }
-      CHECK_EQ(one.store.stats().refusals, refused);
-      CHECK_EQ(one.provider.granted, refused > 0 ? point : one.provider.requests);
-      reached += refused > 0;
-      one.provider.fail_after = SIZE_MAX; // it serves again as soon as there is memory
-      blocks.push_back(one.heap.allocate(9000));
-      blocks.push_back(one.heap.allocate(Policy::shape.segment_bytes));
-      for (void* block : blocks) {
-        REQUIRE(block != nullptr);
-        one.heap.deallocate(block);
-      }
-    }
-    CHECK(reached >= 20);
-  });
+TEST_CASE("gheap: without memory the program ends and says how much was asked for") {
+  using testing::panics_saying;
+  one_heap<plain> one;
+  one.provider.fail_after = 0;
+  CHECK(panics_saying("out of memory: general heap, 2097152 bytes", // a segment
+                      [&] { (void)one.heap.allocate(100); }));
+  CHECK(panics_saying("out of memory: general heap, 3145728 bytes",
+                      [&] { (void)one.heap.allocate(3 * mib); }));
+  one.provider.fail_after = SIZE_MAX;
+  void* const block = one.heap.allocate(100);
+  one.provider.fail_after = 0;
+  CHECK(panics_saying("out of memory: general heap, 3145728 bytes",
+                      [&] { (void)one.heap.reallocate(block, 3 * mib); }));
+  one.heap.deallocate(block);
 }
 
-TEST_CASE("gheap: a reallocation stays in place while the size suits and fails without loss") {
+TEST_CASE("gheap: a reallocation stays in place while the size suits and keeps the bytes") {
   one_heap<timed> one;
   auto* const block = static_cast<std::byte*>(one.heap.allocate(100));
   CHECK_EQ(one.heap.usable_size(block), 128u); // natural alignment: 64
@@ -216,15 +205,10 @@ TEST_CASE("gheap: a reallocation stays in place while the size suits and fails w
   auto* const larger = static_cast<std::byte*>(one.heap.reallocate(block, 5000));
   CHECK(larger != block);
   CHECK(holds({larger, 100, 0, std::byte{7}}, 100));
-  one.provider.fail_after = 0;
-  CHECK(one.heap.reallocate(larger, 3 * mib) == nullptr);
-  CHECK(holds({larger, 100, 0, std::byte{7}}, 100));
-  one.provider.fail_after = SIZE_MAX;
   void* const large = one.heap.reallocate(larger, 3 * mib);
-  REQUIRE(large != nullptr);
+  CHECK(holds({static_cast<std::byte*>(large), 100, 0, std::byte{7}}, 100));
   CHECK(one.heap.reallocate(large, 2 * mib) == large);
   void* const small = one.heap.reallocate(large, 0); // a block of no bytes, not a free
-  REQUIRE(small != nullptr);
   CHECK(small != large);
   CHECK_EQ(one.heap.stats().blocks, 1u);
   one.heap.deallocate(small);

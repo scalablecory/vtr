@@ -2,13 +2,11 @@
 // order in which they were added.
 //
 // Growth: in place while the list is the arena's newest piece and the page has the room, else
-// into a new piece of twice the size, or as near to that as there is memory for. The old
-// pieces stay taken until the arena gives them back, so a list that had to move each time
-// holds up to four times the bytes of its elements; reserve() avoids that where the number is
-// known.
-//
-// Exhaustion is a value: `false`, with the list as it was, counted once in the arena's
-// arena_stats::refusals however many sizes were tried.
+// into a new piece of twice the size. The old pieces stay taken until the arena gives them
+// back, so a list that had to move each time holds up to four times the bytes of its
+// elements; reserve() avoids that where the number is known. In an arena that has a room and
+// nothing else, that doubling can want more than the room has left, which ends the program
+// (arena.hpp): reserve there.
 //
 // The arena must outlive the list, and so must the piece the list is in: after a release, or
 // a rewind to a position taken before the list last grew, it may only be destroyed or
@@ -19,6 +17,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <new>
 #include <span>
@@ -58,47 +57,45 @@ public:
   }
   ~arena_vector() = default;
 
-  // Adds `value`, which may be an element of this list. false: no memory.
-  [[nodiscard]] bool push_back(const T& value) noexcept {
-    if (size_ == capacity_ && !grow(1)) [[unlikely]]
-      return false; // the piece it moved from is still there to be read
+  // Adds `value`, which may be an element of this list.
+  void push_back(const T& value) noexcept {
+    if (size_ == capacity_) [[unlikely]]
+      grow(1); // the piece it moves from is still there to be read
     ::new (static_cast<void*>(first_ + size_)) T(value);
     ++size_;
-    return true;
   }
-  // Adds all of `values`, or none. They may be in this list, or have been before it was cut.
-  // false: no memory.
-  [[nodiscard]] bool append(std::span<const T> values) noexcept {
-    if (values.size() > capacity_ - size_ && !grow(values.size()))
-      return false;
+  // Adds all of `values`. They may be in this list, or have been before it was cut.
+  void append(std::span<const T> values) noexcept {
+    if (values.size() > capacity_ - size_)
+      grow(values.size());
     if (!values.empty()) // the piece it moved from is still there to be read
       std::memmove(static_cast<void*>(first_ + size_), values.data(), values.size_bytes());
     size_ += values.size();
-    return true;
   }
   // Adds text to a list of characters: anything that is a string_view, as a std::string is.
   template <class Text>
     requires(std::is_same_v<T, char> && !std::is_array_v<Text> &&
              std::is_convertible_v<const Text&, std::string_view>)
-  [[nodiscard]] bool append(const Text& text) noexcept {
+  void append(const Text& text) noexcept {
     const std::string_view added = text;
-    return append(std::span<const char>(added.data(), added.size()));
+    append(std::span<const char>(added.data(), added.size()));
   }
   // Adds a literal: all of it but the 0 that ends it (asserted). An array that is written to
   // does not say how much of it is text: pass a string_view of that much.
   template <std::size_t N>
     requires std::is_same_v<T, char>
-  [[nodiscard]] bool append(const char (&literal)[N]) noexcept {
+  void append(const char (&literal)[N]) noexcept {
     VTR_ASSERT(literal[N - 1] == '\0');
-    return append(std::span<const char>(literal, N - 1));
+    append(std::span<const char>(literal, N - 1));
   }
   template <std::size_t N>
     requires std::is_same_v<T, char>
-  bool append(char (&)[N]) = delete;
+  void append(char (&)[N]) = delete;
   // Room for `count` elements in all, so that the list does not move before it has more.
-  // false: no memory.
-  [[nodiscard]] bool reserve(std::size_t count) noexcept {
-    return count <= capacity_ || grow(count - size_);
+  // A list that has no piece yet takes one of just that size, or of 64 bytes.
+  void reserve(std::size_t count) noexcept {
+    if (count > capacity_)
+      grow(count - size_);
   }
 
   // Drops the last element, of a list that is not empty (asserted).
@@ -135,39 +132,21 @@ public:
   [[nodiscard]] const T& back() const noexcept { return (*this)[size_ - 1]; }
 
 private:
-  // Room for `more` elements after the last; false, with nothing changed, when the arena
-  // refuses even that. Out of line: a push that has room is a copy and a count.
-  [[gnu::noinline]] bool grow(std::size_t more) noexcept {
-    constexpr std::size_t most = max_request / sizeof(T);
-    if (more > most - size_)
-      return false;
-    page_supply* const supply = arena_->memory();
-    const std::size_t refused = supply != nullptr ? supply->stats.refusals : 0;
+  // Room for `more` elements after the last, and for as many again as there are: in this
+  // piece, longer, or in a new one. Out of line: a push that has room is a copy and a count.
+  [[gnu::noinline]] void grow(std::size_t more) noexcept {
     const std::size_t aim = capacity_ == 0 ? first_count : capacity_;
-    bool grown = false;
-    for (std::size_t extra = aim > more ? aim - more : 0;; extra /= 2) {
-      const std::size_t wanted = size_ + more + extra;
-      grown = wanted <= most && place(wanted);
-      if (grown)
-        capacity_ = wanted;
-      if (grown || extra == 0)
-        break;
+    const std::size_t extra = aim > more ? aim : more;
+    // Past what a size can say: the most there is, which no arena gives.
+    const std::size_t count = extra > SIZE_MAX - size_ ? SIZE_MAX : size_ + extra;
+    const std::size_t bytes = array_bytes<T>(count);
+    if (first_ == nullptr || !arena_->extend(first_, capacity_ * sizeof(T), bytes)) {
+      void* const piece = arena_->allocate(bytes, alignof(T));
+      if (size_ != 0)
+        std::memcpy(piece, first_, size_ * sizeof(T));
+      first_ = static_cast<T*>(piece);
     }
-    if (supply != nullptr) // the sizes tried are one request
-      supply->stats.refusals = refused + (grown ? 0 : 1);
-    return grown;
-  }
-  // The elements in a piece with room for `count`: this one, longer, or a new one.
-  bool place(std::size_t count) noexcept {
-    if (first_ != nullptr && arena_->extend(first_, capacity_ * sizeof(T), count * sizeof(T)))
-      return true;
-    void* const piece = arena_->allocate(count * sizeof(T), alignof(T));
-    if (piece == nullptr)
-      return false;
-    if (size_ != 0)
-      std::memcpy(piece, first_, size_ * sizeof(T));
-    first_ = static_cast<T*>(piece);
-    return true;
+    capacity_ = count;
   }
 
   // Elements the first piece has room for: 64 bytes, and no fewer than four.

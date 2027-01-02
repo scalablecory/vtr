@@ -1,4 +1,4 @@
-// Tests the guest list, and what it does when memory runs out at each of its allocations.
+// Tests the guest list, and that a line which turns out to be broken keeps no memory.
 #include "guest_list.hpp"
 
 #include <cstdio>
@@ -7,21 +7,21 @@
 using namespace vtr;
 
 // guide: test
-// Whether "Anna,Ben" is read when the memory has this many blocks and no more.
-bool reads(alloc::testing::test_memory& memory, std::size_t blocks) {
-  memory.max_live = blocks;
-  alloc::arena notes(memory);
-  alloc::arena_vector<std::string_view> guests(notes);
-  return read_line(notes, guests, "Anna,Ben") && guests.size() == 2 && guests[0] == "Anna" &&
-         guests[1] == "Ben";
-}
-
 int main() {
   alloc::testing::test_memory memory;
-  int needed = 0;
-  while (needed < 100 && !reads(memory, static_cast<std::size_t>(needed)))
-    ++needed; // it said that there is no memory, and nothing else happened
-  std::printf("read with %d blocks, refused with fewer; blocks left over: %d\n", needed,
-              static_cast<int>(memory.live));
+  {
+    alloc::arena texts(memory);
+    alloc::arena list(memory);
+    alloc::arena_vector<std::string_view> guests(list);
+    const bool read = read_line(texts, guests, "Anna,Ben");
+    std::printf("read: %s, %zu guests, %zu pieces\n", read ? "yes" : "no", guests.size(),
+                memory.live);
+
+    const auto before = texts.mark();
+    const bool broken = !read_line(texts, guests, "Chris,Dora,,Emil");
+    texts.rewind(before);
+    std::printf("refused: %s, %zu pieces\n", broken ? "yes" : "no", memory.live);
+  }
+  std::printf("at the end: %zu pieces\n", memory.live);
 }
 // guide: end

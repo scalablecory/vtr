@@ -66,7 +66,7 @@ bool holds(const live_block& block) noexcept {
 int vtr::platform::app_main() noexcept {
   static live_block blocks[256];
   constexpr int steps = 50000;
-  std::size_t refused = 0, damaged = 0, small_pages = 0, allocated = 0;
+  std::size_t damaged = 0, small_pages = 0, allocated = 0;
   for (int step = 0; step < steps; ++step) {
     live_block& one = blocks[next_random() % 256];
     if (one.at != nullptr) {
@@ -82,10 +82,6 @@ int vtr::platform::app_main() noexcept {
     one.bytes = next_random() & ((std::uint64_t{1} << bits) - 1);
     one.fill = static_cast<std::byte>(step);
     one.at = static_cast<std::byte*>(heap::allocate(one.bytes));
-    if (one.at == nullptr) {
-      ++refused;
-      continue;
-    }
     ++allocated;
     std::memset(one.at, static_cast<int>(one.fill), one.bytes);
     if (step % 64 == 0)
@@ -103,11 +99,10 @@ int vtr::platform::app_main() noexcept {
   for (int i = 0; i < 100; ++i) // far more than its segments need
     heap::collect();
   const gheap::store_stats after = heap::stats().store;
-  print("gheap demo: %zu blocks allocated, %zu refused, %zu damaged\n", allocated, refused,
-        damaged);
+  print("gheap demo: %zu blocks allocated, %zu damaged\n", allocated, damaged);
   print("gheap demo: %zu out over %zu KiB, %zu in smaller pages; %zu KiB held after\n", out,
         held >> 10, small_pages, after.held >> 10);
-  bool ok = refused == 0 && damaged == 0 && small_pages == 0 && out > 0 && after.held == 0;
+  bool ok = damaged == 0 && small_pages == 0 && out > 0 && after.held == 0;
   ok = demo::every_chunk_is_huge("gheap demo", platform::memory()) && ok;
   print(ok ? "gheap demo ok\n" : "gheap demo FAILED\n");
   return ok ? 0 : 1;

@@ -759,10 +759,6 @@ a server that lends for three seconds
 two addresses in use already
      8 s: another machine uses the address that we were given
     31 s: the address is 10.0.0.52
-no buffer free on this machine
-     8 s: this machine has no buffer free
-    98 s: this machine has no buffer free
-   131 s: the address is 10.0.0.50
 a server that dies after a minute, for an hour
      6 s: the address is 10.0.0.50
   3600 s: the address is gone

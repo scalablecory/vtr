@@ -106,7 +106,6 @@ unreachable); without it such a datagram is dropped silently.
 | `stream::shutdown_write()` | `state_conflict` (`closed`) on a closed end |
 | `datagram_socket::bind` | `state_conflict` (`address_in_use`) |
 | `datagram_socket` receive, send | `state_conflict` (`closed`) pending at `close()` or after it |
-| `world::run`, `sim_network::run` | `out_of_space` (`no_space`) when the frame that starts the task is refused; the task is destroyed unstarted |
 | `packet_port` receive, `try_transmit` | `io_failure` after `fail()`; `try_transmit`: `invalid_argument` for an empty frame or one over the MTU and header |
 
 The guarantee is basic: a stream or socket stays closeable, and `close()`, `abort()` and

@@ -90,9 +90,8 @@ TEST_CASE("web client: bytes behind an answer without a body are not the next an
   CHECK_EQ(w.connections, 2);
 }
 
-TEST_CASE("web client: the heads of one answer have one limit together") {
-  constexpr std::string_view too_long = "protocol_failure: the head of its answer, with any that "
-                                        "came before it, is over 16 KiB";
+TEST_CASE("web client: each head of an answer has a limit, and an interim one leaves nothing") {
+  constexpr std::string_view too_long = "protocol_failure: the head of its answer is over 16 KiB";
   const std::string hint = "HTTP/1.1 103 Early Hints\r\nLink: </style.css>; rel=preload\r\n"
                            "X-Padding: " +
                            std::string(900, 'p') + "\r\n\r\n";
@@ -108,7 +107,7 @@ TEST_CASE("web client: the heads of one answer have one limit together") {
   std::string many;
   for (int each = 0; each < 11; ++each)
     many += hint;
-  CHECK_EQ(after(many, 4'000), "200 OK: hello"); // 16,000 bytes in all, with their entries
+  CHECK_EQ(after(many, 4'000), "200 OK: hello");
   CHECK_EQ(after("", 16'000), "200 OK: hello");
   CHECK_EQ(after("", 16'400), too_long);
   std::string fields; // fits the buffer, and not with the entries of its fields
@@ -117,24 +116,11 @@ TEST_CASE("web client: the heads of one answer have one limit together") {
   CHECK_EQ(after("HTTP/1.1 103 Early Hints\r\n" + fields + "\r\n", 10), too_long);
   while (many.size() < 100'000)
     many += hint;
-  CHECK_EQ(after(many, 10), too_long);
+  CHECK_EQ(after(many, 10), "200 OK: hello");
   std::string small;
   while (small.size() < 100'000)
     small += "HTTP/1.1 100 \r\n\r\n";
-  CHECK_EQ(after(small, 10), too_long);
-}
-
-TEST_CASE("web client: trailers have room also behind heads that took all of theirs") {
-  world w;
-  std::string heads; // each fills more than half a page
-  for (std::size_t each = 0; each < web::detail::head_memory::most / 4096; ++each)
-    heads += "HTTP/1.1 103 Early Hints\r\nX: " + std::string(2'050, 'x') + "\r\n\r\n";
-  w.answer = [&](const std::string&) {
-    return reply{heads +
-                 "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\nT: " +
-                 std::string(3'000, 't') + "\r\n\r\n"};
-  };
-  CHECK_EQ(w.ask_for("/"), "200 OK: hello");
+  CHECK_EQ(after(small, 10), "200 OK: hello");
 }
 
 TEST_CASE("web client: a server that sends no piece in time ends the read") {

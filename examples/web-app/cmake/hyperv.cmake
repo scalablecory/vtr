@@ -14,7 +14,8 @@ if(TARGET m1_sim_hyperv)
   target_compile_definitions(m1_sim_hyperv PRIVATE VTR_WEB_APP_SIM_HYPERV
     VTR_WEB_APP_TEST_SERVICES)
   m1_sim_fault_rows(m1_sim_hyperv m1-sim 120 loss duplication corruption jitter "every fault")
-  m1_sim_board(m1_sim_hyperv ${m1_board_shortages})
+  m1_sim_board(m1_sim_hyperv)
+  m1_sim_full_ring(m1_sim_hyperv 60)
   # The bring-up, the adapter's losses and the disk's (sim/hyperv.cpp), all of them.
   add_test(NAME m1_sim_hyperv_host COMMAND m1_sim_hyperv "m1-sim hyperv:")
   m1_sim_props(m1_sim_hyperv_host "m1;sim" 120)

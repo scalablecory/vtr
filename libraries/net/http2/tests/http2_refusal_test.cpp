@@ -153,21 +153,3 @@ TEST_CASE("h2 refusal: the answer to HEAD has the page's size and no content, an
   CHECK(got[1].head.find("content-length: 0\n") != std::string::npos);
   CHECK_EQ(got[2].text.size(), 30u);
 }
-
-TEST_CASE("h2 refusal: without a buffer the status goes alone, more often than there are places") {
-  auto f = std::make_unique<fixture_t<says_no>>();
-  std::vector<lease> held;
-  while (held.size() < 100) {
-    lease one = f->resp_pool.try_acquire();
-    if (one.empty())
-      break;
-    held.push_back(std::move(one));
-  }
-  REQUIRE(held.size() < 100u);
-  const auto got = ask(*f, std::vector<http2::client_request>(120, too_big));
-  for (const seen& one : got) {
-    CHECK_EQ(one.status, 413);
-    CHECK_EQ(one.text, "");
-  }
-  CHECK_EQ(f->h.asked, 0);
-}

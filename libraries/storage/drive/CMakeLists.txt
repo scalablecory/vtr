@@ -42,25 +42,21 @@ vtr_test(NAME drive_changed_test SOURCES tests/drive_changed_test.cpp
   DEPS drive block fat executor simulation)
 vtr_test(NAME drive_changed_exfat_test SOURCES tests/drive_changed_test.cpp
   DEPS drive block exfat executor simulation)
-# The order of its cases makes the four parts of like length.
-vtr_test(NAME drive_step_test SOURCES tests/drive_step_test.cpp DEPS drive block fat REFUSES_NTH
-  SHARDS 4)
-vtr_test(NAME drive_step_exfat_test SOURCES tests/drive_step_test.cpp DEPS drive block exfat
-  REFUSES_NTH SHARDS 4)
+vtr_test(NAME drive_calls_test SOURCES tests/drive_calls_test.cpp DEPS drive block fat)
+vtr_test(NAME drive_calls_exfat_test SOURCES tests/drive_calls_test.cpp DEPS drive block exfat)
 vtr_test(NAME drive_refused_test SOURCES tests/drive_refused_test.cpp
   DEPS drive block fat allocators)
 vtr_test(NAME drive_refused_exfat_test SOURCES tests/drive_refused_test.cpp
   DEPS drive block exfat allocators)
 foreach(test drive_refused_test drive_refused_exfat_test)
   if(TARGET ${test})
-    # It brings a page source of its own, in place of the build's (refused_frames.hpp).
-    set_target_properties(${test} PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
+    # It counts the page heap's pages, under the sanitizers too.
     target_compile_definitions(${test} PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
   endif()
 endforeach()
 foreach(test drive_open_exfat_test drive_files_exfat_test drive_tree_exfat_test
         drive_guests_exfat_test drive_erase_exfat_test drive_theirs_exfat_test
-        drive_sweep_exfat_test drive_changed_exfat_test drive_step_exfat_test
+        drive_sweep_exfat_test drive_changed_exfat_test drive_calls_exfat_test
         drive_refused_exfat_test drive_unreadable_exfat_test drive_copies_exfat_test
         drive_bad_days_exfat_test drive_flush_exfat_test drive_rescue_exfat_test)
   if(TARGET ${test})
@@ -92,7 +88,7 @@ if(VTR_COMPILE_TESTS AND TARGET drive_changed_test)
     endif()
   endforeach()
 endif()
-# The coroutine frames in drive_step_test and drive_step_exfat_test, as linux-gcc and
+# The coroutine frames in drive_calls_test and drive_calls_exfat_test, as linux-gcc and
 # linux-clang build them, against tests/frames.json. Mirrored in
 # libraries/storage/fat/CMakeLists.txt: change both.
 set(drive_frames_key "")
@@ -104,17 +100,17 @@ elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/clang++-20" AND
        CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
   set(drive_frames_key "Clang-RelWithDebInfo")
 endif()
-if(VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS AND drive_frames_key AND TARGET drive_step_test)
+if(VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS AND drive_frames_key AND TARGET drive_calls_test)
   add_test(NAME drive_frames COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/frames/frames.py
-    check ${CMAKE_CURRENT_SOURCE_DIR}/tests/frames.json $<TARGET_FILE:drive_step_test>
+    check ${CMAKE_CURRENT_SOURCE_DIR}/tests/frames.json $<TARGET_FILE:drive_calls_test>
     ${drive_frames_key})
-  set_tests_properties(drive_frames PROPERTIES LABELS "build-target:drive_step_test"
+  set_tests_properties(drive_frames PROPERTIES LABELS "build-target:drive_calls_test"
     TIMEOUT 60 SKIP_RETURN_CODE 77)
   add_test(NAME drive_exfat_frames COMMAND ${Python3_EXECUTABLE}
     ${VTR_ROOT}/tools/frames/frames.py check ${CMAKE_CURRENT_SOURCE_DIR}/tests/frames.json
-    $<TARGET_FILE:drive_step_exfat_test> ${drive_frames_key}-exfat)
+    $<TARGET_FILE:drive_calls_exfat_test> ${drive_frames_key}-exfat)
   set_tests_properties(drive_exfat_frames PROPERTIES
-    LABELS "build-target:drive_step_exfat_test" TIMEOUT 60 SKIP_RETURN_CODE 77)
+    LABELS "build-target:drive_calls_exfat_test" TIMEOUT 60 SKIP_RETURN_CODE 77)
 endif()
 # Strict pay-for-use: a program that only reads files has none of the code that writes them. Not
 # under a sanitizer, whose names are others.

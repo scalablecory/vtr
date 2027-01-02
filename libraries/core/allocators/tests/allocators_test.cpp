@@ -4,6 +4,7 @@
 #include <vtr/allocators/pages.hpp>
 #include <vtr/allocators/paging.hpp>
 #include <vtr/allocators/provider.hpp>
+#include <vtr/allocators/single_instance.hpp>
 #include <vtr/allocators/std_adapter.hpp>
 #include <vtr/allocators/testing/counting.hpp>
 #include <vtr/allocators/testing/provider_contract.hpp>
@@ -18,6 +19,7 @@
 
 using namespace vtr::alloc;
 using vtr::testing::panics;
+using vtr::testing::panics_saying;
 
 namespace {
 // span_provider's shape, but a deallocate() that may throw: not a provider (decision 0096
@@ -396,7 +398,7 @@ TEST_CASE("allocators: free list heap random workload coalesces fully") {
     if (live.empty() || rng() % 3) {
       const std::size_t n = 1 + rng() % 2000;
       const std::size_t align = std::size_t{16} << rng() % 6;
-      if (auto* p = static_cast<std::byte*>(h.allocate(n, align))) {
+      if (auto* p = static_cast<std::byte*>(h.try_allocate(n, align))) {
         CHECK_EQ(reinterpret_cast<std::uintptr_t>(p) % align, 0u);
         const taken t{p, n, static_cast<std::byte>(i)};
         std::memset(p, i & 0xff, n);
@@ -437,19 +439,26 @@ TEST_CASE("allocators: free list heap aligns to what is asked, and keeps what li
   CHECK(low < high);
 }
 
-TEST_CASE("allocators: free list heap refuses what it cannot hold or align") {
+TEST_CASE("allocators: try_allocate of a free list heap answers what it cannot hold or align") {
   alignas(64) static std::byte mem[4096];
   free_list_heap h(mem);
   const std::size_t whole = h.stats().capacity - 32;
-  CHECK(h.allocate(whole + 1, 16) == nullptr);
-  CHECK(h.allocate(whole, 64) == nullptr); // it would fit, but not on the boundary
-  CHECK(h.allocate(SIZE_MAX, 16) == nullptr);
-  CHECK(h.allocate(SIZE_MAX - 32, 16) == nullptr);
-  CHECK(h.allocate(1, SIZE_MAX / 2 + 1) == nullptr);
-  CHECK(h.allocate(1, 48) == nullptr); // no power of two
-  CHECK_EQ(h.stats().failures, 6u);
+  CHECK(h.try_allocate(whole + 1, 16) == nullptr);
+  CHECK(h.try_allocate(whole, 64) == nullptr); // it would fit, but not on the boundary
+  CHECK(h.try_allocate(SIZE_MAX, 16) == nullptr);
+  CHECK(h.try_allocate(SIZE_MAX - 32, 16) == nullptr);
+  CHECK(h.try_allocate(1, SIZE_MAX / 2 + 1) == nullptr);
+  CHECK_EQ(h.stats().failures, 5u);
   CHECK_EQ(h.stats().used, 0u);
   CHECK(h.allocate(whole, 16) != nullptr);
+}
+
+TEST_CASE("allocators: a free list heap without room ends the program") {
+  alignas(16) static std::byte mem[4096];
+  free_list_heap h(mem);
+  CHECK(
+      panics_saying("out of memory: free-list heap, 5000 bytes", [&] { (void)h.allocate(5000); }));
+  CHECK(panics_saying("valid_alignment", [&] { (void)h.try_allocate(1, 48); }));
 }
 
 TEST_CASE("allocators: a free list heap knows the addresses of its region") {
@@ -483,12 +492,12 @@ TEST_CASE("allocators: first_of takes from the first, then the second, and gives
   void* again = both.allocate(600, 16);
   CHECK_EQ(again, a);
   both.deallocate(again, 600, 16);
-  CHECK(both.allocate(SIZE_MAX, 16) == nullptr); // refused by both
+  // What the second has no memory for either ends the program, in the second.
+  CHECK(panics_saying("out of memory: page heap, ", [&] { (void)both.allocate(SIZE_MAX, 16); }));
 
   CHECK_EQ(sizeof(std::vector<int, std_allocator<int, near_first>>), sizeof(std::vector<int>));
   CHECK_EQ(sizeof(std::vector<int, std_allocator<int>>), sizeof(std::vector<int>));
-  testing::counting<> none, memory;
-  none.allow(0);
+  testing::counting<> memory;
   CHECK(!knows_its_own<allocator_ref<testing::counting<>>>);
   first_of<global<near_heap>, allocator_ref<testing::counting<>>> counted{{}, memory};
   void* large = counted.allocate(5000, 16);
@@ -545,6 +554,18 @@ TEST_CASE("allocators: a limited allocator refuses past its limit and counts wha
   CHECK_EQ(all_visitors.left(), 1000u);
 }
 
+TEST_CASE("allocators: only an allocator with a limit says that it can refuse") {
+  CHECK(!can_refuse<default_pool>);
+  CHECK(!can_refuse<pages>);
+  CHECK(!can_refuse<free_list_heap>);
+  CHECK(!can_refuse<near_first>);
+  CHECK(can_refuse<limited<>> && can_refuse<limited<>&>);
+  CHECK(can_refuse<global<all_visitors>>);
+  CHECK(can_refuse<allocator_ref<limited<>>>);
+  CHECK(can_refuse<first_of<global<near_heap>, limited<>>>);
+  CHECK(can_refuse<single_instance_pool<limited<>>>);
+}
+
 TEST_CASE("allocators: threads that ask a limited allocator at once never pass its limit") {
   limited<default_pool, concurrent> few(100);
   std::atomic<int> out{0}, most{0}, served{0};
@@ -568,15 +589,12 @@ TEST_CASE("allocators: threads that ask a limited allocator at once never pass i
   CHECK_EQ(few.left(), 100u);
 }
 
-TEST_CASE("allocators: the counting allocator counts, refuses and finds a second free") {
+TEST_CASE("allocators: the counting allocator counts, and finds a second free") {
   testing::counting<> memory;
   void* a = memory.allocate(100);
   void* b = memory.allocate(28);
   CHECK_EQ(memory.out(), 2u);
   CHECK_EQ(memory.bytes_out(), 128u);
-  memory.allow(2);
-  CHECK(memory.allocate(1) == nullptr);
-  CHECK_EQ(memory.refused(), 1u);
   memory.deallocate(a, 100);
   CHECK_EQ(memory.out(), 1u);
   CHECK_EQ(memory.bytes_out(), 28u);
@@ -593,41 +611,38 @@ TEST_CASE("allocators: the counting allocator counts, refuses and finds a second
   void* c = memory.allocate(8);
   CHECK(panics([&] { memory.deallocate(c, 9); }));
   memory.deallocate(c, 8);
-  testing::counting<allocator_ref<free_list_heap>> small{near_heap};
-  CHECK(small.allocate(5000) == nullptr); // refused by the memory under it
-  CHECK_EQ(small.refused(), 1u);
+  limited<> ten(10);
+  testing::counting<allocator_ref<limited<>>> small{ten};
+  CHECK(small.allocate(11) == nullptr); // a limit under it: nothing to count
   CHECK_EQ(small.out(), 0u);
+  CHECK_EQ(small.taken(), 0u);
 }
 
-TEST_CASE("allocators: a container that finds no memory gets std::bad_alloc and stays as it was") {
-  testing::counting<> memory;
-  using counted = std_allocator<int, allocator_ref<testing::counting<>>>;
-  std::vector<int, counted> numbers({1, 2, 3}, counted(memory));
-  memory.allow(1);
+TEST_CASE("allocators: a container at its limit gets out_of_space and stays as it was") {
+  limited<> memory(40);
+  using few = std_allocator<int, allocator_ref<limited<>>>;
+  std::vector<int, few> numbers({1, 2, 3}, few(memory));
   bool refused = false;
   try {
     numbers.reserve(100);
-  } catch (const std::bad_alloc&) {
-    refused = true;
+  } catch (const vtr::out_of_space& e) {
+    refused = e.is(vtr::errc::no_space);
   }
   CHECK(refused);
   CHECK_EQ(numbers.size(), 3u);
   CHECK_EQ(numbers[2], 3);
 
-  bool too_many = false;
+  refused = false;
+  memory_resource_adapter<allocator_ref<limited<>>> resource(memory);
   try {
-    (void)std_allocator<int>().allocate(SIZE_MAX / 2);
-  } catch (const std::bad_alloc&) {
-    too_many = true;
+    (void)resource.allocate(100);
+  } catch (const vtr::out_of_space& e) {
+    refused = e.is(vtr::errc::no_space);
   }
-  CHECK(too_many);
+  CHECK(refused);
+}
 
-  bool resource_refused = false;
-  memory_resource_adapter<allocator_ref<testing::counting<>>> resource(memory);
-  try {
-    (void)resource.allocate(10);
-  } catch (const std::bad_alloc&) {
-    resource_refused = true;
-  }
-  CHECK(resource_refused);
+TEST_CASE("allocators: a container that asks for more than there is ends the program") {
+  CHECK(panics_saying("out of memory: std_allocator, ",
+                      [] { (void)std_allocator<int>().allocate(SIZE_MAX / 2); }));
 }

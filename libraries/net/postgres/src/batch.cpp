@@ -109,12 +109,8 @@ void pool::take_all(line& on, batched* first, alloc::arena& into, bool& forgotte
     if (!one->over.is_set()) {
       fail(*each, {.code = unanswered(*each)});
     } else if (one->how == request::end::answered && !one->failure) {
-      try {
-        each->take(*each, *one.operator->(), into);
-        each->over = true;
-      } catch (const out_of_space&) { // the arena is full, and the statement has been done
-        fail(*each, {.code = why_no_use(what, error::no_memory)});
-      }
+      each->take(*each, *one.operator->(), into);
+      each->over = true;
     } else if (const auto why = judge(*one.operator->(), what, !one->again || !forgotten)) {
       fail(*each, one->again ? without_plan(first, *each, *why) : opening_failure{.code = *why});
     } else {

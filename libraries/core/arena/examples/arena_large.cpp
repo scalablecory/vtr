@@ -1,5 +1,6 @@
 // A piece larger than the pool's buffers comes from the heap, and goes back there.
 #include <cstdio>
+#include <cstring>
 #include <vtr/arena/arena_from.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
 
@@ -23,8 +24,7 @@ int main() {
   {
     auto notes = alloc::arena_from(buffers, loud_heap{});
     for (const std::size_t bytes : {1000, 100'000, 500}) {
-      if (notes.allocate(bytes) == nullptr)
-        return 1; // the computer has no more memory
+      std::memset(notes.allocate(bytes), 0, bytes);
       std::printf("%zu bytes taken, buffers in use: %u\n", bytes, buffers.in_use());
     }
   } // everything goes back, each block to where it came from

@@ -11,9 +11,8 @@
 // Its frame comes from the request's arena (the arena of its `web::arena&` or
 // `const http::request&` parameter, one of which it must take: a compile error
 // otherwise), so the connection's frame does not carry the largest handler's, and the
-// frame is not elided into its awaiter: the type has no VTR_CORO_AWAIT_ELIDABLE. When the
-// arena cannot hold the frame the handler is not run and the request is answered 500, a
-// value. The frame is freed with the arena, when the request ends (one that binds the
+// frame is not elided into its awaiter: the type has no VTR_CORO_AWAIT_ELIDABLE. The
+// frame is freed with the arena, when the request ends (one that binds the
 // request: in an arena apart, given back once the frame is destroyed, below); destroying
 // it frees nothing.
 //
@@ -98,12 +97,12 @@ struct handler_promise_base : async_frame {
   static constexpr std::size_t frame_alignment = __STDCPP_DEFAULT_NEW_ALIGNMENT__;
 
   // C++ passes the coroutine's arguments (the object first, for a member function): the
-  // frame comes from frame_arena_among's arena. nullptr when the arena refuses: the call
-  // then returns an empty task (get_return_object_on_allocation_failure). Both operators
+  // frame comes from frame_arena_among's arena, which never gives nullptr. Both operators
   // inlined into the coroutine, as coro's are (frame.hpp): GCC otherwise pairs a class's
-  // operator new with its delete and warns that they do not match.
+  // operator new with its delete and warns that they do not match. Not noexcept though it
+  // throws nothing: a promise with a noexcept one needs an answer for a null frame.
   template <class... Args>
-  VTR_ALLOC_FORCE_INLINE static void* operator new(std::size_t size, Args&... args) noexcept {
+  VTR_ALLOC_FORCE_INLINE static void* operator new(std::size_t size, Args&... args) {
     static_assert((holds_arena<Args> || ...),
                   "web::handler_task: a coroutine handler takes web::arena& or const "
                   "http::request&, whose arena holds its frame");
@@ -150,16 +149,13 @@ struct handler_promise;
 // `frame` back, this object with it. Never destroyed otherwise.
 class frame_arena {
 public:
-  // A frame_arena in its own arena over `from`'s memory, or nullptr when that memory
-  // refuses or `from`'s arena has none; `from` must outlive the frame.
+  // A frame_arena in its own arena over `from`'s memory. `from`'s arena has one: an arena of
+  // a caller's room and nothing else panics. `from` must outlive the frame.
   static frame_arena* make(const http::request& from) noexcept {
     alloc::arena_memory* memory = from.arena().memory();
-    if (memory == nullptr)
-      return nullptr;
+    VTR_ASSERT(memory != nullptr);
     alloc::arena first(*memory);
     void* at = first.allocate(sizeof(frame_arena), alignof(frame_arena));
-    if (at == nullptr)
-      return nullptr;
     auto* made = ::new (at) frame_arena(from, *memory);
     made->frame_.adopt(first); // the arena now holds the block this object is in
     return made;
@@ -174,7 +170,7 @@ public:
   [[nodiscard]] alloc::arena& frame() noexcept { return frame_; }
   // The handler's frame is made: inner() is now `from` itself (a copy over its arena).
   void handler_called() noexcept { ::new (static_cast<void*>(inner_)) http::request(*from_); }
-  // The frame is destroyed (or was never made): every block of `frame` goes back, the one
+  // The frame is destroyed: every block of `frame` goes back, the one
   // this object is in among them. Touches nothing after.
   void frame_ended() noexcept { frame_.release(); }
 
@@ -213,7 +209,7 @@ public:
   }
   ~handler_task() { destroy(); }
 
-  // Whether it holds a frame: false when the arena could not hold one.
+  // Whether it holds a frame: a task made by default, moved from or released holds none.
   [[nodiscard]] bool valid() const noexcept { return static_cast<bool>(h_); }
   // Gives up the frame; the caller destroys it. For the router only.
   handle_type release() noexcept { return std::exchange(h_, {}); }
@@ -239,7 +235,6 @@ struct handler_promise : handler_promise_base {
   handler_task<T> get_return_object() noexcept {
     return handler_task<T>{std::coroutine_handle<handler_promise>::from_promise(*this)};
   }
-  static handler_task<T> get_return_object_on_allocation_failure() noexcept { return {}; }
   template <class U>
     requires std::is_constructible_v<T, U&&>
   void return_value(U&& v) noexcept(std::is_nothrow_constructible_v<T, U&&>) {
@@ -257,7 +252,6 @@ struct handler_promise<void> : handler_promise_base {
   handler_task<void> get_return_object() noexcept {
     return handler_task<void>{std::coroutine_handle<handler_promise>::from_promise(*this)};
   }
-  static handler_task<void> get_return_object_on_allocation_failure() noexcept { return {}; }
   void return_void() noexcept {}
 };
 

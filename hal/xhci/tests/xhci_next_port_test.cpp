@@ -7,7 +7,6 @@
 #include <array>
 #include <memory>
 #include <string>
-#include <vtr/allocators/testing/refused_frames.hpp>
 #include <vtr/usb/testing/next_port.hpp>
 
 using namespace xt;
@@ -114,8 +113,7 @@ struct hub_and_root : with_hub {
 
 template <class Bed>
 std::string holds(bool leaves_one = false) {
-  return usb::testing::next_port_contract<refused_frames::emptied_pool>(
-      [] { return std::make_unique<Bed>(); }, leaves_one);
+  return usb::testing::next_port_contract([] { return std::make_unique<Bed>(); }, leaves_one);
 }
 
 // A transfer whose end a test looks at: an enumeration's first read, or a hub's port reset.

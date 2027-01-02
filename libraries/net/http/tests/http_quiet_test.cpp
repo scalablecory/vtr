@@ -61,7 +61,7 @@ struct quiet_twin : one_connection<Handler, Buffers> {
   using base = one_connection<Handler, Buffers>;
   explicit quiet_twin(std::string_view request = get) : base(request) { this->cfg.linger = {}; }
   // Whether the connection's buffer is in its pool.
-  [[nodiscard]] bool gave_back() { return !this->conn_pool.try_acquire().empty(); }
+  [[nodiscard]] bool gave_back() { return this->conn_pool.available() != 0; }
   // Begun, its first request answered, and quiet since.
   void fall_quiet() {
     this->begin();
@@ -522,7 +522,7 @@ void any_order(sim::trial& trial) {
         }
       }
       trial.must(room->lent() == (reads || small), "lent while somebody has either");
-      trial.must(pool.try_acquire().empty() != small, "the buffer is in one place");
+      trial.must((pool.available() == 0) != small, "the buffer is in one place");
     }
     if (trial.dice().below(2) == 0) { // the connection's end, which reads on into what it has
       room->leave();
@@ -537,7 +537,7 @@ void any_order(sim::trial& trial) {
     trial.must(blocks.in_use() == 1, "the block is there for the read");
     read.reset();
   }
-  trial.must(blocks.in_use() == 0 && !pool.try_acquire().empty(), "all is back");
+  trial.must(blocks.in_use() == 0 && pool.available() != 0, "all is back");
 }
 
 } // namespace

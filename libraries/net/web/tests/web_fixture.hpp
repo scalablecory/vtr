@@ -1,8 +1,8 @@
 // A request sent straight to a router's call operator, as the HTTP server would call it,
 // and the response it made: no connection, no parser. The head is built by hand (method,
 // target, fields, host) and the request's arena draws from a test_memory of 2 KiB pages,
-// so a test can refuse every allocation (`none`: a refused page falls back to a run, so
-// fail_at alone does not fail an allocation) and see what the router kept there.
+// so a test can show that a route allocates nothing (`none`: an allocation then ends the
+// program) and see what the router kept there.
 #pragma once
 
 #include <array>

@@ -191,8 +191,9 @@ int listed(vtr::buffer_pool& pool) {
   auto in_heap = vtr::alloc::arena_from(vtr::alloc::default_heap);
   vtr::alloc::arena_vector<int> numbers(in_pool);
   vtr::alloc::arena_vector<char> text(in_heap);
-  const bool added = numbers.push_back(1) && text.append("one");
-  return added ? static_cast<int>(numbers.size() + text.size()) : 0;
+  numbers.push_back(1);
+  text.append("one");
+  return static_cast<int>(numbers.size() + text.size());
 }
 } // namespace
 

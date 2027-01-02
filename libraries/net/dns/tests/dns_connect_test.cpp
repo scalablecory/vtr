@@ -178,16 +178,6 @@ TEST_CASE("dns connect: a resolver with no server is resolver_failure") {
   CHECK_EQ(t.script.queries, 0u);
 }
 
-TEST_CASE("dns connect: a lookup that finds no buffer is no_resources, not a failure of the "
-          "servers") {
-  lab t;
-  std::array<lease, 8> taken;
-  for (lease& each : taken)
-    each = t.resolver_pool.try_acquire();
-  CHECK(t.connect("web.test").status == dns::connect_status::no_resources);
-  CHECK_EQ(t.script.queries, 0u);
-}
-
 TEST_CASE("dns connect: a resolver that refuses .local is local_name") {
   struct refusing_resolver {
     task<dns::result> resolve(const char*, std::uint16_t type, io::cancel_token) {

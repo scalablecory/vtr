@@ -107,10 +107,11 @@ void chunk_page_heap<Sync, Source, ChunkBytes>::cool_surplus(unsigned order) noe
 template <class Sync, chunk_source Source, std::size_t ChunkBytes>
 void* chunk_page_heap<Sync, Source, ChunkBytes>::allocate_untracked(std::size_t bytes,
                                                                     std::size_t align) noexcept {
+  VTR_ASSERT(valid_alignment(align));
   if (bytes == 0)
     bytes = 1;
-  if (!valid_alignment(align) || bytes > max_request || align > max_request)
-    return nullptr;
+  if (bytes > max_request || align > max_request)
+    out_of_memory("page heap", bytes > align ? bytes : align);
   const std::size_t count = (bytes + page_bytes - 1) / page_bytes;
   const std::size_t align_pages = align <= page_bytes ? 1 : align / page_bytes;
   if (count > chunk_pages / 2 || align_pages > chunk_pages / 2)
@@ -120,7 +121,7 @@ void* chunk_page_heap<Sync, Source, ChunkBytes>::allocate_untracked(std::size_t 
   if (i == no_page)
     i = grow(orders, count, align_pages);
   if (i == no_page)
-    return nullptr;
+    out_of_memory("page heap", bytes);
   header_of(i).held.fetch_add(static_cast<std::uint32_t>(count), std::memory_order_relaxed);
   return page(i);
 }
@@ -194,7 +195,7 @@ auto chunk_page_heap<Sync, Source, ChunkBytes>::fresh(std::size_t count,
 
 // A run (o < chunk_orders) or untracked pages (o == orders) when the stack and the current
 // chunk had none: under the lock, the stack and the chunk again (another thread may have
-// pushed or installed meanwhile), then a new chunk.
+// pushed or installed meanwhile), then a new chunk. no_page: Source has none.
 template <class Sync, chunk_source Source, std::size_t ChunkBytes>
 auto chunk_page_heap<Sync, Source, ChunkBytes>::grow(unsigned o, std::size_t count,
                                                      std::size_t align_pages) noexcept -> word {
@@ -207,10 +208,8 @@ auto chunk_page_heap<Sync, Source, ChunkBytes>::grow(unsigned o, std::size_t cou
   if (const word i = fresh(count, align_pages); i != no_page)
     return i;
   auto* chunk = static_cast<std::byte*>(source_.take(ChunkBytes, ChunkBytes));
-  if (!chunk) {
-    refusals_.fetch_add(1, std::memory_order_relaxed);
+  if (!chunk)
     return no_page;
-  }
   const auto addr = reinterpret_cast<word>(chunk);
   VTR_ASSERT(addr % ChunkBytes == 0);
   if (!based_) {
@@ -219,7 +218,6 @@ auto chunk_page_heap<Sync, Source, ChunkBytes>::grow(unsigned o, std::size_t cou
   }
   if (addr <= base_ || (addr - base_) / page_bytes > index_mask - 1 - chunk_pages) {
     source_.give(chunk, ChunkBytes);
-    refusals_.fetch_add(1, std::memory_order_relaxed);
     return no_page;
   }
   new (chunk) header; // `held` 0; the links are written only as runs are pushed
@@ -335,11 +333,14 @@ page_gauge chunk_page_heap<Sync, Source, ChunkBytes>::gauge() const noexcept {
 template <class Sync, chunk_source Source, std::size_t ChunkBytes>
 void* chunk_page_heap<Sync, Source, ChunkBytes>::take_direct(std::size_t bytes,
                                                              std::size_t align) noexcept {
-  guard g(lock_);
-  void* p = source_.take(bytes, align);
-  if (!p)
-    refusals_.fetch_add(1, std::memory_order_relaxed);
-  return p;
+  void* run = nullptr;
+  {
+    guard g(lock_);
+    run = source_.take(bytes, align);
+  }
+  if (!run)
+    out_of_memory("page heap", bytes);
+  return run;
 }
 
 } // namespace vtr::alloc

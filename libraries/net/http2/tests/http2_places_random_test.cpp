@@ -4,7 +4,7 @@
 // the same time. After each step nothing may stand behind the places that the first one looks at.
 //
 // What the runs leave out: PUSH_PROMISE (http2 sends and takes none), trailers and declared lengths
-// (http2_streaming_test), refused memory (http2_refused_frame_test), and a client that breaks the
+// (http2_streaming_test), and a client that breaks the
 // protocol (http2_connection_test, http2_connection_fuzz).
 #include "harness.hpp"
 #include "pumped_peer.hpp"

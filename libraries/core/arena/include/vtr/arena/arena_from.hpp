@@ -16,8 +16,11 @@
 // pool whose buffers have no 16 bytes besides is a contract violation. What the pool cannot
 // give comes from the heap named after it: a piece larger than a page's room in a block of
 // its own size, and a page, when the pool has none, in a block of the same size as a buffer.
-// Each block goes back to where it came from. After `only` it comes from nowhere: the arena
-// refuses it, as it does when a heap has no memory.
+// Each block goes back to where it came from. After `only` it comes from nowhere, and the
+// program ends, as it does when a heap has no memory (decision 0295): for work whose size is
+// known, not for what a stranger sends. An allocator that says no at a limit
+// (alloc::limited) is no heap for an arena, which has nobody to say it to: it does not
+// compile.
 //
 // Two standalone arenas have two supplies, so neither can adopt() the other, and only a
 // Debug build tells the marks of all their arenas apart (arena.hpp, "Positions").
@@ -35,13 +38,17 @@ namespace vtr::alloc {
 // The heap that arenas use unless they are told another: default_pool.
 inline constexpr default_pool default_heap{};
 
-// After a pool: nothing else, so that a pool of a fixed size is a limit. One that grows (a
-// paged_buffer_pool) is none, but for each piece, which must fit into a buffer.
+// After a pool: nothing else. A piece that no buffer holds, and one more page than a pool of a
+// fixed size has, end the program.
 struct only_t {};
 inline constexpr only_t only{};
-// After a pool: default_heap, so that nothing is refused while the machine has memory.
+// After a pool: default_heap, which lasts as long as the machine has memory.
 struct then_heap_t {};
 inline constexpr then_heap_t then_heap{};
+
+// A heap that an arena can draw from: one that never says no.
+template <class H>
+concept arena_heap = allocator<H> && !can_refuse<H>;
 
 namespace detail {
 // A page_supply's hooks over a heap H: made anew when it has no state, else found by `ctx`.
@@ -59,7 +66,7 @@ void supply_give(void* ctx, void* block, std::size_t bytes, std::size_t align) n
   else
     static_cast<H*>(ctx)->deallocate(block, bytes, align);
 }
-// The hook of a supply that has nothing after its pool.
+// The hook of a supply that has nothing after its pool: the arena ends the program.
 inline void* supply_nothing(void*, std::size_t, std::size_t) noexcept { return nullptr; }
 
 // `pool`, whose buffers have room besides an arena's header (asserted). An arena uses a
@@ -79,14 +86,14 @@ inline vtr::buffer_pool* pages_of(vtr::buffer_pool& pool) noexcept {
   return {.pages = detail::pages_of(pool)};
 }
 // A supply of `pool`'s buffers, and of `heap` where they do not do.
-template <allocator H>
+template <arena_heap H>
   requires is_stateless<H>
 [[nodiscard]] page_supply pages_from(vtr::buffer_pool& pool, H /*heap*/) noexcept {
   return {.pages = detail::pages_of(pool),
           .take = detail::supply_take<H>,
           .give = detail::supply_give<H>};
 }
-template <allocator H>
+template <arena_heap H>
   requires(!is_stateless<H>)
 [[nodiscard]] page_supply pages_from(vtr::buffer_pool& pool, H& heap) noexcept {
   return {.pages = detail::pages_of(pool),
@@ -95,12 +102,12 @@ template <allocator H>
           .ctx = &heap};
 }
 // A supply of pages of `bytes` each from `heap`, and of larger pieces from it.
-template <allocator H>
+template <arena_heap H>
   requires is_stateless<H>
 [[nodiscard]] page_supply pages_from(H /*heap*/, std::size_t bytes = page_bytes) noexcept {
   return {.page_bytes = bytes, .take = detail::supply_take<H>, .give = detail::supply_give<H>};
 }
-template <allocator H>
+template <arena_heap H>
   requires(!is_stateless<H>)
 [[nodiscard]] page_supply pages_from(H& heap, std::size_t bytes = page_bytes) noexcept {
   return {.page_bytes = bytes,

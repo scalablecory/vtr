@@ -370,27 +370,11 @@
  },
  {
   "file": "libraries/net/http3/src/response.cpp",
-  "from": "    ++stats_.memory_refusals;\n    return false;\n  }\n  encoder_.begin_section(s.id);",
-  "to": "    ++stats_.memory_refusals;\n    fail(error_code::internal_error);\n    return false;\n  }\n  encoder_.begin_section(s.id);",
-  "test": "http3_connection_test",
-  "why": "a refused response buffer fails that stream, not the connection",
-  "filter": "heap refusing at each take"
- },
- {
-  "file": "libraries/net/http3/src/response.cpp",
   "from": "           !detail::equal_any_case(f.name, \"content-length\") && detail::valid_value(f.value);",
   "to": "           detail::valid_value(f.value);",
   "test": "http3_steps_test",
   "why": "a caller's content-length is never sent: the framing is ours",
   "filter": "Content-Length is never sent"
- },
- {
-  "file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp",
-  "from": "  if (rb.empty()) {\n    ++stats_->no_response_buffer;\n    return refuse_unserved(s, id, 503);\n  }\n  response rs(rb, responses_, arena.memory());",
-  "to": "  if (rb.empty()) {\n    ++stats_->no_response_buffer;\n  }\n  response rs(rb, responses_, arena.memory());",
-  "test": "http3_server_test",
-  "why": "no response buffer for a buffered handler is a 503 at once (decision 0124)",
-  "filter": "503 at once, buffered"
  },
  {
   "file": "libraries/net/http3/src/response.cpp",
@@ -415,14 +399,6 @@
   "test": "http3_steps_test",
   "why": "DATA before the head (or after the end) is refused",
   "filter": "out of order"
- },
- {
-  "file": "libraries/net/http3/src/response.cpp",
-  "from": "    if (s->out.reserve(header_size + body.size()) == nullptr) {\n      ++stats_.memory_refusals;\n      return false;\n    }\n    (void)s->out.append({header, header_size});",
-  "to": "    if (s->out.reserve(header_size + body.size()) == nullptr) {\n      ++stats_.memory_refusals;\n    }\n    (void)s->out.append({header, header_size});",
-  "test": "http3_steps_test",
-  "why": "a DATA piece the heap refuses is refused whole, not half-framed",
-  "filter": "heap refuses changes nothing"
  },
  {
   "file": "libraries/net/http3/src/response.cpp",
@@ -463,14 +439,6 @@
   "test": "http3_server_test",
   "why": "a write past the window waits, and one QUIC does not take in time resets the stream",
   "filter": "does not take in time"
- },
- {
-  "file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp",
-  "from": "        ++stats_->no_response_buffer;\n        return refuse_unserved(s, id, 503);\n      }\n      task = run_awaited",
-  "to": "        ++stats_->no_response_buffer;\n      }\n      task = run_awaited",
-  "test": "http3_server_test",
-  "why": "no response buffer is a 503 at once (decision 0124)",
-  "filter": "503 at once, awaited"
  },
  {
   "file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp",
@@ -649,30 +617,6 @@
   "why": "a read wakes the driver, which sends the credit it extended",
   "filter": "past the stream's credit is read as it arrives"
  },
- {
-  "file": "libraries/net/http3/include/vtr/http3/server.hpp",
-  "from": "      return frame_try_allocate(size, self.task_frames());",
-  "to": "      return (void)self, frame_try_allocate(size, alloc::default_pool{});",
-  "test": "http3_server_test",
-  "why": "a handler task's frame comes from the server's Frames",
-  "filter": "frame refused is answered 503"
- },
- {
-  "file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp",
-  "from": "      ++stats_->no_frame;",
-  "to": "      (void)0;",
-  "test": "http3_server_test",
-  "why": "a refused handler frame is counted in no_frame",
-  "filter": "frame refused is answered 503"
- },
- {
-  "file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp",
-  "from": "        return refuse_unserved(s, id, 503);\n      }\n    }\n    held->task = task.handle;",
-  "to": "        return refuse_unserved(s, id, 500);\n      }\n    }\n    held->task = task.handle;",
-  "test": "http3_server_test",
-  "why": "a refused handler frame is answered 503 (exhaustion, decision 0124)",
-  "filter": "frame refused is answered 503"
- },
  {"file": "libraries/net/http3/src/request.cpp", "from": "  if (web && ((!has_authority && !has_host) || (has_authority", "to": "  if (web && ((false) || (has_authority", "test": "http3_connection_test", "filter": "requests that break 4.2 or 4.3.1", "why": "4.3.1: an http(s) request with neither :authority nor Host is H3_MESSAGE_ERROR (h3spec's missing pseudo-header case)"},
  {"file": "libraries/net/http3/src/request.cpp", "from": "(has_authority && authority.empty()) ||", "to": "(false) ||", "test": "http3_connection_test", "filter": "requests that break 4.2 or 4.3.1", "why": "4.3.1: an empty :authority is H3_MESSAGE_ERROR"},
  {"file": "libraries/net/http3/src/request.cpp", "from": "       (has_host && host.empty())))", "to": "       (false)))", "test": "http3_connection_test", "filter": "requests that break 4.2 or 4.3.1", "why": "4.3.1: an empty Host is H3_MESSAGE_ERROR"},
@@ -683,10 +627,8 @@
  {"file": "libraries/net/http3/src/request.cpp", "from": "        (x.name == \"te\" && !detail::equal_any_case(x.value, \"trailers\"))) {\n      stream_error", "to": "        (x.name == \"te\" && false)) {\n      stream_error", "test": "http3_connection_test", "why": "a TE other than trailers in trailers is malformed (RFC 9114 4.2)", "filter": "trailers with a pseudo-header"},
  {"file": "libraries/net/http3/src/request.cpp", "from": "    if (!detail::valid_name(x.name) || !detail::valid_value(x.value) ||\n        detail::connection_specific(x.name) ||\n        (x.name == \"te\"", "to": "    if (!detail::valid_value(x.value) ||\n        detail::connection_specific(x.name) ||\n        (x.name == \"te\"", "test": "http3_connection_test", "why": "a pseudo-header (RFC 9114 4.3), uppercase or non-token name in trailers is malformed (4.2)", "filter": "trailers with a pseudo-header"},
  {"file": "libraries/net/http3/src/request.cpp", "from": "    if (!detail::valid_name(x.name) || !detail::valid_value(x.value) ||\n        detail::connection_specific(x.name) ||\n        (x.name == \"te\"", "to": "    if (!detail::valid_name(x.name) ||\n        detail::connection_specific(x.name) ||\n        (x.name == \"te\"", "test": "http3_connection_test", "why": "an invalid value in trailers is malformed (RFC 9114 4.2)", "filter": "trailers with a pseudo-header"},
- {"file": "libraries/net/http3/src/request.cpp", "from": "  if (count != 0 && !http::copy_fields(s.arena, fields.first(count), kept)) {\n    ++stats_.memory_refusals;\n    return answer_here(s, 503);", "to": "  if (count != 0 && !http::copy_fields(s.arena, fields.first(count), kept)) {\n    ++stats_.memory_refusals;\n    return true;", "test": "http3_connection_test", "why": "trailers the arena refuses are a 503, never a request served without them", "filter": "trailers the heap refuses"},
  {"file": "libraries/net/http3/src/request.cpp", "from": "  if (decoded->overflow || decoded->list_size > cfg_.max_field_section_size)\n    return answer_here(s, 431); // 4.2.2 (a claimed request's trailers: H3_EXCESSIVE_LOAD)\n  if (trailers)", "to": "  if (!trailers && (decoded->overflow || decoded->list_size > cfg_.max_field_section_size))\n    return answer_here(s, 431); // 4.2.2 (a claimed request's trailers: H3_EXCESSIVE_LOAD)\n  if (trailers)", "test": "http3_connection_test", "why": "trailers past the field section limit are answered 431 (RFC 9114 4.2.2)", "filter": "trailers past the field section limit"},
  {"file": "libraries/net/http3/src/response.cpp", "from": "  if (!trailer)\n    line(\":status\", status_text);", "to": "  line(\":status\", status_text);", "test": "http3_steps_test", "why": "a trailer section carries no :status (RFC 9114 4.3)", "filter": "trailers go as a HEADERS frame"},
- {"file": "libraries/net/http3/src/response.cpp", "from": "  if (!encode_head(*s, 0, trailers, unknown_length, 0))\n    return false;\n  s->out_fin = true;", "to": "  if (!encode_head(*s, 0, trailers, unknown_length, 0))\n    return true;\n  s->out_fin = true;", "test": "http3_steps_test", "why": "trailers the heap refuses report false and change nothing", "filter": "trailers the heap refuses"},
  {"file": "libraries/net/http3/src/response.cpp", "from": "  if (s == nullptr || s->gone || closed_ || s->at != stream_record::phase::responding)\n    return false;\n  if (trailers.empty()) // (a response without content ended with its head: not responding)", "to": "  if (s == nullptr || s->gone || closed_)\n    return false;\n  if (trailers.empty()) // (a response without content ended with its head: not responding)", "test": "http3_steps_test", "why": "trailers before the head, or after the end, are refused", "filter": "trailers go as a HEADERS frame"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_stream.hpp", "from": "    const bool ended = trailing ? s.h3.respond_trailers(r_->stream, trailers())\n                                : s.h3.respond_data(r_->stream, {}, true);", "to": "    const bool ended = s.h3.respond_data(r_->stream, {}, true);", "test": "http3_server_test", "why": "a streaming handler's trailers end its response", "filter": "a streaming handler's trailers"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_stream.hpp", "from": "    if (!valid_field(name, value) ||\n        http::detail::owned_by_connection(name, http::prepared_for::response, 0))\n      return false;\n    if (trailer_count_ < inline_trailers) [[likely]] {", "to": "    if (!valid_field(name, value))\n      return false;\n    if (trailer_count_ < inline_trailers) [[likely]] {", "test": "http3_server_test", "why": "add_trailer refuses a framing field, as add_field does", "filter": "a streaming handler's trailers"},
@@ -694,10 +636,6 @@
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_stream.hpp", "from": "    return head != nullptr ? head->trailers() : std::span<const http::field>{};", "to": "    return (void)head, std::span<const http::field>{};", "test": "http3_server_test", "why": "a pulled body's reader gives the request's trailers once the body has ended", "filter": "a streaming handler's trailers"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_stream.hpp", "from": "      if (whole || s.h3.response_ended(r_->stream)) // no content: trailers dropped\n        return true;", "to": "      if (whole) // no content: trailers dropped\n        return true;", "test": "http3_server_test", "why": "a response without content finished before a write ends with its head, trailers dropped", "filter": "without content drops its trailers"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp", "from": "    watch->turned(static_cast<const quic::connection&>(c));", "to": "    if (false)\n      watch->turned(static_cast<const quic::connection&>(c));", "test": "http3_server_test", "filter": "a serve's watch reads each connection", "why": "the watch is called after each turn", "preset": "linux-clang"},
- {"file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp", "from": "        ++stats_->refused_requests;\n        return refuse_unserved(s, id, 503);", "to": "        ++stats_->refused_requests;\n        return refuse(s, id, 503);", "test": "http3_server_bounds_test", "filter": "a 503 that cannot be sent", "why": "a refused run record whose 503 the heap refuses releases the request"},
- {"file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp", "from": "        ++stats_->no_response_buffer;\n        return refuse_unserved(s, id, 503);", "to": "        ++stats_->no_response_buffer;\n        return refuse(s, id, 503);", "test": "http3_server_bounds_test", "filter": "a 503 that cannot be sent", "why": "an awaited request with no response buffer whose 503 the heap refuses releases the request"},
- {"file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp", "from": "        drop_run(*held);\n        return refuse_unserved(s, id, 503);", "to": "        drop_run(*held);\n        return refuse(s, id, 503);", "test": "http3_server_bounds_test", "filter": "a 503 that cannot be sent", "why": "a refused task frame whose 503 the heap refuses releases the request"},
- {"file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp", "from": "    ++stats_->no_response_buffer;\n    return refuse_unserved(s, id, 503);", "to": "    ++stats_->no_response_buffer;\n    return refuse(s, id, 503);", "test": "http3_server_bounds_test", "filter": "a 503 that cannot be sent", "why": "a buffered request with no response buffer whose 503 the heap refuses releases the request"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_stream.hpp", "from": "    if (!valid_status())\n      return refuse_status();\n    return send_head(false);", "to": "    return send_head(false);", "test": "http3_server_test", "filter": "status outside 200 to 599 is answered 500", "why": "a streaming handler that writes after an invalid status gets a 500, not its status"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_stream.hpp", "from": "    if (!head_sent_ && !valid_status())\n      return refuse_status();", "to": "    if (false)\n      return refuse_status();", "test": "http3_server_test", "filter": "status outside 200 to 599 is answered 500", "why": "a streaming handler that writes nothing after an invalid status gets a 500, not its status"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_stream.hpp", "from": "    ++self_->stats_->invalid_status;", "to": "    (void)0;", "test": "http3_server_test", "filter": "status outside 200 to 599 is answered 500", "why": "a streaming handler's invalid status is counted in invalid_status"},
@@ -844,21 +782,17 @@
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp", "from": "  s.quic->close(code(error_code::no_error));\n  return time::instant::max();\n}\n\n// `s` has", "to": "  return time::instant::max();\n}\n\n// `s` has", "test": "http3_server_bounds_test", "filter": "kept alive by PINGs", "why": "the idle bound's close"},
  {"file": "libraries/net/http3/include/vtr/http3/server.hpp", "from": "           idle_timeout >= time::duration{} && drain_timeout >= time::duration{};", "to": "           drain_timeout >= time::duration{};", "test": "http3_server_bounds_test", "filter": "valid refuses a negative idle deadline", "why": "a negative idle_timeout is refused"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp", "from": "  driver_.wake(*s.quic);", "to": "  (void)s, driver_.wake();", "test": "http3_server_bounds_test", "filter": "gives turns to its own connection", "why": "a request's work does not grow with the connections beside it"},
- {"file": "libraries/net/http3/include/vtr/http3/detail/server_stream.hpp", "from": "      self.refuse_run(r, refused);", "to": "      (void)refused, r.owner->h3.reset(r.stream, error_code::internal_error);", "test": "http3_late_status_test", "filter": "memory that is refused before QUIC has the head", "why": "a head that the heap refused is a reset without a word, not a 503"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_answer.hpp", "from": "  ++stats_->responses;\n  wake(s);", "to": "  ++stats_->responses;\n  (void)0;", "test": "http3_server_alone_test", "filter": "while it rests afterwards", "why": "a flushed head goes out with nothing else happening"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_answer.hpp", "from": "    s.h3.reset(id, error_code::internal_error);\n  wake(s);", "to": "    s.h3.reset(id, error_code::internal_error);\n  (void)0;", "test": "http3_server_alone_test", "filter": "a body that fails is answered", "why": "a refusal goes out with nothing else happening"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_stream.hpp", "from": "    written_ += data.size();\n    self_->wake(s);", "to": "    written_ += data.size();\n    (void)0;", "test": "http3_server_alone_test", "filter": "while it rests afterwards", "why": "a written piece goes out with nothing else happening"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_stream.hpp", "from": "    r_->owner->h3.reset(r_->stream, error_code::internal_error);\n    self_->wake(*r_->owner);", "to": "    r_->owner->h3.reset(r_->stream, error_code::internal_error);\n    (void)0;", "test": "http3_server_alone_test", "filter": "while it rests afterwards", "why": "an aborted answer's reset goes out with nothing else happening"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_stream.hpp", "from": "      return fail();\n    self_->wake(s);", "to": "      return fail();\n    (void)0;", "test": "http3_server_alone_test", "filter": "while it rests afterwards", "why": "an answer's end goes out with nothing else happening"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_stream.hpp", "from": "        self_->wake(*r_->owner); // the stream's credit", "to": "        (void)0; // the stream's credit", "test": "http3_server_alone_test", "filter": "gives its client credit", "why": "the credit of what was read goes out with nothing else happening"},
- {"file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp", "from": "  --running_;\n  wake(s);", "to": "  --running_;\n  (void)0;", "test": "http3_server_bounds_test", "filter": "a head that the heap refuses", "why": "what the end of a request releases goes out with nothing else happening"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp", "from": "    due = self.alarms_.first();", "to": "    return;", "test": "http3_server_sessions_test", "filter": "whichever comes first", "why": "a timer that finds nobody due, his deadline having moved, is set anew all the same"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp", "from": "    self.wake(static_cast<session&>(*due));", "to": "    self.wake_all();", "test": "http3_server_sessions_test", "filter": "a deadline gives turns to its own connection", "why": "a deadline gives a turn to nobody else"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp", "from": "    s.self->leave(s);", "to": "    (void)0;", "test": "http3_server_sessions_test", "filter": "made anew for another client ends its state", "why": "a connection made anew ends its state and stops its handlers without an event"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp", "from": "  if (s.running == 0)\n    free_session(s);\n}", "to": "}", "test": "http3_server_sessions_test", "filter": "goes with it at once", "why": "without a handler the state goes with its connection, not at the server's end"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp", "from": "    s.quic->set_user(nullptr);", "to": "    (void)0;", "test": "http3_server_sessions_test", "filter": "no user once the server has ended", "why": "a connection that outlives the server does not know the server's state any more"},
- {"file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp", "from": "    if (share != nullptr)\n      shares_.give(*share);", "to": "    (void)0;", "test": "http3_server_sessions_test", "filter": "finds no memory is refused", "why": "a connection refused for want of memory leaves no record of its address"},
- {"file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp", "from": "  void* const at = most != 0 && share == nullptr", "to": "  void* const at = false", "test": "http3_server_sessions_test", "filter": "finds no memory is refused", "why": "with a limit set a connection that cannot be counted is refused, not let in uncounted"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp", "from": "  session* state = static_cast<session*>(c.user());", "to": "  session* state = nullptr;\n  for (quic::connection* const other : ep_->slots())\n    if (other == &c)\n      state = static_cast<session*>(c.user());", "test": "http3_server_many_test", "filter": "costs the same", "why": "a turn does not look through the endpoint's connections"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/address_shares.hpp", "from": "    if (of.live != 0)\n      return;", "to": "    if (of.live > 1)\n      return;", "test": "http3_server_sessions_test", "filter": "what a plain table", "why": "an address keeps its record while it has a connection"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/address_shares.hpp", "from": "      instead->below[1] = of.below[1];", "to": "      instead->below[1] = nullptr;", "test": "http3_server_sessions_test", "filter": "what a plain table", "why": "the record that takes another's place takes over both of its branches"},
@@ -873,7 +807,6 @@
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_one.hpp", "from": "io::linked_cancel_source handlers(stop); // each", "to": "(void)stop;\n    io::linked_cancel_source handlers(ending); // each", "test": "http3_for_one_test", "filter": "the end stops what streams at once", "why": "every handler is stopped at the first signal"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp", "from": "      drop_run(*held);\n      return refuse_unserved(s, id, 500);", "to": "      return refuse_unserved(s, id, 500);", "test": "http3_for_one_test", "filter": "whose object cannot be made", "why": "the place of a request whose object was not made stays taken"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_one.hpp", "from": "        rs.status = status;\n      return answer(*r.owner, r.stream, rs, page);", "to": "        (void)status;\n      return answer(*r.owner, r.stream, rs, page);", "test": "http3_for_one_test", "filter": "the handler writes the body", "why": "a refusal is sent as a success when the handler says so"},
- {"file": "libraries/net/http3/src/request.cpp", "from": "    stream_error(s, error_code::internal_error); // claimed: kept, gone, until release()", "to": "    fail(error_code::internal_error);", "test": "http3_blocked_test", "filter": "what came behind blocked trailers", "why": "a read of a body that finds no memory ends the connection for all"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp", "from": "    task.destroy(); // before the object, which the handler's own frame may refer to\n", "to": "    r.own.object.reset();\n    task.destroy();\n", "test": "http3_for_one_test", "filter": "the object of a connection that ends goes", "why": "the object goes before the frame of its handler, which refers to it"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp", "from": "    r.own.returned = true;\n    if (!s.live || s.h3.pending_output(r.stream) == 0)\n      drop_run(r);", "to": "    r.own.returned = true;\n    drop_run(r);", "test": "http3_for_one_test", "filter": "an object stays until QUIC has taken", "why": "an object goes with its handler, before its response is out"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp", "from": "    r.own.returned = true;\n    if (!s.live || s.h3.pending_output(r.stream) == 0)", "to": "    r.own.returned = false;\n    if (!s.live || s.h3.pending_output(r.stream) == 0)", "test": "http3_for_one_test", "filter": "an object stays until QUIC has taken", "why": "an object whose response went later is never given back"},
@@ -887,8 +820,6 @@
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_one.hpp", "from": "    return \"request body timeout\";", "to": "    return \"content too large\";", "test": "http3_for_one_test", "filter": "the handler writes the body", "why": "a body that came too late is called too large"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_one.hpp", "from": "          .refusal_response(r.taken ? nullptr : r.owner->h3.request_head(r.stream),", "to": "          .refusal_response(nullptr,", "test": "http3_for_one_test", "filter": "the handler writes the body", "why": "the handler is not told which request is refused"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp", "from": "    held->own.returned = true; // this turn's end gives it back, or a later one's\n  } else if", "to": "    held->own.returned = false;\n  } else if", "test": "http3_for_one_test", "filter": "a buffered handler has an object", "why": "the object of a buffered handler is never given back"},
- {"file": "libraries/net/http3/src/request.cpp", "from": "  stream_error(s, error_code::request_rejected);\n  return false;\n}\n\n// The frames of", "to": "  fail(error_code::internal_error);\n  return false;\n}\n\n// The frames of", "test": "http3_blocked_test", "filter": "a body kept behind a blocked head", "why": "a request whose body finds no memory ends the connection for all"},
- {"file": "libraries/net/http3/src/request.cpp", "from": "    if (!held.append(s.held.bytes())) {", "to": "    if (!held.append(s.held.bytes()) && false) {", "test": "http3_blocked_test", "filter": "a body kept behind a blocked head", "why": "the body kept behind a blocked head is lost without a word"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp", "from": "      if (s.h3.body_pulled(id) && awaits_whole(s, *head))", "to": "      if (s.h3.body_pulled(id) && awaits_whole(s, *head) && false)", "test": "http3_for_one_test", "filter": "a handler that streams some requests has the others' bodies whole", "why": "a request that is not streamed is served at its head, with no body"},
  {"file": "libraries/net/http3/src/arriving.cpp", "from": "    if (s->timed != part) {", "to": "    if (true) {", "test": "http3_arriving_test", "why": "each look gives a request its time anew, and it never ends"},
  {"file": "libraries/net/http3/src/arriving.cpp", "from": "    if (s->timed != part) {", "to": "    if (s->timed == record::arriving::untimed) {", "test": "http3_arriving_test", "why": "a body has what is left of its head's time"},
@@ -991,5 +922,7 @@
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp", "from": "  bool gathers(quic::connection& c) noexcept\n    requires takes_rounds\n  {\n    return waits_for_round(c);\n  }\n  void sent(quic::connection& c) noexcept {\n    if constexpr (hears)", "to": "  bool gathers(quic::connection& c) noexcept\n    requires takes_rounds\n  {\n    return waits_for_round(c) && false;\n  }\n  void sent(quic::connection& c) noexcept {\n    if constexpr (hears)", "test": "http3_rounds_test", "filter": "a round that brings nothing", "why": "a server with a watch gives no rounds, and what waits for one stays"},
  {"file": "libraries/net/http3/src/response.cpp", "from": "bytes(), s.more ? io::more : io::flush)", "to": "bytes(), io::flush)", "test": "http3_rounds_test", "filter": "a head", "why": "what QPACK's encoder stream says for a head with io::more sends all that waits"},
  {"file": "libraries/net/http3/src/response.cpp", "from": "    s->more = false;\n  if (!closed_)", "to": "    (void)0;\n  if (!closed_)", "test": "http3_rounds_test", "filter": "with any levels", "why": "what waits for room behind a flush may wait up to 16 rounds more. Bytes get room with an acknowledgment, after time has passed, and no case has a neighbour that begins to write round after round in that same moment", "expect": "survives"},
- {"file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp", "from": "  void all_sent() noexcept { self->end_if_drained(); }\n};\n\n// The same", "to": "  void all_sent() noexcept {}\n};\n\n// The same", "test": "http3_server_stop_together_test", "filter": "a stop ends with the last datagram on its way", "why": "a stop waits for the drain's deadline when the last datagram on its way was of a client that has gone"}
+ {"file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp", "from": "  void all_sent() noexcept { self->end_if_drained(); }\n};\n\n// The same", "to": "  void all_sent() noexcept {}\n};\n\n// The same", "test": "http3_server_stop_together_test", "filter": "a stop ends with the last datagram on its way", "why": "a stop waits for the drain's deadline when the last datagram on its way was of a client that has gone"},
+ {"file": "libraries/net/http3/include/vtr/http3/detail/server_answer.hpp", "from": "  vtr::end_on_bad_alloc(what);", "to": "  (void)0;", "test": "http3_server_test", "filter": "a handler's std::bad_alloc ends the program", "why": "a handler without memory is answered 500 and the server goes on (decision 0295)"},
+ {"file": "libraries/net/http3/include/vtr/http3/server.hpp", "from": "      return frame_try_allocate(size, self.task_frames());", "to": "      return (void)self, frame_try_allocate(size, alloc::default_pool{});", "test": "http3_server_test", "filter": "frame comes from the server's Frames", "why": "a handler task's frame comes from the server's Frames"}
 ]

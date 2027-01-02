@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed (decision 0295): a fixed pool with every buffer lent ends the program, with
+  `out of memory: buffer pool, N bytes`, where `try_acquire` gave an empty lease. Ask
+  `available()` first where a stranger decides how many are out. A growing pool refuses
+  only when its allocator has a limit, and `acquire_failures` and `refusals` count that
+  alone. Known hazard (README): "An empty fixed pool ends the program".
+- New: `can_lend()`, false when every buffer of a fixed pool is lent, for code that takes
+  either kind of pool and has another place to go (`arena`).
 - A buffer pool says that it belongs to one core (`for_one_core`), so
   `net::run_on_every_core` refuses to give one to all.
 Usage guide unchanged: a program does not write it.

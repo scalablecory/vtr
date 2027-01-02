@@ -111,8 +111,8 @@ The constructors throw `invalid_argument` with an `mdns::text_error` for a name,
 text that is not allowed, and `io_failure` when the network has no random numbers; nothing
 is made then. `run` throws nothing of what goes wrong with the network: `now()` and
 `trouble()` tell it (`mdns::trouble`), and it is tried again. `find` throws
-`invalid_argument` for what is no name under `.local`, `io_failure` when the system shows
-the program no links, and `out_of_space` without memory for the wait.
+`invalid_argument` for what is no name under `.local`, and `io_failure` when the system
+shows the program no links.
 
 `find_services` throws a `look_error` when it could not ask: `connection_failure`
 (`no_network`), `state_conflict` (`port_taken`), `io_failure` (`not_allowed`,
@@ -176,7 +176,6 @@ the same name, which makes them one for the others.
   name taken; two links that are one network; a port that another program keeps; a
   computer that finds itself; nobody's name; a name that is read when its network has
   gone; an answer from elsewhere; no network at first.
-- `neighbors_memory_test` (1 case): a service's text for which there is no memory.
 - `neighbors_services_test` (78 cases): on the made-up network, printers that come, move,
   say goodbye, lose their power, are two of one name, are on two links, and have IPv6
   alone, also over a radio that loses and doubles packets; what stands in the way of a

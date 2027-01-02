@@ -108,10 +108,6 @@ reported (line-rate input). A send that fails or times out after `try_transmit` 
 is counted, not reported to the sender. The callers' conversion boundary is netstack's
 `attach_device` and receive loops (`libraries/net/netstack`, README, Errors).
 
-A coroutine frame that is refused throws `out_of_space`. Out of `start()`: the device is
-not `ready()`, and `start()` may run again. `run()` is the conversion boundary for its own
-requests: it counts the frame (`no_memory`) and makes them again after `notify_period`.
-
 ## Limits and frames
 
 - Frames received of 14 to 1514 bytes (a VLAN-tagged one longer than that is dropped);
@@ -183,8 +179,7 @@ control (pause frames), EEPROM programming, Wake-on-LAN and USB suspend, the LAN
   endpoints, `stop()` and a second `start()`, a device gone from the bus, detach and
   recovery, receives cut inside a frame, and `use_address`, `run()`, `stop()`, sends and
   receives before the first start.
-- `lan95xx_refused_test`: `start()` and `run()` with coroutine frames refused;
-  `lan95xx_frames`: the frames' sizes.
+- `lan95xx_frames`: the coroutine frames' sizes.
 - `lan95xx_rx_fuzz`: hostile bulk IN transfers.
 - The supervisor over this device: the Pi 3B's LAN9514 twin
   (`m1_sim_rpi_3b_lan_usb_loss`).

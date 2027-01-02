@@ -313,8 +313,8 @@ public:
   // Its bytes and field entries, and later its trailers, are copied into `arena` (the
   // caller's, which must outlive the response's reads): they stay valid for as long as the
   // caller keeps the arena's memory; the response_head itself until the next begin().
-  // Interim heads take arena room too. A head the arena's memory refuses fails as one over
-  // max_head. Defined in detail/client_read.hpp.
+  // An interim head's room in the arena goes back. A head that is over max_head with its
+  // entries, or over the buffer, is message_too_long. Defined in detail/client_read.hpp.
   vtr::task<io::result<const response_head*>> receive(alloc::arena& arena);
 
   // The next piece of the body, borrowed from the connection buffer until the next call;

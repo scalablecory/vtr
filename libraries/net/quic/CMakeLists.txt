@@ -21,10 +21,9 @@ vtr_test(NAME quic_shared_packets_test SOURCES tests/quic_shared_packets_test.cp
 vtr_test(NAME quic_misbehaviour_test SOURCES tests/misbehaviour_test.cpp DEPS quic TIMEOUT 600)
 vtr_test(NAME quic_endpoint_test SOURCES tests/endpoint_test.cpp DEPS quic)
 vtr_test(NAME quic_endpoint_slots_test SOURCES tests/quic_endpoint_slots_test.cpp DEPS quic)
-# The endpoint's index of connection IDs alone, also without memory.
-vtr_test(NAME quic_id_table_test SOURCES tests/quic_id_table_test.cpp DEPS quic REFUSES_NTH)
-vtr_test(NAME quic_endpoint_names_test SOURCES tests/quic_endpoint_names_test.cpp DEPS quic
-  REFUSES_NTH)
+# The endpoint's index of connection IDs alone.
+vtr_test(NAME quic_id_table_test SOURCES tests/quic_id_table_test.cpp DEPS quic)
+vtr_test(NAME quic_endpoint_names_test SOURCES tests/quic_endpoint_names_test.cpp DEPS quic)
 # Random lives of many clients, against a model that walks over all connections.
 vtr_test(NAME quic_endpoint_churn_test SOURCES tests/quic_endpoint_churn_test.cpp
   DEPS quic simulation)

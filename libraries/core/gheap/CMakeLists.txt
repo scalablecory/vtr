@@ -39,7 +39,7 @@ if(NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize")
     DRIVER examples/gheap_misuse.py OUTPUT examples/gheap_misuse.out)
 endif()
 vtr_example(NAME gheap_note_test SOURCES examples/gheap_note_test.cpp
-  DEPS gheap gheap-linux simulation OUTPUT examples/gheap_note_test.out)
+  DEPS gheap gheap-linux OUTPUT examples/gheap_note_test.out)
 endif()
 vtr_benchmark(NAME gheap_bench SOURCES benchmarks/gheap_bench.cpp DEPS gheap)
 

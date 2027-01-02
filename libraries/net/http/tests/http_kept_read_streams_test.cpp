@@ -62,40 +62,6 @@ task<void> reads_all(S& way, buffer_pool& buffers, std::size_t* body, bool* brok
 
 } // namespace
 
-TEST_CASE("http kept read: over an exchange stream any one refused block ends one connection, and "
-          "its read first") {
-  unsigned after_an_answer = 0;
-  for (std::size_t nth = 0;; ++nth) {
-    REQUIRE(nth < 100);
-    server_twin at;
-    at.frames.refuse_after = nth;
-    at.frames.refusals = 1;
-    auto [near, far] = sim::make_exchange_pair(at.b, at.client_pool, at.conn_pool);
-    io::stream_as_byte_stream<sim::exchange_stream> client(std::move(near));
-    std::optional<task<void>> serving;
-    try {
-      serving.emplace(at.serves(io::stream_as_byte_stream<sim::exchange_stream>(std::move(far))));
-      serving->handle().resume();
-    } catch (const vtr::out_of_space&) { // the connection's own frame
-    }
-    std::size_t body = 0;
-    task<void> asking = keeps_sum(asks_by_turns(client, at.client_pool, 3), &body);
-    asking.handle().resume();
-    const auto over = [&] { return !serving || serving->handle().done(); };
-    CHECK(at.run_until(over, seconds(60)));
-    serving.reset(); // closes its stream, and so the client's read ends
-    CHECK(at.run_until([&] { return asking.handle().done(); }, seconds(60)));
-    CHECK_EQ(at.frames.in_use(), 0u);
-    after_an_answer += at.frames.refused != 0 && body != 0 ? 1 : 0;
-    if (at.frames.refused == 0) {
-      CHECK_EQ(body, 12u);
-      break;
-    }
-  }
-  if (!vtr::testing::elides_awaited_frames) // (Clang has no frame there to refuse)
-    CHECK(after_an_answer > 0);
-}
-
 namespace {
 struct rests_first : waits_first {
   [[nodiscard]] duration quiet_after() const noexcept { return milliseconds(5); }
@@ -122,7 +88,7 @@ void check_rests(Handler handler) {
   auto asking =
       keeps_sum(asks_by_turns(client, at.client_pool, 3, &at.ex, milliseconds(20)), &body);
   asking.handle().resume();
-  const auto taken = [&] { return its_buffer.try_acquire().empty(); };
+  const auto taken = [&] { return its_buffer.available() == 0; };
   for (std::size_t n = 0; n < 3; ++n) {
     CHECK(taken());
     CHECK(at.run_until([&] { return !taken(); }, milliseconds(15)));

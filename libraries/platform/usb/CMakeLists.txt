@@ -12,8 +12,8 @@ vtr_test(NAME usb_pull_out_test SOURCES tests/usb_pull_out_test.cpp
   DEPS usb executor pools simulation)
 vtr_test(NAME usb_hid_test SOURCES tests/hid_test.cpp DEPS usb executor pools simulation)
 vtr_test(NAME usb_mass_storage_test SOURCES tests/usb_mass_storage_test.cpp DEPS usb executor simulation)
-vtr_test(NAME usb_refused_test SOURCES tests/usb_refused_test.cpp
-  DEPS usb executor pools simulation allocators)
+vtr_test(NAME usb_hub_ports_test SOURCES tests/usb_hub_ports_test.cpp
+  DEPS usb executor pools simulation)
 vtr_test(NAME usb_shared_bus_test SOURCES tests/usb_shared_bus_test.cpp
   DEPS usb executor pools simulation allocators)
 vtr_test(NAME usb_root_watch_test SOURCES tests/usb_root_watch_test.cpp
@@ -26,15 +26,6 @@ vtr_test(NAME usb_any_keyboard_test SOURCES tests/usb_any_keyboard_test.cpp test
   DEPS usb executor pools simulation allocators)
 vtr_test(NAME usb_any_scanner_test SOURCES tests/usb_any_scanner_test.cpp tests/any_bench.hpp
   DEPS usb executor pools simulation)
-foreach(t usb_refused_test usb_shared_bus_test usb_root_watch_test usb_sockets_test
-    usb_keyboards_test usb_any_keyboard_test)
-  if(TARGET ${t})
-    # It brings a page source of its own, in place of the build's, and the default pool has to
-    # use that one under the sanitizers as well.
-    set_target_properties(${t} PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
-    target_compile_definitions(${t} PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
-  endif()
-endforeach()
 # The drivers' coroutine frames, as linux-gcc and linux-clang build them, against
 # tests/frames.json and tests/mass_storage_frames.json. Mirrored in
 # libraries/storage/sd/CMakeLists.txt and hal/lan95xx/CMakeLists.txt: change all.

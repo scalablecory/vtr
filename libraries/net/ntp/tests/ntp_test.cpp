@@ -494,20 +494,6 @@ TEST_CASE("ntp: no server: every attempt times out, then the query fails") {
   CHECK((f.w.now() - start) >= time::seconds(6));
 }
 
-TEST_CASE("ntp: with no buffer the client waits out each attempt instead of spinning") {
-  sim_fixture f;
-  std::vector<lease> held;
-  for (auto l = f.pool.try_acquire(); !l.empty(); l = f.pool.try_acquire())
-    held.push_back(std::move(l));
-  const auto start = f.w.now();
-  std::expected<ntp::sample, ntp::query_error> r;
-  REQUIRE(f.run(one_query(f, &r)));
-  REQUIRE(!r.has_value());
-  CHECK(r.error() == ntp::query_error::no_buffer);
-  CHECK_EQ(f.cstats.no_buffer, 3u);
-  CHECK((f.w.now() - start) >= time::seconds(15)); // three attempts of 5 s
-}
-
 namespace {
 // A fake server: answers each request with the replies `make` builds from it.
 struct fake_server {

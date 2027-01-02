@@ -12,7 +12,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <vtr/allocators/testing/refuse_nth.hpp>
 #include <vtr/http/testing/room_ends.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -62,9 +61,6 @@ template <std::size_t Size, std::uint32_t Times = 1, bool Watched = false,
           class Below = simulated_below>
 struct over_http1_of {
   using timers = exec::executor;
-  struct refusal {
-    refused_frames::refuse_nth next{1};
-  };
   static constexpr std::size_t buffer = Size;
 
   template <class Site>
@@ -73,8 +69,7 @@ struct over_http1_of {
     using base =
         fixture_t<std::conditional_t<Watched, watched<Site>, Site>, Size, typename Below::world>;
     using answer_type = basic_wire_answer<typename Below::client>;
-    explicit twin(const ends::options& of)
-        : takes(of.takes * Times), latency(of.latency), memory(of.memory) {
+    explicit twin(const ends::options& of) : takes(of.takes * Times), latency(of.latency) {
       if constexpr (requires { this->h.ex; })
         this->h.ex = &this->ex;
       if constexpr (requires { this->h.pool; })
@@ -94,7 +89,6 @@ struct over_http1_of {
     }
     std::uint32_t takes;
     duration latency;
-    alloc::arena_memory* memory; // of every connection's arenas, when not null
     sim::stream_config pipe;
     Below below; // (the answers' streams may refer to it)
     std::list<answer_type> all;
@@ -148,14 +142,9 @@ struct over_http1_of {
     task<void> serves(typename Below::server server) {
       ++serving;
       alloc::arena_memory own{};
-      try {
-        co_await http::serve_connection(std::move(server), this->ex, this->conn_pool,
-                                        this->resp_pool, this->h, this->cfg, this->stats,
-                                        base::stop.token(), vtr::default_frames,
-                                        memory != nullptr ? *memory : own);
-      } catch (const vtr::out_of_space&) { // a refused frame, which serve() counts
-        ++this->stats.frame_refusals;
-      }
+      co_await http::serve_connection(std::move(server), this->ex, this->conn_pool, this->resp_pool,
+                                      this->h, this->cfg, this->stats, base::stop.token(),
+                                      vtr::default_frames, own);
       --serving;
     }
 
@@ -191,49 +180,5 @@ struct over_http1_of {
 };
 using over_http1 = over_http1_of<65536>;
 using over_http1_watched = over_http1_of<65536, 1, true>;
-
-// Writes `text` to the server and has the `nth` frame from there on refused: the client takes none
-// behind this, and the server has not looked yet.
-template <class Twin>
-task<void> arms(Twin& f, typename Twin::answer_type& one, std::string text, std::size_t nth,
-                std::optional<refused_frames::refuse_nth>& refusal) {
-  lease piece = f.client_pool.try_acquire();
-  std::memcpy(piece.append(static_cast<std::uint32_t>(text.size())).data(), text.data(),
-              text.size());
-  (void)co_await one.client.write(std::move(piece));
-  refusal.emplace(nth);
-}
-
-// Runs `request` with each of the server's frames refused in its turn, and calls `ended` with what
-// the client has at the connection's end, or when `done`. Not for a frame of the connection itself
-// (its reads, the coroutine of a request), whose refusal ends it without an answer, whatever its
-// handler is: server_stats::frame_refusals counts those, and only an `ended` with a third argument,
-// whether it was one, is called for them too. Returns how many were refused.
-template <class Site, class Below = simulated_below>
-std::size_t each_refused(const std::string& request, auto&& ready, auto&& done, auto&& ended) {
-  for (std::size_t nth = 1; nth < 100; ++nth) {
-    std::optional<refused_frames::refuse_nth> refusal; // after the twin's end, no frame is refused
-    typename over_http1_of<4096, 1, false, Below>::template twin<Site> f(ends::options{});
-    ready(f);
-    auto& s = f.send("");
-    f.pass(milliseconds(1)); // the connection waits for a request
-    f.ex.spawn(arms(f, s, request, nth, refusal));
-    REQUIRE(f.until([&] { return f.connections() == 0 || done(f, s); }, seconds(30)));
-    const bool any = refusal->refused() != 0;
-    refusal.reset(); // (the test takes frames too)
-    f.pass(milliseconds(1));
-    const bool own = f.stats.frame_refusals != 0;
-    if constexpr (requires { ended(s, any, own); })
-      ended(s, any, own);
-    else if (!own)
-      ended(s, any);
-    f.stop();
-    REQUIRE(f.until([&] { return f.connections() == 0; }, seconds(30)));
-    CHECK_EQ(f.held(), 0u);
-    if (!any)
-      return nth - 1;
-  }
-  return 0;
-}
 
 } // namespace

@@ -85,35 +85,16 @@ entries are in `mass_storage_mutations.json`.
 answer comes from the input, at super, high and full speed, there with each packet size;
 60 s found nothing. Its 18 seeds are made by hand.
 
-## usb_refused_test
+## usb_hub_ports_test
 
-`tests/usb_refused_test.cpp`: each scenario is run again and again with the default pool
-emptied one turn of the loop later, until it ends first, so every coroutine frame taken on
-the way is refused once.
+`tests/usb_hub_ports_test.cpp`, the ports of a hub that shares its bus with nobody:
 
-- A stick's start, and its reads, `fua` writes and flushes: as they are, with a recovery
-  owed, with a stalled data stage, with a changed medium. The buffers are back, and the
-  next request works, after `find_medium()` where the disk says it is not ready. A
-  transfer takes one frame with Clang.
-- The hub watcher, 3 s without memory while a device is there and is pulled out: the sink
-  is told of each once.
-- `enumerate_port` broken off by a refused frame, then called for the next port: the first
-  device does not answer in the second's place. A hub that is started again forgets it.
 - The next-port contract (`vtr/usb/testing/next_port.hpp`) for two ports of a hub: an
   enumeration that ends early, by the device or the hub at each of its requests, or by a
-  loss, a cancel or a refused frame at each turn, then the next port's and the same one's.
+  loss or a cancel at each turn, then the next port's and the same one's.
   A reset whose answer is lost has its longest time before the port is disabled, and a
   device that the caller enumerated with `reset_port` stays. `dwc2_next_port_test` and
   `xhci_next_port_test` run the contract over the register models.
-- The supervisor, 3 s without memory around a loss, on the root port and behind a hub: the
-  function comes back.
-- A sink whose `disconnected()`, and a function whose `detach()`, throws `out_of_space`
-  once: each is called again.
-- A hub with two devices is lost, and the sink's first three calls are refused: each device
-  is told gone, once. If every call is refused, a stop ends the watch and `taken()` has both.
-- ECM's notification endpoint and a keyboard's endpoint halt while there is no memory for
-  a second: `run()` goes on, and clears the halt afterwards. With Clang the clear's frame
-  is a part of `run()`'s, so only GCC refuses it.
 
 ## usb_shared_bus_test
 
@@ -121,8 +102,8 @@ the way is refused once.
 `shared_bus`. The mutation entries are in `shared_bus_mutations.json`.
 
 - The next-port contract for two ports of one hub, and from either hub to the other. After
-  each way to end early there is one device at address 0 at a time, a refused frame and a
-  hub that breaks included.
+  each way to end early there is one device at address 0 at a time, a hub that breaks
+  included.
 - Four ports of the two hubs enumerated at once: each gives its own device, at an address
   of its own. A device that is silent after its address holds up no other; one that is
   silent at address 0 does, and a stop ends the wait.
@@ -152,8 +133,7 @@ and for two:
   are connected.
 - A contact that breaks for 5 or 120 ms, a stop and a stopped controller, each at every 10
   ms of a try; a stop in a second try, after which that one is made again.
-- No memory for frames from each turn of a try and of a loss: the lack is told once, and the
-  device is connected, or told as gone, once there is memory. All 127 addresses in use.
+- All 127 addresses in use.
 - A task that still uses its device when it is gone: nobody gets the address, and its port
   is left alone until it lets go.
 - After a `run()` that a stop or the controller ended, in a try and beside a connected
@@ -164,7 +144,7 @@ and for two:
   exchanged beside a try.
 
 Besides the contract: what the sink throws comes out of `run()`, a configuration larger
-than `scratch`, `scratch` after refused frames and stops, and on `xhci`'s model a stick
+than `scratch`, and on `xhci`'s model a stick
 that moves from a socket's USB 2 half to the other, and one exchanged between two looks.
 
 ## usb_sockets_test
@@ -197,18 +177,18 @@ has both its halves.
 
 ## usb_keyboards_test
 
-`tests/usb_keyboards_test.cpp`, 9 cases of `keyboards` under `sockets`, over the simulated
+`tests/usb_keyboards_test.cpp`, 7 cases of `keyboards` under `sockets`, over the simulated
 host with a hub: the keys of two keyboards in order, each with its socket; one pulled out
 with keys waiting, and back; a full queue; a wait that is canceled, and a second one; a
-keyboard that refuses the boot protocol, or finds no buffer or no memory, asked again
+keyboard that refuses the boot protocol, asked again
 once a second; a device that is no keyboard; the end of the controller. The mutation
 entries are in `keyboards_mutations.json`.
 
 ## usb_any_keyboard_test and usb_any_scanner_test
 
-`tests/usb_any_keyboard_test.cpp`, 6 cases of `any_keyboard`: keys with nothing beside it,
-waits that `close()` ends, ten starts one after the other, a start without memory or a
-buffer, buffers of its own. The mutation entries are in `any_keyboard_mutations.json`.
+`tests/usb_any_keyboard_test.cpp`, 5 cases of `any_keyboard`: keys with nothing beside it,
+waits that `close()` ends, ten starts one after the other, buffers of its own. The
+mutation entries are in `any_keyboard_mutations.json`.
 
 `tests/usb_any_scanner_test.cpp`, 25 cases of `any_scanner`: every line is given as it was
 typed, or told as lost in its turn. Up to 18 reports in a row are lost, from each of the

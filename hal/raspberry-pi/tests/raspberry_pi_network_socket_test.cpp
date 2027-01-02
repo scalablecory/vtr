@@ -1,7 +1,7 @@
 // pi::network_socket on a simulated Pi 3B, whose LAN9514 is on the hub that the sockets are on:
 // frames both ways beside a keyboard on the one interrupt, a line that never fires, a start that
 // breaks at each of its requests, a cable and a chip that are pulled, a chip that needs a reset of
-// its socket, a send that is cut, a shutdown, a stop, no memory, and an adapter with CDC-ECM.
+// its socket, a send that is cut, a shutdown, a stop, and an adapter with CDC-ECM.
 #include "bench.hpp"
 
 #include <array>
@@ -12,7 +12,6 @@
 #include <string>
 #include <string_view>
 #include <vector>
-#include <vtr/allocators/testing/refused_frames.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/io/cancel.hpp>
@@ -411,45 +410,6 @@ TEST_CASE("pi network socket: the firmware does not say the address, and nobody 
     CHECK(up);
     co_await on.end();
   }(b));
-}
-
-TEST_CASE("pi network socket: without memory it waits for some, and resets nothing") {
-  bench_type poor;
-  poor.run([](bench_type& on) -> task<void> {
-    CHECK_EQ(on.start().words, "");
-    on.network.start();
-    start_detached(on.watch());
-    while (!on.network.at())
-      co_await on.sleep(milliseconds(1));
-    {
-      std::vector<lease> held;
-      while (on.buffers.available() != 0)
-        held.push_back(on.buffers.try_acquire());
-      co_await on.sleep(seconds(10));
-      CHECK(!on.network.running());
-      CHECK(on.network.last_failure() == io::error::no_buffer_space);
-      const unsigned failures = on.network.stats().failures;
-      const refused_frames::emptied_pool none; // and not even a frame for a start
-      for (int i = 0; i < 300; ++i)
-        co_await io::pause_until(on.time, on.time.now() + milliseconds(10), {});
-      CHECK(on.network.stats().failures > failures);
-    }
-    const bool up = co_await on.up();
-    CHECK(up);
-    CHECK_EQ(on.network.stats().resets, 0u);
-    on.hub.unplug(1); // and now its frames are refused, from the loss on
-    {
-      const refused_frames::emptied_pool none;
-      for (int i = 0; i < 300; ++i)
-        co_await io::pause_until(on.time, on.time.now() + milliseconds(10), {});
-      on.hub.plug(1, &on.lan);
-      for (int i = 0; i < 300; ++i)
-        co_await io::pause_until(on.time, on.time.now() + milliseconds(10), {});
-    }
-    const bool again = co_await on.up();
-    CHECK(again);
-    co_await on.end();
-  }(poor));
 }
 
 TEST_CASE("pi network socket: an adapter with CDC-ECM, whose function is in its second half") {

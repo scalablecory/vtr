@@ -134,27 +134,11 @@ trace of [phase 16](phase-16-performance-loop.md) that asks for one of them take
                 `default_pool` is in the gauge's held pages but in no pool's line.
     - [x] (g) Object and frame pools (0113 item 9): (done: plan/done/phase-17-memory-and-size.md)
     - [x] (h) The twin under a refusing allocator (0113 item 11, sim::faulty_allocator): (done: plan/done/phase-17-memory-and-size.md)
-      - [ ] Since (g) the twins' frame shortage case ("coroutine frame classes empty") is
-            gone with `frame_pool_set`, and it cannot come back as it was: a refused frame
-            panics (`frame_allocate`, libraries/core/coro/include/vtr/coro/frame.hpp:119),
-            and `default_pool`'s page source is not per twin (its carver takes chunks from
-            `alloc::pages`, whose system heap's `take_system_chunks` is defined once per
-            program; under linux-asan `pages` is `::operator new`). The fix, decided by
-            Claude under the delegation (2026-12-17): the owner's direction makes a refused
-            page back-pressure, not a failure, and decision 0096 lets a failure throw, so
-            `frame_allocate` throws `std::bad_alloc`, and every spawn site the app's frames
-            cross (the accept loops, mDNS, DHCP, the web host) catches it, counts it and
-            backs off. The case then drives the frames dry through a per-program refusing
-            page hook on linux-gcc and linux-clang (skipped on linux-asan), shows
-            connections refused and the recovery, and joins `m1_shortages`. A separate item,
-            after the allocators and coro cost-recovery work merges.
+      - [x] The twins' frame shortage case ("coroutine frame classes empty") is void since
+            decision 0295: a frame without memory ends the program.
       - [x] The web-app twins (m1_sim*) run under the refusing allocator: (done: plan/done/phase-17-memory-and-size.md)
-        - [ ] The page shortage shows no unposted receive buffer on the web-app twins: at a
-              quiet point the receive pools already hold their posted buffers and swaps, so
-              no receive meets a refusal (`receive buffers refused 0` in the case's log); a
-              case refusing the host's pages before the device posts its ring would show it.
-              `hello_web_pages_twin`'s host with no page shows it, and the boards'
-              `_receive_swap` and `_device_receive` starves.
+        - [x] The page shortage, which showed no unposted receive buffer on the web-app
+              twins, is void since decision 0295, with the cases that refused pages.
     - [ ] (i) The stack's tables sized at run time (0113 item 15; the owner, 2026-12-16:
           "TCP connection tables must be at runtime. A raspberry pi image is expected to
           discover the RAM available and fill it"): the TCP connection table and the stack's
@@ -361,14 +345,8 @@ trace of [phase 16](phase-16-performance-loop.md) that asks for one of them take
       6.73 (2026-12-25, linux-clang, a Ryzen 9 5950X under WSL2, quiet at a load of 1.6 at
       most, pinned, the median of three alternating runs of `exfat_bench --filter stat`;
       the runs after the change differ by up to 7%). `fat`'s time is not measured.
-  - [ ] Libraries whose operations change something in steps, and which nobody has tried
-    with each coroutine frame refused in turn: `usb`, `sd`, `dhcp`, `dns`, `executor`. A
-    frame refused half way is where `exfat` left two names for one file, and each device
-    error at the same place did it too. The tool is
-    `vtr/allocators/testing/refuse_nth.hpp` with `vtr_test(... REFUSES_NTH)`; the pattern
-    is `libraries/storage/exfat/tests/exfat_step_test.cpp`. GCC is the compiler to try,
-    which takes a frame for every inner call. `partition` writes nothing to a device, and
-    `flash` and `sdio` keep no structure over several writes (by reading).
+  - [x] Trying `usb`, `sd`, `dhcp`, `dns` and `executor` with each coroutine frame refused
+    in turn is void since decision 0295: a frame without memory ends the program.
   - [ ] The new counters (`send_errors`, `unusable_acks`, `no_addresses`,
     `address_refused` and dhcp6's `send_no_buffer` and `send_short_buffer`) are shown
     neither by `examples/web-app/report_net.hpp` nor by the web host's `/metrics`

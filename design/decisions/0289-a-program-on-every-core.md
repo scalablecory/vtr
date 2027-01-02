@@ -315,17 +315,16 @@ What of decision 0029 is amended, for hosted programs that run this way:
 - `hal/windows/net-windows`: the same on Windows, on 4 of its processors.
 - `libraries/net/web-server`: whole servers on made-up cores, and with real threads. For
   items 22 to 26 `web_server_h2_test`, `web_server_h2c_test`, `web_server_h2_bounds_test`,
-  `web_server_h2_memory_test` and `web_server_cores_test`: the same pages in both
+  and `web_server_cores_test`: the same pages in both
   versions, clients that go, take requests back or stop in the middle of the first bytes
-  or of a head, no memory, and the end. In `http2`, `http2_refused_frame_test` refuses
-  the frames of a connection one after another.
+  or of a head, and the end.
 - `libraries/net/net-config`, for items 30 to 34: `net_every_core_test` on simulated cores
   that take turns, the contract of a network on each; `net_crew_threads_test` with real
   threads, under ThreadSanitizer too. In QEMU on four processors `every_core_qemu` and
   `ferry_qemu` (`examples/every-core`), the second with `web::serve` over HTTP and HTTPS.
   `hal/hyperv-board`: `hyperv_board_cores_test` on the simulated host. On a
   real Hyper-V, 2026-12-29, the ferry answered on each of 4 and of 8 processors.
-- For items 27 to 29 `web_server_h3_test`, `web_server_h3_memory_test` and, over the
+- For items 27 to 29 `web_server_h3_test` and, over the
   sockets of Linux and Windows, `web_server_h3_system_test`; in `http3`
   `http3_for_one_test`. The benchmark's shop passes both parts of
   `benchmarks/suite/conformance.py` over HTTP/3 on Linux, asked by curl.

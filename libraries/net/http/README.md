@@ -93,34 +93,27 @@ and the `async-io` concepts: no executor, TCP, `uring`, TLS or platform code.
   `server_config::accept_backoff` (memory, or no descriptor with none open), counted in
   `accept_errors`; it never spins. Keep-alive, pipelining, HEAD, `Expect: 100-continue`,
   absolute head and body deadlines (slow senders cannot extend them), idle timeout,
-  graceful lingering close (the input is drained into the connection's own buffer; a
-  connection that finds the connection-buffer pool empty gets 503 and is counted in
-  `no_buffer`), and a connection cap (a connection over it gets 503 with `Retry-After: 1`,
-  written by the accept loop under `server_config::reject_timeout`). A response whose
-  fields overflow the head's 512 bytes is answered with 500 and counted in
-  `oversized_heads`; 204 and 304 carry no `Content-Type`. An overlong request target gets
-  414, an invalid Host 400, and an absolute-form target's authority replaces Host. 204 and
-  304 responses go without content or framing fields, 205 with `Content-Length: 0`. A
-  handler's final status outside 200 to 599 (a 1xx is interim, and no upgrade is
-  implemented for 101) is answered with 500, counted in `invalid_status`, and the
-  connection closes. Pipelined responses are batched (decision 0052): a buffered response
-  whose next request is already complete in the connection buffer (no body, or all of a
-  Content-Length body) is held and copied in front of the next response, so a run of
-  pipelined requests gets one send (`server_stats::batched`); any other send goes after
-  what is held, and a next response with no room behind it is sent after it in a send of
-  its own. It waits for no handler (decision 0293, item 12): when the next request's
-  handler suspends, what is held is sent then, and before a streamed request's handler
-  begins. When it can't be sent, that handler's stop is requested and the connection
-  closes after it, without another answer. Without memory for that send the handler's stop
-  is requested too; when it ends, what was held leaves with a 503 behind it, whatever the
-  handler wrote, and the connection closes. Nothing is held while the server stops, nor a
-  response in the pool's last buffer, which the next request needs (and has in time over a
-  stream that gives a buffer back when its write completes: native TCP gives one back with
-  the client's acknowledgment, so there the next request gets 503 and the close), and a
-  next request refused before its handler has its error answer behind what is held (a head
-  the arena's memory refuses gets its 503 in the connection buffer when the response pool
-  is empty).
-  Requirement-level status: `research/protocols/compliance/rfc9110.md` and `rfc9112.md`.
+  graceful lingering close (the input is drained into the connection's own buffer), and a
+  connection cap (a connection over it gets 503 with `Retry-After: 1`, written by the
+  accept loop under `server_config::reject_timeout`). A response whose fields overflow the
+  head's 512 bytes is answered with 500 and counted in `oversized_heads`; 204 and 304
+  carry no `Content-Type`. An overlong request target gets 414, an invalid Host 400, and
+  an absolute-form target's authority replaces Host. 204 and 304 responses go without
+  content or framing fields, 205 with `Content-Length: 0`. A handler's final status
+  outside 200 to 599 (a 1xx is interim, and no upgrade is implemented for 101) is answered
+  with 500, counted in `invalid_status`, and the connection closes. Pipelined responses
+  are batched (decision 0052): a buffered response whose next request is already complete
+  in the connection buffer (no body, or all of a Content-Length body) is held and copied
+  in front of the next response, so a run of pipelined requests gets one send
+  (`server_stats::batched`); any other send goes after what is held, and a next response
+  with no room behind it is sent after it in a send of its own. It waits for no handler
+  (decision 0293, item 12): when the next request's handler suspends, what is held is sent
+  then, and before a streamed request's handler begins. When it can't be sent, that
+  handler's stop is requested and the connection closes after it, without another answer.
+  Nothing is held while the server stops, nor a response in the last buffer of a pool that
+  doesn't grow, and a next request refused before its handler has its error answer behind
+  what is held. Requirement-level status: `research/protocols/compliance/rfc9110.md` and
+  `rfc9112.md`.
 
 Three handler kinds, chosen at compile time (only the chosen one is instantiated; the
 bootable web app's footprint gate forbids the streaming code), and a mixed one that picks
@@ -186,7 +179,7 @@ between two per request:
   it is `io::more`. `100 Continue` goes out only when the handler first reads, and not
   once the answer's head has gone, where it would be a part of the body; an unread body is
   drained (or the connection closed if the client still waits for 100). A body that fails
-  (408, 413, 431, 400 for one the client closed before its end, 503; or the peer gone: no
+  (408, 413, 431, 400 for one the client closed before its end; or the peer gone: no
   answer), under the handler or in that drain, gives the response up at once (`out`'s
   writes, flushes and finish return false and send nothing): the failure's status answers
   if nothing of the response went out, else the connection closes with it cut short, so a
@@ -205,10 +198,7 @@ between two per request:
   the handler waits, up to a buffer's worth in one send and, without a length, as one
   chunk; a handler that never waits makes one send with its `Content-Length`. At most four
   buffers of a response are on their way, and `send_room()` waits for one of them, or
-  behind other writers. It gives an empty room when nobody reads any further, and when the
-  pool is empty while nothing of this response is on its way: 503, or a cut answer. A
-  refused frame of the handler's own is its 500; one of the connection itself ends the
-  connection without an answer, as for every handler.
+  behind other writers. It gives an empty room when nobody reads any further.
 - **Mixed** (`mixed_handler`, decision 0117 item 1): an awaited handler that also has
   `stream()` and `bool streams(const request_head&) const noexcept` is asked once the
   head is parsed; a request it claims takes the streaming path, the others the awaited (or
@@ -318,26 +308,27 @@ Each connection takes one buffer from `conn_pool` for its whole life, or while i
 quiet (below), whose capacity bounds the head, and one from `resp_pool` per response (per
 piece when streaming). A buffered or awaited handler's body that does not fit after its
 head is gathered into the request's arena, up to `limits.max_body` (a Content-Length body
-as one block of its length, a chunked one grown by doubling; memory refused: 503,
-`arena_refusals`). A buffered handler sees the head and body borrowed from the connection
-buffer, or the arena, for the duration of the call, unless it detaches the buffer (refused
-for a gathered body, counted in the budget's `refused`: `take_arena` keeps that body with
-the head); a retained buffer releases its budget charge when destroyed. A buffered
-response written past its response buffer goes on into further `resp_pool` buffers, and
-fields past `inline_fields` and trailers past `inline_trailers` into a block of the
-response's own (`http::response_more`, `response_more.hpp`: its own arena over the request
-arena's memory, made at the first need, given back when the response is sent); a write the
-pool or memory refuses fails whole. Streaming pieces are borrowed until the next `read()`.
+as one block of its length, a chunked one grown by doubling). A buffered handler sees the
+head and body borrowed from the connection buffer, or the arena, for the duration of the
+call, unless it detaches the buffer (refused for a gathered body, counted in the budget's
+`refused`: `take_arena` keeps that body with the head); a retained buffer releases its
+budget charge when destroyed. A buffered response written past its response buffer goes on
+into further `resp_pool` buffers, and fields past `inline_fields` and trailers past
+`inline_trailers` into a block of the response's own (`http::response_more`,
+`response_more.hpp`: its own arena over the request arena's memory, made at the first
+need, given back when the response is sent). Streaming pieces are borrowed until the next
+`read()`.
 
-A pool that has run out refuses the connection or the response at once (503, `no_buffer`),
-and never waits for a buffer to come back (decision 0124). A coroutine frame refused the
-same way fails one connection, not the server: `serve()` answers a connection whose task's
-frame is refused with the busy 503 (from a response buffer, else a bare close), and a
-connection whose later frame is refused (a request's) is closed; both count in
-`frame_refusals`. The connection task takes the accepted stream by reference and moves it
-into its frame before its first suspension, which `spawner` requires (`spawn` runs the task
-now), so a refused frame leaves the stream with the accept loop. `spawn_started` and
-`busy_reply` are the accept loop's pieces web_host's server uses too.
+**Without memory the program ends** (decision 0295): when a pool that doesn't grow is
+empty at a request for a buffer, when the heap behind a pool, an arena or a coroutine
+frame has nothing more, and when a handler throws a `std::bad_alloc`. So a pool over
+memory of the caller has a buffer for each connection that `max_connections` lets in, or
+for each answer and piece that can be on its way at once; `paged_buffer_pool` grows as it
+must.
+
+The connection task takes the accepted stream by reference and moves it into its frame
+before its first suspension, which `spawner` requires (`spawn` runs the task now).
+`spawn_started` and `busy_reply` are the accept loop's pieces web_host's server uses too.
 
 **A quiet connection gives its buffer back**, when the handler has a `quiet_after()`
 (`resting_handler`): once that time has passed since the last answer, or since the accept,
@@ -348,9 +339,6 @@ that asks more often than that pays nothing; after each pause there is one read 
 cancel more. A stream with memory of its own gives that back too, if it can do without
 (`resting_stream`: a `tls::stream` with room for it); while it can't, for an answer that
 the client takes slowly, the connection keeps both.
-
-The program panics when it is out of memory at such a moment, and when `conn_pool` has no
-buffer. So that pool grows, or has one for each connection that `max_connections` lets in.
 
 Coroutine frames: every frame of the server's own coroutines (the connection, each
 request, reads, sends, the streaming body reader and response writer) comes from the
@@ -376,7 +364,7 @@ system may write into the connection's buffer until it has ended, so the buffer 
 to its pool only then. Declare the pools and the allocator of the frames before the
 executor's backend, or run the loop until it is idle, before they go. A connection that
 reads beside a handler takes one small block from that allocator for this, at the first
-such read; a refusal is a refused frame.
+such read.
 
 It may not be destroyed while it writes, where the answer is sent from memory that the
 connection doesn't own: what a handler gave to `write_borrowed` has to outlive the send,
@@ -403,23 +391,20 @@ there: a copy of the head's bytes, its field entries, the trailers and their ent
   body); a body that fails, or a handler that returns or throws before the end, takes
   nothing (decision 0100 item 7). The connection records a take that took effect and reads
   nothing of the head after it: `into` may be a local, and a handler that throws after a
-  take gives `on_failure` and `failure_response` an empty head. When the memory refuses a
-  page (the pool and the heap both said no), the request is answered 503
-  (`server_stats::arena_refusals`) and the connection closes; a head over `max_head`
-  stays 431.
+  take gives `on_failure` and `failure_response` an empty head.
 - **Clients.** `client::receive(arena)` and the pipelined `request::receive(arena)` (an
   `alloc::arena&` each, which must outlive the response's reads) copy the response head
   and later its trailers into the caller's arena, valid for as long as the caller keeps
   its memory (the `response_head` itself until the next `begin()`). Interim (1xx) heads
   take room in it too. A pipelined `wait_continue(arena)` that meets the final response
   parses it into its arena: give `receive` the same one. A drained (abandoned) response's
-  head goes into an arena over the room of a scratch buffer from the pool, drawing on
-  nothing past it: with none free, or a head it cannot hold, the connection is retired.
-- **Parsing outside a connection.** The parser takes any `alloc::arena&`: one over the
-  caller's room (`alloc::arena(room)`, the room `arena::header_bytes` larger than what it
-  holds) refuses past it, as the server's look ahead at a pipelined request does with 16
-  entries on its stack; `testing/entries.hpp` is such an arena with storage for the
-  default limits, released at each use.
+  head goes into an arena that begins in a scratch buffer from the pool and grows to what
+  the limits allow.
+- **Parsing outside a connection.** The parser takes any `alloc::arena&`. One over the
+  caller's room alone (`alloc::arena(room)`, the room `arena::header_bytes` larger than
+  what it holds) ends the program when a message needs more, so the room has what the
+  limits allow; `testing/entries.hpp` is such an arena for the default limits, released at
+  each use.
 
 ### Handler failures
 A handler may throw anything (decision 0096 item 19). The server catches where it calls
@@ -490,24 +475,19 @@ field count; many small fields reach the budget sooner than few long ones. A hea
 gets 431 (a response over it fails the client's receive, 502), never truncated.
 `max_trailer` is the same budget for a trailer section. The entries are not in a table of
 the head's own: the parser takes the message's arena (an `alloc::arena&`, whose allocation
-inlines to its bump) and puts them there in one run, counted before it allocates. To the
-parser and the clients an arena whose memory refuses the copy of the head or its entries
-counts the same as a head over its budget (the client's receive fails), and one that
-refuses the trailers the same as a trailer section over `max_trailer`: never a truncation.
-The server tells a refusal from a head over its budget by the memory's
-`arena_stats::refusals` and answers it 503, not 431. The read buffer holds bytes only, so
-reads fill it to its end: a head may take the whole connection buffer (and `max_head`
-bounds it), and a buffered chunked body may fill what its head leaves.
+inlines to its bump) and puts them there in one run, counted before it allocates. The read
+buffer holds bytes only, so reads fill it to its end: a head may take the whole connection
+buffer (and `max_head` bounds it), and a buffered chunked body may fill what its head
+leaves.
 
 A response head is built in the first 512 bytes of a response buffer
 (`response::header_room`). A buffered response's longer head is formatted into its
-`response_more` and sent as its own first pieces (no buffer or memory for it: 503,
-counted in `response_refusals`); a streamed response's longer head gets 500 and counts
-`oversized_heads`. Added fields and trailers have no count limit (`inline_fields` and
-`inline_trailers` are the inline fast path); a trailer section is written into one
-response buffer. A connection carries as many requests as its client sends, unless
-`max_requests_per_connection` says how many: nothing that it holds grows with their
-number. Allocation and frames: see "Ownership, cancellation, allocation" above.
+`response_more` and sent as its own first pieces; a streamed response's longer head gets
+500 and counts `oversized_heads`. Added fields and trailers have no count limit
+(`inline_fields` and `inline_trailers` are the inline fast path); a trailer section is
+written into one response buffer. A connection carries as many requests as its client
+sends, unless `max_requests_per_connection` says how many: nothing that it holds grows
+with their number. Allocation and frames: see "Ownership, cancellation, allocation" above.
 
 Each config has a `valid()` saying what it refuses (`server_config::valid`,
 `client_config::valid`, `pipeline_config::valid`: no head budget, a timeout or the accept backoff that is not positive, a server name with CR, LF
@@ -554,8 +534,7 @@ compile-time choice: a server whose handler has none carries no code for it.
   answer that only the close ends (HTTP/1.0 without a length) is cut by a reset, which
   waits `linger` for the whole answers before it on that connection. A pipelining client
   that hasn't received them by then loses their rest. The server doesn't ask its stream
-  what the client has acknowledged. A coroutine frame refused to the connection itself, or
-  `server_config::cut`, resets without the wait.
+  what the client has acknowledged. `server_config::cut` resets without the wait.
 - **Trailers on an unflushed stream are dropped.** A streamed response finished before
   its first flush goes out with a Content-Length, so trailers added to it are not sent.
 - **Pipelined receives wait in order, without their own deadline.** A `receive()` waits
@@ -579,25 +558,26 @@ pooling or name resolution (the composition connects the stream).
 Each test and what it covers is in [`tests/README.md`](tests/README.md).
 - The parser under every segmentation, a rejection table for framing ambiguities, and
   `request_parser` against `head_parser` (`http_test`, 14 cases of
-  `http_request_parser_test`); the SIMD scans against the portable ones (`http_scan_test`).
+  `http_request_parser_test`); the SIMD scans against the portable ones
+  (`http_scan_test`).
 - The server over simulated streams, by handler kind: buffered, awaited, pulling, mixed
-  (19 cases of `http_mixed_test`) and streaming, bodies past one buffer (9 cases of
+  (17 cases of `http_mixed_test`) and streaming, bodies past one buffer (6 cases of
   `http_bodies_test`), bodies the client ends early (10 cases of `http_cut_test`), a ready
-  answer in front of a handler that waits (14 cases of `http_held_test`, one over random
+  answer in front of a handler that waits (12 cases of `http_held_test`, one over random
   pipelines), `100 Continue` (2 cases of `http_expect_test`), what a stopped server still
-  sends and until when (28 cases of `http_stop_test`; 5 of `http_ending_test`, without a
-  connection), how a response with rooms gets its last bytes out (29 cases of
+  sends and until when (27 cases of `http_stop_test`; 5 of `http_ending_test`, without a
+  connection), how a response with rooms gets its last bytes out (26 cases of
   `http_rooms_ends_test`, the suite that `http2` runs too) and what it puts on the wire
-  (17 cases of `http_rooms_test`; 4 of `http_rooms_random_test`, over random connections,
-  native TCP and TLS), the same with a short pool, refused frames and a body that fails
-  (16 cases of `http_rooms_short_test`, some over native TCP or TLS) and over real streams
+  (16 cases of `http_rooms_test`; 4 of `http_rooms_random_test`, over random connections,
+  native TCP and TLS), the same with a late status and a body that fails
+  (9 cases of `http_rooms_short_test`) and over real streams
   (2 cases of `http_rooms_streams_test`, 1 of `http_rooms_linux_test`), a cut answer
   behind a whole one (7 cases of `http_late_reset_test`, over TLS and native TCP), a
-  connection destroyed while it reads (9 cases of `http_abandoned_read_test`), the read
-  that outlives its request (25 cases of `http_kept_read_test`, two random; 6 of
+  connection destroyed while it reads (8 cases of `http_abandoned_read_test`), the read
+  that outlives its request (23 cases of `http_kept_read_test`, two random; 5 of
   `http_kept_read_streams_test`, over TLS and an exchange stream, and 3 of
   `http_kept_read_linux_test`), a quiet connection without its buffer (14 cases of
-  `http_quiet_test`), arenas and budgets, handler failures and refused frames.
+  `http_quiet_test`), arenas and budgets, and handler failures.
 - The client and `pipelined_client` over scripted streams and the simulator.
 - Coroutine frames against `tests/frames.json` and `tests/frames_awaited.json`.
 - Real peers: curl, Python and raw pipelining (`http_interop`), nginx and Python's

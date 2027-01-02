@@ -4,8 +4,8 @@
 // Each task gets one frame around it, a joined_task, which starts it, hands what it left to
 // a `Sink`, and is gone. A join_row holds the N of them right behind the state they share,
 // so a frame carries no links, and the row always holds just those that have not ended:
-// destroying it, in the unwinding after a refused frame or with the coroutine that waits,
-// destroys those and no others, whether they ever ran or not.
+// destroying it, with the coroutine that waits or never awaited, destroys those and no
+// others, whether they ever ran or not.
 #pragma once
 
 #include <array>
@@ -131,7 +131,6 @@ void hand_over(join_state& state, Sink& sink, task<T>& ended) noexcept {
 
 // One task and what becomes of it: `sink(state, promise)` is called when the task has ended,
 // with `promise.failure` set or `promise.take()` to be called. It throws nothing.
-// Throws: out_of_space when the frame is refused; the task is then destroyed unstarted.
 template <class T, class Sink>
 joined_task join_one(task<T> work, Sink sink) {
   VTR_ASSERT(work.valid() && !work.done());

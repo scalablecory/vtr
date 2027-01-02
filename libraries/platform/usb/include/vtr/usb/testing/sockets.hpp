@@ -1,7 +1,6 @@
 // What a program that uses usb::sockets and usb::stick is owed, for the tests of controllers
-// (hosted): `sockets_contract<Empty>(make)` returns the first case that does not hold, or an
-// empty string. `Empty`: while one lives the default pool has no frames
-// (refused_frames::emptied_pool).
+// (hosted): `sockets_contract(make)` returns the first case that does not hold, or an empty
+// string.
 //
 // `make()` gives a new bed as root_watch.hpp's, which also has the `pool` that its buffer() takes
 // from, and plug() for a hub_model; with `plug_on(hub, port, device)` too, if its model has to know
@@ -168,10 +167,9 @@ enum class sockets_part : std::uint8_t {
   devices,    // what comes and goes, the stick, and a taker that throws
   broken_hub, // a hub that breaks at each of its requests
   stop,       // a stop, and a controller that halts, at each moment
-  no_frames,  // no memory for a task, at each turn
 };
 
-template <class Empty, class Make>
+template <class Make>
 std::string sockets_contract(Make make, sockets_part part = sockets_part::all);
 
 } // namespace vtr::usb::testing

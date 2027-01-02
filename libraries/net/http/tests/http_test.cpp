@@ -884,20 +884,6 @@ TEST_CASE("http: trailers that do not fit with the last chunk go in another buff
         "X-A: " + v + "\r\nX-B: " + v + "\r\nX-C: " + v + "\r\nX-D: " + v + "\r\nX-E: e\r\n\r\n");
 }
 
-TEST_CASE("http: a response stream that cannot get a buffer fails, and stays failed") {
-  sfixture f;
-  f.h.resp = &f.resp_pool;
-  std::string reply;
-  REQUIRE(f.run(exchange(f,
-                         "GET /starve HTTP/1.1\r\nHost: a\r\n\r\n"
-                         "GET /after HTTP/1.1\r\nHost: a\r\n\r\n",
-                         &reply)));
-  CHECK_EQ(f.h.write_after_fail, 1);
-  CHECK(reply.find("before") != std::string::npos);
-  CHECK(reply.find("after") == std::string::npos); // the connection closed
-  CHECK_EQ(f.resp_pool.available(), 8u);
-}
-
 TEST_CASE("http: a streamed response to HEAD sends the head only") {
   sfixture f;
   std::string head;
@@ -1445,19 +1431,6 @@ TEST_CASE("http: a request in many pieces arms one timer per phase, not one per 
   CHECK_EQ(server_arms<sfixture>(30), server_arms<sfixture>(0) + 2);
 }
 
-TEST_CASE("http: a connection with no connection buffer gets 503 and a graceful close") {
-  // It was closed at once with its request unread (a reset at the client), uncounted.
-  fixture f;
-  std::vector<lease> held;
-  for (lease l = f.conn_pool.try_acquire(); !l.empty(); l = f.conn_pool.try_acquire())
-    held.push_back(std::move(l));
-  std::string reply;
-  REQUIRE(f.run(exchange(f, "GET / HTTP/1.1\r\nHost: a\r\n\r\n", &reply)));
-  CHECK(reply.starts_with("HTTP/1.1 503 Service Unavailable\r\n"));
-  CHECK(reply.find("no connection buffer") != std::string::npos);
-  CHECK_EQ(f.stats.no_buffer, 1u);
-}
-
 TEST_CASE("http: a response head longer than the buffer's headroom goes out before the body") {
   // It was answered 500 (oversized_heads) when the handler's fields overflowed the room.
   fixture f;
@@ -1541,17 +1514,6 @@ TEST_CASE("http: a chunk size that is not hexadecimal gets 400, buffered handler
       &bad)));
   CHECK(bad.starts_with("HTTP/1.1 400 Bad Request\r\n"));
   CHECK(bad.find("Connection: close\r\n") != std::string::npos);
-}
-
-TEST_CASE("http: with every response buffer in use a request gets 503, buffered handler") {
-  fixture f;
-  // 503 from the connection's own buffer.
-  std::vector<lease> held;
-  for (lease l = f.resp_pool.try_acquire(); !l.empty(); l = f.resp_pool.try_acquire())
-    held.push_back(std::move(l));
-  std::string busy;
-  REQUIRE(f.run(exchange(f, "GET / HTTP/1.1\r\nHost: a\r\n\r\n", &busy)));
-  CHECK(busy.starts_with("HTTP/1.1 503 Service Unavailable\r\n"));
 }
 
 TEST_CASE("http: a failing accept backs off, one attempt per 100 ms") {

@@ -1,14 +1,13 @@
 // The NTP clock as text (time_page.hpp): the time to the millisecond in RFC 3339 form,
 // the status page's system lines, source table, replacements and pool counters, a page
-// cut at a line when it does not fit, the handler over a clock in the arena, a full
-// arena thrown, and the synchronized line as the clock's.
+// cut at a line when it does not fit, the handler over a clock in the arena, and
+// the synchronized line as the clock's.
 #include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vtr/arena/arena.hpp>
-#include <vtr/core/failure.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/time_page.hpp>
 
@@ -235,34 +234,6 @@ TEST_CASE("time page: the handler writes the clock's status into the arena") {
         page.data() < reinterpret_cast<const char*>(bytes + sizeof bytes));
   CHECK_EQ(web::format_time(web::wall_time{}, handle),
            "1970-01-01T00:00:00.000Z (RTC, not synchronized)\n");
-}
-
-TEST_CASE("time page: a full arena is a thrown out_of_space, not an empty page") {
-  struct raw {
-    static std::int64_t read(const void*) noexcept { return 0; }
-  };
-  const vtr::timebase::leap_table leaps = vtr::timebase::leap_table::builtin();
-  web::wall_clock clock(&raw::read, nullptr, leaps, 60);
-  alignas(16) std::byte bytes[vtr::alloc::arena::header_bytes + 16]{};
-  web::arena handle{bytes};
-  using page_fn = std::string_view (*)(web::wall_clock&, web::arena&);
-  volatile page_fn page = &web::time_status_page;
-  bool page_threw = false;
-  try {
-    (void)page(clock, handle);
-  } catch (const vtr::out_of_space& e) {
-    page_threw = e.is(vtr::errc::no_space);
-  }
-  CHECK(page_threw);
-  using time_fn = std::string_view (*)(const web::wall_time&, web::arena&);
-  volatile time_fn time = &web::format_time;
-  bool time_threw = false;
-  try {
-    (void)time(web::wall_time{}, handle);
-  } catch (const vtr::out_of_space& e) {
-    time_threw = e.is(vtr::errc::no_space);
-  }
-  CHECK(time_threw);
 }
 
 TEST_CASE("time page: once a step set the clock, the page says synchronized with the clock's "

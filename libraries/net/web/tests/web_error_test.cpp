@@ -1,10 +1,8 @@
 // Error handlers (errors.hpp, decision 0105) served by http's connection over simulated
 // streams: the default page as HTML and as plain text, its escaping, the trace of a throw
-// named by the page's symbols and marked by their classes, a failure that is not a
-// vtr::failure or not a
-// std::exception, one never thrown (no trace), a coroutine handler's failure, an application's own
-// handler, and a router without one. The run loop and the exchange are mirrored from
-// tests/web_serve_test.cpp: change both.
+// named by the page's symbols and marked by their classes, a failure that is not a vtr::failure
+// or not a std::exception, one never thrown, a coroutine handler's, an application's handler, no
+// handler. The run loop and the exchange are mirrored from web_serve_test.cpp: change both.
 #include <algorithm>
 #include <coroutine>
 #include <cstddef>
@@ -17,12 +15,14 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+#include <vtr/allocators/limited.hpp>
 #include <vtr/arena/testing/memory.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/async_frame.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/exec/executor.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/sim/devices.hpp>
 #include <vtr/sim/world.hpp>
 #include <vtr/testing/testing.hpp>
@@ -239,8 +239,7 @@ std::string_view many_route() {
   wrap_levels_fn(5);
   return {};
 }
-// /many with every response buffer taken first (into s.held), so the page finds none past
-// its first.
+// /many with every response buffer taken first, so the page finds none past its first.
 std::string_view starved_route(sleeper& s) {
   for (vtr::lease l = s.starve->try_acquire(); !l.empty(); l = s.starve->try_acquire()) {
     s.held.push_back(std::move(l));
@@ -360,7 +359,8 @@ struct fixture {
   vtr::sim::virtual_clock clock;
   vtr::exec::executor ex;
   vtr::fixed_buffer_pool<16384, 8> conn_pool;
-  vtr::fixed_buffer_pool<4096, 8> resp_pool;
+  vtr::alloc::limited<> pages{64 * 1024}; // /starved reaches it
+  vtr::paged_buffer_pool<vtr::alloc::allocator_ref<vtr::alloc::limited<>>> resp_pool{4096, pages};
   vtr::fixed_buffer_pool<4096, 32> client_pool;
   std::unique_ptr<arenas_t> arenas;
   http::server_config cfg;

@@ -31,6 +31,22 @@ auto pipelined_client<Stream, Timers, Waits, MaxOutstanding, Clock, Frames>::rea
 
 template <io::byte_stream Stream, io::timer_service Timers, wait_queue Waits,
           std::size_t MaxOutstanding, class Clock, class Frames>
+bool pipelined_client<Stream, Timers, Waits, MaxOutstanding, Clock, Frames>::parse_head(
+    bool head_request) noexcept {
+  const alloc::arena::position before = arena_->mark();
+  const std::span<char> copy =
+      copy_into(*arena_, {reinterpret_cast<const char*>(in_.bytes().data()), parser_.head_size()});
+  if (parser_.parse_unfolding(copy, cfg_->lim, head_request, head_, *arena_) !=
+      head_state::complete)
+    return false;
+  // Nobody reads an interim head's fields, and a server may send one after another.
+  if (head_.interim() && head_.status != 101)
+    arena_->rewind(before);
+  return true;
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, wait_queue Waits,
+          std::size_t MaxOutstanding, class Clock, class Frames>
 auto pipelined_client<Stream, Timers, Waits, MaxOutstanding, Clock, Frames>::read_head(
     bool until_continue, time::instant cap, alloc::arena& arena) -> vtr::task<head_result> {
   slot& s = slots_[first_];
@@ -172,9 +188,8 @@ pipelined_client<Stream, Timers, Waits, MaxOutstanding, Clock, Frames>::next_pie
           const std::span<char> tr =
               copy_into(*arena_, {reinterpret_cast<const char*>(trailers_.bytes().data()),
                                   trailers_.empty() ? 0 : trailers_.size()});
-          const bool copied = !tr.empty() || trailers_.empty();
           trailers_ = {};
-          if (!copied || !parse_response_trailers_unfolding(tr, cfg_->lim, head_, *arena_, err)) {
+          if (!parse_response_trailers_unfolding(tr, cfg_->lim, head_, *arena_, err)) {
             ++stats_->bad_responses;
             retire(io::error::io_failure);
             co_return std::unexpected(io::error::io_failure);

@@ -16,8 +16,8 @@ inline std::size_t take_free_blocks() {
   for (std::size_t bucket = 0; bucket < buckets::count; ++bucket)
     for (;;) {
       const auto made = default_pool::stats().carved;
-      if (default_pool::allocate(buckets::size(bucket)) == nullptr ||
-          default_pool::stats().carved != made) // a new block: the list was empty
+      (void)default_pool::allocate(buckets::size(bucket));
+      if (default_pool::stats().carved != made) // a new block: the list was empty
         break;
       bytes += buckets::size(bucket);
     }

@@ -1,6 +1,6 @@
-// Fuzzes request_parser against head_parser (fuzz/request_oracle.hpp). Whole, with the field
-// entries' room derived from the last byte (none to 128 entries, the same for both), it must
-// give head_parser's outcome, refusals of the arena included. Cut at two offsets derived from
+// Fuzzes request_parser against head_parser (fuzz/request_oracle.hpp). Whole, with the arena's
+// first room derived from the last byte (none to 128 entries, the same for both), it must
+// give head_parser's outcome. Cut at two offsets derived from
 // the input, and (for an input of up to 512 bytes) one byte per buffer, with room for every
 // copy, it must give head_parser's outcome with the same room.
 #include "request_oracle.hpp"

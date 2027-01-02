@@ -57,15 +57,13 @@ struct outcome {
 };
 vtr::task<void> three(std::allocator_arg_t, frames_type& frames, std::array<event, 3>& on,
                       int& live, outcome& out) {
-  try {
+  {
     const auto [n, walked, box] = co_await vtr::when_all(
         std::allocator_arg, frames, number(std::allocator_arg, frames, on[0], 7),
         walk(std::allocator_arg, frames, on[1]), pack(std::allocator_arg, frames, on[2], live));
     static_assert(std::is_same_v<decltype(walked), const vtr::nothing>);
     out.number = n;
     out.weight = box.weight;
-  } catch (const vtr::out_of_space&) {
-    out.thrown = "out of space";
   }
   out.live_at_end = live;
   out.resumed = true;
@@ -157,24 +155,6 @@ TEST_CASE("coro: destroying a coroutine that waits for results destroys those th
     waiting.destroy();
     CHECK_EQ(live, 0);
     CHECK(!out.resumed);
-    CHECK_EQ(frames.in_use(), 0u);
-  }
-}
-
-TEST_CASE("coro: a when_all refused any one of its frames throws, runs no task and leaves none") {
-  // In order: three's own; each task's; the frame around each.
-  for (std::size_t given = 1; given <= 6; ++given) {
-    frames_type frames;
-    std::array<event, 3> on;
-    int live = 0;
-    outcome out;
-    frames.refuse_after = given;
-    frames.refusals = 1;
-    vtr::start_detached(three(std::allocator_arg, frames, on, live, out));
-    CHECK_EQ(frames.refused, 1u);
-    CHECK_EQ(out.thrown, std::string("out of space"));
-    for (const event& e : on)
-      CHECK(!e.waiter);
     CHECK_EQ(frames.in_use(), 0u);
   }
 }

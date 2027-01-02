@@ -19,16 +19,18 @@ one allocation at a time, and it runs no destructor. [USAGE.md](USAGE.md) shows 
   draws from: a buffer pool and then the heap, or `alloc::only` the pool, or a heap.
   `pages_from` makes the same source once for many arenas.
 - Pages on demand from a `page_supply`'s buffer pool, whatever its buffer size (read at
-  run time), or heap pages of `page_bytes`. When the pool refuses, a heap page of its
-  buffers' size; for anything larger than a page, a run of exactly the request's size from
-  the heap. Each goes back to where it came from. No ceiling of its own.
+  run time), or heap pages of `page_bytes`. When the pool has no buffer to lend, a heap
+  page of its buffers' size; for anything larger than a page, a run of exactly the
+  request's size from the heap. Each goes back to where it came from. No ceiling of its
+  own.
 - `arena_vector<T>`: a list that grows in an arena, its elements side by side.
 - `arena_std_vector<T>`: a `std::vector` in an arena, for elements with a destructor, and
   `arena_allocator<T>` for the standard's other containers.
 - One spare heap page kept by the memory (`keep_spare`, decision 0113's one spare): an
   empty arena's first page is the spare and a released arena's only page becomes it,
   each in a few tens of instructions, and no page is held for an arena that holds none.
-- A refused allocation is `nullptr`, counted; the arena goes on.
+- Every call gives what it was asked for. Without memory the program ends, with
+  `out of memory: arena, <n> bytes` as its last line (decision 0295).
 - Marks and rewind across pages and runs; release, which may run from inside one of the
   arena's own blocks; `adopt`, which moves a request's memory to another owner without
   moving a byte.
@@ -38,10 +40,10 @@ one allocation at a time, and it runs no destructor. [USAGE.md](USAGE.md) shows 
   fast path.
 - A Debug build (`VTR_DEBUG_FILL`, from `pools`) overwrites with 0xdd what a release or a
   rewind takes back. Other builds have no code for it.
-- `testing/memory.hpp`: a counting, failing, poisoning heap for tests of code that takes
-  an arena; `testing/room.hpp`: a caller's room of a given size, header included.
+- `testing/memory.hpp`: a counting, poisoning heap for tests of code that takes an arena;
+  `testing/room.hpp`: a caller's room of a given size, header included.
 
-API: `vtr/arena/arena.hpp` (`arena`, `arena_array`, `page_supply`, `arena_stats`),
+API: `vtr/arena/arena.hpp` (`arena`, `page_supply`, `arena_stats`),
 `vtr/arena/arena_from.hpp` (`arena_from`, `pages_from`, `then_heap`, `only`,
 `default_heap`), `vtr/arena/arena_vector.hpp` (`arena_vector`),
 `vtr/arena/arena_allocator.hpp` (`arena_allocator`, `arena_std_vector`),
@@ -54,20 +56,21 @@ struct, its text and its list), `examples/arena_guests.cpp` (a list of unknown l
 `gheap`, and a broken line taken back), `examples/arena_room.cpp` (a room on the stack
 first), `examples/arena_order.cpp` (limits on what strangers take),
 `examples/arena_late.cpp` (text kept too long) and `examples/arena_guests_test.cpp` (a
-test that refuses each allocation).
+test that counts what an arena holds).
 
 Untrusted input: none.
 Footprint gate: `arena_footprint`.
 
 ## Files
 - `include/vtr/arena/arena.hpp`: `arena` (the inline path, typed allocation, `extend`,
-  `shrink`, `mark`, accessors), `arena_array`, `page_supply`, `arena_stats`,
+  `shrink`, `mark`, accessors), `array_bytes`, `page_supply`, `arena_stats`,
   `default_take` and `default_give`.
-- `include/vtr/arena/arena_from.hpp`: `arena_from`, `pages_from` and the names of what
-  follows an empty pool.
+- `include/vtr/arena/arena_from.hpp`: `arena_from`, `pages_from`, the names of what
+  follows an empty pool, and `arena_heap`, what may: a heap with a limit
+  (`alloc::can_refuse`) does not compile.
 - `include/vtr/arena/arena_vector.hpp`: `arena_vector`.
-- `include/vtr/arena/arena_allocator.hpp`: `arena_allocator`, a standard allocator, which
-  throws `std::bad_alloc` when the arena refuses, and `arena_std_vector` (hosted).
+- `include/vtr/arena/arena_allocator.hpp`: `arena_allocator`, a standard allocator, and
+  `arena_std_vector` (hosted).
 - `examples/guest_list.hpp`: the reader of a line that an example and its test share.
 - `include/vtr/arena/testing/memory.hpp`: `testing::test_memory`.
 - `include/vtr/arena/testing/room.hpp`: `testing::room_for`.
@@ -90,10 +93,11 @@ header before giving it back and touches no field of the arena after the first g
 an arena may live in one of its own blocks (a handler's frame that holds the request's
 memory).
 
-Allocation: per block, a buffer pool page (`try_acquire`, detached into the block's
-header) or a heap block from `page_supply::take` (`default_pool` by default), or the
-memory's spare page; none on the inline path. A heap page that stands in for a refused
-buffer counts in `runs_taken` and goes back to the heap, never to the pool or the spare.
+Allocation: per block, a buffer pool page (when the pool's `can_lend()` says that there is
+one; detached into the block's header) or a heap block from `page_supply::take`
+(`default_pool` by default), or the memory's spare page; none on the inline path. A heap
+page that stands in for a buffer the pool has not counts in `runs_taken` and goes back to
+the heap, never to the pool or the spare.
 With `keep_spare` (the default; not in `test_memory`), the memory holds at most one heap
 page between arenas, given back through the `give` it came with when the memory is
 destroyed or `spare.drain()` runs, or when the next take finds it kept under other hooks
@@ -108,13 +112,12 @@ so another arena's panics too. A shrink below a position leaves it usable; a rew
 position in the current page past where the page is keeps the page where it is.
 
 ### Errors
-Nothing throws. A refusal (the pool and the heap both said no, or a size or alignment over
-`alloc::max_request`) is `nullptr` from `allocate` and `make`, an `arena_array` that is
-false from `make_array` (one of no elements is true), `std::nullopt` from `copy`, counted
-in `arena_stats::refusals`; `false` from an `arena_vector`, which is as it was, counted
-once however many sizes it tried. It is exhaustion, which the caller answers at once (a
-503), never waits out (decision 0096 item 4, as decision 0124 amends it). A refusal
-changes nothing in the arena. An alignment that is not a power of two, a rewind to a
+Nothing throws, and nothing says no. When neither the pool nor the heap has memory, for a
+size or an alignment over `alloc::max_request`, and for an array whose bytes no size can
+count, the program ends with `out of memory: arena, <n> bytes` (decision 0295), or with
+the line of the heap that it asked. So a size that a peer or a file names is compared with
+a limit before the arena is asked for it. An alignment that is not a power of two, a
+rewind to a
 position whose block the arena does not hold, an `adopt` into an arena that holds a block
 or draws from other memory, and a pool of buffers under 64 bytes (48 on a 32-bit target)
 in `arena_from` are contract violations: they panic.
@@ -126,7 +129,7 @@ in `arena_from` are contract violations: they panic.
   start of every block; a page's room is its size rounded down to 16, less the header.
 - A zero-byte allocation takes no bytes, but at an alignment of at most 16 it moves the
   page's position to that alignment, as any allocation does.
-- A size or alignment above `alloc::max_request` is refused.
+- A size or alignment above `alloc::max_request` ends the program.
 - Seven words per arena (56 bytes on 64-bit targets, 28 on 32-bit), checked by a test. One
   from `arena_from` holds its supply too: 26 words.
 - An `arena_vector` that moves at each growth holds up to four times its elements' bytes
@@ -142,9 +145,13 @@ in `arena_from` are contract violations: they panic.
 - **An `arena_vector` does not know that its pieces went back**, at a release or at a
   rewind past its last growth. `clear()` is no cure: it keeps the old place. After an
   `adopt` its elements stay, and it still grows from the arena that was emptied.
-- **A growing pool is no limit.** `arena_from(pool, alloc::only)` refuses when the pool
-  does, and a `paged_buffer_pool` does not before the machine's memory ends. A
-  `page_supply` whose `pages` are set by hand goes on to its `take`.
+- **A stranger who fills an arena of fixed size ends the program.** That is one over a
+  caller's room without memory behind it, or from `arena_from(pool, alloc::only)`. Use
+  them where the program's own limits bound what goes in, each alignment's padding and the
+  header of every block counted, or give the arena a heap.
+- **A growing pool is no limit.** `arena_from(pool, alloc::only)` over a
+  `paged_buffer_pool` goes on until the machine's memory ends. A `page_supply` whose
+  `pages` are set by hand goes on to its `take`.
 - **Not every mark of another arena is noticed.** One of an arena that is gone passes, but
   in a Debug build, when this one has the same first buffer and a supply of its own, or
   the same room. In every build, so does one within a page that an earlier rewind went
@@ -173,11 +180,14 @@ in `arena_from` are contract violations: they panic.
 ## Verification
 [tests/README.md](tests/README.md) has the evidence, case by case.
 
-- `arena_test` (47 cases): layout and alignment, pages, runs and the spare, refusals,
-  marks and rewind, release, `adopt`, a caller's room, contract violations.
-- `arena_from_test` (9 cases): each source, an empty pool, and where each block goes back.
-- `arena_vector_test` (16 cases): growth, refusals, texts, alignment.
-- `arena_allocator_test` (5 cases): a `std::vector` in an arena, refusals, moves.
+- `arena_test` (46 cases): layout and alignment, pages, runs and the spare, the end
+  without memory, marks and rewind, release, `adopt`, a caller's room, contract
+  violations.
+- `arena_from_test` (11 cases): each source, an empty pool, and where each block goes
+  back.
+- `arena_vector_test` (14 cases): growth, the end without memory, texts, alignment.
+- `arena_allocator_test` (5 cases): a `std::vector` in an arena, the end without memory,
+  moves.
 - `arena_late_test` (6 cases): marks of other arenas, and a Debug build's overwriting.
 - `arena_make_refused_0` to `_3`: a type with a destructor is refused.
 - The examples' output, compared line for line.

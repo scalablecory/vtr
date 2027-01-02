@@ -84,11 +84,9 @@ connections say.
 
 ## quic_id_table_test and quic_endpoint_names_test
 
-The index alone (6 cases): random lives of 600 entries, and of 24 with nearly equal
+The index alone (4 cases): random lives of 600 entries, and of 24 with nearly equal
 hashes, each step compared with a plain list; more equal hashes at the end than the tail
-holds; no memory to grow or to shrink. Behind an endpoint (10): a client refused without
-memory for our ID or only for its own first one, and accepted afterwards; fewer IDs for a
-connection when there is none for more, and all of them once there is; an ID drawn that
+holds. Behind an endpoint (9): an ID drawn that
 another connection has; one reset token for a hundred connections, and one refused for
 that; the token of the ID in use after the client retired the one before; a first ID that
 comes again after its connection's record has ended; a second endpoint over the same
@@ -127,7 +125,7 @@ and not by their ends; a socket that never has room, asked each 16 ms; the seven
 datagram; a pool that is empty while the sends have its buffers, also when a datagram
 comes then; the buffers and frames of a quiet server; an answer for a connection that has
 gone with its memory, also while it stood in line for its next turn, and for a slot with a
-new client; a stop; a server that is destroyed, and the next one; no memory for a place; a
+new client; a stop; a server that is destroyed, and the next one; a
 send that throws; and 25 random runs of five clients that are sent bytes while the answers
 come in any order with refusals between them: every byte arrives, and each turn is told of
 once.

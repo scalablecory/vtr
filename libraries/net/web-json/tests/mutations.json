@@ -49,22 +49,6 @@
  },
  {
   "file": "libraries/net/web-json/include/vtr/web/json.hpp",
-  "from": "if (got.error().code == vtr::json::error::overflow) { // the arena is full",
-  "to": "if (false) {",
-  "test": "web_json_test",
-  "filter": "decoded strings past the arena are 413",
-  "why": "an arena too small for the body's strings is 413, not a problem"
- },
- {
-  "file": "libraries/net/web-json/include/vtr/web/json.hpp",
-  "from": "return 413 | body_answered;",
-  "to": "return 413;",
-  "test": "web_json_test",
-  "filter": "decoded strings past the arena are 413",
-  "why": "the 413's phrase is the adapter's; the router must not write its own over it"
- },
- {
-  "file": "libraries/net/web-json/include/vtr/web/json.hpp",
   "from": "return 400 | body_answered;",
   "to": "return 400;",
   "test": "web_json_test",
@@ -150,14 +134,6 @@
   "test": "web_json_test",
   "filter": "the media type check reads type, subtype and charset",
   "why": "parameters other than charset are ignored"
- },
- {
-  "file": "libraries/net/web-json/include/vtr/web/detail/json_problem.hpp",
-  "from": "  return !why.pointer_lost;",
-  "to": "  return (void)why, true;",
-  "test": "web_json_test",
-  "filter": "a problem whose pointer the arena cannot hold has no pointer",
-  "why": "a pointer the arena could not hold is left out, not written empty"
  },
  {
   "file": "libraries/net/web-json/include/vtr/web/detail/json_problem.hpp",
@@ -331,11 +307,9 @@
  {"file": "libraries/net/web-json/src/time_json.cpp", "from": "  json_detail::finish_body(rs, out);", "to": "  rs.content_type = \"application/json\";", "test": "web_json_time_test", "filter": "does not fit the response, or holds a NaN, is 500", "why": "a status cut off by a full buffer, or holding a NaN, is answered 200 as JSON"},
  {"file": "libraries/net/web-json/src/time_json.cpp", "from": "{ return clock.status(); }", "to": "{ return (void)clock, time_status{}; }", "test": "hello_web_twin", "filter": "/ntp is the text page unless JSON is preferred", "why": "the JSON route answers an empty status, not the clock's"},
  {"file": "libraries/net/web-json/src/time_json.cpp", "from": "  system_object(out, clock_system(status)); // the page's view: the clock's from its step", "to": "  system_object(out, status.system); // the page's view: the clock's from its step", "test": "web_json_time_test", "filter": "the system is synchronized as the clock is", "why": "the JSON's system says not synchronized while /now and the text page say synchronized"},
- {"file": "libraries/net/web-json/include/vtr/web/json.hpp", "from": "        json_detail::write_no_memory(rs);\n        return 503 | body_answered;", "to": "        throw;", "test": "web_json_containers_test", "filter": "a full heap is 503", "why": "a full heap is answered, not thrown through the server (decision 0124)"},
  {"file": "libraries/net/web-json/include/vtr/web/json.hpp", "from": "          json_detail::write_unprocessable(rs, *wrong);\n          return 422 | body_answered;", "to": "          (void)rs;", "test": "web_json_containers_test", "filter": "what check() finds is a 422", "why": "a body that check() refuses reaches no handler"},
  {"file": "libraries/net/web-json/include/vtr/web/json.hpp", "from": "  static_assert(asks<T> || !names_check<T>,", "to": "  static_assert(true || asks<T> || !names_check<T>,", "test": "web_json_refused_3", "why": "a check() that is not const does not compile, rather than being passed over"},
  {"file": "libraries/net/web-json/include/vtr/web/detail/json_problem.hpp", "from": "  if (out.complete()) {\n    rs.content_type = \"application/problem+json\";", "to": "  if (true) {\n    rs.content_type = \"application/problem+json\";", "test": "web_json_containers_test", "filter": "a problem that is no text", "why": "a problem whose text is not UTF-8 is its status alone, not half a JSON text"},
- {"file": "libraries/net/web-json/src/checked.cpp", "from": "  rs.status = 503;", "to": "  rs.status = 500;", "test": "web_json_containers_test", "filter": "a full heap is 503", "why": "a full heap is 503"},
  {"file": "libraries/net/web-json/include/vtr/web/json.hpp", "from": "    return vtr::json::reads_without_throw<T> && noexcept(std::declval<const T&>().check());", "to": "    return noexcept(std::declval<const T&>().check());", "test": "web_json_containers_test", "filter": "only a type that can throw", "why": "a type with a container says that it can throw"},
  {"file": "libraries/net/web-json/include/vtr/web/json.hpp", "from": "  static_assert(asks<T> || !asks_inside<T>(),", "to": "  static_assert(true || asks<T> || !asks_inside<T>(),", "test": "web_json_refused_6", "why": "a body whose member has a check() that nobody asks does not compile"},
  {"file": "libraries/net/web-json/include/vtr/web/testing/ask.hpp", "from": "  head.host = how.host;", "to": "  head.host = \"localhost\";", "test": "web_json_containers_test", "filter": "ask sends the host", "why": "a table with web::host can be asked"},

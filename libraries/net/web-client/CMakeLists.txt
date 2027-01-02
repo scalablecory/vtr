@@ -24,11 +24,10 @@ endforeach()
 # These two also take the network's own resolver, for addresses that it answers by itself.
 vtr_test(NAME web_client_https_test SOURCES tests/web_client_https_test.cpp
   DEPS web-client net-system ASKS_NAMES)
-vtr_test(NAME web_client_memory_test SOURCES tests/web_client_memory_test.cpp ${plain_sockets}
-  DEPS web-client net-system ASKS_NAMES)
-if(TARGET web_client_memory_test)
-  set_target_properties(web_client_memory_test PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
-  target_compile_definitions(web_client_memory_test PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
+if(NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize") # a sanitizer's own checks open a pipe
+  vtr_test(NAME web_client_no_socket_test
+    SOURCES tests/web_client_no_socket_test.cpp ${plain_sockets}
+    DEPS web-client net-system ASKS_NAMES)
 endif()
 vtr_benchmark(NAME web_client_bench SOURCES benchmarks/web_client_bench.cpp
   DEPS web-client net-system)

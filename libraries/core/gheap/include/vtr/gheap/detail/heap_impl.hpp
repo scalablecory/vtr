@@ -60,8 +60,6 @@ auto heap<Store>::with_room(std::size_t pages) const noexcept -> segment_type* {
 template <class Store>
 auto heap<Store>::add_segment() noexcept -> segment_type* {
   std::byte* const memory = store_->take_segment();
-  if (memory == nullptr)
-    return nullptr;
   auto* const added = ::new (static_cast<void*>(memory)) segment_type(heap_id<sync>::of(this));
   if (ring_ == nullptr) {
     added->ring_next = added->ring_previous = added;
@@ -120,8 +118,6 @@ auto heap<Store>::take_run(std::size_t cls) noexcept -> slot* {
       from = with_room(pages);
     if (from == nullptr)
       from = add_segment();
-    if (from == nullptr)
-      return nullptr;
   }
   unfile(*from);
   const std::size_t first = from->find_free(pages);
@@ -203,8 +199,6 @@ void* heap<Store>::allocate_slow(std::size_t cls) noexcept {
       of_class.full.append(*run);
     }
   slot* const run = take_run(cls);
-  if (run == nullptr)
-    return nullptr;
   of_class.available.append(*run);
   store_->purge(1);
   return run->page.allocate(segment_type::of(run)->blocks_of(*run));
@@ -214,8 +208,7 @@ template <class Store>
 void* heap<Store>::reallocate(void* block, std::size_t bytes, std::size_t align) noexcept {
   if (block == nullptr)
     return allocate(bytes, align);
-  if (!alloc::valid_alignment(align))
-    return nullptr;
+  VTR_ASSERT(alloc::valid_alignment(align));
   std::size_t have = 0;
   // In place only when a sized free with the new size would still find the block's class.
   if (segment_type::of(block) == block) {
@@ -230,8 +223,6 @@ void* heap<Store>::reallocate(void* block, std::size_t bytes, std::size_t align)
       return block;
   }
   void* const moved = allocate(bytes, align);
-  if (moved == nullptr)
-    return nullptr;
   __builtin_memcpy(moved, block, bytes < have ? bytes : have);
   deallocate(block);
   return moved;

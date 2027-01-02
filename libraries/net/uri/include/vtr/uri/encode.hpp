@@ -13,7 +13,6 @@
 #pragma once
 
 #include <cstddef>
-#include <expected>
 #include <span>
 #include <string_view>
 #include <vtr/arena/arena.hpp>
@@ -30,8 +29,8 @@ std::size_t encode_into(std::string_view text, std::span<char> out,
                         plus mode = plus::literal) noexcept;
 
 // `text` encoded: `text` itself when nothing in it is to be escaped, else a copy in `arena`,
-// which must outlive the result. outcome::no_room when the arena cannot hold it.
-[[nodiscard]] std::expected<std::string_view, outcome>
-encode(std::string_view text, alloc::arena& arena, plus mode = plus::literal) noexcept;
+// which must outlive the result.
+[[nodiscard]] std::string_view encode(std::string_view text, alloc::arena& arena,
+                                      plus mode = plus::literal) noexcept;
 
 } // namespace vtr::uri

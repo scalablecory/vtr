@@ -9,12 +9,10 @@ vtr_test(NAME passwords_keeper_test SOURCES tests/passwords_keeper_test.cpp
 # Includes examples/club_door.cpp, the guide's program.
 vtr_test(NAME passwords_club_test SOURCES tests/passwords_club_test.cpp
   DEPS passwords net-system)
-# Its page source is one that refuses, so it is a program of its own.
-vtr_test(NAME passwords_memory_test SOURCES tests/passwords_memory_test.cpp
-  DEPS passwords simulation)
-if(TARGET passwords_memory_test)
-  set_target_properties(passwords_memory_test PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
-  target_compile_definitions(passwords_memory_test PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
+# It counts the page heap's pages, which under a sanitizer are operator new's.
+if(NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize")
+  vtr_test(NAME passwords_memory_test SOURCES tests/passwords_memory_test.cpp
+    DEPS passwords simulation)
 endif()
 # What would let a wrong password in does not compile: tests/passwords_refused.cpp, whose case 0
 # must. The include directories and definitions are passwords_keeper_test's, in a response file.

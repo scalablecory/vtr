@@ -94,5 +94,15 @@ class KeepFailed(unittest.TestCase):
         self.assertEqual(self.copies(), [])
 
 
+class LogPath(unittest.TestCase):
+    def test_the_log_of_many_tests_has_a_name_that_a_file_can_have(self):
+        with tempfile.TemporaryDirectory() as d, patch.object(check, 'LOGS', d):
+            many = 'gate-precheck frames (%s' % ', '.join('a_test_%d' % i for i in range(60))
+            one, other = check.log_path(many + ')'), check.log_path(many + ', b)')
+            Path(one).write_text('')
+            self.assertNotEqual(one, other)
+            self.assertEqual(check.log_path('linux gcc'), os.path.join(d, 'linux_gcc.log'))
+
+
 if __name__ == '__main__':
     unittest.main()

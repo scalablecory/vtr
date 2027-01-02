@@ -114,17 +114,6 @@ TEST_CASE("lifetime: cancel after data arrived but before resumption is not poss
   CHECK(c.status && *c.status == 1);
 }
 
-TEST_CASE("lifetime: pool exhaustion surfaces as no buffer, not a crash") {
-  env e;
-  auto [a, b] = sim::make_stream_pair(e.b);
-  std::vector<lease> held;
-  while (auto l = e.pool.try_acquire())
-    held.push_back(std::move(l));
-  CHECK(e.pool.try_acquire().empty());
-  held.pop_back();
-  CHECK(!e.pool.try_acquire().empty());
-}
-
 TEST_CASE("sim: a stream's trace does not depend on what ran earlier in the process") {
   // Device tags were a process-wide counter: a second identical world traced different
   // tags, so trace hashes depended on test order, not on the seed alone.

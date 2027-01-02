@@ -49,7 +49,7 @@ void send_buffer::move_to(std::byte* m, std::uint32_t c) noexcept {
 }
 
 void stream_slot::grow(buffer_pool& rings, std::size_t packet) noexcept {
-  if (large || tx.base < tx.cap || tx.end - tx.next >= packet)
+  if (large || tx.base < tx.cap || tx.end - tx.next >= packet || !rings.can_lend())
     return;
   vtr::lease ring = rings.try_acquire();
   if (ring.capacity() <= tx.cap) // none, or none larger

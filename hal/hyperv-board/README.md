@@ -117,8 +117,7 @@ the pages of `shutdown_requested`. Sending and receiving allocates nothing.
   `io_failure`). The machine has left the bus then.
 - `make_card`, which `net::machine`'s constructor calls, throws the latter when the
   machine has to join again. Otherwise it does not throw.
-- `off()` throws `out_of_space` without memory for the listener, and may be called again.
-  Without pages to share with the host it does not throw, and tries again every ten
+- Without pages to share with the host `off()` does not throw, and tries again every ten
   seconds.
 - A second `net::machine` while the first lives panics, and so does the end of a board
   that a coroutine still waits on, as a detached one for `shutdown_requested`.
@@ -170,10 +169,9 @@ that nobody waits for, two machines before one DHCPv6 server, a second network b
 first, and a wait that outlives the board. `hyperv_board_random_test` (2 cases): 200
 random machines from fixed seeds, and 200 whose programs also read a disk and the clock,
 wait for a shutdown and ask for `off()`; 50 of each in a build without optimization.
-`hyperv_board_off_test` (10 cases): `off()` in one time on the bus, across two and between
-them, without memory, and in a program that ends by itself; what the board says of its
-adapter. `hyperv_board_memory_test` (5 cases): each block of memory that a join, `off()` or
-a program on three processors asks for, refused in its turn, and none at the end.
+`hyperv_board_off_test` (9 cases): `off()` in one time on the bus, across two and between
+them, and in a program that ends by itself; what the board says of its adapter.
+`hyperv_board_memory_test` (1 case): an `off()` that listens already takes no memory.
 `clipboard_day_runs`: the clipboard by its name, across a change of the adapter.
 
 `hyperv_board_lanes_test` (17 cases), a channel for each processor: 2, 3, 4 and 8 of them,

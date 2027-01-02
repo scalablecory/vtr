@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- New: `vtr::out_of_memory(source, bytes)` (`vtr/core/out_of_memory.hpp`), which ends the
+  program with what had no memory and how much it was asked for (decision 0295).
+  Usage guide unchanged: it is for who writes an allocator, and the allocators' guide
+  shows it.
+- New: `vtr::end_on_bad_alloc` (`vtr/core/bad_alloc.hpp`), for what catches every
+  exception: a `std::bad_alloc` that arrives there ends a hosted program. `failure_note`
+  calls it and no longer carries a `bad_alloc` to another core.
+  Usage guide unchanged: it is for who runs other people's code inside a `catch`.
 - New: `vtr::failure_note` (`vtr/core/failure_note.hpp`), what is kept of an exception to
   throw its like on another core of an image, where the exception itself may not go.
 Usage guide unchanged: the note is for what runs a program on several cores.

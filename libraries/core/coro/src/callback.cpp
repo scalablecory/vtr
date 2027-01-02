@@ -8,7 +8,6 @@
 #include <new>
 #include <utility>
 #include <vtr/allocators/pool.hpp>
-#include <vtr/core/failure.hpp>
 #include <vtr/core/panic.hpp>
 #include <vtr/coro/callback.hpp>
 
@@ -82,7 +81,7 @@ table& waits() noexcept {
 
 } // namespace
 
-wait_number list_wait(void* wait) {
+wait_number list_wait(void* wait) noexcept {
   table& t = waits();
   std::uint32_t n = t.free;
   if (n != 0) {
@@ -90,13 +89,9 @@ wait_number list_wait(void* wait) {
   } else {
     n = t.used;
     const std::uint32_t r = row_of(n);
-    if (r >= rows)
-      raise<out_of_space>(errc::no_space);
+    VTR_ASSERT(r < rows);
     if (r != 0 && !t.row[r]) {
-      void* const room = alloc::default_pool::allocate(row_bytes(r));
-      if (!room)
-        raise<out_of_space>(errc::no_space);
-      t.row[r] = static_cast<place*>(room);
+      t.row[r] = static_cast<place*>(alloc::default_pool::allocate(row_bytes(r)));
       for (std::size_t i = 0; i < std::size_t{first_row} << r; ++i)
         ::new (static_cast<void*>(t.row[r] + i)) place;
     }

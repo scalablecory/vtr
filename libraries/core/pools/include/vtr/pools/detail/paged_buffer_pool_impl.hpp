@@ -59,8 +59,9 @@ bool paged_buffer_pool<A>::grow(buffer_pool& base) noexcept {
       self.spare_ = nullptr;
   } else {
     s = self.take_slab();
-    if (s == nullptr)
-      return false;
+    if constexpr (alloc::can_refuse<A>)
+      if (s == nullptr)
+        return false;
   }
   self.current_ = s;
   self.guest_ = false;
@@ -135,18 +136,17 @@ void paged_buffer_pool<A>::put(slab* home, std::byte* storage, std::uint8_t* sta
   home->free = n;
 }
 
-// A new slab with every buffer free on its own list, or null when default_pool refuses its
-// record or A its run.
+// A new slab with every buffer free on its own list, or null when A has a limit and refuses
+// its run.
 template <alloc::allocator A>
 auto paged_buffer_pool<A>::take_slab() noexcept -> slab* {
-  void* record = detail::take_slab_record();
-  void* run = record != nullptr ? source_.allocate(run_bytes(), alignment) : nullptr;
-  if (run == nullptr) {
-    detail::give_slab_record(record); // nothing for null
-    ++slabs_.refusals;
-    return nullptr;
-  }
-  auto* fresh = ::new (record) slab;
+  void* run = source_.allocate(run_bytes(), alignment);
+  if constexpr (alloc::can_refuse<A>)
+    if (run == nullptr) {
+      ++slabs_.refusals;
+      return nullptr;
+    }
+  auto* fresh = ::new (detail::take_slab_record()) slab;
   fresh->first = static_cast<std::byte*>(run);
   fresh->pool = this;
   fresh->pprev = nullptr;

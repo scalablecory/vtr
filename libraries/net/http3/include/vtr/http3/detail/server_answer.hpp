@@ -5,6 +5,8 @@
 
 #include <vtr/http3/server.hpp> // IWYU pragma: keep
 
+#include <vtr/core/bad_alloc.hpp>
+
 namespace vtr::http3 {
 
 namespace detail {
@@ -144,6 +146,7 @@ void server<Socket, Timers, Handler, Frames>::handler_failed(whose request,
                                                              const std::exception* what) noexcept {
   // Mirrored in libraries/net/http2/include/vtr/http2/detail/server_impl.hpp's
   // handler_failed: change both.
+  vtr::end_on_bad_alloc(what);
   ++stats_->handler_failures;
   if constexpr (requires(one& h) { h.on_failure(head, what); }) {
     static_assert(noexcept(handler_of(request).on_failure(head, what)),

@@ -248,12 +248,8 @@ allocated.
   stack.
 - `find` throws `invalid_argument` for what is no name under `.local`, and `out_of_space`
   when the stack has no place for its socket. Nobody there is a value, `timed_out`.
-- `run` throws `out_of_space` when there is no memory for a coroutine frame, and nothing
-  for what the network does. The address is given up first, and every wait ends with
-  `canceled`. `run` may be called again.
-- `resolver::resolve` throws `out_of_space` for a coroutine frame. All that the servers do
-  or leave undone is a value, `dns::status`.
-- The waits throw `out_of_space` for their own frame, and leave all as it was.
+- `run` throws nothing for what the network does.
+- `resolver::resolve`: all that the servers do or leave undone is a value, `dns::status`.
 - A silent server, a refusal, a page that the allocator does not give and a send that
   fails are values, `address_trouble`: the client meets them again and again and goes on.
 
@@ -369,7 +365,7 @@ config, and the end: what was written just before it, and 240 seeds with routers
 servers that go on talking. In QEMU it is `fridge_network_contract_qemu`
 (`examples/fridge`).
 
-`net_every_core_test` (64 cases), on the threads of `net-config-testing`'s `office_cores`:
+`net_every_core_test` (62 cases), on the threads of `net-config-testing`'s `office_cores`:
 one lease, one address of each kind and one answer to a ping for four cores, each of which
 has visitors and can ping others; `net::network`'s contract on all of them at once;
 connections out, by name and to the machine itself; ports that are shared, taken and free
@@ -380,7 +376,7 @@ claims the address; a card that takes nothing for a while, or for good at the en
 always full: then neither core 0 nor the others have less than half of an equal part, or
 are without a frame for over 2 ms, with passes of one length from 2 us to 1 ms (4 ms with
 mixed ones: the longest was 2.4 ms, and 3.2 ms at a card that tells of 64 sent frames at
-once); a core without a free buffer; another network, and a cable that is out; each way to
+once); another network, and a cable that is out; each way to
 end; and how long each core was busy (`watched_board`). In QEMU, on four processors, it is
 `every_core_qemu` (`examples/every-core`). `net_crew_threads_test` (7 cases), with threads
 that do run at the same time, and under ThreadSanitizer: the frames between the cores, the
@@ -389,20 +385,19 @@ failures at once.
 
 `net_config_test`: the waits (several waiters, limits, a run that ends or throws), each
 trouble with a server that causes it and its order after another, a lease that ends, an
-address that a neighbor has or takes, another network, a second object on a stack, no
-memory for a buffer, the change between a server's address and the machine's own in both
-directions, ARP sent to all, IPv6 with a server, a prefix, both and neither, and the
-routers' name servers with their times. Names: a conflict, refused texts, no memory, sends
-that fail, the goodbye before the address goes, `find` with nobody there and with
-strangers. Browsers: two on one port, a neighbor without power, another address, no room,
-no memory, and each end of `next`, on a clock that moves at each reading too. `resolver`:
-which servers it asks, with one address object and with two, new servers, none, and its
-end before a lookup's. All on the native stack in the simulator, under fixed seeds. The
-guide's programs run against their expected output, `fridge_first` with dnsmasq and a web
-server on a TAP device. `freestanding_link_probe` compiles and
-links every member on the no-OS presets. Mutations: `tests/mutations.json`, and for cores
-with lanes of their own `hal/hyperv-board/tests/mutations.json`. With real peers, by hand:
-`tests/README.md`.
+address that a neighbor has or takes, another network, a second object on a stack, the
+change between a server's address and the machine's own in both directions, ARP sent to
+all, IPv6 with a server, a prefix, both and neither, and the routers' name servers with
+their times. Names: a conflict, refused texts, sends that fail, the goodbye before the
+address goes, `find` with nobody there and with strangers. Browsers: two on one port, a
+neighbor without power, another address, no room, and each end of `next`, on a clock that
+moves at each reading too. `resolver`: which servers it asks, with one address object and
+with two, new servers, none, and its end before a lookup's. All on the native stack in the
+simulator, under fixed seeds. The guide's programs run against their expected output,
+`fridge_first` with dnsmasq and a web server on a TAP device. `freestanding_link_probe`
+compiles and links every member on the no-OS presets. Mutations: `tests/mutations.json`,
+and for cores with lanes of their own `hal/hyperv-board/tests/mutations.json`. With real
+peers, by hand: `tests/README.md`.
 
 ## Benchmarks
 `net_config_bench`: `now()` of an address object that has its address, IPv4 and IPv6. Each

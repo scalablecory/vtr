@@ -96,29 +96,5 @@
     "to": "if (true) {",
     "test": "host_https_reason_success",
     "why": "successful actual M1 handshakes must not be reported as errors"
-  },
-  {
-    "file": "platforms/web-host/common/include/vtr/web_host/detail/https_server.hpp",
-    "from": "      self.budget_.release(connection_budget::plain);\n      ++stats.frame_refusals;",
-    "to": "      ++stats.frame_refusals;",
-    "test": "host_https_reason_test",
-    "filter": "a plain connection whose task's frame is refused",
-    "why": "a plain connection whose task's frame was refused gives its budget back"
-  },
-  {
-    "file": "platforms/web-host/common/include/vtr/web_host/detail/https_server.hpp",
-    "from": "    self.give_slot(sl);\n    --stats.active;",
-    "to": "    --stats.active;",
-    "test": "host_https_reason_test",
-    "filter": "a TLS connection whose task's frame is refused",
-    "why": "a TLS connection whose task's frame was refused gives its slot back"
-  },
-  {
-    "file": "platforms/web-host/common/include/vtr/web_host/detail/https_server.hpp",
-    "from": "    self.budget_.release(connection_budget::secure);\n    ++stats.frame_refusals;\n    return false;",
-    "to": "    self.budget_.release(connection_budget::secure);\n    return false;",
-    "test": "host_https_reason_test",
-    "filter": "a TLS connection whose task's frame is refused",
-    "why": "a TLS connection whose task's frame was refused is counted"
   }
 ]

@@ -5,7 +5,6 @@
 #include <array>
 #include <memory>
 #include <string>
-#include <vtr/allocators/testing/refused_frames.hpp>
 #include <vtr/usb/sockets.hpp>
 #include <vtr/usb/testing/sockets.hpp>
 
@@ -36,9 +35,7 @@ using socket_case = usb::testing::detail::socket_case<bed>;
 } // namespace
 
 TEST_CASE("xhci sockets: the contract") {
-  CHECK_EQ(usb::testing::sockets_contract<refused_frames::emptied_pool>(
-               [] { return std::make_unique<bed>(); }),
-           std::string());
+  CHECK_EQ(usb::testing::sockets_contract([] { return std::make_unique<bed>(); }), std::string());
 }
 
 TEST_CASE("xhci sockets: a USB 3 hub's half of USB 2 works, and the other is unsupported") {

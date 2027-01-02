@@ -73,14 +73,6 @@
   "why": "finish waits longer than it was told for a goodbye"
  },
  {
-  "file": "libraries/security/tls-connect/include/vtr/tls/detail/secure_block.hpp",
-  "from": "  if (room == nullptr)\n    raise_error(connect_error::no_memory);",
-  "to": "  if (room == nullptr)\n    raise_error(connect_error::no_random_numbers);",
-  "test": "tls_connect_memory_test",
-  "filter": "no memory for a connection",
-  "why": "no memory is told as something else"
- },
- {
   "file": "libraries/security/tls-connect/include/vtr/tls/detail/connect_steps.hpp",
   "from": "  if (option.given())\n    return *option.given();",
   "to": "  if (option.given() && false)\n    return *option.given();",

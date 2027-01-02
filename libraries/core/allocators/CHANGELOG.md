@@ -4,6 +4,23 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed (decision 0295): without memory the program ends, with a line that names the
+  source and the bytes, where allocators returned `nullptr`, containers on `std_allocator`
+  threw `std::bad_alloc`, and callers looked at each block. Only an allocator with a limit
+  can refuse: it has `can_refuse`, and a container over it throws `out_of_space`. An
+  allocator of your own that returned `nullptr` calls `vtr::out_of_memory`, or says
+  `can_refuse`. An alignment that is no power of two panics.
+- New: `vtr/allocators/new_or_crash.hpp`, `new` for a hosted program that ends when memory
+  is out.
+- New: `try_allocate` of `free_list_heap` and `first_of`, for who has another heap to ask.
+- Removed: `testing/refuse_nth.hpp`, `testing/refused_frames.hpp` and
+  `testing/refusing_pages.hpp`, with `vtr_test`'s `REFUSES_NTH`: the default pool and the
+  system's pages can't refuse.
+- Removed: `pool_stats::failures`, `chunk_heap_stats::refusals`, and `allow()` and
+  `refused()` of `testing::counting`. `default_pool::prepare_cpu` returns nothing.
+- Known hazards (README): "What a stranger can make large ends the program" and "A
+  container over a limit may throw `out_of_space`", which takes the place of the one about
+  `std::bad_alloc`.
 - Changed: in a hosted program free page runs of 16 KiB and more give their memory back to
   the system when more than 64 of a size are free (fewer above 64 KiB), also while other
   runs hold their chunk. An image has no code for it. A program with a page source of its

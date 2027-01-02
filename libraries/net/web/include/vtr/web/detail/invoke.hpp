@@ -139,17 +139,16 @@ constexpr web::cause cause_of(const S&... states) noexcept {
 
 // What a failed binding answers: 0 when it bound.
 using bind_status = std::uint16_t;
-inline constexpr bind_status bound = 0, bad_input = 400, no_room = 500;
+inline constexpr bind_status bound = 0, bad_input = 400;
 
 // The decoded text of `raw`: borrowed when it has no escape, else in the arena.
 inline bind_status decode_text(std::string_view raw, alloc::arena& arena, uri::plus mode,
                                std::string_view& out) noexcept {
   const auto d = uri::decode(raw, arena, mode);
-  if (d.has_value()) {
-    out = *d;
-    return bound;
-  }
-  return d.error() == uri::outcome::no_room ? no_room : bad_input;
+  if (!d.has_value())
+    return bad_input;
+  out = *d;
+  return bound;
 }
 
 // Decimal text to an integer (`charconv::to_integer`: a '-' for a signed type, then
@@ -275,8 +274,8 @@ bind_status bind_query(std::string_view query, alloc::arena& arena, Q& out) noex
   if (!found.has_value() || !found->has_value)
     return Q::required ? bad_input : bound;
   std::string_view text;
-  if (const bind_status st = decode_text(found->value, arena, uri::plus::space, text); st != bound)
-    return st == no_room || Q::required ? st : bound;
+  if (decode_text(found->value, arena, uri::plus::space, text) != bound)
+    return Q::required ? bad_input : bound;
   U value{};
   bool refused = false;
   if constexpr (!std::is_integral_v<U> && checks_text<U>)
@@ -598,11 +597,10 @@ struct route_binding {
 // A coroutine handler's task is built after the binding (its frame in the arena, after
 // the decoded values) and given to `started`, not run: the server awaits it. `reader` is
 // the body reader a body_reader& parameter binds (nullptr in a table without one). Returns
-// the binding's status: 0 when the handler was called or its task built, else 400 or 500
-// (the handler not called, the arena rewound to before the binding; 500 too when the
-// arena cannot hold the task's frame), or a body_parameter's status (415,
-// 413, or 400 with `body_answered` when it wrote its own response). `Heads`: the statuses
-// whose prepared heads the router has (heads.hpp's codes).
+// the binding's status: 0 when the handler was called or its task built, else 400 (the
+// handler not called, the arena rewound to before the binding), or a body_parameter's
+// status (415, or 400 with `body_answered` when it wrote its own response). `Heads`: the
+// statuses whose prepared heads the router has (heads.hpp's codes).
 template <class Placed, class Heads, class Out, class State, class Reader, class... S>
 bind_status invoke(Out& started, const State& m, const http::request& rq, http::response& rs,
                    std::string_view query, Reader* reader, S&... states) {
@@ -632,7 +630,7 @@ bind_status invoke(Out& started, const State& m, const http::request& rq, http::
                                   std::remove_cvref_t<std::tuple_element_t<J, arg_t>>, char>...>
         values{};
     const alloc::arena::position before =
-        coroutine || (decodes && marks) ? request_arena.mark() : alloc::arena::position{};
+        decodes && marks ? request_arena.mark() : alloc::arena::position{};
     bind_status st = bound;
     (void)((
                [&] VTR_WEB_FOLD {
@@ -712,37 +710,22 @@ bind_status invoke(Out& started, const State& m, const http::request& rq, http::
     if constexpr (coroutine) {
       // Bound: now the frame's arena (frame_arena: the request is bound) and the frame, from
       // the frame's arena when there is one (handler_task's frame_arena_among), else from
-      // the request's. A failure gives the frame's arena back and rewinds the request's.
+      // the request's.
       static constexpr bool binds_request = ((kinds[J] == param_kind::request) || ...);
-      frame_arena* keep = nullptr;
-      const auto undo = [&]() noexcept -> bind_status {
-        if (keep != nullptr)
-          keep->frame_ended();
-        request_arena.rewind(before);
-        return no_room;
-      };
-      const auto finish = [&](R task) -> bind_status {
-        if (!task.valid()) // the arena could not hold the frame: the handler never ran
-          return undo();
+      const auto hold = [&](R task, frame_arena* keep) {
         auto frame = task.release();
         started.hold(frame, frame.promise(), finish_of<Placed, typename R::value_type, heads>(), rs,
                      keep);
-        return bound;
       };
       if constexpr (binds_request) {
-        http::request shown = request_without_body(rq); // lives until handler_called()
-        keep = frame_arena::make(shown); // given back by the awaited_response, or by undo
-        if (keep == nullptr)
-          return undo();
+        http::request shown = request_without_body(rq);     // lives until handler_called()
+        frame_arena* const keep = frame_arena::make(shown); // given back by the awaited_response
         handler_rq = &keep->inner();
         R task = call();
-        if (!task.valid())
-          return undo();
         keep->handler_called(); // the frame's request is now over the request's arena
-        return finish(std::move(task));
+        hold(std::move(task), keep);
       } else {
-        R task = call();
-        return finish(std::move(task));
+        hold(call(), nullptr);
       }
     } else if constexpr (filter_call_of<Placed>) {
       started.template settle<heads, Placed::handler>(rs, call());

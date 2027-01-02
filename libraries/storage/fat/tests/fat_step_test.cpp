@@ -1,9 +1,7 @@
-// Every operation, broken off at each of its steps: a coroutine frame refused, or a request
-// that the device fails. What it leaves costs room at most: no file reads another's bytes, the
-// volume goes on, and a repair without a remount gives the room back.
+// Every operation, broken off at each of its steps by a request that the device fails. What it
+// leaves costs room at most: no file reads another's bytes, the volume goes on, and a repair
+// without a remount gives the room back.
 #include "harness.hpp"
-
-#include <vtr/allocators/testing/refuse_nth.hpp>
 
 #include <cstdio>
 #include <functional>
@@ -13,16 +11,12 @@
 namespace {
 using namespace vtr;
 using namespace vtr::fat::testing;
-using refused_frames::refuse_nth;
 using volume_fs = fs<small_vol>;
 using operation = std::function<fat::result<void>(volume_fs&)>;
 
-enum class fault { frame, frames, request, requests }; // the n-th alone, or it and all later
-constexpr fault every_fault[] = {fault::frame, fault::frames, fault::request, fault::requests};
-constexpr const char* name_of(fault f) {
-  constexpr const char* names[] = {"frame", "frames from", "request", "requests from"};
-  return names[static_cast<int>(f)];
-}
+enum class fault { request, requests }; // the n-th alone, or it and all later
+constexpr fault every_fault[] = {fault::request, fault::requests};
+constexpr const char* name_of(fault f) { return f == fault::request ? "request" : "requests from"; }
 
 // The requests of the operation under test: which one fails (from 1), and whether the later do.
 long asked = 0, failing = 0;
@@ -40,32 +34,14 @@ fat::result<void> plain(const auto& r) {
 
 // Runs `op` with the fault at its step `n`, from 1; false when it has fewer steps.
 bool broken_at(volume_fs& f, const operation& op, fault kind, std::size_t n) {
-  bool reached = false;
-  const bool lasting = kind == fault::frames || kind == fault::requests;
-  try {
-    if (kind == fault::frame || kind == fault::frames) {
-      const refuse_nth refusal(n, lasting ? refuse_nth::every_later : 1);
-      struct at_end {
-        const refuse_nth& from;
-        bool& to;
-        ~at_end() { to = from.refused() != 0; }
-      } note{refusal, reached};
-      (void)op(f);
-    } else {
-      asked = 0;
-      failing = static_cast<long>(n);
-      later_too = lasting;
-      before_request = fail_that_one;
-      (void)op(f);
-    }
-  } catch (const out_of_space&) {
-  }
-  if (before_request) {
-    before_request = nullptr;
-    f.drive.dev.fail_next(0);
-    reached = asked > failing; // the last call was before the poll that ended it
-  }
-  return reached;
+  asked = 0;
+  failing = static_cast<long>(n);
+  later_too = kind == fault::requests;
+  before_request = fail_that_one;
+  (void)op(f);
+  before_request = nullptr;
+  f.drive.dev.fail_next(0);
+  return asked > failing; // the last call was before the poll that ended it
 }
 
 const auto kept = pattern(2, 5000), first = pattern(1, 3000);

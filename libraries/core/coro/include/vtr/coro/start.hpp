@@ -13,9 +13,6 @@
 // shop.order(), handler)` takes it from where the member coroutines of `shop` have theirs: its
 // `coroutine_frame_allocator()` (frame.hpp). `shop` must outlive the task.
 //
-// Throws: `out_of_space` when that frame is refused; the task never ran, and is gone. It is
-// what the call that makes the task throws, so one `catch` hears of both.
-//
 // In a program with an executor, exec::run starts the first task and exec::with_scope the
 // others, and both hand on what a task throws. This is for the place where coroutines meet
 // something else: an event loop of your own, or a callback.

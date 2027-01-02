@@ -1,16 +1,14 @@
 // The one arena (decision 0114): the inline bump, pages kept current or not, runs,
-// the spare heap page, refusals, alignment, rewind across pages and runs, release, adopt, a
+// the spare heap page, no memory, alignment, rewind across pages and runs, release, adopt, a
 // self-held release, peaks, a caller's room, extend and shrink, typed allocation and the test
 // memory.
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <numeric>
 #include <optional>
-#include <ranges>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vtr/allocators/allocator.hpp>
 #include <vtr/allocators/pool.hpp>
@@ -24,6 +22,7 @@ using vtr::alloc::arena;
 using vtr::alloc::page_supply;
 using vtr::alloc::testing::test_memory;
 using vtr::testing::panics;
+using vtr::testing::panics_saying;
 
 namespace {
 
@@ -90,9 +89,8 @@ TEST_CASE("arena: allocations in a page are consecutive, each at its alignment")
   CHECK_EQ(mem.takes, 0u);        // and nothing from the heap
 }
 
-TEST_CASE("arena: a zero-byte allocation never fails and takes no room") {
+TEST_CASE("arena: a zero-byte allocation takes no memory and no room") {
   test_memory mem;
-  mem.none = true;
   arena a(mem);
   void* p = a.allocate(0, 8);
   CHECK(p != nullptr);
@@ -102,7 +100,6 @@ TEST_CASE("arena: a zero-byte allocation never fails and takes no room") {
   CHECK_EQ(a.used(), 0u);
   CHECK_EQ(a.held(), 0u);
   CHECK_EQ(mem.takes, 0u);
-  CHECK_EQ(mem.memory().stats.refusals, 0u);
 }
 
 // ---------------------------------------------------------------- pages and runs
@@ -152,7 +149,7 @@ TEST_CASE("arena: a request larger than a page's room is a run of exactly its si
   CHECK_EQ(mem.memory().stats.runs_taken, 1u);
 }
 
-TEST_CASE("arena: a page the pool refuses comes from the heap, and becomes current") {
+TEST_CASE("arena: a page that the pool does not have comes from the heap, and becomes current") {
   vtr::fixed_buffer_pool<1024, 1> pool;
   auto taken = pool.try_acquire(); // the pool is empty
   test_memory mem(&pool);
@@ -345,7 +342,6 @@ TEST_CASE("arena: arenas over the default memory take pages past the heap's firs
     }
     CHECK(high - low > chunk); // past the first chunk
     CHECK_EQ(memory.stats.pages_taken, count);
-    CHECK_EQ(memory.stats.refusals, 0u);
   }
   CHECK_EQ(memory.stats.pages_given, count);
   CHECK(memory.spare.page != nullptr);
@@ -357,22 +353,32 @@ TEST_CASE("arena: arenas over the default memory take pages past the heap's firs
   CHECK_EQ((after.frees + after.large_frees) - (before.frees + before.large_frees), count);
 }
 
-// ---------------------------------------------------------------- refusals and alignment
+// ---------------------------------------------------------------- no memory, and alignment
 
-TEST_CASE("arena: memory that refuses is nullptr, counted, and the arena goes on") {
+TEST_CASE("arena: without memory for a page or a run the program ends, with the bytes asked for") {
   vtr::fixed_buffer_pool<1024, 1> pool;
-  test_memory mem(&pool);
-  mem.none = true;
+  page_supply mem{.pages = &pool, .take = [](void*, std::size_t, std::size_t) noexcept -> void* {
+                    return nullptr;
+                  }};
   arena a(mem);
-  void* p = a.allocate(100, 8); // the page
-  REQUIRE(p != nullptr);
-  CHECK(a.allocate(5000, 8) == nullptr);      // a run: refused
-  CHECK(a.allocate(page_room, 8) == nullptr); // a page: pool, heap page and run refused
-  CHECK_EQ(mem.memory().stats.refusals, 2u);
-  CHECK(a.allocate(8, 8) != nullptr);                           // the page still serves
-  CHECK(a.allocate(vtr::alloc::max_request + 1, 8) == nullptr); // never asked of the heap
-  CHECK_EQ(mem.memory().stats.refusals, 3u);
-  CHECK_EQ(mem.takes, 3u);
+  REQUIRE(a.allocate(100, 8) != nullptr); // the pool's page
+  CHECK(panics_saying("out of memory: arena, 5000 bytes", [&] { (void)a.allocate(5000, 8); }));
+  CHECK(panics_saying("out of memory: arena, 970 bytes", [&] { (void)a.allocate(970, 8); }));
+  CHECK(a.allocate(8, 8) != nullptr); // in the page it has
+}
+
+TEST_CASE("arena: a size or an alignment over the largest request ends the program, and the heap "
+          "is not asked") {
+  page_supply mem{.take = [](void*, std::size_t, std::size_t) noexcept -> void* {
+    vtr::panic("the heap was asked");
+  }};
+  arena a(mem);
+  constexpr std::size_t most = vtr::alloc::max_request;
+  const std::string told = "out of memory: arena, " + std::to_string(most + 1) + " bytes";
+  CHECK(panics_saying(told.c_str(), [&] { (void)a.allocate(most + 1, 8); }));
+  constexpr std::size_t align = SIZE_MAX / 2 + 1; // the largest power of two
+  CHECK(align > most);
+  CHECK(panics_saying("out of memory: arena, 8 bytes", [&] { (void)a.allocate(8, align); }));
 }
 
 TEST_CASE("arena: alignments above sixteen and run-time ones are honoured, in pages and runs") {
@@ -603,13 +609,14 @@ TEST_CASE("arena: the peak survives rewind, shrink and release, in the arena and
 
 // ---------------------------------------------------------------- a caller's room
 
-TEST_CASE("arena: a caller's room serves first, refuses when full alone, and is kept") {
+TEST_CASE("arena: a caller's room serves first, ends the program when full alone, and is kept") {
   alignas(16) std::byte room[256];
   arena a(std::span<std::byte>(room), nullptr);
   CHECK_EQ(a.held(), 256u);
   void* p = a.allocate(16, 8);
   CHECK_EQ(bytes(p), room + header);
-  CHECK(a.allocate(256, 8) == nullptr);               // no memory beyond the room
+  // No memory beyond the room.
+  CHECK(panics_saying("out of memory: arena, 256 bytes", [&] { (void)a.allocate(256, 8); }));
   CHECK(a.allocate(256 - header - 16, 8) != nullptr); // the rest of the room
   a.release();
   CHECK_EQ(a.held(), 256u);
@@ -655,9 +662,9 @@ TEST_CASE("arena: a room is aligned inside, and one too small for its header is 
   CHECK_EQ(a.held(), 176u); // from room + 16 to room + 203 rounded down to 16
   arena tiny(std::span<std::byte>(room, header), nullptr);
   CHECK_EQ(tiny.held(), 0u);
-  CHECK(tiny.allocate(1, 1) == nullptr);
+  CHECK(panics_saying("out of memory: arena, 1 bytes", [&] { (void)tiny.allocate(1, 1); }));
   arena none(std::span<std::byte>{}, nullptr);
-  CHECK(none.allocate(1, 1) == nullptr);
+  CHECK(panics_saying("out of memory: arena, 1 bytes", [&] { (void)none.allocate(1, 1); }));
 }
 
 // ---------------------------------------------------------------- extend and shrink
@@ -694,7 +701,7 @@ TEST_CASE("arena: shrink gives back the newest allocation's tail, and nothing ot
 
 // ---------------------------------------------------------------- typed allocation
 
-TEST_CASE("arena: make, make_array and copy, and nullptr or empty when refused") {
+TEST_CASE("arena: make, make_array and copy, and a count whose bytes wrap ends the program") {
   test_memory mem;
   arena a(mem);
   entry* e = a.make<entry>(entry{"a", 1, "b", 1});
@@ -703,47 +710,14 @@ TEST_CASE("arena: make, make_array and copy, and nullptr or empty when refused")
   std::span<entry> many = a.make_array<entry>(3);
   REQUIRE(many.size() == 3);
   CHECK(many[2].name == nullptr); // value-initialized
-  const auto text = a.copy("field");
-  REQUIRE(text.has_value());
-  CHECK_EQ(*text, std::string_view("field"));
-  const auto none = a.copy("");
-  CHECK(none.has_value() && none->empty());
-  // A count whose size wraps to a small one (sizeof(entry) * 2 bytes) is refused.
-  CHECK(a.make_array<entry>(SIZE_MAX / sizeof(entry) + 3).empty());
-  mem.none = true;
-  CHECK(a.make<entry>() == nullptr);
-  CHECK(a.make_array<entry>(2).data() == nullptr);
-  CHECK(!a.copy("x").has_value());
-}
-
-TEST_CASE("arena: `if (!x)` says no for make, make_array and copy, and none is a yes") {
-  test_memory mem;
-  arena a(mem);
-  CHECK(a.make<entry>() && a.make_array<entry>(2) && a.copy("x"));
-  CHECK(a.make_array<entry>(0) && a.copy(""));
-  CHECK(a.make_array<entry>(0).empty());
-  CHECK(!a.make_array<entry>(SIZE_MAX / sizeof(entry) + 3));
-  mem.none = true;
-  CHECK(!a.make<entry>());
-  CHECK(!a.make_array<entry>(2));
-  CHECK(!a.copy("x"));
-}
-
-TEST_CASE("arena: what make_array gives is a view, and can be cut like a span") {
-  using numbers = vtr::alloc::arena_array<int>;
-  CHECK(std::ranges::view<numbers> && std::ranges::borrowed_range<numbers>);
-  test_memory mem;
-  arena a(mem);
-  numbers all = a.make_array<int>(4);
-  REQUIRE(static_cast<bool>(all));
-  std::ranges::iota(all, 1);
-  // The view outlives the array it was made of, so it must refer to the elements.
-  const auto rest = [](numbers of) { return of | std::views::drop(1); }(all);
-  CHECK(std::ranges::equal(rest, std::array{2, 3, 4}));
-  all = all.first(2);
-  CHECK(std::ranges::equal(all, std::array{1, 2}));
-  all = {};
-  CHECK(!all);
+  CHECK_EQ(a.copy("field"), std::string_view("field"));
+  const std::size_t takes = mem.takes;
+  CHECK(a.copy("").empty() && a.make_array<entry>(0).empty());
+  CHECK_EQ(mem.takes, takes);
+  // The bytes of this count wrap to those of two entries.
+  const std::string told = "out of memory: arena, " + std::to_string(SIZE_MAX) + " bytes";
+  CHECK(panics_saying(told.c_str(),
+                      [&] { (void)a.make_array<entry>(SIZE_MAX / sizeof(entry) + 3); }));
 }
 
 TEST_CASE("arena: make aligns for its type, and make_array zeroes reused memory") {
@@ -764,24 +738,19 @@ TEST_CASE("arena: make aligns for its type, and make_array zeroes reused memory"
 
 // ---------------------------------------------------------------- the test memory
 
-TEST_CASE("arena: test_memory fails its k-th take, every take, or past max_live") {
+TEST_CASE("arena: test_memory counts each piece that is out and each that came back") {
   test_memory mem;
   {
     arena a(mem);
-    mem.fail_at = 2;
     CHECK(a.allocate(1, 1) != nullptr);
-    CHECK(a.allocate(1, 1) == nullptr);
-    CHECK(a.allocate(1, 1) != nullptr);
-    CHECK_EQ(mem.takes, 3u);
-    CHECK_EQ(mem.refused, 1u);
-    mem.max_live = 2;
-    CHECK(a.allocate(1, 1) == nullptr);
+    CHECK(a.allocate(2, 1) != nullptr);
+    CHECK_EQ(mem.takes, 2u);
     CHECK_EQ(mem.live, 2u);
+    CHECK_EQ(mem.live_bytes, 2 * header + 3);
   }
   CHECK_EQ(mem.gives, 2u);
   CHECK_EQ(mem.live, 0u);
   CHECK_EQ(mem.live_bytes, 0u);
-  CHECK_EQ(mem.memory().stats.refusals, 2u);
 }
 
 // ---------------------------------------------------------------- the spare's edges

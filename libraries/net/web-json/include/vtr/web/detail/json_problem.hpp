@@ -16,10 +16,6 @@ namespace vtr::web::json_detail {
   return vtr::json::describe(why.code);
 }
 [[nodiscard]] inline std::string_view detail_of(const problem& why) noexcept { return why.detail; }
-[[nodiscard]] inline bool has_pointer(const vtr::json::read_failure& why) noexcept {
-  return !why.pointer_lost;
-}
-[[nodiscard]] inline bool has_pointer(const problem&) noexcept { return true; }
 
 // The answer `Status` with `why` as its problem; `phrase` is its reason phrase and a line
 // break.
@@ -36,10 +32,8 @@ template <int Status, class Why, std::size_t N>
   out.value(Status);
   out.key("detail");
   out.value(detail_of(why));
-  if (has_pointer(why)) {
-    out.key("pointer");
-    out.value(why.pointer);
-  }
+  out.key("pointer");
+  out.value(why.pointer);
   if constexpr (requires { why.names; }) {
     if (!why.names.empty()) {
       out.key("names");

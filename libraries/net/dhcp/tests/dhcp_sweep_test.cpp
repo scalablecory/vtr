@@ -210,20 +210,6 @@ TEST_CASE("dhcp: a link that returns while a stopped client waits for an ACK, or
   }
 }
 
-TEST_CASE("dhcp: a client whose REQUEST could not be sent ends at once at a stop") {
-  refusal_world world({}, dhcp::stored_lease{addr(50), addr(1)}, {}, true, false);
-  std::vector<lease> held;
-  for (lease next = world.pool.try_acquire(); !next.empty(); next = world.pool.try_acquire()) {
-    held.push_back(std::move(next));
-    VTR_ASSERT(held.size() <= 8);
-  }
-  world.client_ended = false;
-  world.network.ex.spawn(world.run_client(world.stop.token()));
-  world.run(milliseconds(500));
-  CHECK_EQ(world.client.stats().requests, 1u);
-  CHECK(world.ends(milliseconds(10)));
-}
-
 namespace {
 
 // `event` at each moment of a client's first `length`, then whether it has a lease.
@@ -270,46 +256,6 @@ TEST_CASE("dhcp: a link that returns while a stopped client ends its check costs
   CHECK(world.ends(seconds(8)));
   CHECK(world.server.released == std::vector{addr(50)});
   CHECK(world.address().is_any());
-}
-
-TEST_CASE("dhcp: a client without a buffer for ten seconds from any moment has a lease after") {
-  std::vector<lease> held;
-  const auto r = events({.lease_seconds = 40}, seconds(50), [&](swept_world& world) {
-    held.clear();
-    for (lease next = world.in.pool.try_acquire(); !next.empty();
-         next = world.in.pool.try_acquire()) {
-      held.push_back(std::move(next));
-      VTR_ASSERT(held.size() <= 8);
-    }
-    world.network().w.at(world.network().w.now() + seconds(10), [&held] { held.clear(); });
-  });
-  CHECK_EQ(r.failure, std::string());
-}
-
-TEST_CASE("dhcp: a frame refused, whichever it is, ends the run and leaves no address; the "
-          "client runs again") {
-  bool refused = true;
-  std::size_t nth = 0;
-  for (; refused; ++nth) {
-    REQUIRE(nth < 100);
-    refusal_world world({}, {}, {}, true, false);
-    world.frames.refuse_after = nth;
-    world.frames.refusals = 1;
-    world.client_ended = false;
-    world.network.ex.spawn(world.run_client(world.stop.token()));
-    world.run(seconds(80)); // past a renewal
-    refused = world.frames.refused != 0;
-    CHECK_EQ(world.client_ended, refused);
-    CHECK_EQ(world.client_threw, refused);
-    if (!refused)
-      break;
-    CHECK(world.address().is_any());
-    CHECK_EQ(world.frames.in_use(), 0u);
-    world.client_ended = false;
-    world.network.ex.spawn(world.run_client(world.stop.token()));
-    CHECK(world.binds(seconds(20)));
-  }
-  CHECK(nth >= 2); // run's and the states' block; without elision each send's and receive's too
 }
 
 // --- a stranger ---------------------------------------------------------------------------

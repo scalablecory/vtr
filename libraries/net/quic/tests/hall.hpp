@@ -176,19 +176,18 @@ inline io::completion<std::size_t> held_send::await_resume() {
 }
 static_assert(io::together_datagram_socket<failing_socket> == (TURNS_TOGETHER != 0));
 
-// Can be told to have no memory for a coroutine.
-struct scarce_frames {
-  bool none = false;
+// The allocators' pool, which counts the frames that it gives.
+struct counted_frames {
   unsigned given = 0;
   void* allocate(std::size_t size, std::size_t alignment) noexcept {
-    given += !none;
-    return none ? nullptr : alloc::default_pool::allocate(size, alignment);
+    ++given;
+    return alloc::default_pool::allocate(size, alignment);
   }
   void deallocate(void* at, std::size_t size, std::size_t alignment) noexcept {
     alloc::default_pool::deallocate(at, size, alignment);
   }
 };
-using driver_t = driver<failing_socket, exec::executor, scarce_frames>;
+using driver_t = driver<failing_socket, exec::executor, counted_frames>;
 
 // A client and the server's connection of its slot.
 struct guest {
@@ -391,7 +390,7 @@ struct hall {
   std::optional<failing_socket> server_socket;
   std::optional<sim::legacy::datagram_socket> client_socket;
   driver_stats stats;
-  scarce_frames frames;
+  counted_frames frames;
   std::optional<driver_t> serving;
   turn_log log;
   io::cancel_source stop;

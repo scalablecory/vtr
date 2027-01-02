@@ -3,14 +3,12 @@
 // or fails. Never another device, and never while a second one still answers at address 0 (USB
 // 2.0 has one device in the Default state at a time).
 //
-// `next_port_contract<Empty>(make)` ends the enumeration of port 0's device early in every way:
-// at each of its requests by a stall, a bus error, silence, and an answer that is lost after
-// the device has done what was asked; the same at each request to the hub, where the bed has
-// one; at each turn of the loop by the device pulled out, the device exchanged for another
-// before the driver looks at the port, a cancel, and a default pool that has no more frames for
-// as long as an `Empty` lives (refused_frames::emptied_pool). After each, port 1 and the same
-// port again give their own devices, in both orders. It returns the first case that does not
-// hold, or an empty string.
+// `next_port_contract(make)` ends the enumeration of port 0's device early in every way: at each of
+// its requests by a stall, a bus error, silence, and an answer that is lost after the device has
+// done what was asked; the same at each request to the hub, where the bed has one; at each turn of
+// the loop by the device pulled out, the device exchanged for another before the driver looks at
+// the port, and a cancel. After each, port 1 and the same port again give their own devices, in
+// both orders. It returns the first case that does not hold, or an empty string.
 //
 // `make()` gives a new bed, owned by a smart pointer, for each case:
 //   run(task, at, disturb): runs the task to its end, calling `disturb` at turn `at` of the
@@ -196,7 +194,7 @@ inline constexpr std::array ways{
     std::pair{breaks::silent, "silence"}, std::pair{breaks::lost_answer, "a lost answer"}};
 
 // What ends an enumeration at a turn of the loop.
-enum class ending : std::uint8_t { pulled_out, exchanged, canceled, no_frame };
+enum class ending : std::uint8_t { pulled_out, exchanged, canceled };
 
 inline std::string told(const std::string& failed, const char* how, int at, bool other_first) {
   return failed + ", after " + how + " at " + std::to_string(at) +
@@ -258,36 +256,30 @@ std::string hub_breaks(Make& make, bool other_first, breaks device, bool leaves_
 }
 
 // Something ends the enumeration at each turn of the loop.
-template <class Bed, class Empty, class Make>
-std::string ends_at_a_turn(Make& make, bool other_first, bool leaves_one) {
+template <class Bed, class Make>
+std::string ends_at_a_turn(Make& make, bool other_first) {
   constexpr int most = 5000; // more turns than any enumeration takes
-  for (const auto& [what, name] :
-       {std::pair{ending::pulled_out, "the device pulled out"},
-        std::pair{ending::exchanged, "the device exchanged"},
-        std::pair{ending::canceled, "a cancel"}, std::pair{ending::no_frame, "a refused frame"}}) {
+  for (const auto& [what, name] : {std::pair{ending::pulled_out, "the device pulled out"},
+                                   std::pair{ending::exchanged, "the device exchanged"},
+                                   std::pair{ending::canceled, "a cancel"}}) {
     bool reached = true;
     int at = 0;
     for (; reached; ++at) {
       const auto bed = make();
       next_port_case<Bed> x(*bed);
       io::cancel_source stop;
-      std::optional<Empty> empty;
       const auto disturb = [&, ends = what] {
         if (ends == ending::pulled_out)
           bed->unplug(0);
         else if (ends == ending::exchanged)
           x.exchange();
-        else if (ends == ending::canceled)
-          stop.request_cancel();
         else
-          empty.emplace();
+          stop.request_cancel();
       };
       (void)x.first(at, disturb, stop.token());
-      empty.reset();
       reached = bed->turns > at;
       x.reaches_both(other_first, what == ending::pulled_out && reached);
-      if (what != ending::no_frame || !leaves_one)
-        x.expect(x.collisions() == 0, one_at_zero);
+      x.expect(x.collisions() == 0, one_at_zero);
       if (x.failed.empty() && at == most)
         x.failed = "no end";
       if (!x.failed.empty())
@@ -301,10 +293,10 @@ std::string ends_at_a_turn(Make& make, bool other_first, bool leaves_one) {
 
 } // namespace detail
 
-// `leaves_one`: after a refused frame, or a hub that breaks, port 0's device may still be at
+// `leaves_one`: after a hub that breaks, port 0's device may still be at
 // address 0 while port 1's is enumerated, for two ports that no single object knows (a hub's,
 // then a root port). Each port has to give its own device all the same.
-template <class Empty, class Make>
+template <class Make>
 std::string next_port_contract(Make make, bool leaves_one = false) {
   using bed_type = typename std::invoke_result_t<Make&>::element_type;
   std::string failed;
@@ -318,7 +310,7 @@ std::string next_port_contract(Make make, bool leaves_one = false) {
         failed = detail::hub_breaks<bed_type>(make, other_first, breaks::stall, leaves_one);
     }
     if (failed.empty())
-      failed = detail::ends_at_a_turn<bed_type, Empty>(make, other_first, leaves_one);
+      failed = detail::ends_at_a_turn<bed_type>(make, other_first);
   }
   return failed;
 }

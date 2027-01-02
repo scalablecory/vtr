@@ -6,10 +6,10 @@
 // outliving its arenas). A request that fits a page's room takes a page from
 // `page_supply::pages`, or, when the pool has none, one of the same size from the heap
 // (`take`, default_pool by default); with no pool, a heap page of `page_bytes`. A larger one
-// takes a run of its own from the heap. The arena
-// has no ceiling: a refusal means the memory is short, and is a value (nullptr, counted in
-// arena_stats::refusals): exhaustion, answered at once by the caller (decision 0096 item 4,
-// as decision 0124 amends it).
+// takes a run of its own from the heap. The arena has no ceiling, and no "no": what its
+// source cannot give ends the program, with the bytes in its last line (decision 0295). So
+// what a peer can make larger is bounded before it is allocated, above all in an arena with
+// a caller's room or a pool and nothing else.
 //
 // Ownership: single owner, one core; neither copied nor moved. release() (and the
 // destructor) gives every block back. Pointers the arena handed out stay valid until a
@@ -35,12 +35,10 @@
 // after it and leaves the page where the shrink left it.
 #pragma once
 
-#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <new>
-#include <optional>
 #include <span>
 #include <string_view>
 #include <type_traits>
@@ -62,7 +60,7 @@ struct arena_stats {
   // Other blocks taken from the heap: of one request's size, or a page's where a pool had none.
   std::size_t runs_taken = 0;
   std::size_t runs_given = 0; // runs given back
-  std::size_t refusals = 0;   // allocations refused: the pool and the heap both said no
+  std::size_t refusals = 0;   // always 0: an arena refuses nothing
   std::size_t peak_used = 0;  // the largest used() an arena had, seen at rewind or release
   std::size_t peak_held = 0;  // the largest held() an arena had, seen when it took a block
   std::size_t arenas = 0;     // releases that gave back at least one block
@@ -107,8 +105,8 @@ struct spare_page {
 struct page_supply {
   vtr::buffer_pool* pages = nullptr; // pages; null: pages of page_bytes from the heap
   std::size_t page_bytes = 4096;     // with no pool (0: no page; every request is a run)
-  // The general-purpose heap: blocks of `bytes` aligned to `align` (nullptr when it
-  // refuses), and their return with the same size and alignment.
+  // The general-purpose heap: blocks of `bytes` aligned to `align` (nullptr ends the
+  // program), and their return with the same size and alignment.
   void* (*take)(void* ctx, std::size_t bytes, std::size_t align) noexcept = default_take;
   void (*give)(void* ctx, void* p, std::size_t bytes, std::size_t align) noexcept = default_give;
   void* ctx = nullptr;    // passed to take and give
@@ -122,30 +120,11 @@ struct page_supply {
 };
 using arena_memory = page_supply; // an older name of the same type
 
-// What make_array gives: the elements, as a std::span, and whether there was memory for
-// them. True for an array of none, which is empty() and yet not refused. A view and a
-// borrowed range, as the span is: a copy of it, or a view of it, does not hold its elements.
+// The bytes of `count` T, or SIZE_MAX, which no arena gives, when they are more than that.
 template <class T>
-struct arena_array : std::span<T> {
-  using std::span<T>::span;
-  // A part of an array, or any other span.
-  template <class S>
-    requires(!std::derived_from<S, arena_array> && std::is_convertible_v<const S&, std::span<T>>)
-  arena_array& operator=(const S& elements) noexcept {
-    std::span<T>::operator=(elements);
-    return *this;
-  }
-  [[nodiscard]] explicit operator bool() const noexcept { return this->data() != nullptr; }
-};
-
-} // namespace vtr::alloc
-
-template <class T>
-inline constexpr bool std::ranges::enable_view<vtr::alloc::arena_array<T>> = true;
-template <class T>
-inline constexpr bool std::ranges::enable_borrowed_range<vtr::alloc::arena_array<T>> = true;
-
-namespace vtr::alloc {
+[[nodiscard]] constexpr std::size_t array_bytes(std::size_t count) noexcept {
+  return count > SIZE_MAX / sizeof(T) ? SIZE_MAX : count * sizeof(T);
+}
 
 // The per-request arena (see the top of this file).
 class arena {
@@ -163,20 +142,19 @@ public:
   explicit arena(page_supply& memory) noexcept : memory_(&memory) {}
   // An arena whose first block is the caller's `room` (its first header_bytes, after
   // aligning its start to fast_align, hold the block's header), drawing from `more` when the
-  // room is full (none: a refusal). The room must outlive the arena, is never given back and
+  // room is full (none: the program ends). The room must outlive the arena, is never given back and
   // is kept by release(). A room too small for its header and a byte is no room.
   explicit arena(std::span<std::byte> room, page_supply* more = nullptr) noexcept;
   arena(const arena&) = delete;
   arena& operator=(const arena&) = delete;
   ~arena() { release(); }
 
-  // `bytes` aligned to `align` (a power of two), or nullptr when the memory refuses. An alignment
-  // of at most fast_align is the inline bump (a run-time one checked inline); a larger one, and a
-  // request the current page cannot hold, goes to the slow path. A zero-byte allocation never fails
-  // and takes no bytes, but one at an alignment of at most fast_align moves the page's position
-  // up to that alignment, as any allocation does (the padding counts in used(), and the
-  // allocation before it is no longer the newest); a larger alignment leaves the position as it
-  // is.
+  // `bytes` aligned to `align` (a power of two); never nullptr. An alignment of at most fast_align
+  // is the inline bump (a run-time one checked inline); a larger one, and a request the current
+  // page cannot hold, goes to the slow path. A zero-byte allocation never fails and takes no bytes,
+  // but one at an alignment of at most fast_align moves the page's position up to that alignment,
+  // as any allocation does (the padding counts in used(), and the allocation before it is no longer
+  // the newest); a larger alignment leaves the position as it is.
   [[nodiscard]] VTR_ALLOC_FORCE_INLINE void*
   allocate(std::size_t bytes, std::size_t align = alignof(std::max_align_t)) noexcept {
     if (__builtin_constant_p(align)) {
@@ -198,42 +176,34 @@ public:
 
   // Typed allocation.
   //
-  // A T constructed from `args`, or nullptr when the memory refuses. A constructor that
-  // throws leaves its bytes in the arena.
+  // A T constructed from `args`; never nullptr. A constructor that throws leaves its bytes in
+  // the arena.
   template <class T, class... Args>
   [[nodiscard]] T* make(Args&&... args) noexcept(std::is_nothrow_constructible_v<T, Args...>) {
     static_assert(std::is_trivially_destructible_v<T>,
                   "an arena runs no destructor: make<T> takes trivially destructible types");
     void* p = allocate(sizeof(T), alignof(T));
-    return p == nullptr ? nullptr : ::new (p) T(std::forward<Args>(args)...);
+    return ::new (p) T(std::forward<Args>(args)...);
   }
-  // `count` value-initialized T, a span of them; false (and a null data()) when the memory
-  // refuses or the size overflows.
+  // `count` value-initialized T. A count that somebody sends is bounded first.
   template <class T>
-  [[nodiscard]] arena_array<T>
+  [[nodiscard]] std::span<T>
   make_array(std::size_t count) noexcept(std::is_nothrow_default_constructible_v<T>) {
     static_assert(std::is_trivially_destructible_v<T>,
                   "an arena runs no destructor: make_array<T> takes trivially destructible "
                   "types");
-    if (count > max_request / sizeof(T))
-      return {};
-    void* p = allocate(count * sizeof(T), alignof(T));
-    if (p == nullptr)
-      return {};
-    T* first = static_cast<T*>(p);
+    T* first = static_cast<T*>(allocate(array_bytes<T>(count), alignof(T)));
     for (std::size_t i = 0; i < count; ++i)
       ::new (first + i) T();
     return {first, count};
   }
-  // A copy of `text`, or std::nullopt when the memory refuses. Empty text takes no room.
-  [[nodiscard]] std::optional<std::string_view> copy(std::string_view text) noexcept {
+  // A copy of `text`. Empty text takes no room.
+  [[nodiscard]] std::string_view copy(std::string_view text) noexcept {
     if (text.empty())
-      return std::string_view{};
+      return {};
     auto* p = static_cast<char*>(allocate(text.size(), 1));
-    if (p == nullptr)
-      return std::nullopt;
     std::memcpy(p, text.data(), text.size());
-    return std::string_view(p, text.size());
+    return {p, text.size()};
   }
 
   // Grows the allocation at `last` from `old_bytes` to `new_bytes` in place, when it is the

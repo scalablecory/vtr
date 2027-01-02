@@ -2,6 +2,7 @@
 #include "porch.hpp"
 
 #include <print>
+#include <vtr/allocators/new_or_crash.hpp> // `new` without memory ends the program
 #include <vtr/net/system_network.hpp>
 #include <vtr/web/serve.hpp>
 

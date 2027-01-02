@@ -469,52 +469,13 @@ void nothing_after(Case& x, int runs, std::int64_t at, bool halts) {
            "no device is asked after run()");
 }
 
-template <class Empty, class Case>
-bool no_frames(Case& x, int runs, int at, bool going) {
-  x.start(runs);
-  if (going) {
-    x.linger = milliseconds(100);
-    x.plug(0);
-    x.go(500);
-    x.unplug(0);
-  } else {
-    x.go(150);
-    x.plug(0);
-  }
-  x.events.clear();
-  x.events.reserve(8);
-  std::optional<Empty> empty;
-  int turn = 0;
-  bool was_over = false;
-  x.go(milliseconds(600), [&] {
-    if (turn++ == at) {
-      was_over = !x.events.empty() && x.events.back().what != told_event::disconnected;
-      empty.emplace();
-    }
-  });
-  empty.reset();
-  const bool short_of = x.watcher.stats().no_memory != 0;
-  x.go(800);
-  if (going) {
-    x.expect(x.is(0, told_event::let_go) && x.count(told_event::let_go, 0) == 1,
-             "a device that is gone is told once there is memory");
-  } else {
-    x.expect_up(0, "a device is connected once there is memory");
-    x.expect(x.count(told_event::failed, 0) == (short_of ? 1u : 0u), "the lack is told once");
-    x.expect(!short_of || x.events.front().why == io::error::no_buffer_space, "as what it is");
-  }
-  x.expect(!x.all_ended(), "run() goes on");
-  x.expect(turn > at, "a turn without frames");
-  return !was_over;
-}
-
 } // namespace detail
 
 } // namespace vtr::usb::testing
 
 namespace vtr::usb::testing {
 
-template <class Empty, class Make>
+template <class Make>
 std::string root_watch_contract(Make make, int runs) {
   using bed_type = typename std::invoke_result_t<Make&>::element_type;
   std::string failed;
@@ -547,15 +508,6 @@ std::string root_watch_contract(Make make, int runs) {
     for (const std::int64_t at : {50, 150, 200, 500})
       on("after a run that ended at " + std::to_string(at),
          [&](auto& x) { detail::nothing_after(x, runs, at, halts); });
-  for (const bool going : {false, true}) {
-    bool reached = true;
-    int at = 0;
-    for (; reached && failed.empty(); ++at)
-      on("no frames from turn " + std::to_string(at) + (going ? " of a loss" : " of a try"),
-         [&](auto& x) { reached = detail::no_frames<Empty>(x, runs, at, going); });
-    if (failed.empty() && at < 50)
-      failed = "too few turns without frames";
-  }
   if constexpr (bed_type::numbers.size() > 1) {
     for (const unsigned at : {0u, 2u})
       on("beside one mute from request " + std::to_string(at),

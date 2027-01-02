@@ -30,6 +30,8 @@ glibc that are linked to it as a shared library, as most are.
   [`gheap-linux`](../gheap-linux/README.md#benchmarks) compares the heap with others.
 - **It takes more memory** in a program with many threads: at least 2 MiB for each that
   allocates.
+- **It ends a program that runs out of memory,** and says so. glibc's `malloc` returns a
+  null pointer there.
 
 **It does not find everything, and what it finds, it finds late.** It sees a write to the
 first 16 bytes of a freed block, and only when it hands the block out again. It sees no

@@ -48,16 +48,16 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
   between it and the function, the LAN9514's own Ethernet function (hal/lan95xx's model)
   on its first port, which the image passes over as it must on a board, and the ECM
   function on its third. `m1_sim_rpi_3b_usb` (the bring-up), the fault matrix
-  (`m1_sim_rpi_3b` and `_<row>`, a cable pull reported by ECM), `_stats`, `_idle`,
-  `_long` and the driver-path shortages (`examples/web-app/README.md`, the boards'
-  twins); `_usb_loss`: the function unplugged from the hub's port and plugged back,
-  recovered by the supervisor (and in `m1_sim_rpi_3b_lan_usb_loss` the LAN9514 build's).
-  The SD slot is the SDHCI and card models: `_usb` checks the boot read's line and digest
-  against the model's blocks, `_stats` the `sd` group, `_no_card` an empty slot
-  (reported, the image up all the same). It does not cover the pin routing or the
-  interrupt binding (`m1_rpi_3b` does).
-- `m1_sim_rpi_3b_lan` (and its `_<row>`, `_stats`, `_idle`, `_long`, `_usb` and
-  shortages): the LAN9514 build's twin, the function model on the hub's port 1, the
+  (`m1_sim_rpi_3b` and `_<row>`, a cable pull reported by ECM), `_stats`, `_idle`, `_long`
+  and the full transmit path (`examples/web-app/README.md`, the boards' twins);
+  `_usb_loss`: the function unplugged from the hub's port and plugged back, recovered by
+  the supervisor (and in `m1_sim_rpi_3b_lan_usb_loss` the LAN9514 build's). The SD slot is
+  the SDHCI and card models: `_usb` checks the boot read's line and digest against the
+  model's blocks, `_stats` the `sd` group, `_no_card` an empty slot (reported, the image
+  up all the same). It does not cover the pin routing or the interrupt binding
+  (`m1_rpi_3b` does).
+- `m1_sim_rpi_3b_lan` (and its `_<row>`, `_stats`, `_idle`, `_long` and
+  `_usb`): the LAN9514 build's twin, the function model on the hub's port 1, the
   cable pulled through the PHY's interrupt.
 - `rpi_3b_sd_sim`: the twin of the `rpi_3b_sd` and `rpi_3b_sdhost` images; the demo's
   checks (`platforms/aarch64-kernel/demo/sd_check.hpp`, compiled by both) over the SDHCI

@@ -843,11 +843,9 @@ the image's life.
 
 ## Verification
 
-- `host_https_reason_test` (`examples/web-app/tests/host_https_reason_test.cpp`, ten
+- `host_https_reason_test` (`examples/web-app/tests/host_https_reason_test.cpp`, eight
   cases): actual accept/handshake/cleanup transitions for transport EOF and failure,
-  deadline and shutdown cancellation, public peer/local alerts and bounded reports; a
-  plain connection whose task's frame is refused gets the busy 503, a TLS one is closed,
-  each with its budget, slot and response buffer given back (decision 0124).
+  deadline and shutdown cancellation, public peer/local alerts and bounded reports.
   `host_https_reason_carrier` checks reason and alert metadata before transport close
   through M1's failure-output carrier. `host_https_reason_throwing_refused` rejects a
   throwing reporter. `host_https_reason_success` checks the actual Linux M1's successful

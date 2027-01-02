@@ -1,11 +1,10 @@
 // Finds the file for a request, and never one outside the folder that is served.
 #include <algorithm>
-#include <cstddef>
 #include <optional>
 #include <print>
 #include <string>
 #include <string_view>
-#include <vtr/arena/arena.hpp>
+#include <vtr/arena/arena_from.hpp>
 #include <vtr/uri/percent.hpp>
 #include <vtr/uri/uri.hpp>
 
@@ -33,9 +32,8 @@ std::optional<std::string> file_for(std::string_view folder, std::string_view ta
   if (path.empty() || path.back() == '/')
     path += path.empty() ? "/index.html" : "index.html";
   std::string file(folder);
+  auto arena = vtr::alloc::arena_from(vtr::alloc::default_heap);
   for (const std::string_view raw : uri::path_segments(path)) {
-    std::byte room[256]; // enough for an escaped name of 150 letters
-    vtr::alloc::arena arena(room);
     const auto name = uri::decode(raw, arena);
     if (!name || !plain_name(*name))
       return std::nullopt;

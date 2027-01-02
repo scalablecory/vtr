@@ -77,7 +77,7 @@ copy would allow (point 13). `no_space` leaves a `write` or `truncate` as if it 
 been called; it means no free cluster, or no free slot in the root directory of a FAT12 or
 FAT16 volume. After `io` see "Limits and frames". The lease of a `read` or `write` always
 comes back, a `read`'s with the bytes before the error. `next` ends a directory with
-`not_found`. A call throws only `out_of_space`, when the pool has no memory for its frame.
+`not_found`. A call throws only what the device throws.
 
 ### Crash consistency
 
@@ -399,10 +399,9 @@ The table of capitals is linked with `all_letters` only.
   there after a power cut: a file that `sync()` made safe can be gone, old, or have bytes
   that nobody wrote to it, and nothing tells.
 - **A failed operation can leave clusters that no file has**: a `mkdir`, `write`,
-  `truncate`, `remove` or an `open` that empties, which a device error or a refused
-  coroutine frame (`out_of_space`) broke off; or a chain longer than its file. They cost
-  room and no data; `fat::repair()` gives them back, also on a volume that does not ask
-  for one.
+  `truncate`, `remove` or an `open` that empties, which a device error broke off; or a
+  chain longer than its file. They cost room and no data; `fat::repair()` gives them back,
+  also on a volume that does not ask for one.
 - **Two handles to one file** (or a handle to a removed or renamed file) can corrupt the
   volume; the API does not track open files.
 - **Short-name generation is quadratic** in the number of similar names in a directory.
@@ -441,8 +440,8 @@ names with bytes above 0x7F are shown as stored), the volume label after formatt
   of a repair.
 - `fat_rename_test` (13 cases): points 11 and 12, with a cut at each write of six renames,
   of `create()` and of `mkdir()` and the sector torn; and a removal cut in the same way.
-- `fat_step_test` (2 cases): each operation broken off at each of its steps, by a refused
-  frame and by a failed request: no other file's bytes, a mount that can be repeated.
+- `fat_step_test` (2 cases): each operation broken off at each of its steps by a failed
+  request: no other file's bytes, a mount that can be repeated.
 - `fat_flush_test` (14 cases): points 9 and 10. Each write and flush of nine changes, a
   mount and an unmount fails in turn; what is then called saved survives a power cut, and
   a cut in the next try costs no other file.

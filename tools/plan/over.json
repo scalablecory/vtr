@@ -1,7 +1,7 @@
 {
   "plan/phase-12k-review-speed-findings.md": {"kb": 41},
   "plan/phase-12r-benchmark-suite.md": {"shape": ["items", "outside"]},
-  "plan/phase-17-memory-and-size.md": {"kb": 44},
+  "plan/phase-17-memory-and-size.md": {"kb": 42},
   "plan/phase-21-bus-and-chip-apis.md": {"kb": 44},
   "plan/phase-25-pi-3b-emulated.md": {"kb": 43, "long": 1}
 }

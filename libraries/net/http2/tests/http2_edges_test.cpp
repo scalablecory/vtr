@@ -445,42 +445,6 @@ TEST_CASE("h2 streams: a stream we reset is remembered until streams + resets_ow
   }
 }
 
-namespace {
-// A heap that refuses every take.
-struct refusing_heap {
-  std::size_t refused = 0;
-  vtr::alloc::page_supply memory;
-  refusing_heap() {
-    memory.ctx = this;
-    memory.take = [](void* ctx, std::size_t, std::size_t) noexcept -> void* {
-      ++static_cast<refusing_heap*>(ctx)->refused;
-      return nullptr;
-    };
-  }
-};
-} // namespace
-
-TEST_CASE("h2 hpack: a decoder table refused its storage ends the connection with "
-          "COMPRESSION_ERROR, counted; a block that inserts nothing is decoded") {
-  for (const bool insert : {false, true}) {
-    refusing_heap heap;
-    server srv(server::make(role::server), [&](storage_view& v) { v.memory = &heap.memory; });
-    peer from;
-    from.preface();
-    from.settings();
-    // GET, http, /, and :authority "e" with (insert) or without incremental indexing.
-    from.frame_of(frame_type::headers,
-                  static_cast<std::uint8_t>(flags::end_headers | flags::end_stream), 1,
-                  bytes({0x82, 0x86, 0x84, insert ? 0x41 : 0x01, 0x01, 'e'}));
-    const auto ev = srv.feed(from);
-    const outcome o = failure_of(ev);
-    CHECK_EQ(conn_error(o, error_code::compression_error), insert);
-    CHECK_EQ(srv.counts.table_refusals, insert ? 1u : 0u);
-    CHECK_EQ(heap.refused, insert ? 1u : 0u);
-    CHECK_EQ(srv.heads.size(), insert ? 0u : 1u);
-  }
-}
-
 TEST_CASE("h2 requests: Host and :authority are compared after RFC 3986 6.2's normalization, "
           "and an http or https :path is path-absolute or *") {
   struct row {

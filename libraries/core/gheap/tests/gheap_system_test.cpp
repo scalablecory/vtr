@@ -1,5 +1,5 @@
 // The heap a program shares: a heap for each thread, given up at its exit and taken over, what
-// a thread that is exiting may still do, the refusals, and the family's adapters over it. Each
+// a thread that is exiting may still do, its end without memory, and the adapters over it. Each
 // case has a system of its own, since nothing gives one back. TSan checks the threaded cases
 // (linux-tsan).
 #include "heap_fixture.hpp"
@@ -107,10 +107,10 @@ TEST_CASE("gheap system: heap_over makes a heap of a plain provider and an entro
   using heap = gheap::heap_over<board_pages, board_entropy>;
   CHECK_EQ(board_entropy::draws, 0);
   void* const block = heap::allocate(5000);
-  REQUIRE(block != nullptr);
   CHECK_EQ(board_entropy::draws, 1);
   std::memset(block, 1, 5000);
-  CHECK(heap::allocate(33 * mib) == nullptr);
+  CHECK(testing::panics_saying("out of memory: general heap, 34603008 bytes",
+                               [] { (void)heap::allocate(33 * mib); }));
   CHECK(heap::footprint() >= 2 * mib);
   heap::deallocate(block);
   heap::give_back();
@@ -198,6 +198,9 @@ TEST_CASE("gheap system: a thread that is exiting still allocates, reallocates a
       heap::deallocate(heap::allocate<64>());
       heap::deallocate(kept, 200, 0);
       heap::deallocate(heap::allocate(3 * mib));
+      heap::deallocate(heap::allocate(3 * mib), 3 * mib, 0);
+      heap::deallocate(nullptr);
+      heap::deallocate(nullptr, 5, 0);
     }
   };
   for (int i = 0; i < 3; ++i)
@@ -414,42 +417,15 @@ TEST_CASE(
   heap::deallocate(large);
 }
 
-TEST_CASE("gheap system: with no memory for a thread's heap it gets null, and its frees count") {
-  using heap = shared_heap<4>;
-  void* const small = heap::allocate(100);
-  void* const large = heap::allocate(3 * mib);
-  auto& provider = test_system<4>::memory();
-  provider.fail_after = 0;
-  std::thread([&] {
-    CHECK(heap::allocate(100) == nullptr);
-    CHECK(heap::reallocate(small, 1000) == nullptr);
-    CHECK_EQ(heap::usable_size(small), 128u);
-    heap::deallocate(small);
-    heap::deallocate(large, 3 * mib, 0);
-    heap::deallocate(nullptr);
-  }).join();
-  CHECK_EQ(heap::stats().heaps, 1u);
-  CHECK_EQ(heap::stats().store.large_blocks, 0u);
-  provider.fail_after = SIZE_MAX;
-  for (int i = 0; i < 4; ++i)
-    heap::collect();
-  CHECK_EQ(heap::stats().store.segments, 0u);
-}
-
-TEST_CASE("gheap system: a thread refused a heap once has one of its own when memory is back") {
+TEST_CASE("gheap system: without memory for a thread's own heap the program ends") {
   using heap = shared_heap<11>;
-  heap::deallocate(heap::allocate(100)); // this thread's
   auto& provider = test_system<11>::memory();
-  std::thread([&] {
-    provider.fail_after = 0;
-    CHECK(heap::allocate(100) == nullptr);
-    provider.fail_after = SIZE_MAX;
-    void* const block = heap::allocate(100);
-    CHECK(block != nullptr);
-    std::thread([] { heap::deallocate(heap::allocate(100)); }).join();
-    CHECK_EQ(heap::stats().heaps, 3u); // that one found none left lying
-    heap::deallocate(block);
-  }).join();
+  provider.fail_after = 0;
+  // Fewer bytes than the segment that an allocation takes next: it is the heap itself.
+  const auto [ended, said] = testing::panics_with([] { (void)heap::allocate(100); });
+  CHECK(ended);
+  CHECK(said.find("out of memory: general heap, ") != std::string::npos);
+  CHECK(said.find(" 2097152 bytes") == std::string::npos);
 }
 
 TEST_CASE("gheap system: between before_fork and after_fork no thread gets a lock") {

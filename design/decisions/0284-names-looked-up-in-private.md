@@ -96,8 +96,7 @@ Claude's design, unless a line says otherwise.
 ## Evidence
 
 - `dns_question_stream_test`, `dns_edns_test`, `dns_over_tls_connections_test` (with 300
-  random evenings of two servers), `dns_over_tls_test`, `dns_over_tls_secure_test`,
-  `dns_over_tls_memory_test`.
+  random evenings of two servers), `dns_over_tls_test`, `dns_over_tls_secure_test`.
 - The native stack: `dns_over_tls_office_test`. Of 1,000 seeds none failed in private;
   7 failed in the clear, where a question was lost three times.
 - A real peer: `clinic_runs`, OpenSSL in front of dnsmasq.

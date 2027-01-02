@@ -76,6 +76,7 @@
 #include <string_view>
 #include <type_traits>
 #include <utility>
+#include <vtr/arena/arena_from.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/http/client.hpp>
 #include <vtr/http/detail/request_head.hpp>
@@ -1126,10 +1127,9 @@ private:
       co_return; // someone else took it meanwhile
     receiving_ = true;
     const time::instant until = t_->now() + cfg_->drain_timeout;
-    // Its owner's arena may be gone: the head and trailers go into an arena over a pool
-    // buffer's room alone (no buffer, or no room, fails the parse: the connection retires).
-    vtr::lease scratch = pool_->try_acquire();
-    alloc::arena arena(scratch.spare());
+    // Its owner's arena may be gone: the head and trailers go into one of its own, which grows
+    // to what `lim` lets them have.
+    alloc::standalone_arena arena(alloc::default_heap);
     arena_ = &arena;
     if (rstate_ == rstate::none && !head_ready_) {
       if (co_await read_head(false, until, arena) != head_result::final) {
@@ -1224,13 +1224,8 @@ private:
     return in_.bytes().subspan(body_from_, n);
   }
   // Parses the located head in in_ into arena_ (a copy, obs-folds unfolded in it: RFC
-  // 9112 5.2); false when it failed (a refused allocation counts as a head over its budget).
-  bool parse_head(bool head_request) noexcept {
-    const std::span<char> copy = copy_into(
-        *arena_, {reinterpret_cast<const char*>(in_.bytes().data()), parser_.head_size()});
-    return !copy.empty() && parser_.parse_unfolding(copy, cfg_->lim, head_request, head_,
-                                                    *arena_) == head_state::complete;
-  }
+  // 9112 5.2); false when it failed. In detail/pipeline_read.hpp.
+  bool parse_head(bool head_request) noexcept;
   void drop_front(std::size_t n) noexcept {
     const std::size_t rest = in_.size() - n;
     if (rest)

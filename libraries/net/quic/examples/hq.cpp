@@ -39,6 +39,7 @@
 #include <vtr/crypto/hmac_drbg.hpp>
 #include <vtr/crypto/secret.hpp>
 #include <vtr/exec/event_loop.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/quic/adapter.hpp>
 #include <vtr/quic/tls_adapter.hpp>
 #include <vtr/random/getrandom.hpp>
@@ -68,9 +69,10 @@ using driver_t = driver<uring::legacy::udp_socket, exec::executor>;
 constexpr std::string_view alpn_list[] = {"hq-interop"};
 constexpr std::size_t slot_count = 4;
 
-// The datagram buffers: each takes a received datagram whole, up to its size.
+// The datagram buffers: each takes a received datagram whole, up to its size. The pool grows
+// with what the peers send.
 constexpr std::size_t datagram_buffer_bytes = 2048;
-fixed_buffer_pool<datagram_buffer_bytes, 64> pool;
+paged_buffer_pool<> pool{datagram_buffer_bytes};
 
 struct wall_clock {
   std::uint64_t unix_ms() const noexcept {

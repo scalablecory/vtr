@@ -83,10 +83,7 @@ struct kept {
 
 // The same customer with texts that live as long as the request: those of an answer go with it.
 inline customer in(alloc::arena& arena, const customer& who) {
-  const auto name = arena.copy(who.name), email = arena.copy(who.email);
-  if (!name || !email)
-    raise<out_of_space>();
-  return {.id = who.id, .name = *name, .email = *email};
+  return {.id = who.id, .name = arena.copy(who.name), .email = arena.copy(who.email)};
 }
 
 // The token of a new session, for who has shown the right password.
@@ -94,10 +91,8 @@ inline task<login_answer> begin(services& with, alloc::arena& arena, const custo
   std::array<std::byte, 32> secret;
   if (!with.chance.fill(secret))
     raise<io_failure>();
-  const auto token = arena.copy(crypto::base64url(secret));
-  if (!token)
-    raise<out_of_space>();
-  const token_hash hash = hash_of(*token);
+  const std::string_view token = arena.copy(crypto::base64url(secret));
+  const token_hash hash = hash_of(token);
   const std::int64_t end = now_s(with) + lifetime_s;
   const timebase::utc_time expires_at{.posix = end};
   co_await store::sign_in(with.database, hash, who.id, expires_at);
@@ -105,7 +100,7 @@ inline task<login_answer> begin(services& with, alloc::arena& arena, const custo
   const auto none = co_await with.sessions.get(key_of(arena, hash));
   const std::string_view text = kept{who, end}.text(arena);
   (void)co_await with.sessions.fill(none, text, time_in_cache(with, end));
-  co_return login_answer{.token = *token, .expires_at = at(expires_at)};
+  co_return login_answer{.token = token, .expires_at = at(expires_at)};
 }
 
 // First where it is true, then where it is copied.

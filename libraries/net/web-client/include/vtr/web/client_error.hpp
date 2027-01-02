@@ -44,8 +44,8 @@ enum class error : std::uint8_t {
   maybe_done, // the connection failed when what is not to be sent twice was on its way
   timed_out,
   not_http,
-  head_too_long, // with the 1xx heads before it
-  too_long,      // over the limit that `text` was given
+  head_too_long,
+  too_long, // over the limit that `text` was given
   // Where the server sent the client.
   too_many_redirects,
   insecure_redirect,
@@ -99,7 +99,7 @@ constexpr error_list<error, 40> errors_of(error) noexcept {
                         "there before you send it again"},
            {timed_out, "it took too long"},
            {not_http, "what it answered is not HTTP as this client understands it"},
-           {head_too_long, "the head of its answer, with any that came before it, is over 16 KiB"},
+           {head_too_long, "the head of its answer is over 16 KiB"},
            {too_long, "its answer is longer than the program takes"},
            {too_many_redirects, "it was one redirect after another, more than ten"},
            {insecure_redirect, "it redirects from https to http, which is not followed"},

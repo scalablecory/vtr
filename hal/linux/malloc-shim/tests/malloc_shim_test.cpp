@@ -97,6 +97,16 @@ TEST_CASE("malloc shim: sizes, alignments and errno are the C library's") {
   CHECK_EQ(malloc_usable_size(nullptr), 0u);
 }
 
+TEST_CASE("malloc shim: malloc and realloc end a program that the kernel gives no memory") {
+  constexpr std::size_t more = std::size_t{1} << 48; // than a process has addresses
+  CHECK(vtr::testing::panics_saying("out of memory: general heap, 281474976710656 bytes",
+                                    [] { (void)c_malloc(more); }));
+  void* const block = c_malloc(100);
+  CHECK(vtr::testing::panics_saying("out of memory: general heap, 281474976710656 bytes",
+                                    [&] { (void)opaque(std::realloc(block, opaque(more))); }));
+  std::free(block);
+}
+
 TEST_CASE("malloc shim: a free that calls the kernel leaves errno alone") {
   // Beyond what the cache keeps, each goes back with an munmap.
   void* blocks[40];

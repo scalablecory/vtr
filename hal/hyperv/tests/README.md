@@ -207,7 +207,7 @@ A program's machine, on the same host, whose memory is watched for a page that c
 while the host has it:
 
 - `hyperv_guest_test`: a run's result, and the program's own failure before any other; the
-  devices stopped and the bus left after each end; no memory to share; a host that is
+  devices stopped and the bus left after each end; a host that is
   silent about the bus, the clock, a device or the leave, how long that is waited for, and
   the run after it; an interrupt between the last poll and the sleep; a text for each
   code.
@@ -217,8 +217,6 @@ while the host has it:
 - `hyperv_device_test`: when a device may be made and destroyed, and the panics of the
   other moments; the order in which devices are polled and stopped; the frames for a last
   stop.
-- `hyperv_guest_memory_test`: each coroutine frame of a run refused in its turn, alone and
-  with all that follow: the run ends by a name, and the machine leaves the bus.
 - `hyperv_kept_adapter_test`: adapters that are taken away, unplugged, silent, not to be
   started or kept by the host, each by its reason and with the pause after it; a receive
   across them; the frames and the pages that are lost, counted; a place for as many frames

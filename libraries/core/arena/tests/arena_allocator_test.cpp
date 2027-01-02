@@ -1,7 +1,8 @@
 // arena_allocator: a std::vector in an arena, with elements that have a destructor; what goes
-// back at once, refusals, and which containers may exchange their memory.
+// back at once, a full arena, and which containers may exchange their memory.
+#include <array>
 #include <cstddef>
-#include <new>
+#include <cstdint>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -9,6 +10,7 @@
 #include <vtr/arena/arena.hpp>
 #include <vtr/arena/arena_allocator.hpp>
 #include <vtr/arena/testing/memory.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
 namespace alloc = vtr::alloc;
@@ -16,6 +18,7 @@ using alloc::arena;
 using alloc::arena_allocator;
 using alloc::arena_std_vector;
 using alloc::testing::test_memory;
+using vtr::testing::panics_saying;
 
 namespace {
 
@@ -36,16 +39,6 @@ private:
 struct wide { // aligned to more than the arena's own 16
   alignas(64) int value = 0;
 };
-
-template <class Act>
-bool refused(Act act) {
-  try {
-    act();
-  } catch (const std::bad_alloc&) {
-    return true;
-  }
-  return false;
-}
 
 static_assert(std::is_convertible_v<arena&, arena_allocator<int>>);
 static_assert(!std::is_default_constructible_v<arena_allocator<int>>); // which arena?
@@ -88,22 +81,16 @@ TEST_CASE("arena_allocator: the newest piece is free again at once, an older one
   CHECK_EQ(a.used(), 8 * sizeof(int) + 16);
 }
 
-TEST_CASE("arena_allocator: no memory is std::bad_alloc, and the vector stays as it was") {
-  test_memory memory;
-  arena a(memory);
-  arena_std_vector<std::string> list(a);
-  list.reserve(1);
-  list.emplace_back("the only one, and too long for the string's own room");
-  memory.none = true;
-  CHECK(refused([&] { list.emplace_back("another"); }));
-  CHECK_EQ(list.size(), 1u);
-  CHECK_EQ(list[0], std::string("the only one, and too long for the string's own room"));
-  // More than any memory holds: the product of count and size is never worked out.
+TEST_CASE("arena_allocator: a list that the arena has no room for ends the program") {
+  alignas(16) std::array<std::byte, 256> room;
+  arena a(room);
+  arena_std_vector<int> list(a);
+  list.reserve(10);
+  CHECK(panics_saying("out of memory: arena, 400 bytes", [&] { list.reserve(100); }));
+  // A count whose bytes wrap to those of one element.
   arena_allocator<wide> wides(a);
-  memory.none = false;
-  const std::size_t takes = memory.takes;
-  CHECK(refused([&] { (void)wides.allocate(static_cast<std::size_t>(-1) / 64 + 2); }));
-  CHECK_EQ(memory.takes, takes);
+  const std::string told = "out of memory: arena, " + std::to_string(SIZE_MAX) + " bytes";
+  CHECK(panics_saying(told.c_str(), [&] { (void)wides.allocate(SIZE_MAX / 64 + 2); }));
 }
 
 TEST_CASE("arena_allocator: elements are aligned as their type asks") {

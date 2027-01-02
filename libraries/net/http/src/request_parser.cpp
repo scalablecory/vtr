@@ -76,16 +76,11 @@ refusal request_builder::special_field(std::string_view name, std::string_view v
 }
 
 // head_parser's entry budget: the head's bytes plus an entry per line feed within max_head,
-// the count within its type, and the entries in the arena (the ones not yet taken are
-// taken here, as head_parser takes them all at once).
+// and the count within its type.
 bool request_builder::entries_fit(std::size_t lines, std::size_t head_bytes) noexcept {
   const std::size_t budget = max_head_;
-  if (entries_failed_ || lines > UINT32_MAX || head_bytes > budget ||
-      lines > (budget - head_bytes) / field_entry_bytes)
-    return false;
-  const std::size_t taken = room_;
-  return lines <= taken ||
-         arena_->allocate((lines - taken) * sizeof(field), alignof(field)) != nullptr;
+  return !entries_failed_ && lines <= UINT32_MAX && head_bytes <= budget &&
+         lines <= (budget - head_bytes) / field_entry_bytes;
 }
 
 // The entries come in blocks that double. The first has an entry per line_guess_bytes of what
@@ -93,9 +88,7 @@ bool request_builder::entries_fit(std::size_t lines, std::size_t head_bytes) noe
 // min_first and at most max_first: a head that arrived whole takes about its field count at once,
 // and one cut early (by a seam after the request line, or a short first read) takes a block as
 // large as a small head needs rather than growing from one. A block grows in place when it is the
-// arena's newest allocation (arena::extend), else moves to a new one. When the arena cannot hold
-// the doubled block, by one entry, so a head is refused only when the arena cannot hold its next
-// entry.
+// arena's newest allocation (arena::extend), else moves to a new one.
 bool request_builder::grow_entries() noexcept {
   constexpr std::size_t line_guess_bytes = 64, min_first = 8, max_first = 16;
   const std::size_t room = room_;
@@ -105,24 +98,15 @@ bool request_builder::grow_entries() noexcept {
   }
   const std::size_t first =
       std::clamp<std::size_t>(ahead_ / line_guess_bytes, min_first, max_first);
-  const std::size_t wanted[2] = {room == 0 ? first : std::min<std::size_t>(2 * room, UINT32_MAX),
-                                 room + 1};
-  for (const std::size_t want : wanted) {
-    if (room != 0 && arena_->extend(run_, room * sizeof(field), want * sizeof(field))) {
-      room_ = static_cast<std::uint32_t>(want);
-      return true;
-    }
+  const std::size_t want = room == 0 ? first : std::min<std::size_t>(2 * room, UINT32_MAX);
+  if (room == 0 || !arena_->extend(run_, room * sizeof(field), want * sizeof(field))) {
     void* block = arena_->allocate(want * sizeof(field), alignof(field));
-    if (block == nullptr)
-      continue;
     if (out_->field_count != 0)
       std::memcpy(block, run_, out_->field_count * sizeof(field));
     run_ = static_cast<field*>(block);
-    room_ = static_cast<std::uint32_t>(want);
-    return true;
   }
-  entries_failed_ = true;
-  return false;
+  room_ = static_cast<std::uint32_t>(want);
+  return true;
 }
 
 refusal request_builder::finish() noexcept {

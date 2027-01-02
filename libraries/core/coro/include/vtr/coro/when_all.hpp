@@ -126,8 +126,7 @@ struct VTR_CORO_AWAIT_ELIDABLE when_all_results {
 // destroys the tasks that have not ended, the last one first, as destroying a coroutine
 // that awaits one task does; none of them may do it, since it would destroy itself while
 // it runs. Never awaited, it frees the tasks unstarted.
-// Throws: the first exception a task let escape, once all have finished; out_of_space when a
-// frame around a task is refused, and then no task has run.
+// Throws: the first exception a task let escape, once all have finished.
 template <class... T>
   requires(std::is_void_v<T> && ...)
 detail::when_all_awaiter<sizeof...(T)> when_all(VTR_CORO_AWAIT_ELIDABLE_ARGUMENT task<T>... tasks) {

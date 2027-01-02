@@ -65,15 +65,13 @@ qemu-user).
   with the lease back; refusals, each with its kind: a file under one block, block sizes
   that are not a power of two or under 512, a transfer limit of 0, a character device, a
   missing file, the partial last block, writes when read-only.
-- `uring_exchange_test` (28 cases, with `uring_exchange_progress.cpp`): decision 0054's
-  stream contract and its panics over loopback through `tcp_exchange_stream`; an idle
-  read holding no buffer; readers holding more buffers than the kernel's ring has slots; a
-  read ending `no_buffer_space` at once while the buffer ring is empty and the pool dry,
-  the next served once memory comes back; close ending a receive in the kernel, its
-  descriptor kept until then; the buffer ring's growth from its pool, what it gives back,
-  a receive with no spare taking one, ids past one block; its refusals and its panic when
-  destroyed with a lease out; bounded SEND length and scripted zero, negative and canceled
-  completions on real ring and socket state.
+- `uring_exchange_test` (26 cases, with `uring_exchange_progress.cpp`): decision 0054's
+  stream contract and its panics over loopback through `tcp_exchange_stream`; an idle read
+  holding no buffer; readers holding more buffers than the kernel's ring has slots; close
+  ending a receive in the kernel, its descriptor kept until then; the buffer ring's growth
+  from its pool, what it gives back, a receive with no spare taking one, ids past one
+  block; its refusals and its panic when destroyed with a lease out; bounded SEND length
+  and scripted zero, negative and canceled completions on real ring and socket state.
 - The guide's examples, each compared with its `.out`: `uring_first_runs` (200 echo
   visitors on one thread, fewer system calls than operations), `uring_udp_runs` (a
   question answered, one unanswered within its limit, a taken port refused),

@@ -22,12 +22,10 @@ namespace m1_sim {
 namespace hv = vtr::hyperv;
 namespace model = vtr::hyperv::testing;
 
-// The adapter's and the disk's memory, refused while `refuse` (hyperv_adapter.hpp's
-// `Memory`).
+// The adapter's and the disk's memory (hyperv_adapter.hpp's `Memory`).
 struct shared_pages {
   model::guest_memory* from;
-  const bool* refuse;
-  lease take(std::size_t pages) noexcept { return *refuse ? lease{} : from->take(pages); }
+  lease take(std::size_t pages) noexcept { return from->take(pages); }
 };
 using network_adapter = web_app::hyperv::adapter<shared_pages>;
 using boot_disk = web_app::hyperv::boot_disk<shared_pages>;
@@ -80,7 +78,6 @@ struct app_host {
     return st ? std::min(st->next_deadline(), bus_next) : bus_next;
   }
   buffer_pool* pool(resource r) noexcept;
-  void refuse_growth(const buffer_pool* p, bool refuse) noexcept;
   unsigned link_changes() const noexcept { return machine.link_changes; }
 
   void set_link(bool up) { port_model.say_link(up); }
@@ -110,8 +107,6 @@ struct app_host {
   exec::executor own_ex;
 
   model::guest_memory memory{host};
-  bool refuse_shared = false;  // the memory for the adapter and the disk
-  bool refuse_records = false; // the bus's memory for offers and shares
   std::unique_ptr<std::array<hv::page, 2>> pages_of_synic =
       std::make_unique<std::array<hv::page, 2>>();
   hv::basic_synic<model::access> synic{hv::features{~std::uint64_t{0}, true}, (*pages_of_synic)[0],
@@ -121,11 +116,9 @@ struct app_host {
   network_adapter net_adapter;
   boot_disk disk;
 
-  // The pages every pool takes its slabs from (host.hpp), and the request arenas' heap:
-  // before the pools and the app.
-  host_pages pages{1};
-  host_heap heap{2};
-  net::tcp_buffer_pools<twin_pages> tcp_buffers{native_tcp_rx, native_tcp_tx, {&pages}};
+  // The pages every pool takes its slabs from (host.hpp): before the pools.
+  host_pages pages;
+  net::tcp_buffer_pools<twin_pages> tcp_buffers{native_tcp_rx, native_tcp_tx, pages};
   composition machine;
   web_app::hyperv::link_watch<shared_pages, web_app::hyperv::tell_machine<composition>> watch{
       net_adapter, {&machine}};

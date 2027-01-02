@@ -70,23 +70,17 @@ if(NOT VTR_FREESTANDING)
   # (sim/env.cpp); the TLS build's twin adds its own scenarios (sim/https.cpp).
   set(m1_sim_common sim/peers.cpp sim/scenarios.cpp sim/long_runs.cpp)
   set(m1_sim_sources ${m1_sim_common} sim/env.cpp sim/board_nic.cpp)
-  # The resources whose shortage the virtio twin and the TLS twin each run (one test per
-  # resource): each names one TEST_CASE in sim/scenarios.cpp ("m1-sim exhausted: <what>").
-  set(m1_shortages "connection buffer" "response buffer" "mDNS buffer" "DHCP buffer"
-    "transmit buffer" "device receive" "receive swap" "reassembly pool"
-    "device transmit ring" "segmentation frame pool" "application pages" "request arena")
-  # The driver-path shortages: the transmit pool (the driver's transmit path), the receive
-  # pools (the ring's refill), the transmit ring (the device's), every page of the app
-  # host refused (each of the board's pools held to the slabs it has), and the request
-  # arenas' heap (each board routes it through its own refusing allocator).
-  set(m1_board_shortages "transmit buffer" "receive swap" "device transmit ring"
-    "application pages" "request arena")
+  # The device's transmit ring kept full (sim/scenarios.cpp), for twins whose model can hold it.
+  function(m1_sim_full_ring binary seconds)
+    add_test(NAME ${binary}_exhausted_device_transmit_ring
+             COMMAND ${binary} "m1-sim exhausted: device transmit ring")
+    m1_sim_props(${binary}_exhausted_device_transmit_ring "m1;sim" ${seconds})
+  endfunction()
   # A board's twin runs what depends on its device path (README "The twins"): the fault
   # matrix (its rows given to m1_sim_fault_rows), /stats with the board's own groups, the
-  # shortages of the resources its driver touches (ARGN: the TEST_CASE names' "<what>"), the
   # idle app's wakeups, and a long run with flaps (sim/long_runs.cpp; 60 virtual hours, 10
-  # on the Pi boards). The scenarios that do not (the app's own pools, the bulk services'
-  # timeouts and accept, a week) are the virtio twin's.
+  # on the Pi boards); m1_sim_full_ring is the caller's. The scenarios that do not (the bulk
+  # services' timeouts and accept, a week) are the virtio twin's.
   function(m1_sim_board binary)
     add_test(NAME ${binary}_stats COMMAND ${binary} "/stats")
     m1_sim_props(${binary}_stats "m1;sim" 60)
@@ -95,20 +89,5 @@ if(NOT VTR_FREESTANDING)
     m1_sim_port_failure(${binary})
     add_test(NAME ${binary}_long COMMAND ${binary} "a long run with renewals")
     m1_sim_props(${binary}_long "m1;sim" 90)
-    foreach(r IN LISTS ARGN)
-      string(REPLACE " " "_" n "${r}")
-      string(TOLOWER "${n}" n)
-      add_test(NAME ${binary}_exhausted_${n} COMMAND ${binary} "m1-sim exhausted: ${r}")
-      m1_sim_props(${binary}_exhausted_${n} "m1;sim" 60)
-    endforeach()
-  endfunction()
-  # One test per resource of `shortages` on `binary`, `seconds` each.
-  function(m1_sim_shortages binary prefix seconds)
-    foreach(r IN LISTS ARGN)
-      string(REPLACE " " "_" n "${r}")
-      string(TOLOWER "${n}" n)
-      add_test(NAME ${prefix}_exhausted_${n} COMMAND ${binary} "m1-sim exhausted: ${r}")
-      m1_sim_props(${prefix}_exhausted_${n} "m1;sim" ${seconds})
-    endforeach()
   endfunction()
 endif()

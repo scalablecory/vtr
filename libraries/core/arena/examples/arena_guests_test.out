@@ -1,1 +1,3 @@
-read with 3 blocks, refused with fewer; blocks left over: 0
+read: yes, 2 guests, 3 pieces
+refused: yes, 3 pieces
+at the end: 0 pieces

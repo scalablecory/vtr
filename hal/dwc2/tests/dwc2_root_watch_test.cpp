@@ -3,7 +3,6 @@
 #include <array>
 #include <memory>
 #include <string>
-#include <vtr/allocators/testing/refused_frames.hpp>
 #include <vtr/dwc2/dwc2.hpp>
 #include <vtr/dwc2/testing/sim_dwc2.hpp>
 #include <vtr/exec/executor.hpp>
@@ -53,8 +52,7 @@ struct bed {
 static_assert(sizeof(usb::testing::detail::watch_case<bed>::watcher_type) <= 128);
 
 std::string holds(int runs) {
-  return usb::testing::root_watch_contract<refused_frames::emptied_pool>(
-      [] { return std::make_unique<bed>(); }, runs);
+  return usb::testing::root_watch_contract([] { return std::make_unique<bed>(); }, runs);
 }
 
 } // namespace

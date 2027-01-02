@@ -2,12 +2,12 @@
 // that asks for more is refused, while the server goes on.
 #include <cstdint>
 #include <cstdio>
-#include <new>
 #include <stdexcept>
 #include <vector>
 #include <vtr/allocators/first_of.hpp>
 #include <vtr/allocators/limited.hpp>
 #include <vtr/allocators/std_adapter.hpp>
+#include <vtr/core/failure.hpp>
 
 // guide: budget
 namespace alloc = vtr::alloc;
@@ -21,7 +21,7 @@ const char* begin(upload& measurements, std::size_t count) {
   try {
     measurements.resize(count);
     return "200 go on";
-  } catch (const std::bad_alloc&) {    // above the limit
+  } catch (const vtr::out_of_space&) { // above the limit
   } catch (const std::length_error&) { // more than a vector can ever hold
   }
   return "413 too large";

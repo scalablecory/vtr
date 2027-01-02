@@ -4,6 +4,21 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed behaviour: without memory the program ends (decision 0295), in a handler too: a
+  `std::bad_alloc` that it throws is no 500. A request that finds a pool without a buffer
+  that can't grow gets no 503. `server_stats::no_buffer`, `arena_refusals`,
+  `response_refusals` and `frame_refusals` stay 0.
+- Changed: `vtr/http/testing/room_ends.hpp` has no cases of refused memory any more; its
+  `site`, `sorry_site` and `mixed_site` take the timers alone, and a version names no
+  `refusal`.
+- Changed behaviour: `client::receive` says `message_too_long` of a head over `max_head`, as
+  it does of one over its buffer, and no longer `io_failure`. Interim (1xx) heads give their
+  room in the arena back, in both clients, so a server that sends many takes no memory.
+- Fixed: a pipelined request of more than sixteen fields, and an abandoned response whose
+  head did not fit one pool buffer with its entries, ended the program (decision 0295 made
+  the arenas over those rooms panic). The first is answered without its answer before it
+  being held; the second is read into an arena that grows to what the limits allow.
+
 - Added: a handler with `quiet_after()` (`http::resting_handler`) has connections that
   give their read buffer back when nobody has asked anything for that time, and wait on
   with 256 bytes. `http::default_quiet` is one second. A stream that holds memory of its

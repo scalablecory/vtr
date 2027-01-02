@@ -57,12 +57,6 @@ vtr_test(NAME netstack_receive_spread_test SOURCES tests/netstack_receive_spread
   DEPS netstack)
 vtr_test(NAME netstack_connect_from_test SOURCES tests/netstack_connect_from_test.cpp
   DEPS netstack executor simulation)
-vtr_test(NAME netstack_udp_memory_test SOURCES tests/netstack_udp_memory_test.cpp
-  DEPS netstack executor simulation)
-if(TARGET netstack_udp_memory_test) # its pages come from the test, under a limit
-  set_target_properties(netstack_udp_memory_test PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
-  target_compile_definitions(netstack_udp_memory_test PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
-endif()
 vtr_test(NAME netstack_known_frame_test SOURCES tests/netstack_known_frame_test.cpp
   DEPS netstack executor simulation)
 vtr_benchmark(NAME netstack_bench SOURCES benchmarks/netstack_bench.cpp DEPS netstack coro)

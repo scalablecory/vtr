@@ -38,7 +38,7 @@ struct station {
       co_return;
     }
     if (request.target == "/reading") {
-      // False: the client reset the stream or went, or no memory was left for the response.
+      // False: the client reset the stream or went.
       (void)co_await out.write("21.4 C, 48 %, 1013 hPa\n");
       co_return;
     }
@@ -57,8 +57,8 @@ struct station {
           line, sizeof line, "%llu,%llu.%llu\n", static_cast<unsigned long long>(row),
           static_cast<unsigned long long>(15 + row % 10), static_cast<unsigned long long>(row % 7));
       // Waits while the server holds more of this response than it lets wait (the client's
-      // flow control holds it back); false once the client has reset the stream or gone,
-      // has taken nothing for `write_timeout`, or no memory was left for the response.
+      // flow control holds it back); false once the client has reset the stream or gone, or
+      // has taken nothing for `write_timeout`.
       if (!co_await out.write(std::string_view(line, static_cast<std::size_t>(n))))
         co_return;
     }

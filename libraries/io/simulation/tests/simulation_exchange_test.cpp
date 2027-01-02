@@ -185,20 +185,6 @@ task<void> drain(sim::exchange_stream& reader, std::size_t size, std::size_t& go
   }
 }
 
-task<void> write_text(sim::exchange_stream& writer, std::string_view chars, bool& done) {
-  (void)co_await writer.write(io::testing::exchange_cases::text(chars));
-  done = true;
-}
-
-task<void> read_text(sim::exchange_stream& reader, std::size_t size, std::string& out) {
-  while (out.size() < size) {
-    auto in = co_await reader.read();
-    if (!in || in->empty())
-      co_return;
-    out.append(reinterpret_cast<const char*>(in->bytes().data()), in->size());
-  }
-}
-
 // The trace hash of a bulk transfer with writes cut at random, under `seed`.
 std::uint64_t cut_bulk_trace(std::uint64_t seed) {
   exchange_fixture fixture({.max_chunk = 61, .receive_buffers = 2}, seed);
@@ -249,30 +235,6 @@ TEST_CASE("sim exchange: a reader that stops reading stops the writer at its que
   CHECK(fixture.run(drain(reader, 16384, got)));
   CHECK(done);
   CHECK_EQ(got, 16384u);
-  writer.close();
-  reader.close();
-}
-
-TEST_CASE("sim exchange: an empty source holds deliveries until a buffer comes back") {
-  exchange_fixture fixture;
-  auto [writer, reader] =
-      sim::make_exchange_pair(fixture.backend, fixture.pool_a, fixture.pool_b, fixture.cfg);
-  lease held[32];
-  for (auto& taken : held)
-    taken = fixture.pool_b.try_acquire();
-  CHECK_EQ(fixture.pool_b.available(), 0u);
-  bool done = false;
-  start_detached(write_text(writer, "starved", done));
-  for (int i = 0; i < 8; ++i)
-    fixture.sim.wait(time::instant::max());
-  CHECK(!done);
-  CHECK(writer.stats().no_buffer >= 2); // retried a latency later, and again
-  for (auto& taken : held)
-    taken.reset();
-  std::string got;
-  CHECK(fixture.run(read_text(reader, 7, got)));
-  CHECK_EQ(got, std::string("starved"));
-  CHECK(done); // completed in the event that delivered its last byte
   writer.close();
   reader.close();
 }

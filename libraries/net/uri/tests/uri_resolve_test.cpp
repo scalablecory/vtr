@@ -200,15 +200,6 @@ TEST_CASE("uri: resolution refuses a base without a scheme and malformed referen
   CHECK_EQ(resolved("a:/b/c", ".//d"), std::string("a:/b//d"));
 }
 
-TEST_CASE("uri: resolution into a full arena is no_room, never a partial URI") {
-  room_for<16> room; // rfc_base and "g" take up to 25 bytes
-  alloc::arena arena(room.bytes);
-  const auto r = uri::resolve(rfc_base, "g", arena);
-  REQUIRE(!r.has_value());
-  CHECK(r.error() == uri::outcome::no_room);
-  CHECK_EQ(arena.used(), 0u);
-}
-
 TEST_CASE("uri: dot segments are removed as RFC 3986 5.2.4's examples show") {
   CHECK_EQ(without_dots("/a/b/c/./../../g"), std::string("/a/g"));
   CHECK_EQ(without_dots("mid/content=5/../6"), std::string("mid/6"));
@@ -257,8 +248,4 @@ TEST_CASE("uri: normalization keeps a relative path's dot segments and refuses w
   CHECK_EQ(normalized("/a/%2E%2E/b"), std::string("/b"));  // %2E is '.' (6.2.2.2 first)
   CHECK_EQ(normalized("a:/.//b"), std::string("a:/.//b")); // stays unambiguous
   CHECK_EQ(normalized("http://a/ b"), std::string("<error>"));
-  alloc::arena arena(std::span<std::byte>{}); // no room, no memory
-  const auto r = uri::normalize("http://a/", arena);
-  REQUIRE(!r.has_value());
-  CHECK(r.error() == uri::outcome::no_room);
 }
