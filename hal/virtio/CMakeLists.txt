@@ -51,8 +51,10 @@ vtr_test(NAME virtio_disk_test SOURCES tests/virtio_disk_test.cpp
   DEPS virtio allocators coro executor simulation)
 vtr_test(NAME virtio_card_test SOURCES tests/virtio_card_test.cpp
   DEPS virtio allocators coro executor pools simulation)
-vtr_test(NAME virtio_memory_test SOURCES tests/virtio_memory_test.cpp
-  DEPS virtio allocators coro executor pools simulation)
+if(NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize") # it reads the page heap's gauge, which isn't there
+  vtr_test(NAME virtio_memory_test SOURCES tests/virtio_memory_test.cpp
+    DEPS virtio allocators coro executor pools simulation)
+endif()
 # The device models check a store-ordering barrier before each notification (0095).
 foreach(t virtio_test virtio_blk_test virtio_timed_disk_test virtio_disk_test virtio_card_test)
   if(TARGET ${t})
