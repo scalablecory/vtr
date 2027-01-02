@@ -361,6 +361,8 @@ event connection::settings_entries(std::span<const std::byte> p, bool first) noe
   const std::int64_t delta = peer_initial_window_ - window_before;
   if (delta == 0 && highest == window_before)
     return {};
+  if (!may_walk())
+    return fail(error_code::enhance_your_calm);
   bool too_large = false;
   streams_.for_each([&](stream_record& s) {
     too_large = too_large || s.send_window + (highest - window_before) > max_window;
@@ -417,6 +419,8 @@ event connection::on_goaway(const frame_header& h, std::span<const std::byte> p)
   const std::uint32_t last = read_u32(p.data()) & 0x7fffffff;
   peer_goaway_ = true;
   if (cfg_->side == role::client && last < peer_goaway_last_) {
+    if (!may_walk())
+      return fail(error_code::enhance_your_calm);
     // Our streams above it were not processed: they end here (the caller may retry them).
     intrusive_list<stream_record> lost;
     streams_.for_each([&](stream_record& s) {

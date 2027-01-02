@@ -822,7 +822,10 @@ private:
   [[nodiscard]] bool amid_head() const noexcept;
   vtr::task<read_result> read_more(io::cancel_token stop, bool stopping);
   vtr::task<void> finish(bool goaway, bool writes);
-  // At the end, when no handler runs (or the task of the loop is destroyed in its middle).
+  // Gives back every stream's record, and the frames of the handlers that have ended. At the
+  // loop's end none is left that runs. A task of the loop that is destroyed in its middle is
+  // covered only while no handler is suspended: the frame of one that is stays, and points into
+  // records and a connection that are gone.
   void free_all() noexcept;
 
   Stream* s_;

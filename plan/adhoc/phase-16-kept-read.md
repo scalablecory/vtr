@@ -71,7 +71,7 @@ then chose the small version that is described here.
         the page heap's free, which no longer walks its free runs at each empty chunk.
   - [x] The web server's test of a server without memory is gone (decision 0295): nothing
         turns the quiet time off for it any more.
-- [x] Then HTTP/2's connection: its 109 KB are 1,256 bytes. Each open stream has its
+- [x] Then HTTP/2's connection: its 109 KB are 1,264 bytes. Each open stream has its
       memory from a pool, as many as the client opens; a head is decoded in a block of the
       pool that goes back before anything is awaited ("HTTP/2's connection").
   - [ ] Over https a quiet connection still holds 103 KiB, where one of HTTP/1.1 holds 20:
@@ -81,6 +81,13 @@ then chose the small version that is described here.
         hundred streams at once 2.2 % more with server and client: two blocks taken from
         the pool and given back, and the tree. One stream alone costs 0.9 % less.
   - [ ] HTTP/3 and QUIC still have a number of streams from a template.
+  - [ ] A request that the server answers before its body has ended earns nothing back for
+        `reset_budget` when the body then ends, as it always was: `end_local` notes an
+        answer only on a stream whose request has ended. So 200 resets in the life of a
+        connection with such answers alone end it.
+  - [x] A reader's two findings: a SETTINGS that changes the initial window, and a GOAWAY,
+        go over every open stream, which a peer has for nothing only 16 times now; and the
+        newest 116 resets stay remembered, as before the change, not 16.
   - [x] On kvm-x86_64 `hello_web` is 672 bytes of .text larger, `shop_uefi` 2,400 smaller.
 - [ ] HTTP/2, only once its three conditions have an answer ("HTTP/2, not with this").
 

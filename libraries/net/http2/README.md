@@ -335,13 +335,17 @@ Every limit is a config value, and the streams have none unless one is set:
   owed WINDOW_UPDATE stands in a line of its own: a frame, a wake-up or a write looks at
   no more streams with 10,000 open than the tree is deep (`http2_streams_test` counts it).
   Three events are for every stream and go through all: a SETTINGS that changes the
-  initial window, a server's GOAWAY to a client, and our own server's stop. A server's
-  connection is 1,256 bytes in its coroutine's frame, `server_connection`'s 480 and
-  `connection`'s 776, and an open stream 872 from the pool, 736 of them the server's (GCC
+  initial window, a server's GOAWAY to a client, and our own server's stop. The peer has
+  the first two `walks_free` (16) times for nothing, then each for as many streams that
+  have ended as are open; with `walk_unpaid` (100) open or fewer they cost it nothing.
+  Past that the connection ends with ENHANCE_YOUR_CALM (`stats::walk_floods`). A server's
+  connection is 1,264 bytes in its coroutine's frame, `server_connection`'s 480 and
+  `connection`'s 784, and an open stream 872 from the pool, 736 of them the server's (GCC
   14, a streaming handler over io_uring's TCP stream).
 - Every stream that the peer may still count as open has its frames in flight ignored
-  after we reset it (RFC 9113 5.1): as many as the limit and `resets_before_ping` more,
-  without a limit `resets_most` and so many more. Priorities
+  after we reset it (RFC 9113 5.1): as many as the limit and 216 more (`resets_kept` and
+  `resets_before_ping`), without a limit `resets_most` and so many more. A PING's answer
+  lets the older ones go, and the newest `resets_kept` (116) stay. Priorities
   for streams that are not open are kept for `only_prioritized_most` of them.
 - A client opens at most `streams_before_settings` (100) streams before the server's
   SETTINGS have said how many it may.
@@ -449,7 +453,7 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   DATA (12 cases of `http2_window_test`); the buffers that a connection holds
   (`http2_pool_test`); bodies past the buffers, ALTSVC (7 cases of `http2_altsvc_test`),
   the written-stream hook (2 cases of `http2_told_test`); ten thousand streams of one
-  connection at once, and no memory of them held after (10 cases of `http2_streams_test`),
+  connection at once, and no memory of them held after (13 cases of `http2_streams_test`),
   streams that come, end and are reset by dice (3 cases of `http2_streams_random_test`);
   which stream sends next, against a look at all of them (`http2_next_stream_test`).
 - Rooms (decision 0294): http's shared suite over simulated streams, the native TCP stack

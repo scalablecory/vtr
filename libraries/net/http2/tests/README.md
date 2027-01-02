@@ -49,15 +49,16 @@ What each test checks; the README's Verification is the summary.
   reset remembered until the peer has acknowledged a PING sent after it. The decoder's
   table: a peer filling a `header_table_size` of 8192 decoded, a peer filling the initial
   4096 octets before it acknowledged our smaller `header_table_size` decoded.
-- `http2_streams_test` (10 cases): as many streams as the client opens. The core: what
-  SETTINGS say of a limit; one block of memory for each of ten thousand open streams, and
-  none after; each of ten thousand that the server reset at once remembered, then
-  forgotten; priorities for streams that are not open kept for a bounded number; a
-  SETTINGS that names the initial window twice; a field block's room while it comes in
-  pieces; the steps to find one stream of ten thousand, with IDs in a row and chosen
-  against the tree. The server: ten thousand requests of one connection running at once,
-  then no memory of them held; the decoded fields' room given back where the output fills
-  between two requests of one read.
+- `http2_streams_test` (13 cases): as many streams as the client opens. The core: how
+  often a client's changes of its initial window, and a server's GOAWAYs, go over all of
+  them, and what the peer pays for it; what SETTINGS say of a limit; one block of memory
+  for each of ten thousand open streams, and none after; each of ten thousand that the
+  server reset at once remembered, then forgotten; priorities for streams that are not
+  open kept for a bounded number; a SETTINGS that names the initial window twice; a field
+  block's room while it comes in pieces; the steps to find one stream of ten thousand,
+  with IDs in a row and chosen against the tree. The server: ten thousand requests of one
+  connection running at once, then no memory of them held; the decoded fields' room given
+  back where the output fills between two requests of one read.
 - `http2_streams_random_test` (3 cases): by dice. The tree that finds a stream by its ID
   against a map, whatever the IDs; and a served connection whose streams come, end, are
   reset and time out, once with handlers that run on after a reset and once with handlers

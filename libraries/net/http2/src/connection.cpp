@@ -79,6 +79,9 @@ void connection::close(stream_record& s) noexcept {
       ++reset_left_;
     progress();
   }
+  // Each pays for its part of a walk (may_walk), however it ended: it was more work than that.
+  if (streams_ended_ != no_limit)
+    ++streams_ended_;
   drop(s);
 }
 
@@ -160,10 +163,10 @@ void connection::owe_reset(std::uint32_t id, error_code e) noexcept {
   resets_.insert(*r);
   ++resets_held_;
   ++stats_->resets_sent;
-  if (reset_ping_ == asking::no && resets_held_ > resets_before_ping)
+  if (reset_ping_ == asking::no && resets_held_ > resets_kept + resets_before_ping)
     reset_ping_ = asking::owed;
   const std::uint32_t most = std::min(cfg_->max_concurrent_streams, resets_most);
-  if (resets_held_ > most + resets_before_ping && !reset_first_->owed)
+  if (resets_held_ > most + resets_kept + resets_before_ping && !reset_first_->owed)
     forget_oldest_reset();
 }
 
@@ -184,7 +187,7 @@ void connection::resets_were_read() noexcept {
   while (resets_asked_ != 0 && resets_held_ > resets_kept)
     forget_oldest_reset();
   resets_asked_ = 0;
-  reset_ping_ = resets_held_ > resets_before_ping ? asking::owed : asking::no;
+  reset_ping_ = resets_held_ > resets_kept + resets_before_ping ? asking::owed : asking::no;
 }
 
 // --- errors -----------------------------------------------------------------------------
@@ -242,6 +245,22 @@ bool connection::spend_control() noexcept {
     return false;
   }
   --control_left_;
+  return true;
+}
+
+bool connection::may_walk() noexcept {
+  const std::uint32_t over = streams_.size();
+  if (over <= walk_unpaid)
+    return true;
+  if (streams_ended_ >= over) {
+    streams_ended_ -= over;
+    return true;
+  }
+  if (walks_left_ == 0) {
+    ++stats_->walk_floods;
+    return false;
+  }
+  --walks_left_;
   return true;
 }
 
