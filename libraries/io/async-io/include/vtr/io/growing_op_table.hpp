@@ -87,6 +87,8 @@ public:
 
   [[nodiscard]] op_id id_of(const slot& op) const noexcept { return {op.index, op.generation}; }
 
+  // Where its memory comes from: for what else a backend keeps for its operations.
+  [[nodiscard]] const op_page_source& source() const noexcept { return source_; }
   // Slots held now (in held chunks, free or not).
   [[nodiscard]] std::size_t capacity() const noexcept { return std::size_t{held_} * per_chunk; }
   [[nodiscard]] std::uint32_t chunks_held() const noexcept { return held_; }

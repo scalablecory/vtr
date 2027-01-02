@@ -108,7 +108,10 @@ Every header is in `include/vtr/io/`; the library is header-only.
   a byte stream's `read` of them (decision 0297).
 - `received_pieces.hpp`: `received_pieces`, the filled buffers of a stream that its reader
   has not consumed, for a `receive_stream` over a system's sockets: each buffer carries
-  its own link and its count of holders, and a join makes a block with room behind it.
+  its own link and its count of holders, and a join makes a block with room behind it, or
+  moves a short rest in front of what came next.
+- `receive_wait.hpp`: `receiving` and its awaiter `receive_wait`, the waiting half of such
+  a stream, which the two of Windows share: who waits for how much, and what resumes them.
 - `stream_adapters.hpp` (bodies in `detail/stream_adapters_impl.hpp`):
   `byte_stream_as_stream` and `stream_as_byte_stream`, each concept over the other.
 - `timer.hpp`: the timer service protocol clients need, and `pause_until`.
@@ -130,7 +133,9 @@ Every header is in `include/vtr/io/`; the library is header-only.
   `testing/detail/stream_misuse_cases.hpp`, the one about a read that waits through many
   writes in `testing/detail/stream_waiting_read_cases.hpp`).
 - `testing/receive_contract.hpp` (cases in `testing/detail/receive_cases.hpp`): the suite
-  of `receive_stream`, run over the simulator's stream, the native TCP and io_uring.
+  of `receive_stream`, run over the simulator's stream, the native TCP, io_uring, and
+  Windows' completion ports and Registered I/O. A fixture over Windows says
+  `drops_at_a_reset`: that system drops at a reset what nobody has received yet.
 - `testing/write_level_contract.hpp`: the suite of the write levels (`io::more`,
   `io::write`, `io::flush`) and of the end, for byte streams.
 - `testing/socket_source_contract.hpp`, `testing/stream_source_contract.hpp`: the suites
@@ -374,7 +379,7 @@ what the loop does next.
 - `async_io_within_refused_0` to `_3`: what `within` cannot limit does not compile.
 - `async_io_adapter_allocation_test` (1 case): what the adapter takes for its state and
   frames goes back.
-- `async_io_received_pieces_test` (8 cases): the list of received buffers, also at random
+- `async_io_received_pieces_test` (11 cases): the list of received buffers, also at random
   beside a plain string.
 - `async_io_receive_window_test` (26 cases): the window's calculation, also at random beside
   a plain model.

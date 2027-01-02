@@ -13,6 +13,8 @@ port serves. [USAGE.md](USAGE.md) shows it in use.
   high-resolution timer. Its operations in flight grow with the memory it can get
   (decision 0124).
 - TCP streams (`io::byte_stream`, owned and gather writes, abort) and listeners.
+- TCP streams that receive by wait, look and consume (`io::receive_stream`, decision
+  0297): one that waits holds no buffer.
 - UDP sockets with each datagram's destination, multicast options and TTL, which can be
   told never to cut a datagram into fragments, and the socket sources a DNS resolver
   takes.
@@ -27,6 +29,7 @@ port serves. [USAGE.md](USAGE.md) shows it in use.
 API: `vtr/iocp/port.hpp` (`port`, `monotonic_clock`, `from_win32`, `packet_source`),
 `vtr/iocp/net.hpp` (`tcp_stream`, `tcp_listener`, `connect`, `udp_socket`,
 `udp_socket_source`, `tcp_stream_source`, and `tcp6_stream` and the others for IPv6),
+`vtr/iocp/receive.hpp` (`receive_buffers`, `tcp_receive_stream`, `tcp6_receive_stream`),
 `vtr/iocp/doorbell.hpp` (`doorbell`, `ringer`),
 `vtr/iocp/unattached.hpp` (`unattached_listener`).
 Without an executor, the port is the only loop: `examples/iocp_echo.cpp`.
@@ -39,6 +42,8 @@ Footprint gate: none (a Windows program has no symbol table to check; decision 0
 - `include/vtr/iocp/port.hpp`: `port`, `socket_handle` (a socket and its operations in
   flight), `op_payload` (what an operation keeps), addresses and error codes.
 - `include/vtr/iocp/net.hpp`: the sockets, their options and sources, and `connect`.
+- `include/vtr/iocp/receive.hpp`, `src/receive.cpp`: the streams that receive by wait,
+  look and consume, and the buffers that they share, linked only where used.
 - `include/vtr/iocp/doorbell.hpp`, `src/doorbell.cpp`: the doorbell, linked only where used.
 - `include/vtr/iocp/unattached.hpp`: a listener without a port, for a thread that accepts
   for others.
@@ -60,6 +65,12 @@ its destructor waits for the last completions. It panics when a socket with an o
 is still open, for that operation may never end: a coroutine that was started and left
 holds such a socket. It panics too when a coroutine that it resumes starts an operation on
 an open socket.
+
+A `tcp_receive_stream` keeps what it received until its reader consumes it, each buffer
+until its last byte is consumed and its last lease is gone. Windows never has one of these
+buffers: a wait is a receive of zero bytes, and a second call, which doesn't wait, takes
+what is there. The `receive_buffers` outlive every open stream (else a panic), and the
+pool every lease of `take()`.
 
 A doorbell is the one object here that other threads touch, and only through `ring()`,
 which allocates nothing and cannot fail. Destroy it, on the port's thread, when nobody can
@@ -86,6 +97,10 @@ them.
   lease, and `io_failure`. Values: the bytes moved, 0 at end of stream, `canceled`,
   `no_buffer_space`.
 - `shutdown_write()` throws `state_conflict` (`closed`, or `not_connected` after a reset).
+- A `tcp_receive_stream`'s `wait` returns and throws what `vtr/io/receive_stream.hpp`
+  says. Its constructor throws `invalid_argument` for a pool whose buffers have no room
+  behind `io::received_pieces::head_size` and for a `most_unread` of 0 or over 1 GiB, and
+  the socket stays the caller's.
 - `connect` throws `connection_failure` (`connection_refused`, `timed_out`, no route,
   reset), `invalid_argument` (`address_unavailable`), `out_of_space` when it finds no port,
   `state_conflict` (`address_in_use`) when the port it found was last used with this peer
@@ -121,6 +136,14 @@ A lease goes back to its pool before the throw. A write that threw may have sent
   which.
 - A gather write sends at most 1 GiB in one operation and reports the part it sent.
 - One poll takes at most 64 completions from Windows.
+- A `tcp_receive_stream` takes its state (168 bytes) from the general heap, and one slot
+  of the port while it waits. A receive is two calls to Windows, the wait and the one that
+  takes the bytes, and one completion ([what it costs](../rio/README.md#benchmarks)).
+  `wait(beyond)` leaves at most `beyond` bytes and one receive more with the stream, in
+  one buffer or one block of pages, and never more than `most_unread` (1 MiB by default).
+  A part whose rest has not come lies in a block of about its size (4 KiB for most).
+  Where the pool has a limit and is empty, who has something to receive stands in a line,
+  and has the first buffer that comes back; who only waits stays out of it.
 - Random UDP ports are not even: Windows gives the port after each range it has reserved
   (`netsh int ipv4 show excludedportrange udp`) about 1 time in 100. With seven such
   ports, 6% of the picks were one of them. A resolver's source ports are that much easier
@@ -134,6 +157,9 @@ A lease goes back to its pool before the throw. A write that threw may have sent
 
 - **A canceled large send ends the write side.** Windows does not say how much of it went
   out, so later writes throw `state_conflict` (`closed`). Close the stream.
+- **A reset takes unread bytes with it.** Windows drops what came before a peer's reset
+  and nobody had received yet, where Linux still gives it. A reader that has to know what
+  was said last keeps a wait out.
 - **A refused connection takes two seconds**, because Windows goes on trying, also for an
   address of the same computer. Use a deadline. A Windows server whose backlog is full
   refuses too, and those tries are how a burst of connections reaches it.
@@ -168,8 +194,8 @@ All run on Windows (decision 0210 item 5), in the `windows-clang` preset, on loo
 `tests/mutations.json`.
 
 - The async-io contracts over IPv4 and IPv6, the promises of decision 0211, the port's
-  waits and errors, the doorbell, the listener without a port, and the limits. No
-  descriptor for an accept is tested **by injection only**.
+  waits and errors, the doorbell, the listener without a port, the line for buffers, and
+  the limits. No descriptor for an accept is tested **by injection only**.
 - The upper layers over it: `tests/windows/` (HTTP, HTTP/2, TLS, QUIC, DNS, NTP, DHCP).
 - **Not run**: the exchange stream contract (`stream_exchange_contract.hpp`); iocp has no
   native exchange stream.

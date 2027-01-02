@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Added: `tcp_receive_stream` and `tcp6_receive_stream` (`receive.hpp`), TCP sockets that
+  receive by wait, look and consume (decision 0297), over the `receive_buffers` that they
+  share: a connection that waits holds no buffer. New hazard: "A reset takes unread bytes
+  with it".
+Usage guide unchanged: programs read as before until the protocols above are converted.
 - Added: `never_fragment()` of the UDP sockets (`io::whole_datagram_socket`).
 Usage guide unchanged: a protocol that looks for larger datagrams asks for it.
 - A write of no bytes that doesn't end the output completes in the call, without Windows:

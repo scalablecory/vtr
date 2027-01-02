@@ -22,12 +22,15 @@ struct memory {
     --static_cast<memory*>(ctx)->buffers;
     std::free(storage);
   }
-  // A buffer with `bytes` received behind the head's room.
-  lease filled(const std::vector<std::byte>& bytes) {
-    const auto size = static_cast<std::uint32_t>(received_pieces::head_size + bytes.size());
+  // A buffer with `bytes` received behind the head's room and `front` bytes more, and with
+  // `behind` bytes free after them.
+  lease filled(const std::vector<std::byte>& bytes, std::uint32_t front = 0,
+               std::uint32_t behind = 0) {
+    const auto size =
+        static_cast<std::uint32_t>(received_pieces::head_size + front + bytes.size() + behind);
     ++buffers;
     lease made(static_cast<std::byte*>(std::malloc(size)), size, &give_buffer, this);
-    made.clear(received_pieces::head_size);
+    made.clear(received_pieces::head_size + front);
     (void)made.append(std::span<const std::byte>(bytes));
     return made;
   }
@@ -136,6 +139,87 @@ TEST_CASE("received pieces: a block has the room that is asked for, and no more 
   CHECK_EQ(from.blocks, 1);
 }
 
+TEST_CASE("received pieces: a rest that fits in front of what came next is moved there") {
+  for (const std::uint32_t front : {9u, 10u}) {
+    memory from;
+    received_pieces list;
+    list.append(from.filled(some(13, 0)));
+    list.consume(3);
+    list.append(from.filled(some(20, 13), front));
+    list.join(from.pages());
+    CHECK(same(list.first(), some(30, 3)));
+    CHECK_EQ(list.size(), 30u);
+    CHECK_EQ(from.buffers, front == 10 ? 1 : 0);
+    CHECK_EQ(from.blocks, front == 10 ? 0 : 1);
+    list.consume(30);
+    CHECK_EQ(from.buffers + from.blocks, 0);
+  }
+  // Room is asked for, which the buffer doesn't have; and three pieces, of which the last could
+  // take the first.
+  memory from;
+  received_pieces list;
+  list.append(from.filled(some(1, 0)));
+  list.append(from.filled(some(1, 1), 10));
+  list.join(from.pages(), 1000);
+  CHECK(list.room_behind().size() >= 1000);
+  list.append(from.filled(some(1, 2)));
+  list.append(from.filled(some(1, 3), 10));
+  list.join(from.pages());
+  CHECK(same(list.first(), some(4, 0)));
+}
+
+TEST_CASE("received pieces: a part that waits for its rest lies in a block of about its size") {
+  memory from;
+  received_pieces list;
+  list.settle(from.pages()); // nothing is there, and nothing is taken
+  CHECK_EQ(from.buffers + from.blocks, 0);
+  list.append(from.filled(some(10, 0), 0, 100));
+  list.settle(from.pages());
+  CHECK_EQ(from.buffers, 0); // others may have the buffer
+  CHECK_EQ(from.blocks, 1);
+  CHECK(same(list.first(), some(10, 0)));
+  const auto* const there = list.first().data();
+  list.settle(from.pages());
+  CHECK(list.first().data() == there); // it lies in such a block already
+  CHECK(list.room_behind().size() >= received_pieces::least_room);
+  CHECK(list.first().data() == there); // with room for what comes next
+  // A burst made the block large, and a byte of it is left.
+  list.join(from.pages(), 60'000);
+  CHECK(list.room_behind(60'000).size() >= 60'000);
+  list.consume(9);
+  const auto* const large = list.first().data();
+  list.settle(from.pages());
+  CHECK(list.first().data() != large);
+  CHECK_EQ(from.blocks, 1);
+  CHECK(list.room_behind().size() < 4096);
+  CHECK(same(list.first(), some(1, 9)));
+  // Two pieces: both.
+  list.append(from.filled(some(10, 10)));
+  list.settle(from.pages());
+  CHECK_EQ(from.buffers, 0);
+  CHECK(same(list.first(), some(11, 9)));
+  // One that nearly fills a page has room behind it as well.
+  received_pieces other;
+  other.append(from.filled(some(4000, 0)));
+  other.settle(from.pages());
+  const auto* const part = other.first().data();
+  CHECK(other.room_behind().size() >= received_pieces::least_room);
+  CHECK(other.first().data() == part);
+}
+
+TEST_CASE("received pieces: one join makes the room that is asked for") {
+  for (const std::uint32_t there : {1u, 600u, 2000u, 30'000u, 60'000u})
+    for (const std::size_t room : {std::size_t{512}, std::size_t{16'384}, std::size_t{65'536}}) {
+      memory from;
+      received_pieces list;
+      list.append(from.filled(some(there, 0)));
+      list.join(from.pages(), room);
+      const auto* const joined = list.first().data();
+      CHECK(list.room_behind(room).size() >= room);
+      CHECK(list.first().data() == joined); // not copied a second time
+    }
+}
+
 TEST_CASE("received pieces: what lands after all before it was used up is a piece again") {
   for (const bool lent : {false, true}) {
     memory from;
@@ -202,7 +286,7 @@ TEST_CASE("received pieces: any order of calls gives the bytes of a plain string
       if (dice() % 2 == 0) { // something comes
         std::size_t n = more.size();
         if (room.empty()) {
-          list.append(from.filled(more));
+          list.append(from.filled(more, static_cast<std::uint32_t>(dice() % 60)));
         } else {
           REQUIRE(room.size() >= list.size() / 4 + 512);
           n = std::min(n, room.size());

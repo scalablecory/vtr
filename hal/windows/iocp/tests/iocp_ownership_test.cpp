@@ -522,6 +522,23 @@ TEST_CASE("iocp: a stream closed with a send waiting for the peer gives its buff
   CHECK_EQ(big_pool.available(), 3u);
 }
 
+TEST_CASE("iocp: a reset that a write hears first is a reset for each read, and no end") {
+  constexpr caught reset{thrown::connection_failure, vtr::errc::connection_reset};
+  streams f;
+  f.far.abort();
+  seen sent;
+  for (int i = 0; i < 100 && !(sent.threw == reset); ++i) {
+    sent = {};
+    REQUIRE(drive(f.events, write(f.near, f.letter(), &sent)));
+  }
+  CHECK(sent.threw == reset);
+  for (int i = 0; i < 2; ++i) {
+    seen in;
+    REQUIRE(drive(f.events, read(f.near, f.pool.try_acquire(), &in)));
+    CHECK(in.threw == reset);
+  }
+}
+
 TEST_CASE("iocp: closing a socket fires descriptor_freed") {
   port p;
   auto s = udp_socket::bind(p, loopback<ipv4_endpoint>());

@@ -433,6 +433,25 @@ TEST_CASE("rio: canceling a write sent from the engine's buffers gives them back
   CHECK(seen.threw == reset);
 }
 
+TEST_CASE("rio: a reset that a write hears first is a reset for each read, and no end") {
+  iocp::port p;
+  rio::engine on(p, roomy());
+  auto [client, server] = registered_pair(on);
+  client.abort();
+  const auto bytes = pattern(10);
+  ended sent;
+  for (int i = 0; i < 100 && !(sent.threw == reset); ++i) {
+    sent = {};
+    REQUIRE(drive(p, write(server, bytes, &sent)));
+  }
+  CHECK(sent.threw == reset);
+  for (int i = 0; i < 2; ++i) {
+    ended in;
+    REQUIRE(drive(p, read(server, &in)));
+    CHECK(in.threw == reset);
+  }
+}
+
 TEST_CASE("rio: a canceled read's receive serves the next read, with one buffer in all") {
   iocp::port p;
   rio::engine on(p, roomy());

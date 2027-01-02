@@ -13,11 +13,13 @@ use it for a busy server with many small exchanges, or for UDP at a high rate
 - `engine`: the registered memory and the completion queue. Both grow with use.
 - `tcp_stream`, `tcp6_stream` (`io::stream`, `io::abortable`): made from a connected
   `iocp::tcp_stream` whose socket was opened with `registered_io`.
+- `tcp_receive_stream`, `tcp6_receive_stream` (`io::receive_stream`, decision 0297): the
+  same, received by wait, look and consume. One that waits has 256 bytes with Windows.
 - `udp_socket`, `udp6_socket` (`io::datagram_socket`): receives kept posted, requests
   handed over in batches, and `send_segments`, one send that arrives as many datagrams.
 
-API: `vtr/rio/engine.hpp`, `vtr/rio/stream.hpp`, `vtr/rio/datagram.hpp`. Example:
-`examples/rio_echo.cpp`.
+API: `vtr/rio/engine.hpp`, `vtr/rio/stream.hpp`, `vtr/rio/receive.hpp`,
+`vtr/rio/datagram.hpp`. Example: `examples/rio_echo.cpp`.
 
 **Tested over loopback only**, on one machine (Windows 11 build 26300). What it does on a
 real network, the close below included, is assumed.
@@ -31,6 +33,9 @@ Footprint gate: none (a Windows program has no symbol table to check; decision 0
 - `include/vtr/rio/registered_pool.hpp`: `registered_memory`, the pool that grows over it,
   and `refusal`: what ran out.
 - `include/vtr/rio/stream.hpp`: the TCP streams.
+- `include/vtr/rio/receive.hpp`, `src/receive.cpp`: the TCP streams that receive by wait,
+  look and consume, linked only where used.
+- `src/stream_state.hpp`: what both kinds of stream keep, and the writing half they share.
 - `include/vtr/rio/datagram.hpp`: the UDP sockets, their limits and counters.
 - `src/native.hpp`: Windows' functions, found when the first engine is made, and what the
   engine knows of a socket.
@@ -50,6 +55,11 @@ the next read. A canceled write that was copied goes on without its caller: it s
 when all of it had been handed over, else it ends `canceled` and later writes end
 `connection_aborted`. One sent from the engine's own buffers is ended by a reset. A
 canceled UDP send still goes out. Decision 0213 lists each promise with its test.
+
+A `tcp_receive_stream` keeps each slot and buffer that it received into until the last
+byte is consumed and the last lease of `take()` is gone; the engine outlives these leases.
+It has memory with Windows only while somebody waits, or where such a wait was canceled:
+what then comes is the next wait's.
 
 Each socket takes a state from the heap when it is made, and a UDP socket its registered
 memory, which goes back when the socket is closed and Windows has ended its requests. The
@@ -96,6 +106,10 @@ completion queue or a socket's request queue. `describe()` names it for a log li
 - A stream's `read` and `write` throw and return what `vtr/io/stream.hpp` says;
   `no_buffer_space` is a value of both, and after it the stream is usable, unless a part
   of the write was sent.
+- A `tcp_receive_stream`'s `adopt` also throws `invalid_argument` for a slot of 0 bytes or
+  as large as a buffer and for a `most_unread` of 0 or over 1 GiB, and returns
+  `no_buffer_space` when `locked_bytes` leaves no slot for it. Its `wait` returns and
+  throws what `vtr/io/receive_stream.hpp` says.
 - `udp_socket::bind` throws what `iocp::udp_socket::bind` does, `invalid_argument` for a
   limit of 0, `out_of_space`, and `std::bad_alloc`.
 - `receive_from`, `send_to` and `send_segments` throw `invalid_argument`
@@ -146,6 +160,20 @@ into buffers. The stream goes back to its slot after a receive that the slot wou
 held, and at a write that follows a receive which did not fill its buffer: an answer to all
 that came.
 
+**What a `tcp_receive_stream` holds.** While it waits, one slot of
+`receive_options::slot_bytes` (256 by default, 320 with the piece's head); while it
+doesn't, nothing but what its reader left. A request that fits is read in the slot. After
+a receive that filled the slot the next goes into a buffer when Windows has more already
+(`SIO_TCP_INFO`, some 4 µs, asked once for what is there at a time), else into a slot. A
+part that waits for its rest lies in a block of pages, 4 KiB for most. What lies here is
+at most `beyond` bytes and one receive more, and never more than `most_unread` (1 MiB by
+default).
+
+**`locked_bytes` with such streams**: 320 bytes for each of `connections`, 64 for the
+engine, and the rest is buffers, for uploads and for what is written. A connection whose
+slot it does not hold is refused. Without a limit of `connections` the slots may take all
+of it, and writes then end `no_buffer_space`.
+
 **Locked memory.** Windows keeps registered memory in RAM: the engine's buffers, the slots,
 64 bytes for an engine with streams, and for each UDP socket
 `receives * (receive_size + 64) + sends * (send_size + 128)`, each size rounded up to 64
@@ -155,6 +183,12 @@ bytes. `locked_bytes()` says it for all of them.
 
 - **A closed connection holds its place until the peer closes**, for `close_wait` at most.
 - **A completed write is not a delivery** ("Closing").
+- **A reset takes unread bytes with it**: Windows drops what came before a peer's reset
+  and lies in no receive yet.
+- **Leases of `take()` can leave a `tcp_receive_stream` without memory to hear its peer.**
+  Each lease holds its whole slot or buffer. With a limit of `locked_bytes` and all of it
+  in leases, a wait stands in a line until one goes back, and hears neither an end nor a
+  reset. Copy what you keep for long.
 - **A datagram without a posted receive is lost, and nobody counts it.** Windows reports
   no such drop, and `SO_RCVBUF` does not help. `datagram_stats::dry` counts the times that
   every receive was used up, when drops were possible.
@@ -184,7 +218,13 @@ Mutations: `tests/mutations.json`; those of the port's hook are in iocp's.
 
 - `rio_contract_test` (21 cases): the stream and datagram contracts of `vtr/io/testing/`,
   over IPv4 and IPv6, unchanged.
-- `rio_stream_test` (20 cases): the closes, what a cancel does, and the limits.
+- `rio_stream_test` (21 cases): the closes, a reset that a write hears first, what a
+  cancel does, and the limits.
+- `rio_receive_test` (24 cases): the receive contract over IPv4, IPv6 and little memory;
+  which memory lies with Windows and when, one slot after any number of bytes, a small
+  request by one receive; the slot that each connection is promised; the line, each way
+  out of it, and random readers who share little; every end against the receive that
+  Windows has.
 - `rio_batch_test` (11 cases): a stream's sends go in batches and none is left behind; a
   flush goes before it returns, with its stream's writes before it; one of no bytes sends
   nothing itself and ends, behind what waits before it; a commit that Windows refuses
@@ -245,6 +285,25 @@ There Windows is faster because a receive was posted before the bytes came. A st
 waits in its slot posts the buffer after them, and one without a slot is as slow when its
 bytes come first. With the sender on a thread of its own the slot cost 1% (24,985 against
 24,701, by a probe). Whether a real network shows any of this is not known.
+
+**By wait, look and consume** (`tcp_receive_stream`), instructions of the whole program,
+Windows' own among them, for an exchange of 64 bytes on one connection: two sends and two
+receives. `rio_bench`'s rows by hardware counters (`uprof.py --counters core`), 200,000
+exchanges, 2027-01-02, median of 3, spread in brackets. And what a connection holds that
+sent five bytes and is quiet since: bytes of the process resident, 1,000 connections,
+buffers of 4 KiB, one run:
+
+| | a read that waits | `wait` | |
+|---|---|---|---|
+| `iocp`, instructions | 115,900 (1.9%) | 114,500 (2.1%) | within the spread |
+| `rio`, instructions | 97,080 (0.1%) | 97,880 (0.0%) | +0.8% |
+| `iocp`, a quiet connection | 5,480 | 1,634 | |
+| `rio`, a quiet connection | 3,256 | 2,699 | |
+
+`iocp`'s `wait` makes one call to Windows more for each receive. An upload by `wait` on
+`rio` is slower than one by reads, since Windows is asked what it has after a filled slot:
+21.3 to 22.3 us for 64 KiB in three runs of `rio_bench` ("rio, by wait: TCP bulk"), with
+other work on the computer.
 
 **UDP: a datagram sent and received on one thread**, nanoseconds. `rio_bench`, 1,200 bytes
 in bursts of 32, 2026-12-24, five rounds of the rows in turn, each figure the median of

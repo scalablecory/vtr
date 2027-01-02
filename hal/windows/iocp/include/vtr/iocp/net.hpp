@@ -121,6 +121,8 @@ public:
   [[nodiscard]] native_socket socket() const noexcept { return socket_.socket(); }
   // Gives the connection up to another owner (vtr::rio); no operation may be in flight.
   [[nodiscard]] socket_handle release() noexcept { return std::move(socket_); }
+  // For receive.hpp's stream, whose operations are on the same socket.
+  [[nodiscard]] socket_handle& handle() noexcept { return socket_; }
   // The peer's address, unspecified once the connection is gone.
   [[nodiscard]] endpoint_type peer_endpoint() const noexcept;
   [[nodiscard]] endpoint_type local_endpoint() const noexcept;

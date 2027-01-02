@@ -25,6 +25,14 @@ inline bool is_sent(std::span<const std::byte> piece, std::size_t at) noexcept {
   return true;
 }
 
+// The fixture's drops_at_a_reset (receive_contract.hpp), false unless it says so.
+template <class F>
+inline constexpr bool drops_at_a_reset = [] {
+  if constexpr (requires { F::drops_at_a_reset; })
+    return F::drops_at_a_reset;
+  return false;
+}();
+
 // Writes the bytes [from, to) of the pattern; `written` counts them as the stream takes them. It
 // ends when the stream does.
 template <class F, class S>
@@ -440,6 +448,8 @@ vtr::task<void> reset_after_the_end(F& fixture, report& rep) {
     co_await sends(fixture, a, 0, 600);
     a.shutdown_write();
     co_await fixture.pause(F::settles);
+    if constexpr (drops_at_a_reset<F>)
+      (void)co_await b.wait(600);
     a.abort();
     co_await fixture.pause(F::settles);
     const arrival first = co_await b.wait(599);
@@ -452,10 +462,27 @@ vtr::task<void> reset_after_the_end(F& fixture, report& rep) {
     b.consume(600);
     const arrival none = co_await b.wait();
     VTR_CONTRACT(rep, none == arrival::ended);
-    vtr::lease answer = fixture.buffer();
-    (void)answer.append(10);
-    VTR_CONTRACT_THROWS(rep, co_await write_all(b, std::move(answer)), vtr::connection_failure,
-                        error::connection_reset);
+    if constexpr (drops_at_a_reset<F>) { // it may have sent none: the first write asks for it
+      bool heard = false;
+      for (int i = 0; i < 2 && !heard; ++i) {
+        vtr::lease asks = fixture.buffer();
+        (void)asks.append(10);
+        try {
+          (void)co_await write_all(b, std::move(asks));
+        } catch (const vtr::connection_failure&) {
+          heard = true;
+        }
+        co_await fixture.pause(F::settles);
+      }
+      VTR_CONTRACT(rep, heard);
+    } else {
+      vtr::lease answer = fixture.buffer();
+      (void)answer.append(10);
+      VTR_CONTRACT_THROWS(rep, co_await write_all(b, std::move(answer)), vtr::connection_failure,
+                          error::connection_reset);
+    }
+    const arrival after = co_await b.wait();
+    VTR_CONTRACT(rep, after == arrival::ended);
     b.close();
   }
 }
@@ -468,6 +495,8 @@ vtr::task<void> reset_that_a_write_hears(F& fixture, report& rep) {
     auto [a, b] = co_await fixture.connect();
     co_await sends(fixture, a, 0, 100);
     co_await fixture.pause(F::settles);
+    if constexpr (drops_at_a_reset<F>)
+      (void)co_await b.wait(99);
     a.abort();
     co_await fixture.pause(F::settles);
     vtr::lease answer = fixture.buffer();
@@ -510,6 +539,46 @@ vtr::task<void> single_bytes_hold_little(F& fixture, report& rep) {
   b.consume(total);
   a.close();
   b.close();
+}
+
+// Peers that send a part of a message and are silent then stop nobody else, however few buffers
+// the fixture lends: one with a whole message is heard. Over buffers without a limit it holds by
+// itself; an implementation runs it with four at the most too.
+inline constexpr std::size_t silent_peers = 4;
+template <class S>
+vtr::task<void> waits_for_ten(S& stream, bool& heard, report& rep) {
+  const arrival said = co_await stream.wait(9);
+  heard = true;
+  VTR_CONTRACT(rep, said == arrival::data && is_sent(stream.data(), 0));
+}
+template <class F, class Pair>
+vtr::task<void> sends_parts(F& fixture, Pair (&all)[silent_peers + 1], bool& heard, report& rep) {
+  for (std::size_t i = 0; i < silent_peers; ++i)
+    co_await sends(fixture, all[i].first, 0, 1);
+  co_await fixture.pause(F::settles);
+  co_await sends(fixture, all[silent_peers].first, 0, 10);
+  for (int i = 0; i < 20 && !heard; ++i)
+    co_await fixture.pause(F::settles);
+  const bool beside_the_silent = heard;
+  for (std::size_t i = 0; i < silent_peers; ++i)
+    co_await sends(fixture, all[i].first, 1, 10);
+  VTR_CONTRACT(rep, beside_the_silent);
+}
+template <class F>
+vtr::task<void> parts_stop_nobody(F& fixture, report& rep) {
+  std::pair<typename F::stream_type, typename F::stream_type> all[silent_peers + 1];
+  for (auto& each : all)
+    each = co_await fixture.connect();
+  bool heard[silent_peers + 1] = {};
+  co_await vtr::when_all(
+      waits_for_ten(all[0].second, heard[0], rep), waits_for_ten(all[1].second, heard[1], rep),
+      waits_for_ten(all[2].second, heard[2], rep), waits_for_ten(all[3].second, heard[3], rep),
+      waits_for_ten(all[4].second, heard[4], rep),
+      sends_parts(fixture, all, heard[silent_peers], rep));
+  for (auto& each : all) {
+    each.first.close();
+    each.second.close();
+  }
 }
 
 // A stream that is closed while somebody waits, and after it.

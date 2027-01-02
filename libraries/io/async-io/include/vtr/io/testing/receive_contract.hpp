@@ -7,6 +7,9 @@
 //   std::size_t most_unread();  // bytes that a stream takes at most while nobody consumes
 //                               // (its window); 0: no bound
 //   std::size_t held();         // bytes of buffers that the streams hold for receiving
+//   static constexpr bool drops_at_a_reset = true; // may be left out. The system is Windows: with
+//                               // a reset it drops what nobody has received yet, and may send
+//                               // none for a connection whose end it has sent
 // The writers' side is the stream's own write. receive_cases::consumes_too_much is run by a test
 // that expects the panic.
 #pragma once
@@ -36,6 +39,7 @@ inline constexpr const char* receive_case_names[] = {"looks_and_consumes",
                                                      "reset_after_the_end",
                                                      "reset_that_a_write_hears",
                                                      "single_bytes_hold_little",
+                                                     "parts_stop_nobody",
                                                      "closed_throws",
                                                      "closed_before_it_ran",
                                                      "takes",
@@ -67,6 +71,7 @@ report run_receive_case(F& fixture, std::string_view name) {
       {"reset_after_the_end", &reset_after_the_end<F>},
       {"reset_that_a_write_hears", &reset_that_a_write_hears<F>},
       {"single_bytes_hold_little", &single_bytes_hold_little<F>},
+      {"parts_stop_nobody", &parts_stop_nobody<F>},
       {"closed_throws", &closed_throws<F>},
       {"closed_before_it_ran", &closed_before_it_ran<F>},
       {"takes", &takes<F>},

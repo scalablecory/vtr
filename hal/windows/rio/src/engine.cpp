@@ -127,12 +127,12 @@ engine::~engine() {
   notice_->self = nullptr;
 }
 
-registered_pool& engine::slots(std::uint32_t size) {
+registered_pool& engine::slots(std::uint32_t size, bool promised) {
   for (registered_pool* each : slots_)
-    if (each->buffer_size() == size)
+    if (each->buffer_size() == size && each->promises() == promised)
       return *each;
   slots_.reserve(slots_.size() + 1);
-  slots_.push_back(new registered_pool(size, account_, refused_));
+  slots_.push_back(new registered_pool(size, account_, refused_, promised));
   return *slots_.back();
 }
 

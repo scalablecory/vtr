@@ -59,7 +59,14 @@ public:
   [[nodiscard]] vtr::lease take(std::size_t count) noexcept;
   // All that is there lies together then, with room for `room` bytes behind it at least; memory
   // from `pages`, which outlives every lease. Out of line: most readers never have two pieces.
+  // Two pieces need no block when the second was received behind a headroom that the first fits
+  // into, beside the head, and `room` is 0.
   [[gnu::noinline]] inline void join(const op_page_source& pages, std::size_t room = 0) noexcept;
+  // For who waits with a part of what it wants, before the system is asked to tell of more: the
+  // part may lie here for as long as the peer is silent. It moves into a block of about its own
+  // size, so that it holds no buffer of a pool, which others may be out of, and no block that a
+  // burst before it made large. Nothing moves when it lies in such a block.
+  [[gnu::noinline]] inline void settle(const op_page_source& pages) noexcept;
 
   // The least that is worth a receive.
   static constexpr std::uint32_t least_room = 512;
@@ -118,6 +125,11 @@ private:
       drop(used, nullptr);
     }
   }
+  // A block for all that is there and `room` bytes behind it.
+  [[nodiscard]] std::size_t block_for(std::size_t room) const noexcept {
+    return (sizeof(block_head) + size_ + room + page - 1) / page * page;
+  }
+  inline void gather(const op_page_source& pages, std::size_t block_bytes) noexcept;
   [[nodiscard]] bool is_block() const noexcept {
     return first_ != nullptr && first_ == last_ && first_->release == &block_head::give_back;
   }
@@ -160,8 +172,30 @@ inline vtr::lease received_pieces::take(std::size_t count) noexcept {
 }
 
 void received_pieces::join(const op_page_source& pages, std::size_t room) noexcept {
-  const std::size_t bytes =
-      (sizeof(block_head) + size_ + std::max(size_, room) + page - 1) / page * page;
+  if (room == 0 && first_ != nullptr && first_->next == last_ && first_ != last_) {
+    const auto front = first();
+    if (last_->begin - head_size >= front.size()) { // nobody has a lease there yet
+      head* const into = last_;
+      const auto moved = static_cast<std::uint32_t>(front.size());
+      std::memcpy(into->at(into->begin - moved), front.data(), moved);
+      pass(moved);
+      into->begin -= moved;
+      size_ += moved;
+      return;
+    }
+  }
+  // What room_behind(room) asks for is there then.
+  gather(pages, block_for(std::max(size_, size_ / 4 + room)));
+}
+
+void received_pieces::settle(const op_page_source& pages) noexcept {
+  const std::size_t own = block_for(size_ / 4 + least_room);
+  if (size_ != 0 && !(is_block() && first_->capacity <= 2 * own))
+    gather(pages, own);
+}
+
+// All that is there goes into a new block of `bytes`, which has room for it.
+void received_pieces::gather(const op_page_source& pages, std::size_t bytes) noexcept {
   void* const memory = pages.take(pages.ctx, bytes);
   if (memory == nullptr)
     out_of_memory("received bytes that are joined", bytes);

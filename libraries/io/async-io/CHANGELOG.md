@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `io::receive_wait` and `io::receiving` (`receive_wait.hpp`), the wait of a
+  `receive_stream` over a system's sockets; `received_pieces::settle`, by which a part
+  that waits for its rest holds no buffer of a pool, and a join that moves a short rest in
+  front of what came next; `growing_op_table::source`. The receive contract has the case
+  `parts_stop_nobody`, and `drops_at_a_reset` for a fixture over Windows.
+  Usage guide unchanged: these are for who writes such a backend.
 - Added: `io::received_pieces` (`received_pieces.hpp`), the filled buffers that a stream
   has received and its reader has not consumed, for a backend whose system writes into
   buffers that it is given.

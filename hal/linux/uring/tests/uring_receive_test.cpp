@@ -417,7 +417,7 @@ TEST_CASE("uring receive: four who each hold a part and want more don't wait for
     sends(all.back()->first, 0, 500);
     passes_time(in, time::milliseconds(2));
   }
-  CHECK_EQ(in.buffers->stats().out, 4u);
+  CHECK_EQ(in.buffers->stats().out, 0u);
   for (std::size_t at = 500; at < 8000; at += 500) {
     for (auto& ends : all)
       sends(ends->first, at, at + 500);
