@@ -17,7 +17,9 @@ way goes, with `stream_buffers::in`, `input_owner` and the large `in` of `restin
   small records lie packed. The block grows with what has come: a header that promises
   16 KiB buys nothing, a quarter of the record buys the room for the rest.
 - While a wait is suspended D is empty and O is no more than some four times what lies in
-  it, or gone.
+  it, or gone. One exception: a wait for room in `out`, amid a whole record that the
+  connection has not finished. That record stays where it lies, also in D, until the
+  transport takes our output.
 
 ## The ends
 
@@ -31,6 +33,7 @@ way goes, with `stream_buffers::in`, `input_owner` and the large `in` of `restin
 | the token | `canceled`; what comes later is the next wait's | the same | the part stays in O for the next wait |
 | the wait destroyed | the transport's wait goes with it; nothing was lent to the system | the same | the same |
 | `close()`, `abort()` | waits throw closed | `data()` is empty from there on | O goes back, wiped |
+| `close()` with bytes below that nobody asked for (a close_notify, what follows a refused header) | they are dropped, so TCP ends with a FIN and our alert arrives; what comes later resets, as it did | the same | the same |
 | the stream gone, a lease of `take()` out | - | the lease counts on D or O, which is wiped and goes back with the last of them | - |
 | the transport takes nothing of our answers (`out` full) | the wait reads on below until there is room; a cancel ends only the wait | the same | the same; what is below may pile up to its window, then a cancel ends the output, as for `read` |
 
@@ -51,7 +54,7 @@ at `closed_` first when it goes on.
 | It sends | It holds here | One packet of 1,460 bytes buys |
 |---|---|---|
 | a header and a byte, then nothing | a block of 64 bytes | one wait |
-| half a record of 16 KiB | 20 KiB, for 8 KiB that it sent | a copy of 1,460 bytes, and at most one more of what lay there for each doubling |
+| a quarter of a record of 16 KiB, then nothing | a block for the whole record, 16.7 KB, from 4,162 bytes on | a copy of 1,460 bytes, and at most one more of what lay there for each doubling |
 | records of one byte | its bytes, packed: 23 on the wire for one | 63 openings |
 | empty records | nothing; the connection ends after `max_idle_records` | 66 openings |
 | requests that nobody reads | nothing here: they stay below, in the transport's window | nothing |

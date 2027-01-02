@@ -16,7 +16,7 @@ endforeach()
 vtr_test(NAME web_server_refusals_test SOURCES tests/web_server_refusals_test.cpp
   DEPS web-server web-json network-testing random)
 vtr_test(NAME web_server_https_test SOURCES tests/web_server_https_test.cpp
-  DEPS web-server web-client tls-connect network-testing random)
+  DEPS web-server web-client tls-connect network-testing random simulation)
 vtr_test(NAME web_server_h2_test SOURCES tests/web_server_h2_test.cpp
   DEPS web-server tls-connect network-testing random)
 vtr_test(NAME web_server_h3_test SOURCES tests/web_server_h3_test.cpp

@@ -360,6 +360,9 @@ task<void> closes_with_text(lab& on, std::size_t& shown, bool& right) {
   co_await on.send_all();
   (void)co_await waits(on.ours(), 700);
   lease part = handle.take(200);
+  on.peer.record(5000);
+  co_await on.send(2500); // in two pieces, which stay below: nobody asks for them
+  co_await on.send_all();
   handle.close();
   shown = handle.data().size();
   right = is_text(part.bytes(), 0);
@@ -521,6 +524,100 @@ task<void> many_silent(net::testing::sim_network& on, rig::credentials& keys,
 }
 
 } // namespace
+
+namespace {
+
+// A TCP connection of the two hosts.
+task<void> meet(net::testing::sim_network& on, net::tcp_stream& a, net::tcp_stream& b) {
+  auto at = on.hosts[1]->net.tcp_listen(443);
+  co_await when_all(accepts(at, b), dials(on.hosts[0]->net, {net::testing::addr(2), 443}, a));
+}
+
+// Reads `from` until it ends, the bytes into `got`.
+task<void> hears(net::tcp_stream& from, bytes& got, saw& last) {
+  do {
+    last = co_await waits(from);
+    while (!from.data().empty()) {
+      got.insert(got.end(), from.data().begin(), from.data().end());
+      from.consume(from.data().size());
+    }
+  } while (last.what == arrival::data && last.threw.kind == thrown::none);
+}
+
+// A client whose first record is too long by its header, with 100 bytes of it behind that.
+task<void> refused(net::testing::sim_network& on, rig::credentials& keys, bytes& got, saw& last) {
+  net::tcp_stream a, b;
+  co_await meet(on, a, b);
+  {
+    rig::side<rig::server_t, net::tcp_stream> server(keys.server_config(), std::move(b));
+    bytes record(105);
+    record[0] = std::byte{22};
+    record[1] = record[2] = std::byte{3};
+    record[3] = std::byte{0x50};
+    (void)co_await io::write_all(a, filled(record), {}, io::flush);
+    bool failed = false;
+    try {
+      (void)co_await server.state.handshake();
+    } catch (const vtr::failure&) {
+      failed = true;
+    }
+    VTR_ASSERT(failed);
+    server.state.close();
+    co_await server.state.quiesce();
+  }
+  co_await hears(a, got, last);
+}
+
+// The client reads the answer and closes; the server's close_notify came with it.
+task<void> leaves_when_served(net::testing::sim_network& on, rig::credentials& keys,
+                              std::size_t& read, saw& last) {
+  net::tcp_stream a, b;
+  co_await meet(on, a, b);
+  tcp_pair p(keys, std::move(a), std::move(b));
+  const bool connected = co_await p.connects();
+  VTR_ASSERT(connected);
+  bytes answer(1000, std::byte{7});
+  (void)co_await p.ss.write(filled(answer), {}, io::flush | io::end);
+  co_await on.ex.sleep_for(milliseconds(100));
+  (void)co_await waits(p.cs);
+  read = p.cs.data().size();
+  p.cs.consume(read);
+  p.cs.close();
+  bytes none;
+  co_await hears(p.ss.transport(), none, last);
+  p.ss.close();
+  co_await p.cs.quiesce();
+  co_await p.ss.quiesce();
+}
+
+} // namespace
+
+TEST_CASE("tls stream: a refused peer gets the alert and an orderly end, whatever it sent behind") {
+  rig::credentials keys;
+  net::testing::sim_network on(1);
+  on.add_host(1);
+  on.add_host(2);
+  bytes got;
+  saw last;
+  REQUIRE(on.run(refused(on, keys, got, last)));
+  REQUIRE(got.size() == 7u);
+  CHECK(got[0] == std::byte{21} && got[5] == std::byte{2} && got[6] == std::byte{22});
+  CHECK(last.threw.kind == thrown::none);
+  CHECK(last.what == arrival::ended); // a FIN, not a reset
+}
+
+TEST_CASE("tls stream: who closes before it read the peer's close_notify resets nothing") {
+  rig::credentials keys;
+  net::testing::sim_network on(1);
+  on.add_host(1);
+  on.add_host(2);
+  std::size_t read = 0;
+  saw last;
+  REQUIRE(on.run(leaves_when_served(on, keys, read, last)));
+  CHECK_EQ(read, 1000u);
+  CHECK(last.threw.kind == thrown::none);
+  CHECK(last.what == arrival::ended);
+}
 
 TEST_CASE("tls stream: a hundred peers that fall silent within a record hold no buffer of the "
           "network's, and the next is served") {

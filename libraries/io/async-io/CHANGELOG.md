@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `io::drop_received`, for who closes a stream and will read no more: the peer then
+  sees an end and not a reset.
+  Usage guide unchanged: `read` is what it shows.
 - Added: `received_pieces::append_copy`, by which bytes that nobody asked for hold no
   buffer of a pool.
   Usage guide unchanged: it is for who writes a backend.

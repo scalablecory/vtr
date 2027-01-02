@@ -88,7 +88,8 @@ be empty:
   buffer until its text is consumed, or until a wait asks for more than it has.
 - All else goes into one block of the default pool: the unread text and, behind it, what
   has come of the next record. It grows with what comes, not with what a record's header
-  promises. A header and one byte take 64 bytes, and half of the largest record 20 KiB.
+  promises: a header and one byte take 64 bytes. From a quarter of a record on the block
+  has room for all of it, 16.7 KB for the largest.
 - Who waits with nothing holds nothing. So as many peers as the transport has buffers may
   each be silent in the middle of a record, and the next one is still heard.
 - `take()` gives the text's own memory away: the transport's buffer, or the block, which
@@ -238,8 +239,9 @@ inside the first read or write (the composition runs `handshake()` and bounds it
   record, over a transport that splits records). `tls_stream_leases_test` is the same file
   over a transport that only has `read(lease)`.
 - `tls_stream_receive_test` (1 case): the receive contract's suite over transports with
-  four sizes of pieces and pipes. `tls_stream_endings_test` (6 cases): random records,
-  cuts and readers, each end of the input, and a hundred silent peers of the native stack.
+  four sizes of pieces and pipes. `tls_stream_endings_test` (8 cases): random records,
+  cuts and readers, each end of the input, and over the native stack a hundred silent
+  peers and a close with bytes unread, which ends with a FIN and no reset.
   `tls_stream_records_test` (8 cases): what `received_records` holds, and what it wipes.
 - `tls_stream_levels_test` (12 cases): what `io::more` holds back from the transport, what
   lets go of it, below TLS too, and what doesn't: a new key, a canceled write.

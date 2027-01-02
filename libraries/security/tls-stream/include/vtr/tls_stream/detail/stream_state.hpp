@@ -274,8 +274,10 @@ auto stream_state<Conn, Inner, Frames, Hook>::close() noexcept -> void {
   if (closed_)
     return;
   closed_ = true;
-  if constexpr (receives)
+  if constexpr (receives) {
     received_.clear();
+    io::drop_received(inner_); // or a reset takes our last alert along
+  }
   inner_.close();
 }
 

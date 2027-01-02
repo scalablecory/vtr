@@ -179,10 +179,13 @@ public:
     return looked_ && !speaks_plain_ ? Below::data() : std::span<const std::byte>{};
   }
   void close() noexcept {
-    if (std::exchange(speaks_plain_, false))
+    if (std::exchange(speaks_plain_, false)) {
+      if constexpr (io::receive_stream<Below>)
+        io::drop_received(static_cast<Below&>(*this)); // who is told nothing gets an end, no reset
       plain_->emplace(static_cast<Below&&>(*this));
-    else
+    } else {
       Below::close();
+    }
   }
 
 private:
