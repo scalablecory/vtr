@@ -71,8 +71,9 @@ each with its reason in a list here.
       the guides, 0096's list, and the exception slots that an image keeps "for a
       `bad_alloc` before all".
 - [ ] 5. **A check** that refuses a new `bad_alloc`, `nothrow` or
-      `get_return_object_on_allocation_failure` outside the list, so that it doesn't come
-      back.
+      `get_return_object_on_allocation_failure` outside the list, and a look whether what
+      `try_acquire` gave is empty, so that it doesn't come back. `lent(pool)`, which stands
+      in four fuzz targets, gets one home in step 3.
 
 ## Where step 2 stands
 

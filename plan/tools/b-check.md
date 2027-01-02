@@ -15,6 +15,10 @@
 - [ ] **B103.** `tools/probe.py` with two revisions of a library that has sources, over the
   same seeds: the time for each seed, and how many end sooner, later and alike. (Larger
   QUIC datagrams self-review, 2027-01-01.)
+- [ ] **B104.** `check.py test --changed-sources -p PRESET` runs the tests whose own files
+  changed, `--never-ran` those without a result on this branch; and `done` prints a batch
+  that is too wide for it in pieces, each under ten minutes, where it left out 1,309 tests
+  of 69 components. (Out of memory self-review, 2027-01-01.)
 - [ ] **B66.** `done` names its skipped tests with their reasons, and a skip for want of a
   curl with HTTP/3 names `VTR_CURL_H3`; `probe.py --like T --link L` has L's include
   folders too, or its help says that it has not. (12r every core HTTP/2 self-review,
