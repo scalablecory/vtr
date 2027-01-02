@@ -26,7 +26,13 @@ then chose the small version that is described here.
         wake its caller from its own loop.
   - [x] Over https a client that asks, ends its side and then reads slowly gets its whole
         answer, over HTTP/1.1 and HTTP/2 ("The close waits for the stream";
-        `http_kept_read_streams_test`, `http2_held_test`).
+        `http_kept_read_streams_test`, `http2_held_test`, and both over native TCP in
+        `web_server_last_word_test`).
+  - [ ] HTTP/2's server finishes no answer whose handler still runs when the client ends
+        its side: it takes that for the client's leaving, as it always did. In the test
+        the text of 50,000 bytes and more came, and its END_STREAM didn't. HTTP/1.1
+        finishes it. A hazard in `http2`'s README; no browser ends its side so. To do it,
+        the loop would go on without a read until no stream is open.
 - [x] The stream contract has a read that waits through many writes, on every stream
       (`read_through_writes`, in both suites): the simulated streams, native TCP,
       `uring::tcp_stream` and `tcp_exchange_stream`, IOCP, RIO, TLS and the two UARTs. None

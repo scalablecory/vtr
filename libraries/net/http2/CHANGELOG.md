@@ -5,8 +5,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 ## Unreleased
 
 - Fixed: over TLS a client that asked, ended its side and then read slowly lost the end of
-  its answers. A connection closes only once the stream has sent all, within
-  `write_timeout`; `server_config::cut` ends the wait.
+  the answers that were finished. A connection closes only once the stream has sent all,
+  within `write_timeout`; `server_config::cut` ends the wait. Named as a hazard, and as it
+  was: "A client that ends its side gives up the answers that aren't finished".
   Usage guide unchanged: a program sees none of it.
 - Changed behaviour: without memory the program ends (decision 0295), in a handler too: a
   `std::bad_alloc` that it throws is no 500. A request that finds a pool without a buffer
