@@ -863,9 +863,10 @@ $ fg
   such a server all the same: `curl --http3-only --insecure` and its address.
 - **curl needs HTTP/3 built in,** which the one of many systems has not: `curl --version`
   lists `HTTP3` among its features when it has.
-- **Each connection takes some 110 KiB,** 1.1 GB for 10,000 clients, and there are as many
-  as there is memory for. `web::limits{.connections = 50}` lets 50 in, over all versions
-  together.
+- **Each connection takes some 32 KiB,** 320 MB for 10,000 clients, and there are as many
+  as come. `web::limits{.connections = 50}` lets 50 in, over all versions together, and
+  `.requests_per_connection` says how many requests each may have at once, as
+  [over HTTP/2](#answer-everything-that-a-page-asks-at-once).
 - **On [every core](#use-every-core) it works too,** on Linux and Windows. A telephone
   that changes from the Wi-Fi to its mobile network then has to connect again, which its
   browser does by itself after a wait.

@@ -6,7 +6,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 # its field sections through qpack into http's request type.
 vtr_library(NAME http3 KIND portable DEPS core allocators arena async-io coro pools http qpack
   quic SOURCES src/frame.cpp src/connection.cpp src/request.cpp src/response.cpp
-  src/arriving.cpp)
+  src/deadlines.cpp)
 vtr_test(NAME http3_frame_test SOURCES tests/http3_frame_test.cpp DEPS http3)
 vtr_test(NAME http3_connection_test SOURCES tests/http3_connection_test.cpp DEPS http3 random)
 vtr_test(NAME http3_steps_test SOURCES tests/http3_steps_test.cpp DEPS http3 random)
@@ -56,7 +56,7 @@ foreach(test http3_server http3_server_many http3_server_stop http3_cut http3_fl
     target_compile_definitions(${test}_together_test PRIVATE SENDS_TOGETHER=1)
   endif()
 endforeach()
-vtr_benchmark(NAME http3_bench SOURCES benchmarks/http3_bench.cpp DEPS http3)
+vtr_benchmark(NAME http3_bench SOURCES benchmarks/http3_bench.cpp DEPS http3 testing)
 # HTTP/3 driven from a loop of one's own over quic's in-memory link: the footprint gate's
 # program.
 vtr_example(NAME http3_connection SOURCES examples/http3_connection.cpp DEPS http3

@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 #include <vtr/arena/testing/memory.hpp>
-#include <vtr/http2/detail/stream_tree.hpp>
+#include <vtr/core/id_tree.hpp>
 #include <vtr/sim/search.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -55,7 +55,7 @@ struct tree_seen {
 // IDs that follow each other, that share their low bits, or that come from anywhere.
 void tree_is_the_map(sim::trial& t, tree_seen& seen) {
   const auto upto = [&](std::uint64_t n) { return static_cast<std::uint32_t>(t.dice().below(n)); };
-  http2::detail::stream_tree<leaf> tree;
+  id_tree<leaf> tree;
   std::map<std::uint32_t, std::unique_ptr<leaf>> plain;
   const std::uint32_t kind = upto(3), grows = 1 + upto(3);
   std::uint32_t next = 1;

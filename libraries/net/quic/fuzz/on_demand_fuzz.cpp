@@ -1,10 +1,9 @@
 // Fuzzes a QUIC connection whose memory comes on demand (connection_memory.hpp) against one with
 // fixed storage. Two pairs of a client and a server over quic's in-memory harness, one of each
 // storage and otherwise alike (seed, keys, clock), finish their handshakes; then both get the
-// same 1-RTT packets and writes, made from the input. Of the pair on demand, each side's pool has
-// 0 to 4 rings.
+// same 1-RTT packets and writes, made from the input.
 //
-// The input: an octet, whose value modulo 5 is the number of rings, then records
+// The input: an octet that says nothing, then records
 // [control][length][octets], raw, or, when the first octet is 'X', all of it as the hex text
 // after it (whitespace ignored: the hand-written seeds). Control bit 0: for the client (else the
 // server); bit 1: 50 ms pass after the record; bit 2: the octets are a write of that side's
@@ -16,20 +15,9 @@
 // and its datagrams are larger ones when the input starts. Bit 4 then makes a write of the server's
 // 4,000 octets long, whatever the input has, so that there are full datagrams to lose.
 //
-// Invariants: a write that finds no ring (stats::no_memory) changed nothing, so the other pair
-// does not get it. A packet that lacks one counted in part: the pair on demand gets its frames
-// again under the next number, with rings enough, and the other pair gets them once, under that
-// number. After each record both pairs are the same: state, reason of the close, events, bytes
+// Invariants: after each record both pairs are the same: state, reason of the close, events, bytes
 // read, bytes sent, and what is acknowledged. Once all is read and both are closed, no ring is
-// left. (Events are compared sorted, and packets by their bytes in all. Key updates are left
-// out: without a ring the key before is gone, and late packets with it.)
-//
-// Forgiven: a packet that ends the connection does not come again. When rings were short, a
-// frame before the one that broke the rule may have been skipped, so from there on only the
-// states and the reasons are compared, and that no ring is left. If that packet did lack a
-// ring, the skipped frame can have broken a rule too, and the reasons' codes may differ. The
-// same when the skipped frame breaks it as it comes again: what stood behind it in the packet
-// (a RESET_STREAM) has counted then, and not in the other pair.
+// left. (Events are compared sorted, and packets by their bytes in all.)
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -52,8 +40,9 @@ constexpr std::size_t max_records = 64;
 // Of a stream, and of the CRYPTO data after the handshake, for which one storage has a ring of
 // its own size and the other one of the streams'.
 constexpr std::uint32_t ring = 4096;
-using lean_storage = pooled_connection_storage<16, ring, ring, 64, (std::size_t{1} << 18)>;
-struct fixed_storage : connection_storage<16, ring, ring, 64> {
+using lean_storage = pooled_connection_storage<ring, ring>;
+// Both sides' limits at once, so that a stream always finds rings there too.
+struct fixed_storage : connection_storage<24, ring, ring> {
   // The harness lets a server's TLS session go after the handshake when its storage has this
   // name. After that a client's CRYPTO data ends the connection, so it goes on both sides.
   static constexpr bool handshakes = true;
@@ -139,8 +128,7 @@ struct pair_of {
   std::vector<stream_id> unread; // streams with bytes that a record left
 
   pair_of() {
-    // Never closed for want of a ring: the other pair would not be.
-    link.ccfg->ring_timeout = link.scfg->ring_timeout = duration::zero();
+    link.ccfg->max_streams_bidi = link.scfg->max_streams_bidi = 8;
     link.ccfg->cpu = link.scfg->cpu = cpu();
     if constexpr (searches)
       link.ccfg->max_udp_payload_size = 1500;
@@ -268,16 +256,13 @@ std::int64_t write_of(connection& c, std::span<const std::byte> octets, bool end
   return n ? static_cast<std::int64_t>(*n) : -1 - static_cast<std::int64_t>(n.error());
 }
 
-// `ended`: by a packet of which a frame may have been skipped; `skipped`: one was.
-void compare(connection& lean, connection& fixed, bool ended, bool skipped) {
+void compare(connection& lean, connection& fixed) {
   if (lean.state() != fixed.state())
     differs("state");
   const close_info& a = lean.close_reason();
   const close_info& b = fixed.close_reason();
-  if ((a.code != b.code && !skipped) || a.local != b.local || a.app != b.app)
+  if (a.code != b.code || a.local != b.local || a.app != b.app)
     differs("reason of the close");
-  if (ended)
-    return;
   if (lean.statistics().bytes_sent != fixed.statistics().bytes_sent)
     differs("bytes sent");
   for (stream_id id = 0; id < 64; ++id)
@@ -294,27 +279,16 @@ void run(std::span<const std::byte> in) {
   pair_of<Fixed> fixed;
   if (lean.cids != fixed.cids || lean.link.now != fixed.link.now)
     differs("the handshake");
-  const std::size_t rings = static_cast<std::size_t>(in[0]) % 5;
-  std::array<std::vector<lease>, 2> held; // the server's rings, and the client's
-  std::array<bool, 2> ended{}, skipped{}; // the header's "Forgiven", for each side
   const auto storage_of = [&](bool client) -> Lean& {
     return client ? lean.link.cs.front() : lean.link.ss.front();
   };
-  const auto leave_few = [&](bool client) {
-    held[client] = lean_storage::take_all(storage_of(client).rings);
-    held[client].resize(held[client].size() - std::min(rings, held[client].size()));
-  };
-  for (const bool client : {false, true}) {
+  for (const bool client : {false, true})
     if (storage_of(client).rings.stats().live_bytes != 0)
       differs("an idle connection holds a ring");
-    leave_few(client);
-  }
   const auto same_again = [&](bool client, bool left) {
     const seen one = lean.look(lean.side(client), left);
-    const seen other = fixed.look(fixed.side(client), left);
-    if (!ended[client])
-      same(one, other);
-    compare(lean.side(client), fixed.side(client), ended[client], skipped[client]);
+    same(one, fixed.look(fixed.side(client), left));
+    compare(lean.side(client), fixed.side(client));
   };
   const auto settle = [&](duration time) {
     if (!lean.link.settle(time) || !fixed.link.settle(time))
@@ -337,28 +311,12 @@ void run(std::span<const std::byte> in) {
       octets = many;
     }
     const bool eighth = (control & 8) != 0;
-    connection& target = lean.side(client);
-    const std::uint64_t refused = target.statistics().no_memory;
     if ((control & 4) != 0) {
-      const std::int64_t wrote = write_of(target, octets, eighth);
-      if (target.statistics().no_memory == refused &&
-          write_of(fixed.side(client), octets, eighth) != wrote)
+      const std::int64_t wrote = write_of(lean.side(client), octets, eighth);
+      if (write_of(fixed.side(client), octets, eighth) != wrote)
         differs("a write");
     } else {
-      const bool went_on = target.state() == conn_state::established;
       lean.packet(client, number, octets);
-      if (went_on && target.state() != conn_state::established) {
-        ended[client] = true;
-        skipped[client] = target.statistics().no_memory != refused;
-      } else if (target.statistics().no_memory != refused) {
-        held[client].clear();
-        lean.packet(client, ++number, octets);
-        if (target.statistics().no_memory != refused + 1)
-          differs("no ring though all are free");
-        if (went_on && target.state() != conn_state::established)
-          ended[client] = skipped[client] = true;
-        leave_few(client);
-      }
       fixed.packet(client, number++, octets);
     }
     if ((control & 2) != 0)
@@ -373,12 +331,10 @@ void run(std::span<const std::byte> in) {
   }
   if (!lean.link.settle(time::seconds(30)))
     __builtin_trap();
-  for (const bool client : {false, true}) {
-    held[client].clear();
+  for (const bool client : {false, true})
     if (lean.side(client).state() != conn_state::closed ||
         storage_of(client).rings.stats().live_bytes != 0)
       differs("a closed connection holds a ring");
-  }
 }
 
 } // namespace

@@ -55,7 +55,10 @@ TEST_CASE("quic misbehaviour: forged packets past the integrity limit are AEAD_L
 }
 
 TEST_CASE("quic misbehaviour: a stream past MAX_STREAMS is STREAM_LIMIT_ERROR") {
-  established<> e;
+  established<> e({}, [](harness& h) {
+    h.scfg->max_streams_bidi = 8;
+    h.reconfigure_server();
+  });
   e.to_server(stream_frame(4 * 8, 0, 1, false)); // the ninth client bidi stream
   CHECK(e.server_failed(transport_error::stream_limit_error));
 }
@@ -784,53 +787,31 @@ TEST_CASE("quic exhaustion: packet number gaps past the ACK ranges keep the conn
   CHECK(acks > 0);
 }
 
-TEST_CASE("quic exhaustion: a sent-packet ring smaller than the window limits what is in flight") {
-  // Eight application records against a ten-packet initial window (and a stream ring
-  // that holds more than that in flight).
-  using tiny = connection_storage<16, 32768, 4096, 8>;
-  basic_harness<tiny> h;
-  REQUIRE(h.handshake());
-  const auto id = *h.client.open_stream(stream_kind::uni);
-  transfer up{h.client, h.server, id, pattern(60'000, 4)};
-  std::uint64_t most = 0;
-  REQUIRE(h.run_until([&] {
-    most = std::max(most, h.client.congestion().in_flight());
-    return up.pump();
-  }));
-  CHECK(up.got == up.data);
-  // Never more than eight packets' worth in flight, and nothing evicted.
-  CHECK(most <= 8 * 1200);
-  CHECK_EQ(h.client.statistics().evicted_records, 0u);
-}
-
-TEST_CASE("quic exhaustion: with the ring full and no ACKs, PTO probes evict the oldest") {
-  using tiny = connection_storage<16, 32768, 4096, 8>;
-  basic_harness<tiny> h;
+TEST_CASE("quic exhaustion: without ACKs the window ends what is sent, and probes go on") {
+  basic_harness<connection_storage<16, 32768, 4096>> h;
   REQUIRE(h.handshake());
   const auto id = *h.client.open_stream(stream_kind::uni);
   transfer up{h.client, h.server, id, pattern(40'000, 5)};
-  // The server's ACKs are lost for a while: the client's ring fills, then PTOs fire.
   bool drop = true;
   h.tap = [&](dir d, std::vector<std::byte>&) { return !(drop && d == dir::to_client); };
   (void)h.run_until(
       [&] {
         up.pump();
-        return h.client.statistics().evicted_records > 0;
+        return h.client.statistics().pto_count > 3;
       },
       time::seconds(30));
   CHECK(!h.stalled);
-  CHECK(h.client.statistics().evicted_records > 0);
-  CHECK(h.client.statistics().pto_count > 0);
+  CHECK(h.client.statistics().pto_count > 3);
+  CHECK(h.client.unsent(id) > 32'768u - 2 * 12'000u); // of a full ring: one window went, and probes
   drop = false;
   REQUIRE(h.run_until([&] { return up.pump(); }, time::seconds(120)));
   CHECK(up.got == up.data);
 }
 
-TEST_CASE("quic exhaustion: streams of the peer beyond our slots are refused by the limit") {
-  // Our limits never exceed the slots (the config is refused otherwise).
-  harness h;
+TEST_CASE("quic exhaustion: limits on streams that a storage has no rings for are refused") {
+  basic_harness<connection_storage<16, 8192, 4096>> h;
   h.scfg->max_streams_bidi = 12;
-  h.scfg->max_streams_uni = 6; // 18 > 16 slots
+  h.scfg->max_streams_uni = 6; // 18 > 16
   h.reconfigure_server();
   REQUIRE(h.start());
   (void)h.run_until([&] { return h.server.state() != conn_state::idle; }, time::seconds(1));

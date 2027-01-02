@@ -35,8 +35,7 @@
 namespace {
 
 using bytes = std::span<const std::byte>;
-using harness =
-    vtr::quic::testing::basic_harness<vtr::quic::connection_storage<24, 8192, 4096, 64>>;
+using harness = vtr::quic::testing::basic_harness<vtr::quic::connection_storage<24, 8192, 4096>>;
 using vtr::quic::testing::dir;
 
 constexpr std::size_t at_once = 3;

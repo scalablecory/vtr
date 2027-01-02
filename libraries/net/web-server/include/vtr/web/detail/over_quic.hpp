@@ -156,7 +156,8 @@ public:
   template <class Bind>
   quic_port(const web::limits& most, std::uint16_t port, Bind bind)
       : socket_(bind()), most_(most.connections),
-        requests_(std::min(most.requests_per_connection, quic_places::most_requests)),
+        requests_(most.requests_per_connection == no_limit ? quic::no_stream_limit
+                                                           : most.requests_per_connection),
         fields_(announce_h3(port, text_)) {}
   quic_port(const quic_port&) = delete;
   quic_port& operator=(const quic_port&) = delete;
@@ -399,7 +400,7 @@ private:
 
   socket_type socket_;
   unsigned most_;                 // web::limits::connections, with those over TCP
-  unsigned requests_;             // at once, of one connection
+  std::uint64_t requests_;        // at once, of one connection
   quic_places* places_ = nullptr; // while it serves
   bool awaited_ = false;
   struct no_others {};

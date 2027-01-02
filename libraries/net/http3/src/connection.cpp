@@ -24,8 +24,8 @@ server_connection::server_connection(quic::connection& quic, alloc::arena_memory
 }
 
 server_connection::~server_connection() {
-  while (streams_ != nullptr)
-    free_record(streams_);
+  while (stream_record* const s = streams_.any())
+    free_record(s);
   if (tables_ != nullptr)
     memory_->give(memory_->ctx, tables_, tables_size_, alignof(std::max_align_t));
 }
@@ -106,10 +106,7 @@ void server_connection::start() noexcept {
 }
 
 server_connection::stream_record* server_connection::find(quic::stream_id id) const noexcept {
-  for (stream_record* s = streams_; s != nullptr; s = s->next)
-    if (s->id == id)
-      return s;
-  return nullptr;
+  return streams_.find(id);
 }
 
 server_connection::stream_record* server_connection::add(quic::stream_id id) noexcept {
@@ -119,8 +116,14 @@ server_connection::stream_record* server_connection::add(quic::stream_id id) noe
     return nullptr;
   }
   auto* s = new (p) stream_record(id, *memory_);
-  s->next = streams_;
-  streams_ = s;
+  streams_.insert(*s);
+  if (quic::is_uni(id)) {
+    s->kind = stream_record::role::uni_untyped;
+  } else {
+    ++requests_;
+    quic_->works_for(id, true); // a handler may outlive its stream: the record does then
+    arrives(*s);
+  }
   return s;
 }
 
@@ -128,7 +131,10 @@ void server_connection::remove(stream_record* s) noexcept {
   if (!closed_)
     refuse_rest(*s, error_code::request_cancelled);
   abandon_reading(*s);
+  const quic::stream_id id = s->id;
   free_record(s);
+  if (!closed_)
+    quic_->works_for(id, false);
 }
 
 void server_connection::refuse_rest(stream_record& s, error_code e) noexcept {
@@ -142,10 +148,7 @@ void server_connection::abandon_reading(stream_record& s) noexcept {
   if (s.kind != stream_record::role::request || s.reading_abandoned)
     return;
   s.reading_abandoned = true;
-  if (s.blocked) {
-    s.blocked = false;
-    --blocked_;
-  }
+  unblock(s);
   s.section.release();
   const bool undecoded = s.section_unread || !s.fin_read || !s.held.empty();
   s.section_unread = false;
@@ -156,23 +159,12 @@ void server_connection::abandon_reading(stream_record& s) noexcept {
 }
 
 void server_connection::free_record(stream_record* s) noexcept {
-  for (stream_record** p = &streams_; *p != nullptr; p = &(*p)->next)
-    if (*p == s) {
-      *p = s->next;
-      break;
-    }
-  for (stream_record** p = &ready_head_; *p != nullptr; p = &(*p)->ready)
-    if (*p == s) {
-      *p = s->ready;
-      if (ready_tail_ == s) {
-        ready_tail_ = nullptr;
-        for (stream_record* r = ready_head_; r != nullptr; r = r->ready)
-          ready_tail_ = r;
-      }
-      break;
-    }
-  if (s->blocked)
-    --blocked_;
+  requests_ -= s->kind == stream_record::role::request;
+  streams_.erase(*s);
+  put(*s, timing::untimed);
+  unblock(*s);
+  if (static_cast<detail::ready_hook&>(*s).linked())
+    ready_.erase(*s);
   s->~stream_record();
   memory_->give(memory_->ctx, s, sizeof(stream_record), alignof(stream_record));
 }
@@ -203,8 +195,7 @@ void server_connection::on_quic_event(const quic::event& happened) noexcept {
         break;
       }
     }
-    stream_record* s = add(happened.stream);
-    if (s == nullptr) {
+    if (add(happened.stream) == nullptr) {
       // No memory for the stream's record: a request is refused at once (H3_REQUEST_
       // REJECTED: never processed); a unidirectional stream cannot be, so the connection
       // closes.
@@ -214,10 +205,7 @@ void server_connection::on_quic_event(const quic::event& happened) noexcept {
         (void)quic_->stop_sending(happened.stream, code(error_code::request_rejected));
         (void)quic_->reset_stream(happened.stream, code(error_code::request_rejected));
       }
-      break;
     }
-    s->kind = quic::is_uni(happened.stream) ? stream_record::role::uni_untyped
-                                            : stream_record::role::request;
     break;
   }
   case quic::event_kind::readable:
@@ -233,7 +221,11 @@ void server_connection::on_quic_event(const quic::event& happened) noexcept {
       }
     break;
   case quic::event_kind::writable:
-    flush_all();
+    on_writable(happened.stream);
+    break;
+  case quic::event_kind::acknowledged:
+    if (stream_record* const s = find(happened.stream))
+      moved(*s);
     break;
   case quic::event_kind::stream_reset:
     on_peer_reset(happened.stream);
@@ -257,6 +249,8 @@ void server_connection::on_quic_event(const quic::event& happened) noexcept {
         // input is read to its end and dropped, and the record goes with it (maybe_retire).
         abandon_reading(*s);
         s->at = stream_record::phase::answered;
+        moved(*s); // what it waited for does not come any more
+        maybe_retire(*s);
       }
     }
     break;
@@ -276,16 +270,12 @@ bool server_connection::poll(event& out) noexcept {
     out = {event_kind::closed, 0};
     return true;
   }
-  stream_record* s = ready_head_;
+  stream_record* const s = ready_.pop_front();
   if (s == nullptr)
     return false;
-  ready_head_ = s->ready;
-  if (ready_head_ == nullptr)
-    ready_tail_ = nullptr;
-  s->ready = nullptr;
   if (s->claimed) { // listed again by drop_claimed, or by note_body
-    out = {s->gone ? (s->stalled ? event_kind::stalled : event_kind::reset) : event_kind::body,
-           s->id};
+    const event_kind lost = s->stalled ? event_kind::stalled : event_kind::reset;
+    out = {s->gone && !s->body_ready ? lost : event_kind::body, s->id};
     return true;
   }
   s->claimed = true;
@@ -314,6 +304,7 @@ void server_connection::drop_claimed(stream_record& s) noexcept {
   s.out.release();
   s.out_fin = false;
   s.gone = true;
+  s.body_ready = false; // this is what poll tells, if it has not told that yet
   s.at = stream_record::phase::answered;
   list_ready(s);
 }
@@ -610,12 +601,8 @@ bool server_connection::answers_acknowledged() noexcept {
 }
 
 bool server_connection::idle() const noexcept {
-  if (closed_) // the QUIC connection is not touched again
-    return false;
-  for (const stream_record* s = streams_; s != nullptr; s = s->next)
-    if (s->kind == stream_record::role::request)
-      return false;
-  return quic_->streams_acknowledged(quic::stream_kind::bidi);
+  // (Closed: the QUIC connection is not touched again.)
+  return !closed_ && requests_ == 0 && quic_->streams_acknowledged(quic::stream_kind::bidi);
 }
 
 } // namespace vtr::http3

@@ -27,7 +27,7 @@ namespace {
 namespace quic = vtr::quic;
 namespace http3 = vtr::http3;
 using socket_t = vtr::sim::legacy::datagram_socket;
-using storage = quic::connection_storage<16, 8192, 4096, 64>;
+using storage = quic::connection_storage<16, 8192, 4096>;
 
 // A simulated network that loses 5 % of the datagrams and delays the rest by 5 to 25 ms,
 // its clock, the memory, and both ends' QUIC connections with the handshake's double.

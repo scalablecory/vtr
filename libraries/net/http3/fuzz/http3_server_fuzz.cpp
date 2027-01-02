@@ -36,7 +36,7 @@ using vtr::quic::stream_id;
 
 namespace {
 
-using storage = vtr::quic::connection_storage<32, 8192, 4096, 64>;
+using storage = vtr::quic::connection_storage<32, 8192, 4096>;
 constexpr std::size_t max_records = 64;
 constexpr std::size_t slots = 16;
 

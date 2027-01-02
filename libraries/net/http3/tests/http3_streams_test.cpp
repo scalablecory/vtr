@@ -574,7 +574,7 @@ namespace {
 
 // QUIC connections whose streams take 256 octets of credit and queue: a client that stops
 // reading one of the server's streams holds the server's output on it at once.
-using small_windows = vtr::quic::connection_storage<32, 256, 4096, 64>;
+using small_windows = vtr::quic::connection_storage<32, 256, 4096>;
 
 // The client's unread octets of `id`, read now (the stream given credit again).
 template <class F>

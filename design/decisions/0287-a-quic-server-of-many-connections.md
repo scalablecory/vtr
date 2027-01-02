@@ -77,6 +77,11 @@ chosen; the evidence has both.
   connection's timers repeat it: a client without a route, or an ICMP message that a
   stranger made up, must not stop the server.
 
+Items 5 and 11 to 14 hold no longer: a program ends when memory does (decision 0295), and
+a connection takes each stream's and each packet's record from a pool, so there is no
+number of them to run out of
+([the plan](../../plan/adhoc/phase-16-quic-streams.md)).
+
 - **11. Without a ring a frame is skipped, not its packet.** With memory on demand
   (`lean_connection_storage`) a STREAM or CRYPTO frame whose bytes find no ring is judged
   by every rule first (direction, limits, windows, final size), then left out, and counts

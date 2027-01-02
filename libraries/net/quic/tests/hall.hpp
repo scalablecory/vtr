@@ -36,9 +36,9 @@
 
 namespace vtr::quic::testing {
 
-using small_storage = connection_storage<6, 1024, 1024, 16>;
+using small_storage = connection_storage<6, 1024, 1024>;
 // For more than 64 datagrams on their way.
-using large_storage = connection_storage<6, 131072, 1024, 128>;
+using large_storage = connection_storage<6, 131072, 1024>;
 
 // The simulator's socket, or a failure in its place.
 template <class Make>

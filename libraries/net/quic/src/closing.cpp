@@ -89,6 +89,7 @@ void connection::finish() noexcept {
   remove_names(); // no datagram is ours any more
   enter(conn_state::closed);
   for (auto& s : spaces_) {
+    forget_sent(s); // no acknowledgement is read any more
     if (s.read == nullptr)
       continue; // gone before
     s.read->clear();
@@ -100,14 +101,10 @@ void connection::finish() noexcept {
 }
 
 void connection::keep_previous_key() noexcept {
-  if (prev_read_ == nullptr) {
-    if (mem_.pools == nullptr)
-      prev_read_ = mem_.previous_key;
-    else
-      (this->*pooled().keep_key)();
-  }
-  if (prev_read_ != nullptr)
-    *prev_read_ = std::move(app_read_);
+  if (prev_read_ == nullptr)
+    prev_read_ =
+        mem_.previous_key != nullptr ? mem_.previous_key : detail::take_record<packet_key>();
+  *prev_read_ = std::move(app_read_);
 }
 
 void connection::drop_previous_key() noexcept {
@@ -115,8 +112,8 @@ void connection::drop_previous_key() noexcept {
   if (prev_read_ == nullptr)
     return;
   prev_read_->clear();
-  if (!prev_ring_.empty())
-    (this->*pooled().drop_key)();
+  if (prev_read_ != mem_.previous_key)
+    detail::give_record(prev_read_);
   prev_read_ = nullptr;
 }
 

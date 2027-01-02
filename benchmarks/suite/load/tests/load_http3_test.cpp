@@ -195,7 +195,7 @@ TEST_CASE("load: a request that got lost goes out again as soon as QUIC allows i
   what.at_once = 4;
   what.page.headers.push_back({.name = "filler", .value = std::string(700, '~')});
   http3_behaviour how;
-  how.misses_each = 19;
+  how.misses_each = 29; // now a first one, now a second
   how.answer = [](std::uint64_t) {
     http3_reply out;
     out.takes = 20_ms;

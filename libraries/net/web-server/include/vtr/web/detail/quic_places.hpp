@@ -47,10 +47,8 @@ namespace vtr::web::detail {
 
 class quic_places {
 public:
-  // What the peer may open: requests, and its control stream, QPACK's two and one to spare; ours
-  // are those three.
-  static constexpr unsigned most_requests = 100; // RFC 9114 6.1: no fewer
-  static constexpr unsigned one_way = 4, ours = 3;
+  // What the peer may open beside requests: its control stream, QPACK's two and one to spare.
+  static constexpr unsigned one_way = 4;
   using session = quic::tls_server_session<tls::default_provider, own_identity::signer, 4096,
                                            16384>; // a chain of web::from_files, whole
   // Handshakes at the same time that proved nothing, before each client has to.
@@ -105,16 +103,9 @@ public:
   [[nodiscard]] std::size_t short_at() const noexcept;
 
 private:
-  using storage = quic::lean_connection_storage<most_requests + one_way + ours, 64>;
   struct place {
     place(quic::connection_pools& pools, lease in, quic::larger_datagrams* larger) noexcept
-        : conn(with(kept.memory(pools), larger)), room(static_cast<lease&&>(in)) {}
-    static quic::connection_memory with(quic::connection_memory of,
-                                        quic::larger_datagrams* larger) noexcept {
-      of.larger = larger;
-      return of;
-    }
-    storage kept;
+        : conn(pools.memory(larger)), room(static_cast<lease&&>(in)) {}
     quic::connection conn;
     lease tls;           // its session, while the handshake lasts
     lease room;          // this object's own memory

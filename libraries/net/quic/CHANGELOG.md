@@ -4,6 +4,30 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: a stream that is open only because the peer used a higher one (RFC 9000 3.2)
+  has no record, no `stream_opened` and no write until a frame names it, and a peer gets
+  credit for the streams that it used alone. Added: `works_for()`, for a server whose work
+  for a stream goes on after the stream's end: the peer gets no other one for it until
+  then. Fixed: a PATH_RESPONSE waits for the congestion window, and a PATH_CHALLENGE past
+  it leaves no record; a peer that sent challenges, or changed between two addresses, and
+  acknowledged nothing was sent 1,200 bytes and cost a record for each of its packets. A
+  stream's record goes back also when a STOP_SENDING or a second RESET_STREAM of it is
+  lost after its end, and a client at its limit hears of more as soon as it has
+  acknowledged our resets.
+  Usage guide unchanged: none of its programs is affected.
+- Added: `tell_acknowledged()`, after which `event_kind::acknowledged` names each stream
+  of which more has arrived, and `stats::stream_frames`.
+- Changed: a connection has any number of streams at once, each with its record from a
+  pool while it is open, and a packet's record while it is on its way.
+  `lean_connection_storage` is gone: a composition gives the two pools
+  (`connection_pools::memory()`),
+  `connection_storage<Streams, StreamBuffer, CryptoBuffer>` has no number of packets any
+  more, and `config::max_streams_bidi` is a limit only where a program sets one (it was
+  8). Gone with what they answered: `config::ring_timeout`, `stream_error::no_memory`,
+  `stats::evicted_records`, and the hazards "Dry pools end connections" and "A client that
+  sends a byte in order every few seconds keeps its rings". New hazard: "A byte that
+  nobody reads holds a whole ring". An `event_kind::writable` comes from acknowledgments
+  alone.
 - Changed: without memory the program ends (decision 0295). A client, a spare ID or a
   place for a send that finds none is no longer refused, kept for later or done without. A
   datagram pool that doesn't grow is asked before it is empty, and is waited for as

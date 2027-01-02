@@ -25,7 +25,7 @@ using namespace vtr::quic::testing;
 
 namespace {
 
-using storage = connection_storage<16, 8192, 4096, 64>;
+using storage = connection_storage<16, 8192, 4096>;
 using driver_t = driver<sim::legacy::datagram_socket, exec::executor>;
 
 struct fixture {

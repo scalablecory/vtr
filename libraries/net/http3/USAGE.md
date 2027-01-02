@@ -61,13 +61,14 @@ using signer = vtr::crypto::ecdsa_p256_sha256::signer;
 using server_tls = quic::tls_server_session<vtr::tls::default_provider, signer>;
 using udp_socket = vtr::uring::legacy::udp_socket;
 
-// What one QUIC connection holds while it lives: 16 streams (a client's 8 requests, its
-// control and QPACK streams, our three), 8 KiB each way per stream, 4 KiB of handshake
-// data per level (the certificate chain must fit in it), 64 packets in flight; and the TLS
-// session of its handshake. A slot whose client vanished is free again after QUIC's idle
-// timeout (30 s).
+// What one QUIC connection holds while it lives: buffers for 16 streams (a client's 8 requests,
+// its control and QPACK streams, our three), 8 KiB each way per stream, 4 KiB of handshake
+// data per level (the certificate chain must fit in it); and the TLS session of its handshake.
+// A slot whose client vanished is free again after QUIC's idle timeout (30 s). A server for many
+// clients takes the buffers from pools instead, for as long as they are used
+// (quic::connection_pools).
 struct slot {
-  quic::connection_storage<16, 8192, 4096, 64> storage;
+  quic::connection_storage<16, 8192, 4096> storage;
   quic::connection connection{storage.memory()};
   std::optional<server_tls> tls;
 };
@@ -188,7 +189,7 @@ int main(int argc, char** argv) {
   quic_config.max_streams_bidi = 8; // requests at once on one connection
   quic_config.max_streams_uni = 4;  // the client's control and QPACK streams, one spare
   quic_config.send_rings = &send_rings;
-  auto connections = std::make_unique<slots>(); // 1.4 MiB, held from the start: on the heap
+  auto connections = std::make_unique<slots>(); // 1.3 MiB, held from the start: on the heap
   connections->tls_config = &tls_config;
   quic::endpoint endpoint(
       quic::endpoint_config{.connection = quic_config, .tls = {connections.get(), &slots::make}},
@@ -317,9 +318,9 @@ connection's next turn, when this handler and those ready before it wait for som
 One that computes for long without waiting says `co_await out.flush()` before it: that
 returns true when the packets with all that was written are with the socket.
 
-What it costs. The four connection slots are held from the start, each 369,552 bytes with
-GCC 14 for this program: a QUIC connection's storage (16 streams' rings of 8 KiB each way,
-its packets in flight), the connection, and the TLS session of its handshake. A fifth
+What it costs. The four connection slots are held from the start, each 332,192 bytes with
+GCC 14 for this program: a QUIC connection's storage (16 streams' rings of 8 KiB each
+way), the connection, and the TLS session of its handshake. A fifth
 client, while all four are taken, is sent a Retry; coming back with its token, it takes
 the slot of a handshake not yet validated if there is one, else it is refused
 (CONNECTION_REFUSED) and curl ends at once (exit 56). When ten asked at once for the long
@@ -539,7 +540,7 @@ namespace {
 namespace quic = vtr::quic;
 namespace http3 = vtr::http3;
 using socket_t = vtr::sim::legacy::datagram_socket;
-using storage = quic::connection_storage<16, 8192, 4096, 64>;
+using storage = quic::connection_storage<16, 8192, 4096>;
 
 // A simulated network that loses 5 % of the datagrams and delays the rest by 5 to 25 ms,
 // its clock, the memory, and both ends' QUIC connections with the handshake's double.

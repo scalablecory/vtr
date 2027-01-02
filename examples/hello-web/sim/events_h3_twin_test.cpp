@@ -67,8 +67,9 @@ struct twin {
 
 } // namespace
 
-TEST_CASE("hello-web events h3 twin: with as few buffer bytes as it takes, one of two clients that "
-          "come at once has to ask again, and both are served") {
+TEST_CASE(
+    "hello-web events h3 twin: with memory for one handshake, one of two clients that come at "
+    "once has to ask again, and both are served") {
   twin t;
   REQUIRE(t.started == 0);
   std::array<http3::testing::client, 2> apps;
@@ -88,42 +89,23 @@ TEST_CASE("hello-web events h3 twin: with as few buffer bytes as it takes, one o
 }
 
 TEST_CASE(
-    "h3 buffers: the rings and the handshakes have a limit each, which make up buffer_bytes") {
+    "h3 buffers: the handshakes together take no more than handshake_bytes, and the rings are "
+    "not counted among them") {
   constexpr std::size_t limit = std::size_t{1} << 20;
   web_host::h3_buffers few(limit);
-  // Each buffer in use, and the bytes that its pool then has taken: whole slabs.
-  const auto take_all = [](auto& pool, std::size_t each, std::vector<vtr::lease>& held) {
-    std::size_t bytes = 0;
-    while (vtr::lease one = pool.try_acquire()) {
-      REQUIRE(bytes <= limit);
-      held.push_back(std::move(one));
-      bytes += each;
-    }
-    return bytes;
-  };
   std::vector<vtr::lease> held;
-  const std::size_t in_rings = take_all(few.rings, web_host::h3_ring, held);
-  CHECK(in_rings <= limit / 4 * 3);
-  CHECK(in_rings > limit / 2);
-  CHECK(few.send_rings.try_acquire().empty()); // of the same bytes
-  // Streams that hold all of theirs leave the handshakes their quarter.
+  for (std::size_t bytes = 0; bytes <= 2 * limit; bytes += web_host::h3_ring)
+    held.push_back(few.rings.try_acquire());
   const auto handshake = few.handshakes.try_acquire();
-  const auto session = few.sessions.try_acquire();
   CHECK(!handshake.empty());
-  CHECK(!session.empty());
-  const std::size_t in_handshakes = take_all(few.sessions, sizeof(web_host::h3_tls), held);
-  CHECK(handshake.capacity() + session.capacity() + in_handshakes <= limit / 4);
+  std::size_t taken = handshake.capacity();
+  while (vtr::lease one = few.sessions.try_acquire()) {
+    taken += sizeof(web_host::h3_tls);
+    REQUIRE(taken <= limit);
+    held.push_back(std::move(one));
+  }
+  CHECK(taken > limit / 2);
   CHECK(few.handshakes.try_acquire().empty()); // of the same bytes
-  // Unset, there is none.
-  web_host::h3_buffers many(web::h3{}.buffer_bytes);
-  std::vector<vtr::lease> more;
-  while (more.size() * web_host::h3_ring <= limit)
-    more.push_back(many.rings.try_acquire());
-  CHECK(!more.back().empty());
-  // What the boot report counts: every buffer in use, or as many as there may be.
-  using service = web_host::h3_service<net::legacy::udp_socket, exec::executor>;
-  CHECK_EQ(service::most_bytes(10, web::h3{}.buffer_bytes), 10 * std::uint64_t{service::slot_most});
-  CHECK_EQ(service::most_bytes(10, limit), 10 * std::uint64_t{service::slot_bytes} + limit);
 }
 
 TEST_CASE("h3 buffers: fewer bytes than one handshake takes are refused at the start") {

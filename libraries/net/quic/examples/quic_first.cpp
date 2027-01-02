@@ -27,7 +27,7 @@ using signer = vtr::crypto::ecdsa_p256_sha256::signer;
 using client_tls = quic::tls_client_session<provider>;
 using server_tls = quic::tls_server_session<provider, signer>;
 // A connection's memory, fixed when it is made: 4 streams of 4 KiB each way here (the
-// default, 16 of 16 KiB, takes 626 KiB a connection).
+// default, 16 of 16 KiB, takes 573 KiB a connection).
 using storage = quic::connection_storage<4, 4096>;
 using driver = quic::driver<vtr::uring::legacy::udp_socket, vtr::exec::executor>;
 
@@ -70,8 +70,8 @@ vtr::task<void> ask(vtr::uring::ring& ring, vtr::exec::executor& loop, io::ipv4_
   auto socket = vtr::uring::legacy::bind(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), 0});
   if (!socket)
     co_return;
-  // The connection, its streams' and packets' storage and its TLS session: on the heap, not
-  // in this coroutine's frame, which the connection and the session alone make 50 KiB.
+  // The connection, its streams' buffers and its TLS session: on the heap, not in this
+  // coroutine's frame, which the connection and the session alone make 40 KiB.
   auto memory = std::make_unique<storage>();
   auto connection = std::make_unique<quic::connection>(memory->memory());
   auto tls = std::make_unique<client_tls>(tcfg);

@@ -23,9 +23,9 @@ constexpr std::size_t small = 1200, large = larger_datagrams::size;
 
 // Rings for a window of many datagrams.
 #ifdef VTR_QUIC_TEST_ON_DEMAND
-using plain = pooled_connection_storage<16, 65536, 4096, 128>;
+using plain = pooled_connection_storage<65536, 4096>;
 #else
-using plain = connection_storage<16, 65536, 4096, 128>;
+using plain = connection_storage<16, 65536, 4096>;
 #endif
 template <class Rings>
 struct searching_in : Rings {
@@ -514,30 +514,6 @@ TEST_CASE("quic larger datagrams: the next connection in its memory knows nothin
   // As a place of a server's does when its connection is over.
   const connection next(w.pair.ss.front().memory());
   CHECK_EQ(w.search().probes(), 0u);
-}
-
-TEST_CASE("quic larger datagrams: a probe whose record had to make room counts as lost, and "
-          "another goes") {
-  world<searching_in<connection_storage<16, 65536, 4096, 16>>> w;
-  bool dark = false;
-  w.takes = [&](dir way, const sent& d) {
-    dark |= way == dir::to_client && w.search().probes_lost() == 0 && d.size > small;
-    return way == dir::to_server || !dark;
-  };
-  transfer t{w.pair.server, w.pair.client, *w.pair.server.open_stream(stream_kind::uni),
-             pattern(300'000)};
-  REQUIRE(w.pair.run_until(
-      [&] {
-        (void)t.pump();
-        return w.search().probes_lost() == 1;
-      },
-      time::seconds(36'000)));
-  CHECK(w.pair.server.statistics().evicted_records > 0);
-  dark = false;
-  REQUIRE(w.pair.run_until([&] { return t.pump(); }, time::seconds(36'000)));
-  CHECK(t.got == t.data);
-  CHECK_EQ(w.search().probes(), 2u);
-  CHECK_EQ(w.minimum_window(), 2 * large);
 }
 
 TEST_CASE("quic larger datagrams: over lossy lines every file arrives, and no later than without") {

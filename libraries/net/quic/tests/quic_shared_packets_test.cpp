@@ -24,12 +24,12 @@ namespace {
 
 // Send rings of `Ring` octets, and larger receive rings, which are the peer's windows.
 template <std::uint32_t Ring, std::size_t Window>
-struct uneven : connection_storage<16, Window, 4096, 128> {
+struct uneven : connection_storage<16, Window, 4096> {
   static_assert(Ring < Window);
   connection_memory memory() noexcept {
-    const connection_memory laid_out = connection_storage<16, Window, 4096, 128>::memory();
-    for (auto& s : laid_out.streams)
-      s.tx.reset(s.tx.mem, Ring);
+    const connection_memory laid_out = connection_storage<16, Window, 4096>::memory();
+    for (auto& both : laid_out.rings)
+      both.tx = both.tx.first(Ring);
     return laid_out;
   }
 };

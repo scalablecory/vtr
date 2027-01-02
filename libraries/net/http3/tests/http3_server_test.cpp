@@ -736,6 +736,48 @@ TEST_CASE("http3 server: the peer's reset of a running request stops its handler
   CHECK_EQ(sc.server.sessions(), 1u); // the connection goes on
 }
 
+namespace {
+
+// Awaited: takes ten seconds whatever its stop says.
+struct stubborn_handler {
+  exec::executor* ex;
+  std::size_t started = 0;
+  vtr::task<void> operator()(const http::request&, http::response& rs) {
+    ++started;
+    co_await io::pause_until(*ex, ex->now() + time::seconds(10), io::cancel_token{});
+    (void)rs.write("late");
+  }
+};
+
+} // namespace
+
+TEST_CASE("http3 server: a client that resets each request at once has no more handlers running "
+          "than it may have requests") {
+  stubborn_handler h{nullptr};
+  scenario<stubborn_handler> sc(h);
+  h.ex = &sc.fx.ex;
+  sc.app.close_when_done = false;
+  const std::uint64_t most = sc.fx.qcfg().max_streams_bidi;
+  constexpr std::size_t all = 40;
+  REQUIRE(all > 2 * most);
+  for (std::size_t i = 0; i < all; ++i)
+    sc.app.requests.push_back(get("/"));
+  sc.fx.ex.spawn(fetch(sc.fx, sc.cs, sc.client, sc.ctls, sc.app, sc.fetched));
+  std::size_t reset = 0;
+  REQUIRE(sc.fx.run_until(
+      [&] {
+        for (; reset < h.started; ++reset) {
+          (void)sc.client.stop_sending(reset * 4, h3::code(h3::error_code::request_cancelled));
+          (void)sc.client.reset_stream(reset * 4, h3::code(h3::error_code::request_cancelled));
+          poke(sc);
+        }
+        return h.started == all;
+      },
+      time::seconds(120)));
+  CHECK_EQ(sc.stats.running_peak, most);
+  CHECK_EQ(sc.server.sessions(), 1u);
+}
+
 TEST_CASE("http3 server: its stop ends every running handler, then serve returns") {
   waiting_handler h{nullptr};
   scenario<waiting_handler> sc(h);

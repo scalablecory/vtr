@@ -52,7 +52,7 @@
 // progress; walks over all open streams that the peer has not paid for (walks_free).
 //
 // Work: for a frame its length, and of the open streams those on the way to the one it names
-// (stream_tree.hpp: at most 31, mostly the logarithm of their number), also for next_stream()
+// (core's id_tree.hpp: at most 31, mostly the logarithm of their number), also for next_stream()
 // and for what it leads to. Two frames change every open stream and walk over them all, because
 // the protocol says so: a SETTINGS that changes the initial window, and a server's GOAWAY.
 #pragma once
@@ -63,9 +63,9 @@
 #include <expected>
 #include <span>
 #include <string_view>
+#include <vtr/core/id_tree.hpp>
 #include <vtr/core/intrusive.hpp>
 #include <vtr/http/parser.hpp>
-#include <vtr/http2/detail/stream_tree.hpp>
 #include <vtr/http2/frame.hpp>
 #include <vtr/http2/hpack.hpp>
 #include <vtr/http2/priority.hpp>
@@ -160,7 +160,7 @@ struct stream_record : time::timer_node, list_hook {
   std::uint64_t content_length = 0, data_received = 0;
   std::uint64_t pending = 0;    // bytes the caller wants to send (scheduling)
   std::uint64_t served = 0;     // round-robin order among incremental streams
-  stream_record* below[2] = {}; // the connection's own (detail/stream_tree.hpp)
+  stream_record* below[2] = {}; // the connection's own (core's id_tree)
 };
 
 // The RST_STREAM frames owed past which receive() stops before the next frame (the header
@@ -197,7 +197,7 @@ struct reset_record {
   bool owed = true;     // its RST_STREAM is not written yet
   error_code code = error_code::no_error;
   reset_record* next = nullptr; // the one reset after it
-  reset_record* below[2] = {};  // detail/stream_tree.hpp
+  reset_record* below[2] = {};  // core's id_tree
 };
 
 enum class event_kind : std::uint8_t {
@@ -478,7 +478,7 @@ private:
   const config* cfg_;
   alloc::page_supply* memory_;
   stats* stats_;
-  detail::stream_tree<stream_record> streams_; // with those that have only a priority
+  id_tree<stream_record> streams_; // with those that have only a priority
   hpack::dynamic_table dec_table_, enc_table_;
   hpack::decoder dec_;
   hpack::encoder enc_;
@@ -544,7 +544,7 @@ private:
   // on one is processed minimally (5.1), and only what a peer sent before it read the RST_STREAM
   // can be in flight: so of the oldest resets_asked_, which stood before the last PING of ours,
   // all but the newest resets_kept go when its answer comes.
-  detail::stream_tree<reset_record> resets_;
+  id_tree<reset_record> resets_;
   reset_record *reset_first_ = nullptr, *reset_last_ = nullptr, *reset_owed_first_ = nullptr;
   std::uint32_t resets_held_ = 0, resets_owed_ = 0, resets_asked_ = 0;
   enum class asking : std::uint8_t { no, owed, sent } reset_ping_ = asking::no;

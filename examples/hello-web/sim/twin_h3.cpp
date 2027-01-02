@@ -461,7 +461,7 @@ TEST_CASE("hello-web h3 twin: an IPv6 TCP connection is told of HTTP/3 by Alt-Sv
 TEST_CASE("hello-web h3 twin: a POST past the stream's credit is pulled as it arrives, one past "
           "max_body is 413") {
   h3_twin host;
-  // JSON whitespace pads the item past the QUIC stream's window (h3_storage's ring, 8192),
+  // JSON whitespace pads the item past the QUIC stream's window (h3_ring),
   // which the client can only fill as the route's reads extend its credit.
   exchange posted = get("/items");
   posted.method = "POST";

@@ -21,6 +21,7 @@
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/legacy.hpp>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/quic/adapter.hpp>
 #include <vtr/quic/tls_adapter.hpp>
 #include <vtr/random/entropy.hpp>
@@ -54,7 +55,6 @@ struct no_clock {
 template <class Network>
 class line_to {
   using session = quic::tls_client_session<tls::default_provider, knows>;
-  using storage = quic::connection_storage<110, 65536, 8192, 128>;
   using socket_type = io::legacy_datagram_socket<typename Network::socket_type>;
 
 public:
@@ -76,8 +76,7 @@ public:
                                         .server_name = "localhost",
                                         .alpn = versions};
     session tls(with);
-    const auto room = std::make_unique<storage>();
-    quic::connection conn(room->memory());
+    quic::connection conn(pools_.memory());
     quic::config config{.entropy = random::entropy_ref(entropy_), .static_key = key};
     config.local_cid_length = 8;
     config.idle_timeout = idle;
@@ -103,6 +102,9 @@ public:
 
 private:
   static inline std::uint64_t callers = 0; // each has connection IDs of its own
+  paged_buffer_pool<> rings_{65536},
+      handshakes_{static_cast<std::uint32_t>(quic::handshake_memory(8192))};
+  quic::connection_pools pools_{rings_, handshakes_};
   Network* net_;
   std::function<void()> wake_; // the driver's, while `run` goes on
   random::seeded_source entropy_;

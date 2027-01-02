@@ -140,8 +140,6 @@ Footprint gate: `http2_footprint`, `http2_only_footprint`, `http1_only_footprint
   its writer: the head, the pieces, the end.
 - `include/vtr/http2/detail/server_rooms.hpp`: the rooms of a handler that takes them
   (`vtr/http/room.hpp`): `send_room`, the write of a slice, and the loop's side of both.
-- `include/vtr/http2/detail/stream_tree.hpp`: the open streams of a connection, found by
-  their ID: the connection's records, the server's and those of streams that were reset.
 - `include/vtr/http2/detail/supply.hpp`: a block of memory for a record or a field block,
   and its return.
 - `include/vtr/http2/detail/told_later.hpp`: the streams of which the handler is still to

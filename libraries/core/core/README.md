@@ -59,6 +59,8 @@ Footprint gate: `core_footprint`.
   `list_errors`.
 - `include/vtr/core/intrusive.hpp`: `list_hook`, `auto_unlink_hook`, `intrusive_list`,
   `queue_hook`, `intrusive_queue`.
+- `include/vtr/core/id_tree.hpp`: `id_tree`, records found by a number that a peer
+  chooses (a connection's streams), however many there are; its links lie in them.
 - `include/vtr/core/memory.hpp`: `memory_overlaps`, whether two byte ranges overlap on a
   flat-address machine (no dereference, no overflowing end address; an empty range
   overlaps nothing).

@@ -1,5 +1,5 @@
 // A connection's memory on demand (connection_memory.hpp): when a ring, the handshake's
-// buffer and the TLS session come and go, and what happens when a pool is dry. That such a
+// buffer and the TLS session come and go. That such a
 // connection answers its peer as one with fixed storage does is shown by the other suites,
 // which run over it as well (quic_*_on_demand_test).
 #include <algorithm>
@@ -22,14 +22,14 @@ namespace {
 // The client's receive rings, which are the server's credit, are larger than the server's
 // send rings. A harness makes the client's storage first.
 struct roomy_client : lean {
-  connection_memory memory() noexcept {
-    return is_client ? records.memory(wide_pools) : lean::memory();
-  }
+  connection_memory memory() noexcept { return is_client ? wide_pools.memory() : lean::memory(); }
   static inline bool next_is_client = true;
   bool is_client = std::exchange(next_is_client, !next_is_client);
   pool wide{65536, left};
   connection_pools wide_pools{wide, handshakes};
 };
+
+using basic_storage = connection_storage<16, ring, 4096>; // with rings of its own
 
 std::array<stream_id, 4> one_way_streams(connection& from) {
   std::array<stream_id, 4> ids{};
@@ -107,7 +107,10 @@ TEST_CASE("quic on demand: each new stream of a packet gets its own bytes, in an
 
 TEST_CASE("quic on demand: an ACK that ends a stream does not let the STREAM frame behind it past "
           "the limit that the client was told") {
-  lean_pair e;
+  lean_pair e({}, [](lean_harness& made) {
+    made.scfg->max_streams_bidi = 8;
+    made.reconfigure_server();
+  });
   e.quiet();
   REQUIRE(e.h.client.write(0, pattern(10, 1), io::flush | io::end));
   e.quiet();
@@ -172,12 +175,12 @@ TEST_CASE("quic on demand: a packet that breaks a rule leaves no ring for the fr
 }
 
 TEST_CASE("quic on demand: bytes without a ring to lie in end the connection, not the program") {
-  // No packet is known that comes so far: ring_for skips a frame that has none. So the ring is
-  // taken away here, from a connection that does not look for one.
-  established<> e;
-  for (auto& slot : e.h.ss.front().streams)
-    slot.rx.mem = nullptr;
-  e.to_server(stream_frame(0, 1, 10, false));
+  // No packet is known that comes so far. So the rings of streams to come are taken away here,
+  // from a connection that does not look for one.
+  established<basic_storage> e;
+  for (auto& both : e.h.ss.front().rings)
+    both.rx = {};
+  e.to_server(stream_frame(4, 0, 10, false));
   CHECK(e.server_failed(transport_error::internal_error));
 }
 
@@ -185,33 +188,13 @@ TEST_CASE("quic on demand: bytes that were read already need no ring") {
   lean_pair e;
   e.quiet();
   e.deafen_client();
-  const auto held = e.server().take_all(e.server().rings);
   e.to_server(stream_frame(0, 0, 1, false)); // the byte that the pair exchanged
-  CHECK_EQ(e.h.server.statistics().no_memory, 0u);
+  CHECK_EQ(e.server_rings(), 0u);
+  e.to_server(stream_frame(0, 2, 0, true)); // nor an end that comes before its bytes
+  CHECK_EQ(e.server_rings(), 0u);
   // Half of a stream already read, the rest new: that does.
   e.to_server(stream_frame(0, 0, 2, false));
-  CHECK_EQ(e.h.server.statistics().no_memory, 1u);
-}
-
-TEST_CASE("quic on demand: a connection that waits for a ring is not closed for it") {
-  lean_pair e;
-  e.quiet();
-  // It holds one itself, with bytes that its reader leaves. No other connection waits.
-  REQUIRE(e.h.client.write(0, pattern(100, 1), io::flush).has_value());
-  e.quiet();
-  REQUIRE(e.server_rings() == 1);
-  auto held = e.server().take_all(e.server().rings);
-  const auto id = e.h.client.open_stream(stream_kind::bidi);
-  REQUIRE(id.has_value());
-  REQUIRE(e.h.client.write(*id, pattern(100, 2), io::flush).has_value());
-  REQUIRE(e.h.settle(time::seconds(12))); // over ring_timeout; the client tries once more after it
-  CHECK(e.h.server.state() == conn_state::established);
-  CHECK(e.h.server.statistics().no_memory > 3u);
-  CHECK_EQ(e.server().pools.gave_way(), 0u);
-  held.clear();
-  REQUIRE(e.h.run_until([&] { return e.server_rings() == 2; }));
-  CHECK_EQ(read_all(e.h.server, 0), 100u);
-  CHECK_EQ(read_all(e.h.server, *id), 100u);
+  CHECK_EQ(e.server_rings(), 1u);
 }
 
 TEST_CASE("quic on demand: a writer that waited for room keeps no empty ring once it was told") {
@@ -231,23 +214,11 @@ TEST_CASE("quic on demand: a writer that waited for room keeps no empty ring onc
   CHECK_EQ(e.server_rings(), 0u);
 }
 
-TEST_CASE("quic on demand: a write without a ring takes nothing and says no_memory") {
+TEST_CASE("quic on demand: an end without bytes takes no ring") {
   lean_pair e;
   e.quiet();
-  auto held = e.server().take_all(e.server().rings);
-  const auto refused = e.h.server.write(0, hex("0102"), io::flush | io::end);
-  REQUIRE(!refused);
-  CHECK(refused.error() == stream_error::no_memory);
-  CHECK_EQ(e.h.server.statistics().no_memory, 1u);
-  held.clear();
-  const auto taken = e.h.server.write(0, hex("0102"), io::flush | io::end);
-  REQUIRE(taken.has_value());
-  CHECK_EQ(*taken, 2u);
-  e.quiet();
-  CHECK_EQ(read_all(e.h.client, 0), 2u);
-  // An end without bytes needs none.
-  held = e.client().take_all(e.client().rings);
   CHECK(e.h.client.write(0, {}, io::flush | io::end).has_value());
+  CHECK_EQ(e.client_rings(), 0u);
 }
 
 TEST_CASE("quic on demand: one-way streams that we open take a ring of the pool for more than a "
@@ -264,46 +235,7 @@ TEST_CASE("quic on demand: one-way streams that we open take a ring of the pool 
   CHECK_EQ(read_all(e.h.client, ids[1]), 257u);
 }
 
-TEST_CASE("quic on demand: one-way streams that we open send in pieces when the pool is dry, "
-          "three at a time") {
-  lean_pair ends;
-  ends.quiet();
-  connection& server = ends.h.server;
-  const std::array<stream_id, 4> ids = one_way_streams(server);
-  const auto held = ends.server().take_all(ends.server().rings);
-  (void)ends.h.events(server);
-  const auto all = pattern(1000, 3);
-  std::size_t sent = 0;
-  std::vector<std::byte> got;
-  for (int round = 0; round < 8 && sent < all.size(); ++round) {
-    const auto taken = server.write(ids[0], std::span(all).subspan(sent), io::flush);
-    REQUIRE(taken.has_value());
-    CHECK_EQ(*taken, std::min<std::size_t>(256, all.size() - sent));
-    sent += *taken;
-    if (round == 0) {
-      CHECK(server.write(ids[1], hex("01"), io::flush) == 1u);
-      CHECK(server.write(ids[2], hex("02"), io::flush) == 1u);
-      const auto fourth = server.write(ids[3], hex("03"), io::flush);
-      REQUIRE(!fourth);
-      CHECK(fourth.error() == stream_error::no_memory);
-    }
-    ends.quiet();
-    std::array<std::byte, 512> into{};
-    bool fin = false;
-    const auto n = ends.h.client.read(ids[0], into, fin);
-    REQUIRE(n.has_value());
-    got.insert(got.end(), into.begin(), into.begin() + static_cast<std::ptrdiff_t>(*n));
-    (void)ends.h.events(server); // writable, after which the next piece begins anew
-  }
-  CHECK(got == all);
-  // All of them came back, and a stream in both directions gets none.
-  CHECK(server.write(ids[3], hex("03"), io::flush) == 1u);
-  const auto both = server.write(0, hex("04"), io::flush);
-  REQUIRE(!both);
-  CHECK(both.error() == stream_error::no_memory);
-}
-
-TEST_CASE("quic on demand: a client is refused when there is no memory for its handshake") {
+TEST_CASE("quic on demand: a client is refused at the limit of the handshakes' pool") {
   lean_harness h;
   const auto held = h.ss.front().left.left();
   void* const all = h.ss.front().left.allocate(held);
@@ -355,17 +287,6 @@ TEST_CASE("quic on demand: a ticket that is lost is sent again after the handsha
   }
 }
 
-TEST_CASE("quic on demand: a handshake whose ticket finds no ring fails") {
-  lean_harness h({.server_tls = {.side = role::server, .seed = 2, .ticket = 300}});
-  REQUIRE(h.start());
-  REQUIRE(h.run_until([&] { return h.server.state() == conn_state::handshaking; }));
-  const auto held = h.ss.front().take_all(h.ss.front().rings);
-  REQUIRE(h.run_until([&] { return h.server.state() == conn_state::closing; }));
-  CHECK_EQ(h.server.statistics().no_memory, 1u);
-  CHECK_EQ(h.server.close_reason().code,
-           static_cast<std::uint64_t>(crypto_alert(alert_internal_error)));
-}
-
 TEST_CASE("quic on demand: a Handshake packet that comes late is dropped") {
   lean_pair e; // its log has the client's
   std::vector<std::byte> late;
@@ -393,36 +314,27 @@ TEST_CASE("quic on demand: CRYPTO from a client after its handshake is unexpecte
 }
 
 TEST_CASE("quic on demand: the key before an update opens late packets for three PTOs") {
-  for (const bool dry : {false, true}) {
-    lean_pair e;
-    e.quiet();
-    e.deafen_client();
-    packet_key old, next;
-    REQUIRE(old.install(e.suite, e.h.ctls.secret(level::application, true)));
-    REQUIRE(old.next(next));
-    const bool phase = e.h.client.key_phase();
-    std::vector<lease> held;
-    if (dry)
-      held = e.server().take_all(e.server().rings);
-    const std::size_t others = e.server_rings();
-    const auto ping = hex("01");
-    const std::uint64_t first = e.pn;
-    e.h.inject(dir::to_server, seal_packet(next, packet_type::one_rtt, e.server_cid, {}, first + 2,
-                                           ping, 0, !phase));
-    REQUIRE(e.h.server.key_phase() == !phase);
-    CHECK_EQ(e.server_rings(), others + (dry ? 0 : 1));
-    const auto received = e.h.server.statistics().packets_received;
-    e.h.inject(dir::to_server,
-               seal_packet(old, packet_type::one_rtt, e.server_cid, {}, first, ping, 0, phase));
-    // Without the memory for it, a late packet is lost, and that is all.
-    CHECK_EQ(e.h.server.statistics().packets_received, received + (dry ? 0 : 1));
-    REQUIRE(e.h.settle(time::seconds(2)));
-    CHECK_EQ(e.server_rings(), others);
-    e.h.inject(dir::to_server,
-               seal_packet(old, packet_type::one_rtt, e.server_cid, {}, first + 1, ping, 0, phase));
-    CHECK_EQ(e.h.server.statistics().packets_received, received + (dry ? 0 : 1));
-    CHECK(e.h.server.state() == conn_state::established);
-  }
+  lean_pair e;
+  e.quiet();
+  e.deafen_client();
+  packet_key old, next;
+  REQUIRE(old.install(e.suite, e.h.ctls.secret(level::application, true)));
+  REQUIRE(old.next(next));
+  const bool phase = e.h.client.key_phase();
+  const auto ping = hex("01");
+  const std::uint64_t first = e.pn;
+  e.h.inject(dir::to_server,
+             seal_packet(next, packet_type::one_rtt, e.server_cid, {}, first + 2, ping, 0, !phase));
+  REQUIRE(e.h.server.key_phase() == !phase);
+  const auto received = e.h.server.statistics().packets_received;
+  e.h.inject(dir::to_server,
+             seal_packet(old, packet_type::one_rtt, e.server_cid, {}, first, ping, 0, phase));
+  CHECK_EQ(e.h.server.statistics().packets_received, received + 1);
+  REQUIRE(e.h.settle(time::seconds(2)));
+  e.h.inject(dir::to_server,
+             seal_packet(old, packet_type::one_rtt, e.server_cid, {}, first + 1, ping, 0, phase));
+  CHECK_EQ(e.h.server.statistics().packets_received, received + 1);
+  CHECK(e.h.server.state() == conn_state::established);
 }
 
 TEST_CASE("quic on demand: a long answer goes on in a larger ring, which goes back when all "

@@ -263,7 +263,7 @@ vtr::task<void> exchange(http2::client<stream_t, ex_t>& c, std::vector<http2::cl
 vtr::task<void> close(http2::client<stream_t, ex_t>& c) { co_await c.close(); }
 
 // HTTP/3: a QUIC connection's memory, 32 streams at once.
-using storage = quic::connection_storage<32, 8192, 4096, 64>;
+using storage = quic::connection_storage<32, 8192, 4096>;
 
 struct h3_server {
   std::unique_ptr<storage> memory = std::make_unique<storage>();

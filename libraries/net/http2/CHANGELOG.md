@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: the tree that finds a stream by its ID is `core`'s `id_tree`.
+  Usage guide unchanged: no caller sees it.
 - Changed: a connection has as many streams as its client opens, unless
   `config::max_concurrent_streams` says otherwise (a number without a bound of its own; by
   default `no_limit`, and no such setting is sent). Each open stream takes its records

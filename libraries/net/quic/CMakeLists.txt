@@ -41,12 +41,9 @@ vtr_test(NAME quic_larger_datagrams_test SOURCES tests/quic_larger_datagrams_tes
 # Timing on the virtual clock: ACKs, RTT samples, losses, the PTO, idle and keep-alive,
 # closing.
 vtr_test(NAME quic_timing_test SOURCES tests/quic_timing_test.cpp DEPS quic)
-# Memory on demand: what a connection holds and when, and its pools without a buffer.
+# Memory on demand: what a connection holds and when.
 vtr_test(NAME quic_on_demand_test SOURCES tests/quic_on_demand_test.cpp DEPS quic)
-# Packets for whose bytes there is no ring: what of them counts, and once.
-vtr_test(NAME quic_short_of_rings_test SOURCES tests/quic_short_of_rings_test.cpp DEPS quic)
-# Connections that share their rings: who gives way when there is none, and that a crowd is done.
-vtr_test(NAME quic_shared_rings_test SOURCES tests/quic_shared_rings_test.cpp DEPS quic)
+vtr_test(NAME quic_many_streams_test SOURCES tests/quic_many_streams_test.cpp DEPS quic)
 # The suites above with the connections' memory on demand (harness.hpp's `storage`).
 foreach(suite IN ITEMS connection misbehaviour quic_streams quic_handshake quic_paths quic_timing
     endpoint quic_larger_datagrams)

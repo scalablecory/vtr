@@ -88,7 +88,7 @@ Compliance matrices (`research/protocols/compliance/`): `rfc9114.md`, `rfc9204.m
 - `src/connection.cpp`: start, stream records, events, the control and QPACK streams.
 - `src/request.cpp`: request streams: frames, field sections, the request head, the body
   gathered or pulled (`read_body`, `gather`).
-- `src/arriving.cpp`: the time that a request has to arrive.
+- `src/deadlines.cpp`: the time that a request has to arrive, and a response to move.
 - `src/response.cpp`: responses, answers made here, stream errors, output queues.
 
 ## Ownership, cancellation, allocation
@@ -224,8 +224,14 @@ guide's first program (`examples/http3_first.cpp`, with `tools/frames/frames.py 
 `sizeof`): a streaming request's task frame is 800 bytes with GCC 14 and each
 `response_stream::write` a frame of 272 bytes from the default frame pool; with Clang 20
 the task's frame is 1744 bytes, the handler's and its writes' frames elided into it. One
-connection slot of that program (a `connection_storage<16, 8192, 4096, 64>`, its
-`quic::connection` and the TLS session) is 369,552 bytes with GCC 14.
+connection slot of that program (a `connection_storage<16, 8192, 4096>`, its
+`quic::connection` and the TLS session) is 332,192 bytes with GCC 14.
+
+Each request takes its record and its head from the memory when its stream opens, and
+gives them back when it is answered: 1,544 bytes for a request of four fields
+(`http3_memory_test`), whether one is open or a thousand. There are as many at once as the
+client asks, 10,000 in that test, or `quic::config::max_streams_bidi` where a program sets
+it. A request that its client reset counts until its handler has returned.
 
 ## Known hazards
 
@@ -273,7 +279,7 @@ What each test checks is in `tests/README.md`.
 
 - `http3_frame_test` (4 cases): the frame reader at every cut, SETTINGS.
 - `http3_connection_test` (32 cases), `http3_streams_test` (28 cases), `http3_steps_test`
-  (11 cases), `http3_pulled_test` (12 cases) and `http3_blocked_test` (4 cases), over
+  (12 cases), `http3_pulled_test` (13 cases) and `http3_blocked_test` (5 cases), over
   quic's in-memory harness: streams, sections blocked on QPACK and their cancellation,
   frames, every 4.2 and 4.3.1 refusal and its accepted edge, what other implementations'
   suites send (frames cut at every octet, empty and over-long ones, streams reset or ended
@@ -301,8 +307,8 @@ What each test checks is in `tests/README.md`.
 - `http3_server_sessions_test` (6 cases, the same bench): a deadline giving turns to its
   own connection alone, each connection's own deadline, a connection's state gone when it
   is made anew or the server ends, and each address's count against a plain table.
-- `http3_memory_test` (5 cases): a limit on QUIC's memory, when it is reached: which
-  answers are reset, and that the others go on.
+- `http3_memory_test` (3 cases): what a connection holds while it is idle and with 1, 100,
+  1,000 and 10,000 requests at once, and with a client that opens and resets without end.
 - `http3_server_many_test` (3 cases): the instructions of a request with 1,000 connections
   against those with 10, a slot taken by another client while the first one's handler
   runs, and the server's end with 1,000 requests under way.

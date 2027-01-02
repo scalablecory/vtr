@@ -55,7 +55,7 @@ struct tally {
 
 constexpr std::size_t places = 6, clients = 14, records = 3;
 constexpr std::size_t id_size = 8;
-using small_storage = connection_storage<2, 64, 1024, 8>;
+using small_storage = connection_storage<2, 64, 1024>;
 
 struct side {
   small_storage memory;

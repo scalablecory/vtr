@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- New: `vtr::id_tree` (`vtr/core/id_tree.hpp`), records found by an ID that a peer
+  chooses; it was HTTP/2's own.
+  Usage guide unchanged: it is for who writes a protocol with many streams.
 - New: `vtr::out_of_memory(source, bytes)` (`vtr/core/out_of_memory.hpp`), which ends the
   program with what had no memory and how much it was asked for (decision 0295).
   Usage guide unchanged: it is for who writes an allocator, and the allocators' guide

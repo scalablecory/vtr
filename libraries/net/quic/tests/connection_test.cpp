@@ -121,6 +121,7 @@ TEST_CASE("rfc9001 A.2: a server opens A.2's packet and its TLS gets the ClientH
 
 TEST_CASE("quic handshake: client and server confirm over a clean link") {
   harness h;
+  h.ccfg->max_streams_bidi = 7;
   REQUIRE(h.handshake());
   CHECK(h.client.state() == conn_state::established);
   CHECK(h.server.state() == conn_state::established);
@@ -225,11 +226,11 @@ constexpr std::uint32_t own_ring = 8192, large_ring = 32768;
 
 // Streams that send from 8 KiB. The receive rings, which are the peer's credit, are larger:
 // only the send ring limits what is on its way.
-struct small_sender : connection_storage<16, 65536, 4096, 64> {
+struct small_sender : connection_storage<16, 65536, 4096> {
   connection_memory memory() noexcept {
     const connection_memory laid_out = connection_storage::memory();
-    for (auto& s : laid_out.streams)
-      s.tx.reset(s.tx.mem, own_ring);
+    for (auto& both : laid_out.rings)
+      both.tx = both.tx.first(own_ring);
     return laid_out;
   }
 };
@@ -329,8 +330,7 @@ TEST_CASE("quic streams: a pool without a larger ring leaves a stream its own") 
   CHECK(none.send(100'000) != 0);
 }
 
-TEST_CASE("quic streams: a connection that is reset gives the lent rings back, and goes on in "
-          "its own") {
+TEST_CASE("quic streams: a connection that is reset gives the lent rings back") {
   lender from;
   REQUIRE(from.net.handshake());
   const auto id = from.net.client.open_stream(stream_kind::uni);
@@ -342,8 +342,6 @@ TEST_CASE("quic streams: a connection that is reset gives the lent rings back, a
   }));
   from.net.client.reset();
   CHECK_EQ(from.lent(), 0u);
-  const auto& slots = from.net.cs.front().streams;
-  CHECK(std::ranges::all_of(slots, [](const auto& s) { return s.tx.cap == own_ring; }));
 }
 
 TEST_CASE("quic write modes: a small write that names no mode goes at the next turn") {

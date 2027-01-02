@@ -47,7 +47,6 @@ struct door {
                                              .alpn = versions});
     places.emplace(*tls, pools, all, most, of_all);
     quic::config with{.entropy = random::entropy_ref(entropy), .static_key = key};
-    with.max_streams_bidi = quic_places::most_requests;
     ep.emplace(quic::endpoint_config{.connection = with, .tls = places->factory()},
                places->slots());
     places->serves(*ep);
