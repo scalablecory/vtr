@@ -51,7 +51,7 @@ public:
   bool refuse() noexcept;
 
 protected:
-  ~receiving() = default;
+  virtual ~receiving() = default; // virtual for GCC, which warns since receive_wait can reach it
 
 private:
   friend class receive_wait;
