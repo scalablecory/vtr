@@ -72,6 +72,25 @@ void check_queries(const tcp::connection& c) {
     __builtin_trap();
 }
 
+// The side writes `bytes` by copy, into a send ring of `ring_size` that it lends if need be.
+void copy_in(side& s, std::span<const std::byte> bytes, std::size_t ring_size, bool more) {
+  if (!bytes.empty() && s.c.can_write() && s.c.needs_send_ring()) {
+    s.ring = std::make_unique<std::byte[]>(ring_size);
+    s.c.lend_send_ring(s.ring.get());
+  }
+  s.written += s.c.write(bytes, more);
+}
+
+// Lent memory comes back once acknowledged, or as the connection ends.
+void take_back(side& s) {
+  if (s.c.return_send_ring())
+    s.ring.reset(); // ASan sees a later use of it
+  else if (s.ring != nullptr && (s.c.unsent_or_unacked() == 0 || s.c.finished()))
+    __builtin_trap(); // kept for nothing
+  while (auto t = s.c.take_released())
+    s.lent_busy[*t % lent_slots] = false;
+}
+
 // Side `k` writes `n` bytes that it lends, when it has a free slot.
 void lend(side& s, int k, std::size_t n, bool more) {
   unsigned slot = 0;
@@ -282,11 +301,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       const std::size_t n = in.u16() % sizeof buf;
       for (std::size_t i = 0; i < n; ++i)
         buf[i] = pattern(k, s[k].written + i);
-      if (n > 0 && s[k].c.can_write() && s[k].c.needs_send_ring()) {
-        s[k].ring = std::make_unique<std::byte[]>(k == 0 ? tx0 : tx1);
-        s[k].c.lend_send_ring(s[k].ring.get());
-      }
-      s[k].written += s[k].c.write(std::span(buf, n), more);
+      copy_in(s[k], std::span(buf, n), k == 0 ? tx0 : tx1, more);
       break;
     }
     case 9:
@@ -342,13 +357,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     flush(0);
     if (s[1].opened)
       flush(1);
-    for (auto& x : s) { // lent memory comes back once acknowledged (or the connection ends)
-      if (x.c.return_send_ring())
-        x.ring.reset(); // ASan sees a later use of it
-      else if (x.ring != nullptr && (x.c.unsent_or_unacked() == 0 || x.c.finished()))
-        __builtin_trap(); // kept for nothing
-      while (auto t = x.c.take_released())
-        x.lent_busy[*t % lent_slots] = false;
+    for (auto& x : s) {
+      take_back(x);
       check_queries(x.c);
     }
   }
