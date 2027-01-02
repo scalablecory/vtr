@@ -11,7 +11,9 @@
 //                               P-256 credential (KEY: the private key's 32 bytes,
 //                               big-endian) at the wall clock; exit after N connections
 //                               (default 1); with --tickets, N session tickets after each
-//                               full handshake (none by default)
+//                               full handshake (none by default); https_h2 also takes
+//                               --streams N, the most requests at once that an HTTP/2
+//                               client is allowed (no limit by default)
 //   https get PORT --anchor CA.der [--host NAME] [--path P]
 //                               GET https://NAME/P from 127.0.0.1:PORT (default server.test,
 //                               /), verifying the chain against the anchor at the wall
@@ -273,6 +275,10 @@ int run_serve(uring::ring& ring, exec::executor& ex, int argc, char** argv) {
                                 .conn_pool = &conn_pool,
                                 .resp_pool = &resp_pool};
   offer_h2(ctx);
+#ifdef HTTPS_H2
+  if (const char* n = option(argc, argv, "--streams"))
+    h2.cfg.protocol.max_concurrent_streams = static_cast<std::uint32_t>(std::atoi(n));
+#endif
   // --tickets N: N session tickets after each full handshake, for resumption (RFC 8446
   // 4.6.1), sealed with a key made now from the DRBG.
   tls::ticket_keys<> tickets{web_host::cpu_crypto_features()};

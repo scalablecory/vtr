@@ -233,7 +233,8 @@ What each test checks; the README's Verification is the summary.
   `http2_stream_interop` runs the same against `http2_stream_hello`
   (`http2_stream_hello_server.cpp`), a streaming handler reading each body as its DATA
   arrives, so h2spec's flow-control cases meet windows reopened only as it reads.
-  `interop_test.py` drives both.
+  `interop_test.py` drives both. The two servers announce 100 streams, since h2spec skips
+  its case of one stream too many where no number is announced.
 
 ## The guide's examples
 
