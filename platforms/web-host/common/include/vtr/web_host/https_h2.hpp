@@ -11,8 +11,7 @@
 // pool of HTTP/2's own: the connection budget (at most max_https_connections over TLS), h2_streams
 // streams each, max_request_buffers bodies each, and the body limit. A dry pool is answered at once
 // (decision 0124): the connection closes or the stream is refused. Each connection's coroutine
-// frame, its connection storage (h2_storage: h2_streams streams) inside, comes from the default
-// pool.
+// frame comes from the default pool, and each stream's record from the memory of its request.
 #pragma once
 
 #include <cstddef>
@@ -40,9 +39,9 @@ namespace vtr::web_host {
 
 // The ALPN list offered with web::h2, most preferred first.
 inline constexpr std::string_view h2_alpn[] = {"h2", "http/1.1"};
-// Streams one HTTP/2 connection serves at once (SETTINGS_MAX_CONCURRENT_STREAMS).
+// Streams one HTTP/2 connection serves at once (SETTINGS_MAX_CONCURRENT_STREAMS), since a host's
+// pools have an end: h1_h2's `cfg` may say another number.
 inline constexpr std::uint32_t h2_streams = 16;
-using h2_storage = http2::connection_storage<h2_streams>;
 
 // HTTP/1.1 and HTTP/2 over TLS (tls_versions<true>): https_server's `Versions`.
 struct h1_h2 {
@@ -75,8 +74,8 @@ struct h1_h2 {
                         buffer_pool& resp_pool, Handler& handler, alloc::arena_memory& memory,
                         io::cancel_token stop) {
     static_assert(http2::gives_rounds<Timers>, "busy streamed answers share no packets");
-    return http2::serve_connection<h2_storage>(std::move(stream), timers, conn_pool, resp_pool,
-                                               handler, cfg, stats, stop, memory);
+    return http2::serve_connection(std::move(stream), timers, conn_pool, resp_pool, handler, cfg,
+                                   stats, stop, memory);
   }
 
   // The counters, as `h2.*`; buffers_peak is the most connection buffers one HTTP/2
@@ -93,7 +92,7 @@ struct h1_h2 {
     emit("h2", std::span<const telemetry::counter>(c));
   }
 
-  http2::server_config cfg{};
+  http2::server_config cfg{.protocol = {.max_concurrent_streams = h2_streams}};
   http2::server_stats stats{};
 };
 

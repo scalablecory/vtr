@@ -55,7 +55,7 @@ int main(int argc, char** argv) {
   executor.spawn(vtr::http::serve(*h1, executor, executor, connections, answers, handler, h1_config,
                                   h1_stats, most, stop.token()));
 
-  vtr::http2::server_config h2_config; // 100 streams a connection
+  vtr::http2::server_config h2_config; // a connection has as many streams as its client opens
   // A head within 10 s of its first octet, as HTTP/1.1's; with its body 40 s: none unless set.
   h2_config.head_timeout = vtr::time::seconds(10);
   h2_config.request_timeout = vtr::time::seconds(40);

@@ -1,4 +1,4 @@
-// The bodies of server.hpp's functions: server_connection's loop (its streams' slots, the
+// The bodies of server.hpp's functions: server_connection's loop (its streams' records, the
 // reads, the writes, the stop and the closing GOAWAY). What it does with each event is in
 // server_dispatch.hpp, the answers in server_answer.hpp, and serve() in server_serve.hpp.
 // Their declarations and contracts are in `../server.hpp`, which includes this file at its
@@ -9,44 +9,66 @@
 
 namespace vtr::http2 {
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-server_connection<Stream, Timers, Handler, Storage>::server_connection(
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+server_connection<Stream, Timers, Handler>::server_connection(
     Stream& stream, Timers& timers, buffer_pool& conn_pool, buffer_pool& resp_pool,
     Handler& handler, const server_config& cfg, server_stats& stats,
     alloc::arena_memory& memory) noexcept
     : s_(&stream), t_(&timers), conn_pool_(&conn_pool), resp_pool_(&resp_pool), h_(&handler),
-      cfg_(&cfg), stats_(&stats), pcfg_(cfg.protocol), head_left_(cfg.head_timeout), ctx_(memory) {
+      cfg_(&cfg), stats_(&stats), pcfg_(cfg.protocol), memory_(&memory),
+      head_left_(cfg.head_timeout) {
   pcfg_.side = role::server;
   if constexpr (tells_streams)
-    written_.memory = &memory;
+    written_.use(memory);
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-auto server_connection<Stream, Timers, Handler, Storage>::slots::take(std::uint32_t id) noexcept
-    -> stream_ctx* {
-  while (used != 0 && begin()[used - 1].id == 0)
-    --used; // the empty ones at the end leave the range
-  const std::size_t place = ids.first_free(begin(), used);
-  if (place == used) {
-    if (used == count)
-      return nullptr;
-    ++used;
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+auto server_connection<Stream, Timers, Handler>::new_ctx(std::uint32_t id) noexcept -> stream_ctx* {
+  // Those of reset streams whose handlers still run count too.
+  if (streams_.size() >= c_->stream_limit())
+    return nullptr;
+  void* const at = detail::take_block(memory_, sizeof(stream_ctx), alignof(stream_ctx));
+  auto* const c = ::new (at) stream_ctx(*memory_);
+  c->id = id;
+  streams_.insert(*c);
+  return c;
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+void server_connection<Stream, Timers, Handler>::free(stream_ctx& c) noexcept {
+  drop_body(c);
+  leave_windows(c);
+  if (is_in<arriving_hook>(c))
+    list_of<arriving_hook>::erase(c);
+  if constexpr (tasked) {
+    if (is_in<ended_hook>(c))
+      list_of<ended_hook>::erase(c);
+    if (is_in<outlived_hook>(c))
+      list_of<outlived_hook>::erase(c);
   }
-  stream_ctx& free = begin()[place];
-  free.clear();
-  ids.take(begin(), free, id);
-  return &free;
+  if constexpr (streamed)
+    if (is_in<told_hook>(c)) {
+      list_of<told_hook>::erase(c);
+      --told_.count;
+    }
+  if constexpr (pulled)
+    pieces_held_ -= c.body.count;
+  streams_.erase(c);
+  c.~stream_ctx();
+  memory_->give(memory_->ctx, &c, sizeof(stream_ctx), alignof(stream_ctx));
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-auto server_connection<Stream, Timers, Handler, Storage>::new_ctx(std::uint32_t id) noexcept
-    -> stream_ctx* {
-  // Those of reset streams whose handlers still run are among the slots that are taken.
-  return ctx_.ids.taken() >= c_->stream_limit() ? nullptr : ctx_.take(id);
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+void server_connection<Stream, Timers, Handler>::drop_request(stream_ctx& c) noexcept {
+  c.head = nullptr;
+  c.arena.release();
+  drop_body(c);
+  c.big = nullptr; // was in the arena
+  c.gathered = c.big_room = 0;
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-bool server_connection<Stream, Timers, Handler, Storage>::make_one(stream_ctx& c) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+bool server_connection<Stream, Timers, Handler>::make_one(stream_ctx& c) noexcept {
   try {
     c.object.emplace(*h_);
     return true;
@@ -56,72 +78,40 @@ bool server_connection<Stream, Timers, Handler, Storage>::make_one(stream_ctx& c
   }
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-void server_connection<Stream, Timers, Handler, Storage>::release(std::uint32_t id) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+void server_connection<Stream, Timers, Handler>::release(std::uint32_t id) noexcept {
   if (stream_ctx* c = ctx(id)) {
-    ctx_.free(*c);
+    free(*c);
     if constexpr (tells_streams)
       stream_done(id);
   }
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-void server_connection<Stream, Timers, Handler, Storage>::stream_started(
-    std::uint32_t id) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+void server_connection<Stream, Timers, Handler>::stream_started(std::uint32_t id) noexcept {
   if constexpr (requires { h_->stream_started(id); })
     h_->stream_started(id);
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-void server_connection<Stream, Timers, Handler, Storage>::stream_done(std::uint32_t id) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+void server_connection<Stream, Timers, Handler>::stream_done(std::uint32_t id) noexcept {
   static_assert(noexcept(h_->response_written(id)), "response_written is noexcept");
   if (out_.size() == 0) { // nothing unflushed: what it wrote is with the stream already
     h_->response_written(id);
     return;
   }
-  written_streams& held = written_;
-  if (!held.make_room()) { // the memory refused: this one is told a flush early
+  written_.add(id);
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+void server_connection<Stream, Timers, Handler>::told_written() noexcept {
+  for (const std::uint32_t id : written_.ids())
     h_->response_written(id);
-    return;
-  }
-  held.ids[held.count++] = id;
+  written_.clear();
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-bool server_connection<Stream, Timers, Handler, Storage>::written_streams::make_room() noexcept {
-  if (count < room)
-    return true;
-  const std::uint32_t grown = room == 0 ? 8 : room * 2;
-  constexpr std::size_t align = alignof(std::uint32_t);
-  void* at = memory->take(memory->ctx, grown * sizeof(std::uint32_t), align);
-  if (at == nullptr)
-    return false;
-  auto* table = static_cast<std::uint32_t*>(at);
-  for (std::uint32_t i = 0; i < count; ++i)
-    table[i] = ids[i];
-  if (ids != nullptr)
-    memory->give(memory->ctx, ids, room * sizeof(std::uint32_t), align);
-  ids = table;
-  room = grown;
-  return true;
-}
-
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-void server_connection<Stream, Timers, Handler, Storage>::told_written() noexcept {
-  written_streams& held = written_;
-  for (std::uint32_t i = 0; i < held.count; ++i)
-    h_->response_written(held.ids[i]);
-  held.count = 0;
-}
-
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-bool server_connection<Stream, Timers, Handler, Storage>::needs_room(const event& ev) noexcept {
-  // Any may be answered: a handler's head at its END_STREAM, a 413, 431 or 503 before it.
-  return ev.kind == event_kind::headers || ev.kind == event_kind::data;
-}
-
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-bool server_connection<Stream, Timers, Handler, Storage>::may_begin() noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+bool server_connection<Stream, Timers, Handler>::may_begin() noexcept {
   ++stats_->connections;
   if (!cfg_->valid() || !http::handler_fields_ok(*h_)) {
     ++stats_->invalid_config;
@@ -148,13 +138,12 @@ bool server_connection<Stream, Timers, Handler, Storage>::may_begin() noexcept {
   return true;
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
 template <bool Apart>
-vtr::task<void>
-server_connection<Stream, Timers, Handler, Storage>::serve_until(io::cancel_token stop) {
+vtr::task<void> server_connection<Stream, Timers, Handler>::serve_until(io::cancel_token stop) {
   if (!may_begin())
     co_return;
-  connection c(pcfg_, storage_.view(), stats_->protocol);
+  connection c(pcfg_, stats_->protocol, memory_);
   c_ = &c;
   if constexpr (tasked && !Apart)
     wake_.stop = stop;
@@ -165,8 +154,13 @@ server_connection<Stream, Timers, Handler, Storage>::serve_until(io::cancel_toke
     for (;;) {
       // Every complete frame already received, and a frame longer than in_ in pieces once in_
       // is full (read_more moved its start to the front). Nothing while DATA is parked.
-      [[maybe_unused]] bool no_room = false; // the next frame opens a stream, and waits for a slot
+      [[maybe_unused]] bool no_room = false; // the next frame opens a stream, and waits for room
       for (bool next = !still_parked(); next;) {
+        // Room for an answer is made first: nobody waits while an event's fields are held.
+        if (in_.size() != 0 && out_.tailroom() < response_room + 64 && !co_await flush(io::more)) {
+          broken = true;
+          break;
+        }
         if constexpr (tasked)
           if (wake_.outlived) [[unlikely]]
             (void)hold_for_room();
@@ -177,18 +171,12 @@ server_connection<Stream, Timers, Handler, Storage>::serve_until(io::cancel_toke
         if constexpr (tasked)
           no_room = r.stream_held;
         if (r.ev.kind == event_kind::none) {
-          // Nothing complete, or owed answers at a bound (control_due): those are written and
-          // flushed below, and the loop then reads on from in_.
+          // Nothing complete, or answers owed (control_due), flushed below before it reads on.
           in_.trim_front(static_cast<std::uint32_t>(r.consumed));
           break;
         }
-        // A handler's response head is written as soon as it returns (its fields are
-        // borrowed until then): make room first. DATA borrowed from in_ stays valid.
-        if (needs_room(r.ev) && out_.tailroom() < response_room + 64 && !co_await flush(io::more)) {
-          broken = true;
-          break;
-        }
-        next = on_event(r.ev); // false: DATA parked, nothing more until it is stored
+        next = on_event(r.ev);         // false: DATA parked, nothing more until it is stored
+        VTR_ASSERT(!c.holds_fields()); // nobody waits with that room: every await is behind this
         in_.trim_front(static_cast<std::uint32_t>(r.consumed));
         if (c.failed())
           break;
@@ -199,12 +187,13 @@ server_connection<Stream, Timers, Handler, Storage>::serve_until(io::cancel_toke
         expire_requests(); // the deadlines passed, if any
       // At each turn: a handler may be who requests it, and one that always writes fills each.
       if (stop.requested() && !c.failed()) [[unlikely]] {
-        if (!std::exchange(stopping, true))
+        const bool first = !std::exchange(stopping, true);
+        if (first)
           c.shutdown(); // GOAWAY of 2^31-1 and a PING; at its ACK the final one; open ones finish
         if (cfg_->cut.requested())
           break;
         if constexpr (streamed)
-          stop_streams();
+          stop_streams(first);
       }
       if constexpr (tasked) {
         wake_.woken = false;
@@ -296,24 +285,24 @@ server_connection<Stream, Timers, Handler, Storage>::serve_until(io::cancel_toke
     while (wake_.running != 0)
       co_await handlers_done{this};
   }
-  clear_slots();
+  free_all();
   c_ = nullptr;
   if (refused) [[unlikely]]
     raise<vtr::out_of_space>(errc::no_buffer_space); // for the caller to count
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-void server_connection<Stream, Timers, Handler, Storage>::clear_slots() noexcept {
-  for (auto& x : ctx_) {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+void server_connection<Stream, Timers, Handler>::free_all() noexcept {
+  while (stream_ctx* const c = streams_.any()) {
     if constexpr (tasked)
-      if (x.run.task)
-        x.run.task.destroy(); // ended: its frame holds the response, the arena outlives it
-    ctx_.free(x);
+      if (c->run.ended && c->run.task)
+        c->run.task.destroy(); // its frame holds the response, the arena outlives it
+    free(*c);
   }
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-bool server_connection<Stream, Timers, Handler, Storage>::take_output() noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+bool server_connection<Stream, Timers, Handler>::take_output() noexcept {
   out_ = conn_pool_->try_acquire();
   if (out_.empty()) {
     ++stats_->no_buffer;
@@ -323,8 +312,8 @@ bool server_connection<Stream, Timers, Handler, Storage>::take_output() noexcept
   return true;
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-bool server_connection<Stream, Timers, Handler, Storage>::amid_head() const noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+bool server_connection<Stream, Timers, Handler>::amid_head() const noexcept {
   // What in_ holds is the start of a frame, whose type is its fourth octet (RFC 9113 4.1).
   const std::span<const std::byte> begun = in_.bytes();
   return c_->amid_head() ||
@@ -332,11 +321,12 @@ bool server_connection<Stream, Timers, Handler, Storage>::amid_head() const noex
           (begun.size() < 4 || begun[3] != static_cast<std::byte>(frame_type::data)));
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-vtr::task<bool> server_connection<Stream, Timers, Handler, Storage>::flush(io::write_level level,
-                                                                           bool ends) {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+vtr::task<bool> server_connection<Stream, Timers, Handler>::flush(io::write_level level,
+                                                                  bool ends) {
   if (!ends && !must_write())
     co_return true;
+  VTR_ASSERT(!c_->holds_fields()); // for a flush between an event and what is done with it
   std::uint32_t left = out_.size();
   left_ = false;
   if (left == 0 && !ends)
@@ -376,14 +366,13 @@ vtr::task<bool> server_connection<Stream, Timers, Handler, Storage>::flush(io::w
     if (sent)
       told_written();
     else
-      written_.count = 0; // the connection ends: nothing more is sent
+      written_.clear(); // the connection ends: nothing more is sent
   }
   co_return sent;
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-auto server_connection<Stream, Timers, Handler, Storage>::read_more(io::cancel_token stop,
-                                                                    bool stopping)
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+auto server_connection<Stream, Timers, Handler>::read_more(io::cancel_token stop, bool stopping)
     -> vtr::task<read_result> {
   // The unread bytes move to the front, so a whole frame always fits.
   if (in_.size() == 0) {
@@ -458,9 +447,8 @@ auto server_connection<Stream, Timers, Handler, Storage>::read_more(io::cancel_t
 // shut down writing once the stream has sent all that it holds (TLS keeps a part of the last
 // answers until TCP takes it, and its close drops that; write_timeout at most), drain input
 // briefly, close. Without `writes`, nothing more is sent.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-vtr::task<void> server_connection<Stream, Timers, Handler, Storage>::finish(bool goaway,
-                                                                            bool writes) {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+vtr::task<void> server_connection<Stream, Timers, Handler>::finish(bool goaway, bool writes) {
   for (int i = 0; goaway && i < 2 && !c_->going_away(); ++i)
     c_->shutdown(); // closing now: the final GOAWAY at once, not the first of a server's two
   if (out_.empty())

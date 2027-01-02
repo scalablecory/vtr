@@ -75,8 +75,8 @@ vtr_test(NAME http2_rooms_linux_test SOURCES tests/http2_rooms_linux_test.cpp
 vtr_test(NAME http2_for_one_test SOURCES tests/http2_for_one_test.cpp DEPS http2 executor simulation)
 vtr_test(NAME http2_refusal_test SOURCES tests/http2_refusal_test.cpp DEPS http2 executor simulation)
 vtr_test(NAME http2_window_test SOURCES tests/http2_window_test.cpp DEPS http2 executor simulation)
-vtr_test(NAME http2_places_test SOURCES tests/http2_places_test.cpp DEPS http2 executor simulation)
-vtr_test(NAME http2_places_random_test SOURCES tests/http2_places_random_test.cpp
+vtr_test(NAME http2_streams_test SOURCES tests/http2_streams_test.cpp DEPS http2 executor simulation)
+vtr_test(NAME http2_streams_random_test SOURCES tests/http2_streams_random_test.cpp
   DEPS http2 executor simulation)
 vtr_test(NAME http2_next_stream_test SOURCES tests/http2_next_stream_test.cpp
   DEPS http2 simulation)

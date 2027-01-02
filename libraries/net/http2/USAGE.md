@@ -80,7 +80,7 @@ int main(int argc, char** argv) {
   executor.spawn(vtr::http::serve(*h1, executor, executor, connections, answers, handler, h1_config,
                                   h1_stats, most, stop.token()));
 
-  vtr::http2::server_config h2_config; // 100 streams a connection
+  vtr::http2::server_config h2_config; // a connection has as many streams as its client opens
   // A head within 10 s of its first octet, as HTTP/1.1's; with its body 40 s: none unless set.
   h2_config.head_timeout = vtr::time::seconds(10);
   h2_config.request_timeout = vtr::time::seconds(40);
@@ -205,10 +205,11 @@ What it costs: each connection holds a buffer of `connections` for its input for
 and one for its output while it has something to write, and each stream with a body up to
 five more while its handler runs, with no limit for a connection of streaming handlers. A
 streamed response holds two of `answers`: one being sent, one being filled. A connection's
-state (100 streams' slots, the decoded fields' room, the streams it reset) is 109,168
-bytes with GCC 14 for this program, in the connection's coroutine frame, which comes from
-the heap; the HPACK table the client fills grows on the heap beside it, up to 4096 octets.
-Both pools grow with what the clients ask for; without memory the program ends.
+state is some 1,300 bytes in its coroutine's frame, and a table for the fields that the
+client repeats, up to 4096 octets. Each open stream takes some 900 bytes more from a pool
+that all connections share, and gives them back at its end: a browser that has its page
+and keeps the connection open holds none. Both pools grow with what the clients ask for;
+without memory the program ends.
 
 Link `vtr::http2` and `vtr::http`, and for the program as it stands `vtr::uring`,
 `vtr::executor` and `vtr::pools`.
@@ -403,8 +404,7 @@ GET /file over HTTP/1.1
 ## Ask several things on one connection
 
 This library's client sends a batch of requests on one connection, as many at once as the
-server allows up to its own 16 slots (`http2::client`'s third argument,
-`connection_storage<16>`), and collects each answer. Here it asks the station's handler
+server allows, and collects each answer. Here it asks the station's handler
 over a simulated connection whose clock is virtual, which is also how a program tests its
 handler; over io_uring the stream is a connected socket instead. A request is a GET unless
 its `method` says otherwise. The whole test:
@@ -576,13 +576,13 @@ The server answers what it can tell from the frames before or without the handle
 | What the client did | What it gets | Counted in `server_stats` |
 |---|---|---|
 | sent a body over `limits.max_body` (`http`'s default unless set) | 413, if the response has not started | `body_too_large` |
-| sent fields over `max_header_list_size` (16384 octets), or more than 100 | 431 | `too_large` |
+| sent fields over `max_header_list_size` (16384 octets, each field counted with 32 more) | 431 | `too_large` |
 | stopped sending a body while a streaming handler waits in a read, for `read_timeout` | 408, if the response has not started | `timeouts` |
 | sent nothing for `read_timeout` while no handler runs (`idle_timeout` with no stream open) | GOAWAY, the connection closes | `timeouts` |
 | kept a request arriving past `request_timeout` (none unless set: the example sets it) | 408, if the response has not started | `request_timeouts` |
 | sent a head, or its first settings, in pieces for longer than `head_timeout` (none unless set: the example sets it) | GOAWAY, the connection closes | `timeouts` |
 | kept a stream's window closed, no DATA of its response sent for `window_timeout` (none unless set: the example sets it) | RST_STREAM CANCEL; the connection's other streams go on | `window_timeouts` |
-| opened a stream past the 100 slots, or within them while handlers of streams it reset still run after 100 ms | RST_STREAM REFUSED_STREAM: safe to retry | `stats.protocol` (`streams_refused`), `refused_no_slot` |
+| opened a stream past `protocol.max_concurrent_streams` (none unless set), or within it while handlers of streams it reset still run after 100 ms | RST_STREAM REFUSED_STREAM: safe to retry | `stats.protocol` (`streams_refused`), `refused_no_slot` |
 | still had some of a streamed response to come `write_timeout` after the server's stop | RST_STREAM CANCEL | `stop_timeouts` |
 | opened a stream after the server's stop, before its final GOAWAY | RST_STREAM REFUSED_STREAM: safe to retry | `refused_stopping` |
 | sent a buffered handler's body past `max_request_buffers` (a streaming handler's bodies are not counted: each holds at most five buffers, the connection at most its streams' five each) | RST_STREAM REFUSED_STREAM | `refused_no_buffer` |

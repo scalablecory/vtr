@@ -43,9 +43,10 @@ int main(int argc, char** argv) {
   hello h;
   vtr::http2::server_config cfg;
   cfg.limits.max_body = 16384;
+  cfg.protocol.max_concurrent_streams = 100; // h2spec opens more than are announced (5.1.2)
   vtr::http2::server_stats stats;
   vtr::io::cancel_source stop;
-  // At most 32 connections, 100 streams each (the default storage).
+  // At most 32 connections.
   vtr::exec::run(
       ex,
       vtr::http2::serve(*listener, ex, ex, conn_pool, resp_pool, h, cfg, stats, 32, stop.token()),

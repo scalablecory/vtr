@@ -33,7 +33,7 @@ What each test checks; the README's Verification is the summary.
   CR, and 11 response cases; RFC 9218 ordering; `config::valid` and a connection built
   with an invalid config. `http2_priority_test`, `http2_prepared_test` and the
   compile-fail `http2_prepared_refused_*`.
-- `http2_edges_test` (19 cases): a new stream left unread while its caller holds it; Host
+- `http2_edges_test` (20 cases): a new stream left unread while its caller holds it; Host
   against :authority after RFC 3986 6.2's normalization (case, percent-encoding, default
   and zero-led ports, IP literals, userinfo) and an http or https `:path` that is not
   path-absolute, in 22 rows of accepted and refused requests; survey rows other suites
@@ -42,26 +42,27 @@ What each test checks; the README's Verification is the summary.
   client role a server's SETTINGS_ENABLE_PUSH of 1, a response over CONTINUATION frames,
   HEADERS after a response ended, DATA after a 1xx, frames read after the client's GOAWAY,
   and a client out of stream IDs (started at 2^31-3 by the test's
-  `connection_test_access`). The owed answers: `receive()` stopping before the frame past
-  each bound, once, and a caller that never writes ended when the reset ring holds only
-  owed resets. Resets remembered: DATA in flight on 40 streams reset at once ignored, and
-  a reset remembered for the ring's size of later resets and no more. The decoder's table:
-  a peer filling a `header_table_size` of 8192 decoded, a peer filling the initial 4096
-  octets before it acknowledged our smaller `header_table_size` decoded; a view with too
-  few resets refused.
-- `http2_places_test` (5 cases): the places for streams that a connection looks at. The
-  core: marks written into the places behind the one in use are neither read nor changed
-  by a request, SETTINGS both ways, a window update and a GOAWAY; after all eight were
-  full, and with an empty place used again before seven others, one stream has one place.
-  The server: its slots in use, one after another, four at once, and behind empty ones.
-- `http2_places_random_test` (5 cases): the same against the plain way. The table that
-  finds a stream by its ID against a look at each slot, with IDs that share an entry of it
-  (300 seeds), and storage for more streams than it can count. Of connections each seed's
-  steps are taken twice, by a connection as it is and by one made to look at every place
-  before each step; places, frames, answers and times must be equal, and nothing may stand
-  behind the places in use. The core as server and as client, 1,500 seeds; a server whose
-  handlers run on after a reset, and one whose handlers run on after their answer, 200
-  seeds each.
+  `connection_test_access`), and a hundred streams of a client before the server's
+  SETTINGS. The owed answers: `receive()` stopping before the frame past
+  each bound, once, and a caller that never writes ended when `resets_before_ping` resets
+  are owed. Resets remembered: DATA in flight on 40 streams reset at once ignored, and a
+  reset remembered until the peer has acknowledged a PING sent after it. The decoder's
+  table: a peer filling a `header_table_size` of 8192 decoded, a peer filling the initial
+  4096 octets before it acknowledged our smaller `header_table_size` decoded.
+- `http2_streams_test` (10 cases): as many streams as the client opens. The core: what
+  SETTINGS say of a limit; one block of memory for each of ten thousand open streams, and
+  none after; each of ten thousand that the server reset at once remembered, then
+  forgotten; priorities for streams that are not open kept for a bounded number; a
+  SETTINGS that names the initial window twice; a field block's room while it comes in
+  pieces; the steps to find one stream of ten thousand, with IDs in a row and chosen
+  against the tree. The server: ten thousand requests of one connection running at once,
+  then no memory of them held; the decoded fields' room given back where the output fills
+  between two requests of one read.
+- `http2_streams_random_test` (3 cases): by dice. The tree that finds a stream by its ID
+  against a map, whatever the IDs; and a served connection whose streams come, end, are
+  reset and time out, once with handlers that run on after a reset and once with handlers
+  that run on after their answer: the limit holds, whoever was not reset has its whole
+  answer, all memory comes back.
 - `http2_next_stream_test` (1 case): `next_stream()` names the stream that a look at all
   of them finds, after each step of 1,500 seeds: up to 24 streams with priorities that
   change, windows that open, shut and go below zero, the connection's window used up in
@@ -232,7 +233,8 @@ What each test checks; the README's Verification is the summary.
   `http2_stream_interop` runs the same against `http2_stream_hello`
   (`http2_stream_hello_server.cpp`), a streaming handler reading each body as its DATA
   arrives, so h2spec's flow-control cases meet windows reopened only as it reads.
-  `interop_test.py` drives both.
+  `interop_test.py` drives both. The two servers announce 100 streams, since h2spec skips
+  its case of one stream too many where no number is announced.
 
 ## The guide's examples
 

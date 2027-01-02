@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Changed: a connection of HTTP/2 holds some 5 KB more than one of HTTP/1.1 where it was
+  131 KB, and has as many requests at once as its client asks for, each with its own
+  memory, where it was told 100: set `limits::requests_per_connection` for a bound.
 - Changed: without memory the program ends (decision 0295), also when a handler throws a
   `std::bad_alloc`: no 503, no closed connection, and no `out_of_space` from `serve`. The
   guide's first program includes `vtr/allocators/new_or_crash.hpp`.

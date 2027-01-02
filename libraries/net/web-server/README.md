@@ -151,11 +151,13 @@ answer that nobody reads is held whole for `times::sending`, which begins again 
 piece that is taken. Without memory the program ends (decision 0295), and so it does when
 a handler throws a `std::bad_alloc`.
 
-With `web::h2` a connection that speaks HTTP/2 holds about 110 KiB, most of it 100 places
-for requests, and each request 8 KiB, its body and its handler's frame. A request that its
-client takes back keeps its place until its handler has ended. `times::head` holds for
-each head and for the client's first settings, and ends the whole connection: nothing
-behind a head that is not whole can be read.
+With `web::h2` a connection that speaks HTTP/2 holds some 5 KB more than one of HTTP/1.1,
+and keeps its receive buffer and TLS's when it is quiet: 29 KiB in all without https and
+103 KiB with it. Each request on it takes some 9 KiB, its body and its handler's frame,
+and there are as many as its client asks for unless `limits::requests_per_connection` is
+set. A request that its client takes back counts until its handler has ended.
+`times::head` holds for each head and for the client's first settings, and ends the whole
+connection: nothing behind a head that is not whole can be read.
 
 With `web::h3` each connection has a place of some 110 KiB, taken when clients come, eight
 at a time (by the sizes of its parts). While its handshake lasts it takes 165 KiB
@@ -326,8 +328,8 @@ page that asks for the password takes another 5,344 from the pool while it is an
 - **One client can take every place.** There is no limit on connections unless
   `web::limits` sets one; then memory is the limit, or on Linux the program's descriptors
   (the hard limit, which `net-linux` asks for), and a client that says nothing holds a
-  place for 30 s (`times::silence`). With `web::h2` it is the same for the 100 requests of
-  each connection, without `limits::requests_per_connection`.
+  place for 30 s (`times::silence`). With `web::h2` it is the same for the requests of
+  each connection, as many as its client sends, without `limits::requests_per_connection`.
 - **A client that takes its answer slowly is not ended.** `times::sending` ends one that
   takes nothing. One that takes a byte every 29 s keeps the answer in memory for as long
   as it likes, in each version of HTTP.
@@ -487,6 +489,8 @@ page that asks for the password takes another 5,344 from the pool while it is an
 - `web_server_quiet_test` (4 cases): the pages that 40 connections give back after
   `times::quiet`, over http and https, behind a password and on every core, and that each
   is answered when it asks again; no page before, or with a time that means never.
+- `web_server_h2_rest_test` (3 cases): what a thousand quiet connections of HTTP/2 hold
+  each, beside what HTTP/1.1 holds, in the clear, over TLS and after many requests at once.
 - `web_server_name_test` (20 cases): a neighbor who opens the server by its name and finds
   it in the list, the names of websites that only point here and where their page leads,
   the line that says how to allow one, a name that is taken, once or again and again, the

@@ -264,7 +264,7 @@ private:
       .read_timeout = 5_min};
   http2::client_stats stats_;
   stream_type stream_;
-  std::optional<http2::client<stream_type, exec::executor, http2::connection_storage<100>>> client_;
+  std::optional<http2::client<stream_type, exec::executor>> client_;
 };
 
 // --- the counts ------------------------------------------------------------------------------

@@ -98,13 +98,11 @@ BENCHMARK("http2: Huffman encode and decode a 72-octet user agent", n) {
 }
 
 BENCHMARK("http2: connection receives a request and writes a 1 KiB response", n) {
-  // One connection per 100 requests (its stream table), as a server would reuse it.
   std::vector<std::byte> setup;
   for (char c : client_preface)
     setup.push_back(static_cast<std::byte>(c));
   const auto settings = frame(frame_type::settings, 0, 0, {});
   setup.insert(setup.end(), settings.begin(), settings.end());
-  static connection_storage<> st;
   static std::byte out[4096];
   static const std::byte body[1024] = {};
   const http::field status[] = {{":status", "200"}};
@@ -127,7 +125,7 @@ BENCHMARK("http2: connection receives a request and writes a 1 KiB response", n)
   while (done < n) {
     config cfg;
     stats s;
-    connection c(cfg, st.view(), s);
+    connection c(cfg, s);
     (void)c.receive(setup);
     (void)c.write_control(out);
     for (std::uint32_t k = 0; k < frames.size() && done < n; ++k, ++done) {
@@ -149,7 +147,6 @@ namespace {
 template <std::uint32_t Streams, std::uint32_t Waiting = 0>
 void answers_at_once(std::uint64_t n) {
   static constexpr std::size_t piece = 100;
-  static connection_storage<> st;
   static std::byte out[4096];
   static const std::byte body[piece] = {};
   const http::field status[] = {{":status", "200"}};
@@ -173,13 +170,15 @@ void answers_at_once(std::uint64_t n) {
   std::uint32_t id = 1;
   const config cfg;
   stats s;
-  connection c(cfg, st.view(), s);
+  connection c(cfg, s);
   (void)c.receive(setup);
+  (void)c.receive(window); // room for all of them beside what each has left
   (void)c.write_control(out);
   const auto asked = [&] { // and the head of its answer is out
     write_frame_header(head.data(), {static_cast<std::uint32_t>(size), frame_type::headers,
                                      flags::end_headers | flags::end_stream, id});
     (void)c.receive(head);
+    c.release_fields();
     (void)c.write_headers(id, {status, {}, {}}, false, out);
   };
   for (std::uint32_t k = 0; k < Waiting; ++k, id += 2)
@@ -215,11 +214,17 @@ BENCHMARK("http2: a request and its answer of 100 bytes, of 64 at once", n) {
 BENCHMARK("http2: a request and its answer of 100 bytes, of 100 at once", n) {
   answers_at_once<100>(n);
 }
+BENCHMARK("http2: a request and its answer of 100 bytes, of 10000 at once", n) {
+  answers_at_once<10000>(n);
+}
 BENCHMARK("http2: a request and its answer of 100 bytes, beside 7 that wait", n) {
   answers_at_once<1, 7>(n);
 }
 BENCHMARK("http2: a request and its answer of 100 bytes, beside 99 that wait", n) {
   answers_at_once<1, 99>(n);
+}
+BENCHMARK("http2: a request and its answer of 100 bytes, beside 9999 that wait", n) {
+  answers_at_once<1, 9999>(n);
 }
 
 VTR_BENCH_MAIN

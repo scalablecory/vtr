@@ -34,10 +34,12 @@ class secure_caller {
 public:
   using stream_type = tls::secure_stream<made_up_network::stream_type>;
   explicit secure_caller(made_up_network& net) noexcept : net_(&net) {}
-  task<void> connect() {
+  // `versions`: of HTTP, as TLS names them ("h2").
+  task<void> connect(std::span<const std::string_view> versions = {}) {
     const auto known = certificate_in(file_of(*net_));
-    stream_.emplace(co_await tls::connect(*net_, "localhost", 8080,
-                                          {.exactly = std::span<const std::byte>(known)}));
+    stream_.emplace(
+        co_await tls::connect(*net_, "localhost", 8080,
+                              {.exactly = std::span<const std::byte>(known), .alpn = versions}));
   }
   task<void> say(std::string text) {
     auto out = lease::borrow(std::as_writable_bytes(std::span(text)));

@@ -484,16 +484,17 @@ struct arena_probe {
   explicit arena_probe(test_memory& m) : memory(&m), kept(m) {}
   test_memory* memory;
   unsigned calls = 0;
-  // The handler's allocation succeeded, and every block out of the memory (the head's,
-  // the trailers', the handler's) is the request arena's.
+  // Every block out of the memory (the head's, the trailers', the handler's) is the request
+  // arena's, but for the stream's records (the protocol's and the server's).
   bool in_arena = false;
+  static constexpr std::size_t records = 1024; // octets, more than both have
   std::string trailer;
   alloc::arena kept;
   http::request_head kept_head;
   void operator()(const http::request& rq, http2::response& rs) {
     ++calls;
-    void* mine = rq.arena().allocate(64, 8);
-    in_arena = mine != nullptr && memory->live > 0 && rq.arena().held() == memory->live_bytes;
+    (void)rq.arena().allocate(2 * records, 8);
+    in_arena = rq.arena().held() > 2 * records && memory->live_bytes - rq.arena().held() < records;
     if (!rq.trailers().empty())
       trailer = rq.trailers()[0].value;
     const std::string path(rq.path()); // the head may go with a take below
@@ -651,8 +652,9 @@ TEST_CASE("h2 twin: each request's head, trailers and handler allocations live i
   CHECK_EQ(h.calls, 1u);
   CHECK(h.in_arena);
   CHECK_EQ(h.trailer, std::string("tv"));
-  // The head's six allocations, the trailers' two and the handler's, all given back.
-  CHECK_EQ(memory.takes, 9u);
+  // The head's six allocations, the trailers' two and the handler's, the stream's two records, and
+  // the room that each section was decoded in: all given back.
+  CHECK_EQ(memory.takes, 13u);
   CHECK_EQ(memory.live, 0u);
 }
 
@@ -692,7 +694,7 @@ TEST_CASE("h2 twin: a handler that takes the request's arena keeps its fields af
     CHECK_EQ(rs[0].status, 200);
     REQUIRE(f.run(close(c)));
   }
-  CHECK_EQ(memory.gives, 0u); // the handler has every block
+  CHECK_EQ(memory.gives, 3u); // the decoding room and two records: the handler has the rest
   CHECK_EQ(memory.live_bytes, h.kept.held());
   CHECK_EQ(h.kept_head.find("x-keep"), std::string_view("kept value"));
   CHECK_EQ(h.kept_head.target, std::string_view("/take"));
@@ -761,7 +763,9 @@ TEST_CASE("h2 twin: a request's arena is given back while its response's body is
   fixture f;
   f.ccfg.protocol.initial_window_size = 8192; // the /big body waits for WINDOW_UPDATEs
   test_memory memory(nullptr, 4096);          // a request's arena is one page
-  memory.max_live = 1;
+  // Two records for each of the two streams, the room that a head is decoded in, and one page. One
+  // more would end the program.
+  memory.max_live = 6;
   arena_probe h{memory};
   auto s = serve_with(f, h, memory);
   client_t c(s, f.ex, f.client_pool, f.ccfg, f.cstats);

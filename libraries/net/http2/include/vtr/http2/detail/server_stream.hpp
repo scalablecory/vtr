@@ -26,22 +26,13 @@ namespace vtr::http2 {
 // byte, a slice, a trailer, a status, or finish(). One that returns without a word has its
 // response given up, whatever it wrote before, which is a part: the error's status, 503 for
 // canceled, or a reset when its head has gone.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-class server_connection<Stream, Timers, Handler, Storage>::body_reader {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+class server_connection<Stream, Timers, Handler>::body_reader {
 public:
   vtr::task<io::result<std::span<const std::byte>>> read() {
     pulled_state& q = c_->body;
-    if (q.handed != 0) { // the last piece is taken: its window reopens
-      q.seg[0].trim_front(static_cast<std::uint32_t>(q.handed));
-      s_->c_->consume_stream(c_->id, q.handed);
-      q.handed = 0;
-      if (q.seg[0].size() == 0 && (q.count > 1 || q.seg[0].tailroom() == 0)) {
-        for (std::uint32_t i = 1; i < q.count; ++i)
-          q.seg[i - 1] = std::move(q.seg[i]);
-        q.seg[--q.count].reset();
-      }
-      s_->wake(); // a WINDOW_UPDATE may be due, and parked DATA may fit now
-    }
+    if (q.handed != 0)
+      give_back(q);
     for (;;) {
       if (q.failed)
         co_return tell();
@@ -100,6 +91,19 @@ private:
   friend class server_connection;
   body_reader(server_connection& s, stream_ctx& c, io::cancel_token stop) noexcept
       : s_(&s), c_(&c), stop_(stop), finished_(c.request_done && c.body.count == 0) {}
+  // The last piece is taken: its window reopens.
+  void give_back(pulled_state& q) noexcept {
+    q.seg[0].trim_front(static_cast<std::uint32_t>(q.handed));
+    s_->c_->consume_stream(c_->id, q.handed);
+    q.handed = 0;
+    if (q.seg[0].size() == 0 && (q.count > 1 || q.seg[0].tailroom() == 0)) {
+      for (std::uint32_t i = 1; i < q.count; ++i)
+        q.seg[i - 1] = std::move(q.seg[i]);
+      q.seg[--q.count].reset();
+      --s_->pieces_held_;
+    }
+    s_->wake(); // a WINDOW_UPDATE may be due, and parked DATA may fit now
+  }
   // Bytes stored and not yet trimmed (the piece handed out last included).
   [[nodiscard]] std::uint64_t queued() const noexcept {
     std::uint64_t n = 0;
@@ -141,7 +145,7 @@ private:
   [[nodiscard]] bool left_silent() const noexcept { return told_ && said() == before_; }
 
   server_connection* s_;
-  stream_ctx* c_; // valid while the stream's task runs (the slot is held until it ends)
+  stream_ctx* c_; // valid while the stream's task runs (the record is held until it ends)
   io::cancel_token stop_;
   // Where take_arena() asked the arena to go at the body's end; cleared once the handler
   // call ends, since `out` may not outlive it.
@@ -162,9 +166,8 @@ private:
 // handler if it returns without. Trailers (add_trailer) follow the body in a HEADERS frame
 // that ends the stream. add_field has no count limit, as http::response's: the fields past
 // inline_fields go to the response's memory.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-class server_connection<Stream, Timers, Handler, Storage>::response_stream
-    : public http::response_fields {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+class server_connection<Stream, Timers, Handler>::response_stream : public http::response_fields {
 public:
   static constexpr std::uint64_t unknown_length = ~std::uint64_t{0};
   std::uint64_t content_length = unknown_length;
@@ -536,9 +539,10 @@ private:
 
 // --- the loop's side ------------------------------------------------------------------
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-bool server_connection<Stream, Timers, Handler, Storage>::store_data(
-    std::uint32_t id, std::span<const std::byte> data, bool end) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+bool server_connection<Stream, Timers, Handler>::store_data(std::uint32_t id,
+                                                            std::span<const std::byte> data,
+                                                            bool end) noexcept {
   stream_ctx* entry = ctx(id);
   if (entry == nullptr || entry->body.failed || !entry->run.task || entry->run.ended ||
       entry->sent) {
@@ -576,6 +580,7 @@ bool server_connection<Stream, Timers, Handler, Storage>::store_data(
         return true;
       }
       body.seg[body.count++] = std::move(fresh);
+      ++pieces_held_;
       note_buffers();
       continue;
     }
@@ -599,8 +604,8 @@ bool server_connection<Stream, Timers, Handler, Storage>::store_data(
   return true;
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-bool server_connection<Stream, Timers, Handler, Storage>::retry_parked() noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+bool server_connection<Stream, Timers, Handler>::retry_parked() noexcept {
   const parked_data p = parked_;
   parked_ = {};
   if (store_data(p.stream, p.data, p.end))
@@ -610,17 +615,16 @@ bool server_connection<Stream, Timers, Handler, Storage>::retry_parked() noexcep
   return false;
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-bool server_connection<Stream, Timers, Handler, Storage>::still_parked() noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+bool server_connection<Stream, Timers, Handler>::still_parked() noexcept {
   if constexpr (pulled)
     return parked_.stream != 0 && !retry_parked();
   else
     return false;
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-vtr::task<void>
-server_connection<Stream, Timers, Handler, Storage>::wait_parked(io::cancel_token stop) {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+vtr::task<void> server_connection<Stream, Timers, Handler>::wait_parked(io::cancel_token stop) {
   const time::instant give_up = parked_.since + cfg_->read_timeout;
   if (stop.requested() || t_->now() >= give_up) {
     // Back-pressure past its bound: the stream is given up, the connection goes on.
@@ -636,9 +640,9 @@ server_connection<Stream, Timers, Handler, Storage>::wait_parked(io::cancel_toke
   wake_.reading = nullptr;
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-void server_connection<Stream, Timers, Handler, Storage>::fail_body(stream_ctx& c, io::error error,
-                                                                    std::uint16_t status) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+void server_connection<Stream, Timers, Handler>::fail_body(stream_ctx& c, io::error error,
+                                                           std::uint16_t status) noexcept {
   pulled_state& q = c.body;
   if (!q.failed) {
     q.failed = true;
@@ -648,22 +652,23 @@ void server_connection<Stream, Timers, Handler, Storage>::fail_body(stream_ctx& 
   wake_reader(c);
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-void server_connection<Stream, Timers, Handler, Storage>::wake_reader(stream_ctx& c) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+void server_connection<Stream, Timers, Handler>::wake_reader(stream_ctx& c) noexcept {
   if (c.body.reader != nullptr)
     c.body.reader->request_cancel();
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-void server_connection<Stream, Timers, Handler, Storage>::abandon(std::uint32_t id,
-                                                                  error_code code) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+void server_connection<Stream, Timers, Handler>::abandon(std::uint32_t id,
+                                                         error_code code) noexcept {
   c_->reset(id, code);
   stream_ctx* c = ctx(id);
   if (c == nullptr)
     return;
   c->request_done = true;
   if (c->run.task) {
-    c->run.orphaned = wake_.outlived = true; // released when its task ends (answer_ended)
+    c->run.orphaned = true; // released when its task ends (answer_ended)
+    outlives(*c);
     mark(*c);
     if (!c->run.ended)
       c->run.stop->request_cancel();
@@ -676,11 +681,11 @@ void server_connection<Stream, Timers, Handler, Storage>::abandon(std::uint32_t 
 // A pulled request's head says how its body is framed: none (END_STREAM on HEADERS),
 // length (content-length, which the connection holds DATA to), or chunked (a length not
 // declared); then its handler's task starts.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-void server_connection<Stream, Timers, Handler, Storage>::start_pulled(stream_ctx& c) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+void server_connection<Stream, Timers, Handler>::start_pulled(stream_ctx& c) noexcept {
   if (c.request_done) {
     c.head->body = http::framing::none;
-  } else if (const stream_slot* s = c_->find(c.id); s != nullptr && s->has_content_length) {
+  } else if (const stream_record* s = c_->find(c.id); s != nullptr && s->has_content_length) {
     c.head->body = http::framing::length;
     c.head->content_length = s->content_length;
   } else {
@@ -723,9 +728,10 @@ void server_connection<Stream, Timers, Handler, Storage>::start_pulled(stream_ct
 }
 
 // A pulling handler's task: run_handler's, with the body to pull instead of a buffered one.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-detail::stream_run server_connection<Stream, Timers, Handler, Storage>::run_pulled(
-    server_connection& self, stream_ctx& c, vtr::lease rb, io::cancel_token stop) {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+detail::stream_run
+server_connection<Stream, Timers, Handler>::run_pulled(server_connection& self, stream_ctx& c,
+                                                       vtr::lease rb, io::cancel_token stop) {
   response rs(rb, self.resp_pool_, c.arena.memory());
   io::linked_cancel_source handler_stop(stop); // the server's, or a reset of its stream
   c.run.stop = &handler_stop.source();
@@ -755,9 +761,10 @@ detail::stream_run server_connection<Stream, Timers, Handler, Storage>::run_pull
 // failure_response's answer when stream_failed made one (finished as a response), else 500;
 // a body that failed before the head 408 or 413; a failure after the head a reset; else the
 // response finished.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-detail::stream_run server_connection<Stream, Timers, Handler, Storage>::run_streaming(
-    server_connection& self, stream_ctx& c, io::cancel_token stop) {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+detail::stream_run
+server_connection<Stream, Timers, Handler>::run_streaming(server_connection& self, stream_ctx& c,
+                                                          io::cancel_token stop) {
   io::linked_cancel_source handler_stop(stop); // the server's, or a reset of its stream
   c.run.stop = &handler_stop.source();
   body_reader reader(self, c, handler_stop.token());
@@ -820,9 +827,10 @@ detail::stream_run server_connection<Stream, Timers, Handler, Storage>::run_stre
   co_await end_of_run{&self, &c};
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-bool server_connection<Stream, Timers, Handler, Storage>::stream_failed(
-    stream_ctx& c, const std::exception* what, response_stream& out) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+bool server_connection<Stream, Timers, Handler>::stream_failed(stream_ctx& c,
+                                                               const std::exception* what,
+                                                               response_stream& out) noexcept {
   // Mirrored in libraries/net/http/include/vtr/http/detail/server_head.hpp's stream_failed:
   // change both.
   handler_failed(c, what);

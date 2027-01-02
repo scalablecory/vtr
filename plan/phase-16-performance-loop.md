@@ -260,13 +260,13 @@ costs that no trace asks for stay in 12k, 12j and 17.
 The owner approved, 2026-12-21: after M5's L1 to L4 (phase 11b), the fixed tables the
 caps audit found on hello-web's path are sized at run time or grow, first in M6.
 
-- [ ] R1. HTTP/2 connection storage at run time: `connection_storage<MaxStreams,
-      DecoderTable, EncoderTable, MaxBlock, MaxList, MaxFields>` is compile-time and
-      allocated whole per connection (web-host `h2_streams = 16`); stream slots grow up
-      to `max_concurrent_streams`, decoded lists and fields go to the stream's arena
-      (MaxFields 100 refuses a request with 101 small headers today), the response's
-      HPACK block (`response_room` 4096) encodes into a growing buffer, and
-      `body_buffers` becomes configuration. The client's storage follows.
+- [ ] R1. HTTP/2's memory at run time; two parts are left: the response's HPACK block
+      (`response_room`, 4096) encodes into a growing buffer, and `body_buffers` becomes
+      configuration.
+  - [x] Each open stream takes its records from a pool at its HEADERS and gives them back
+        at its end, server and client; a connection has as many as its client opens,
+        unless `max_concurrent_streams` is set; a list's fields have no count of their own
+        ([the batch](adhoc/phase-16-kept-read.md)).
   - [ ] vtr's shop held 3.4 to 3.7 GB with some 40,000 connections, by HTTP/1.1 and
         HTTP/2 together (the suite's row `many`, 2026-12-29, a busy PC).
   - [ ] A response's field block is still bounded by `response_room` (4096 octets):
@@ -307,12 +307,9 @@ caps audit found on hello-web's path are sized at run time or grow, first in M6.
     The answer should go out at once, with the drain after it and bounded, or with a close
     (RFC 9112, 9.3 and 9.6). Until then each stranger can hold a connection and its buffer
     for `body_timeout` without a credential.
-  - [ ] Per-connection state (the stream table, HPACK's dynamic tables, the field
-    block and decoded-list scratch: about 45 KB with `h2_storage`) is still in the
-    connection's coroutine frame from the default pool, not an `object_pool` sized
-    by the connection budget: a static pool of `max_https_connections` would add
-    about 1.4 MB of .bss until the field block and decoded list move to leases or
-    the request arena.
+  - [x] The stream table, the field block and the decoded list left the connection's
+    coroutine frame: they are taken from the pools when a stream or a head needs them
+    (R1).
   - [ ] The input buffer is held for the connection's life, not returned between
     frames: a lease per read (taken when bytes are ready, returned once the frames
     in it are parsed) needs a readiness wait in `io::byte_stream`, which has none.

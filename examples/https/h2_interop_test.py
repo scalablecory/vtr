@@ -184,8 +184,9 @@ def start_relay(port):
     return ready.get(timeout=30)
 
 
+# With a number of streams: h2spec skips its case of one too many where none is announced.
 srv = subprocess.Popen([exe, 'serve', '--chain', path('leaf.der'), '--key-file', path('leaf.raw'),
-                        '--connections', '1000000'], stdout=subprocess.PIPE,
+                        '--connections', '1000000', '--streams', '100'], stdout=subprocess.PIPE,
                        stderr=subprocess.STDOUT, text=True)
 try:
     port = int(srv.stdout.readline())

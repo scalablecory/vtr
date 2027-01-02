@@ -151,25 +151,19 @@ struct peer {
 };
 
 // The endpoint under test.
-template <class Storage = connection_storage<8>>
 struct endpoint {
   explicit endpoint(role r = role::server) : endpoint(make(r)) {}
-  explicit endpoint(const config& k) : cfg(k), c(cfg, st.view(), counts) {}
-  // With the view changed by `edit` (its decoder's memory, fewer resets).
-  template <class Edit>
-  endpoint(const config& k, Edit edit) : cfg(k), c(cfg, edited(st.view(), edit), counts) {}
-  template <class Edit>
-  static storage_view edited(storage_view v, Edit edit) {
-    edit(v);
-    return v;
-  }
+  // Its memory from `memory`, or from the default heap.
+  explicit endpoint(const config& k, vtr::alloc::page_supply* memory = nullptr)
+      : cfg(k), c(cfg, counts, memory) {}
+  // Eight streams at once, for the tests of that limit.
   static config make(role r) {
     config k;
     k.side = r;
+    k.max_concurrent_streams = 8;
     return k;
   }
   config cfg;
-  Storage st;
   vtr::http2::stats counts;
   connection c;
   std::vector<event> events;

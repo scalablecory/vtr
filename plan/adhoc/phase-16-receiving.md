@@ -76,8 +76,8 @@ or built; the decision record comes first (the next free number), with an
       QUIC's `max_streams_bidi` is 8 by default. Before step 5, since that builds on it.
 - [ ] A search of the whole tree for the same: arrays and template numbers that reserve "the
       most at once" for a connection, a client or a server. Those that the protocol itself
-      bounds (the routes of one DHCP answer) may stay. Seen so far: `http2`'s client
-      (`connection_storage<16>`), `x509`'s `MaxPeerCerts`, `dns`' and `neighbors`' places.
+      bounds (the routes of one DHCP answer) may stay. Seen so far: `x509`'s `MaxPeerCerts`,
+      `dns`' and `neighbors`' places. `http2`'s client has its streams from the pool too.
 - [ ] What the design had to decide, held against every layer (card, TCP, TLS, HTTP/1.1,
       HTTP/2, QUIC, HTTP/3, the program) and every backend (io_uring, IOCP, RIO, the native
       stack, the simulator), with what each costs for a small request and a large upload.

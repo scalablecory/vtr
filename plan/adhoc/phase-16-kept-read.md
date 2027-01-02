@@ -71,8 +71,17 @@ then chose the small version that is described here.
         the page heap's free, which no longer walks its free runs at each empty chunk.
   - [x] The web server's test of a server without memory is gone (decision 0295): nothing
         turns the quiet time off for it any more.
-- [ ] Then HTTP/2's connection, 81 KB for each, the largest of all: one decoding room for
-      each core, and places for streams as they come ("HTTP/2's connection").
+- [x] Then HTTP/2's connection: its 109 KB are 1,256 bytes. Each open stream has its
+      memory from a pool, as many as the client opens; a head is decoded in a block of the
+      pool that goes back before anything is awaited ("HTTP/2's connection").
+  - [ ] Over https a quiet connection still holds 103 KiB, where one of HTTP/1.1 holds 20:
+        its input buffer and TLS's block go back only with a read that lends nothing (the
+        next item, or 0297's step 5).
+  - [ ] A small request costs `http2::connection` 275 instructions more (3,421), and a
+        hundred streams at once 2.2 % more with server and client: two blocks taken from
+        the pool and given back, and the tree. One stream alone costs 0.9 % less.
+  - [ ] HTTP/3 and QUIC still have a number of streams from a template.
+  - [x] On kvm-x86_64 `hello_web` is 672 bytes of .text larger, `shop_uefi` 2,400 smaller.
 - [ ] HTTP/2, only once its three conditions have an answer ("HTTP/2, not with this").
 
 ## What it saves, counted
@@ -485,8 +494,23 @@ and some 36 KB the places of 100 streams. Two ideas:
   awaited while it is in use, which is to be shown. **The block itself (16 KiB) is another
   thing:** a head in several CONTINUATION frames is gathered there over several reads, so
   it can't be shared; but it is needed only then, and may be taken for it and given back.
-- **The places of streams** are taken a few at a time, as streams come, and go back when
-  none is open.
+- **The places of streams** are no places any more: each open stream takes a record of its
+  own from the pool at its HEADERS and gives it back at its end, and there is no number of
+  them in a type (the owner's direction of 2027-01-01: decision 0048, its last amendment).
+
+What each of 1,000 quiet connections of a program by hand holds (linux-clang, resident /
+taken from the system / held by the pools, KiB), before and after:
+
+| | HTTP/1.1, quiet | HTTP/2 before | HTTP/2 after |
+|---|---|---|---|
+| http | 9.4 / 26.6 / 9.0 | 90.5 / 208.9 / 152.8 | 14.2 / 38.9 / 28.9 |
+| http, once 60 requests at a time | | 102.5 / 206.8 / 152.8 | 26.2 / 41.0 / 28.9 |
+| https | 21.1 / 127.0 / 19.8 | 111.8 / 251.9 / 227.3 | 35.1 / 133.1 / 102.9 |
+| https, once 60 requests at a time | | 131.8 / 251.9 / 227.3 | 55.1 / 133.1 / 102.9 |
+
+`web_server_h2_rest_test` holds the difference to an HTTP/1.1 connection that keeps its
+buffer: 4,719 bytes for each of 1,000 in the clear and 4,456 over TLS, where both were
+131 KB (linux-clang).
 
 Its `in` needs the clock, and that loop's own repair (below).
 
