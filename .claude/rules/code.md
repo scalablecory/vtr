@@ -113,6 +113,9 @@ Advice, but for the bullets that name their check.
   that can't use it yet takes the wake of one that can. A bound on what a peer makes us hold
   counts memory (whole buffers), not bytes. The first case for a shared pool has as many
   silent peers, with one byte each, as it has buffers.
+- Before the first line on a system call or flag that is new in the last two years: a
+  search for its known faults and their repairs. Where a faulty version exists, a trial of
+  its behaviour at the start decides, not its version number (`detail/flow_trial.hpp`).
 - What a library changes for the whole process (a signal mask, a handler, the standard
   streams, `exit()`, `fork()`) has an answer to who inherits it: blocked signals made a
   job's child process deaf to Ctrl-C.
