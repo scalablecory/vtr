@@ -100,7 +100,7 @@ Left (the numbers are those of the brief's list, not an order):
    `platforms/uefi-common/demo/` built once for each (as `guides_panic_demo.cpp` is), on
    kvm-x86_64 and aarch64. Boot `gheap_qemu` too, whose demo has changed.
 3. Delete the tests that assert survival, with their helpers and mutation entries, in all
-   components but those above: the twins, Windows' parts; then `simulation`'s
+   components but those above: Windows' parts; then `simulation`'s
    `faulty_allocator` and `faulty_provider`. Found with
    `git grep -lE 'faulty_allocator|refusing_pages|refuse_nth|refused_frames|faulty_provider|refuse_after|\.refusals'`.
    They are red until then. For step 3: the branches for an empty pool in `dns`, `dhcp`,

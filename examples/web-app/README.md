@@ -363,9 +363,8 @@ devices, firmware or KVM.
 - `host_https_slot_test` (`tests/host_https_slot_test.cpp`, two cases): a TLS connection's
   slot goes back to its heap wiped, and not before a read that a handler gave up has
   ended.
-- `host_https_reason_test` (`tests/host_https_reason_test.cpp`, ten cases) drives the
-  real host handshake failure paths, and a connection whose task's frame is refused on
-  each port. `host_https_reason_carrier` checks first-reason
+- `host_https_reason_test` (`tests/host_https_reason_test.cpp`, eight cases) drives the
+  real host handshake failure paths. `host_https_reason_carrier` checks first-reason
   retention before cleanup, public error/alert metadata and the eight-line bound through
   M1's failure-output function; `host_https_reason_throwing_refused` rejects throwing
   diagnostic hooks. The Linux `web_app_linux_tls` demo selects

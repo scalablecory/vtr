@@ -22,12 +22,10 @@ namespace m1_sim {
 namespace hv = vtr::hyperv;
 namespace model = vtr::hyperv::testing;
 
-// The adapter's and the disk's memory, refused while `refuse` (hyperv_adapter.hpp's
-// `Memory`).
+// The adapter's and the disk's memory (hyperv_adapter.hpp's `Memory`).
 struct shared_pages {
   model::guest_memory* from;
-  const bool* refuse;
-  lease take(std::size_t pages) noexcept { return *refuse ? lease{} : from->take(pages); }
+  lease take(std::size_t pages) noexcept { return from->take(pages); }
 };
 using network_adapter = web_app::hyperv::adapter<shared_pages>;
 using boot_disk = web_app::hyperv::boot_disk<shared_pages>;
@@ -109,8 +107,6 @@ struct app_host {
   exec::executor own_ex;
 
   model::guest_memory memory{host};
-  bool refuse_shared = false;  // the memory for the adapter and the disk
-  bool refuse_records = false; // the bus's memory for offers and shares
   std::unique_ptr<std::array<hv::page, 2>> pages_of_synic =
       std::make_unique<std::array<hv::page, 2>>();
   hv::basic_synic<model::access> synic{hv::features{~std::uint64_t{0}, true}, (*pages_of_synic)[0],

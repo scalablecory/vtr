@@ -530,7 +530,7 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   `hello_web_console_queue` (`tests/console_queue_test.cpp`, 5 cases): the UEFI console's
   queue holds the option's `console_records` from the page heap and gives them back, none
   for 0 or an option that is not valid, and the option's `valid()` takes 1 to the most a
-  `size_t` holds. `hello_web_delivery` (`tests/delivery_test.cpp`, 23 cases): the event
+  `size_t` holds. `hello_web_delivery` (`tests/delivery_test.cpp`, 22 cases): the event
   log's request ends over TLS, against a scripted TCP stream and TLS state: two pipelined
   responses sealed together end at their seal's TCP place, a response sealed apart at its
   own inside a write carrying both, one written by the pump before it was told, a write
@@ -539,8 +539,7 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   window keeps back and not of what waits for the turn's end or the next answer; the
   acknowledgments: one by the first frame whose mark reaches the last byte, two responses
   and a reused slot each by its own, none after a close (the connection's or its
-  transport's) or for a response never sent; no memory for the record or for the
-  connection's coroutine, each refused once; 1,000 connections' answers in one turn, four
+  transport's) or for a response never sent; 1,000 connections' answers in one turn, four
   looks for each; 200 answers of one connection, two looks for each; an answer that is not
   written yet, for which nobody waits until it is, and which ends with its connection; and
   the TLS reads' waits told once per run (the flights, a record's rest
