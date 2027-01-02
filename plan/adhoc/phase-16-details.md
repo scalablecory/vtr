@@ -530,9 +530,11 @@ delays a lone answer isn't one.
           (`http2_streams_random_test`). A small answer costs `connection` 3,145
           instructions alone (3,164 before), 2,895 with 100 at once (4,708) and 3,171
           beside 99 that wait (6,842).
-    - [ ] The server's loop still goes over each open stream at every turn: for its window
-          (`arm_windows`), its buffers, its room and its deadline. 200 answers one by one
-          beside 99 streams that wait cost client and server 11,947,421 instructions.
+    - [x] The server's loop no longer goes over each open stream at every turn: for its
+          window, its buffers, its room and its deadline it has lists of who waits. 200
+          answers one by one beside 99 streams that wait cost client and server 9,170,888
+          instructions (11,947,421 before). The server's part of one answer is 25,047
+          alone, 25,461 beside 99 streams and 25,847 beside 9,999.
     - [x] Closed without the change (the lead, 2026-12-31): a time for each stream after
           the stop. A head that goes after the stop prolongs the time of every streamed
           response of its connection, so an end may take the streams then open times
