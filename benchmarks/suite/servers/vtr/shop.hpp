@@ -55,7 +55,9 @@ task<void> serve(Network& net, services& with, post_office& others,
                  techempower::cached_worlds& rows, const options& asked,
                  io::cancel_token stop = {}) {
   static constexpr answers says;
-  static constexpr web::times patience{.silence = time::seconds(120)}; // the contract's
+  // The contract's (benchmarks/suite/contract.md).
+  static constexpr web::times patience{.silence = time::seconds(120)};
+  static constexpr web::limits at_once{.requests_per_connection = 100};
   const auto counting = [&](io::cancel_token end) {
     return with.counting.answer(others, [&with] { return with.counted(); }, end);
   };
@@ -67,8 +69,8 @@ task<void> serve(Network& net, services& with, post_office& others,
       return nothing_until(net.loop(), end);
     const auto speaks = [&](auto... versions) {
       return web::serve<api>(net, with, others, rows, says, web::at{asked.listen_tls}, patience,
-                             versions..., web::https{.credentials = credentials<Network>(asked)},
-                             end);
+                             at_once, versions...,
+                             web::https{.credentials = credentials<Network>(asked)}, end);
     };
     return speaks(web::h2{}, web::h3{});
   };
@@ -76,7 +78,7 @@ task<void> serve(Network& net, services& with, post_office& others,
     if (asked.listen_h2c.empty())
       return nothing_until(net.loop(), end);
     return web::serve<api>(net, with, others, rows, says, web::at{asked.listen_h2c}, patience,
-                           web::h2{}, end);
+                           at_once, web::h2{}, end);
   };
   co_await exec::when_any(stop, counting, plain, secure, clear);
 }
