@@ -677,34 +677,6 @@ TEST_CASE("kept_adapter: a program without buffers sees each frame in the card's
   CHECK_EQ(on.vm.pages_out(), 1); // which the card has until it ends
 }
 
-TEST_CASE("kept_adapter: without memory for its page a receive throws, and the next one tries "
-          "again") {
-  net on;
-  on.host.add(on.first.device);
-  for (const double when : {4, 6})
-    on.at(when, [&] { on.first.arrive(sim::frame_bytes(60)); });
-  const auto both = [](net& at) -> vtr::task<int> {
-    int refused = 0;
-    (void)co_await at.vm.loop().sleep_for(seconds(2));
-    at.vm.no_memory = true;
-    frame_log seen;
-    try {
-      co_await look(at, 1, {}, seen);
-    } catch (const vtr::out_of_space& no) {
-      refused = no.is(hv::guest_error::no_memory);
-    }
-    at.vm.no_memory = false;
-    co_await look(at, 1, {}, seen);
-    CHECK_EQ(seen.sizes.size(), std::size_t{1});
-    at.vm.no_memory = true; // the page that it has is enough for the next
-    co_await look(at, 2, {}, seen);
-    at.vm.no_memory = false;
-    CHECK_EQ(seen.sizes.size(), std::size_t{2});
-    co_return refused;
-  };
-  CHECK_EQ(on.vm.run(both(on)), 1);
-}
-
 TEST_CASE("kept_adapter: a page's receive throws when the network is lost, and works again in the "
           "next run") {
   net on;
@@ -729,22 +701,6 @@ TEST_CASE("kept_adapter: a page's receive throws when the network is lost, and w
   on.at(1000, [&] { on.first.arrive(sim::frame_bytes(77)); });
   on.vm.run(look(on, 1, {}, seen));
   CHECK(seen.sizes == std::vector<std::size_t>{77});
-}
-
-TEST_CASE("kept_adapter: no memory is a reason, and is tried again") {
-  net on;
-  on.host.add(on.first.device);
-  on.vm.no_memory = true;
-  std::string why;
-  on.at(5, [&] {
-    why = on.card.why_gone();
-    on.vm.no_memory = false;
-  });
-  history seen;
-  on.vm.run(watch(on, seen, seconds(20)));
-  CHECK_EQ(why, said(hv::guest_error::no_memory));
-  REQUIRE(seen.size() == 1);
-  CHECK_EQ(seen[0].what, std::string("3"));
 }
 
 TEST_CASE("kept_adapter: a program that ends while the host is silent ends within seconds") {

@@ -150,26 +150,6 @@ TEST_CASE("board: a wish that came before off() was asked for counts") {
   CHECK(board.off().requested());
 }
 
-TEST_CASE("board: a machine without memory to listen does so once it has some") {
-  net::testing::office office;
-  hv::testing::board board(office);
-  auto& vm = static_cast<hv::testing::machine&>(board.vm());
-  net::machine net(board, {.hostname = "pot"});
-  net::run(net, [](machine_type& on) { return sleep(on, 10_s); });
-  vm.no_memory = true;
-  const io::cancel_token off = board.off();
-  board.after(15_s, [&] {
-    CHECK_EQ(board.power.opened, 0);
-    vm.no_memory = false;
-  });
-  board.after(25_s, [&] {
-    CHECK_EQ(board.power.opened, 1);
-    board.power.ask();
-  });
-  net::run(net, [&](machine_type& on) { return until(on, off); });
-  CHECK(off.requested());
-}
-
 TEST_CASE("board: it says why there is no network, with the cure, and that there is one again") {
   net::testing::office office;
   hv::testing::board board(office, {.has_adapter = false});

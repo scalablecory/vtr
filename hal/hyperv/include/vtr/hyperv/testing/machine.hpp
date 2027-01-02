@@ -37,8 +37,6 @@ public:
 
   // Leases that the program took and has not given back.
   [[nodiscard]] int pages_out() const noexcept { return memory_.out; }
-  // The next `pages` calls find no memory, if it is set.
-  bool no_memory = false;
 
 private:
   bool poll_events() noexcept override {
@@ -49,9 +47,7 @@ private:
     if (!processor_->woken())
       clock_->wait(deadline);
   }
-  vtr::lease take_pages(std::size_t count) noexcept override {
-    return no_memory ? vtr::lease{} : memory_.take(count);
-  }
+  vtr::lease take_pages(std::size_t count) noexcept override { return memory_.take(count); }
 
   virtual_loop* clock_;
   hypervisor* processor_;

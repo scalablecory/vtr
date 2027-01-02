@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0
 
+- `testing::machine::no_memory` is gone: a machine without memory ends the program.
+Usage guide unchanged: it is a test's.
 - `kept_adapter::has_room(frames)`, and `netvsc`'s and `netvsc_further`'s
   (`io::bounded_packet_device`): whether the next sends find a place, asked before a
   packet is made.

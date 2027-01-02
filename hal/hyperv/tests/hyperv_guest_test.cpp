@@ -493,17 +493,6 @@ TEST_CASE("guest: an interrupt after the last poll ends the simulated machine's 
   CHECK_EQ(pc.clock.now().ns, (before + seconds(1)).ns);
 }
 
-TEST_CASE("guest: no memory to share is said at once") {
-  pc pc;
-  sim::machine vm(pc.host);
-  hv::disk_controller controller(vm);
-  vm.no_memory = true;
-  const left_with got = caught([&] { vm.run(controller.start()); });
-  CHECK_EQ(got.text, said(hv::guest_error::no_memory));
-  CHECK(got.space);
-  CHECK_EQ(caught([&] { (void)vm.run(ask_time(vm)); }).text, said(hv::guest_error::no_memory));
-}
-
 TEST_CASE("guest: the time is asked for once, and counts on") {
   pc pc;
   sim::machine vm(pc.host);

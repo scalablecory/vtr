@@ -60,6 +60,11 @@ each with its reason in a list here.
   - [ ] `postgres` (`detail/pool.hpp`, `detail/calls.hpp`, `batch.hpp`, `src/batch.cpp`),
         `memcached` and `passwords`' `keeper.hpp`: what follows a refused frame or block,
         without a test now;
+  - [ ] the drivers: `no_buffers` and `no_memory` of `virtio`, `e1000` and `cadence` at a
+        start; `raspberry-pi`'s `network_socket_impl.hpp`, which waits after a refused
+        buffer or frame; `hyperv` (`guest_error::no_memory`, `kept_adapter`, `kept_lanes`,
+        the bus's offers without memory for them, `netvsc`'s lanes without memory for
+        theirs) and `hyperv-board` (`time_on_bus.hpp`, `power_button.hpp`);
   - [ ] formats, media and the rest: `bad_alloc` in a `Throws:` line, and a `catch` for
     it.
 - [ ] 4. **Texts:** the contracts in `async-io`'s concepts, `### Errors` in each README,
@@ -87,7 +92,7 @@ come before an answer, in both clients and in `web-client`. Of the six servers' 
 `netstack` (whose UDP queue no longer looks for room for others), `dns`, `dns-linux`,
 `dhcp`, `dhcp6`, `ntp`, `mdns` and their three guide programs, `net-config`,
 `tls-connect`, `dns-over-tls`, `web-client`, `memcached`, `postgres`, `neighbors`,
-`passwords`.
+`passwords`, `virtio`, `cadence`, `e1000`, `raspberry-pi`, `hyperv`, `hyperv-board`.
 
 Left (the numbers are those of the brief's list, not an order):
 
@@ -95,7 +100,7 @@ Left (the numbers are those of the brief's list, not an order):
    `platforms/uefi-common/demo/` built once for each (as `guides_panic_demo.cpp` is), on
    kvm-x86_64 and aarch64. Boot `gheap_qemu` too, whose demo has changed.
 3. Delete the tests that assert survival, with their helpers and mutation entries, in all
-   components but those above: the other drivers, the twins; then `simulation`'s
+   components but those above: the twins, Windows' parts; then `simulation`'s
    `faulty_allocator` and `faulty_provider`. Found with
    `git grep -lE 'faulty_allocator|refusing_pages|refuse_nth|refused_frames|faulty_provider|refuse_after|\.refusals'`.
    They are red until then. For step 3: the branches for an empty pool in `dns`, `dhcp`,

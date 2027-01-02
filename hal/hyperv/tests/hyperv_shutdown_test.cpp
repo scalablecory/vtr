@@ -434,15 +434,3 @@ TEST_CASE("shutdown: a host that writes as fast as it is read does not stop the 
   CHECK_EQ(sent, most);
   CHECK(rounds > most / 20);
 }
-
-TEST_CASE("shutdown: no memory is said at once") {
-  pc pc;
-  pc.vm.no_memory = true;
-  bool said = false;
-  try {
-    (void)pc.vm.run(go(pc.vm));
-  } catch (const vtr::out_of_space& failed) {
-    said = failed.is(hv::guest_error::no_memory);
-  }
-  CHECK(said);
-}

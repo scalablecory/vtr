@@ -27,7 +27,7 @@ elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
   vtr_test(NAME hyperv_board_threads_test SOURCES tests/hyperv_board_threads_test.cpp
     DEPS hyperv-board network TIMEOUT 60)
   vtr_test(NAME hyperv_board_memory_test SOURCES tests/hyperv_board_memory_test.cpp
-    DEPS hyperv-board network REFUSES_NTH TIMEOUT 60)
+    DEPS hyperv-board network allocators TIMEOUT 60)
   if(NOT WIN32) # a process for each machine, which Windows starts the whole test for
     vtr_test(NAME hyperv_board_random_test SOURCES tests/hyperv_board_random_test.cpp
       DEPS hyperv-board network TIMEOUT 60)
