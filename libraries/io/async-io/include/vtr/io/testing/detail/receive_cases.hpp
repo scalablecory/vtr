@@ -126,6 +126,31 @@ vtr::task<void> messages(F& fixture, report& rep) {
   b.close();
 }
 
+// One wait for more than comes at first: it ends when all of it is there, not with the first part.
+template <class F, class S>
+vtr::task<void> sends_in_parts(F& fixture, S& stream) {
+  for (std::size_t at = 0; at < 1200; at += 400) {
+    co_await fixture.pause(F::settles);
+    co_await sends(fixture, stream, at, at + 400);
+  }
+}
+template <class S>
+vtr::task<void> waits_for_all(S& stream, std::size_t total, report& rep) {
+  const arrival said = co_await stream.wait(total - 1);
+  VTR_CONTRACT(rep, said == arrival::data);
+  VTR_CONTRACT(rep, stream.data().size() == total && is_sent(stream.data(), 0));
+}
+template <class F>
+vtr::task<void> less_ends_no_wait(F& fixture, report& rep) {
+  auto [a, b] = co_await fixture.connect();
+  co_await vtr::when_all(sends_in_parts(fixture, a), waits_for_all(b, 1200, rep));
+  if (!rep.ok())
+    co_return;
+  b.consume(1200);
+  a.close();
+  b.close();
+}
+
 // wait(beyond) for what lies in many buffers: all of it lies together then, from the first
 // unconsumed byte on.
 template <class S>
@@ -291,6 +316,31 @@ vtr::task<void> fills(F& fixture, report& rep) {
   b.close();
 }
 
+// `full` joins nothing: the bytes lie as they lay, in the pieces in which they came.
+template <class F>
+vtr::task<void> full_joins_nothing(F& fixture, report& rep) {
+  const std::size_t most = fixture.most_unread();
+  if (most == 0)
+    co_return;
+  auto [a, b] = co_await fixture.connect();
+  for (std::size_t at = 0; at < 300; at += 100) {
+    co_await sends(fixture, a, at, at + 100);
+    co_await fixture.pause(F::settles);
+  }
+  const arrival some = co_await b.wait();
+  VTR_CONTRACT(rep, some == arrival::data);
+  const auto piece = b.data();
+  const arrival never = co_await b.wait(most);
+  VTR_CONTRACT(rep, never == arrival::full);
+  VTR_CONTRACT(rep, b.data().data() == piece.data() && b.data().size() == piece.size());
+  const arrival all = co_await b.wait(299);
+  VTR_CONTRACT(rep, all == arrival::data);
+  VTR_CONTRACT(rep, b.data().size() == 300 && is_sent(b.data(), 0));
+  b.consume(300);
+  a.close();
+  b.close();
+}
+
 // A canceled wait loses nothing: before anything comes, and at every moment around the arrival.
 template <class S>
 vtr::task<void> waits_once(S& stream, cancel_token stop, arrival& said) {
@@ -379,6 +429,34 @@ vtr::task<void> reset_ends_a_wait(F& fixture, report& rep) {
   }
 }
 
+// A reset after the end takes nothing away: all had arrived. Who writes hears of it.
+template <class F>
+vtr::task<void> reset_after_the_end(F& fixture, report& rep) {
+  if constexpr (abortable_stream<typename F::stream_type>) {
+    auto [a, b] = co_await fixture.connect();
+    co_await sends(fixture, a, 0, 600);
+    a.shutdown_write();
+    co_await fixture.pause(F::settles);
+    a.abort();
+    co_await fixture.pause(F::settles);
+    const arrival first = co_await b.wait(599);
+    VTR_CONTRACT(rep, first == arrival::data);
+    for (int i = 0; i < 2; ++i) {
+      const arrival said = co_await b.wait(600);
+      VTR_CONTRACT(rep, said == arrival::ended);
+      VTR_CONTRACT(rep, b.data().size() == 600 && is_sent(b.data(), 0));
+    }
+    b.consume(600);
+    const arrival none = co_await b.wait();
+    VTR_CONTRACT(rep, none == arrival::ended);
+    vtr::lease answer = fixture.buffer();
+    (void)answer.append(10);
+    VTR_CONTRACT_THROWS(rep, co_await write_all(b, std::move(answer)), vtr::connection_failure,
+                        error::connection_reset);
+    b.close();
+  }
+}
+
 // A stream that is closed while somebody waits, and after it.
 template <class S>
 vtr::task<void> waits_for_close(S& stream, report& rep) {
@@ -400,6 +478,35 @@ vtr::task<void> closed_throws(F& fixture, report& rep) {
     co_return;
   VTR_CONTRACT(rep, b.data().empty());
   b.consume(0);
+  a.close();
+}
+
+// The same when the wait was over already, and the reader had not run yet.
+template <class S>
+vtr::task<void> waits_past_its_end(S& stream, cancel_token stop, bool& closed, report& rep) {
+  arrival said = arrival::data;
+  bool threw = false;
+  try {
+    said = co_await stream.wait(0, stop);
+  } catch (const vtr::state_conflict& failure) {
+    threw = failure.is(error::closed);
+  }
+  VTR_CONTRACT(rep, closed ? threw : said == arrival::canceled); // not closed: it ran at once
+}
+template <class S>
+vtr::task<void> cancels_and_closes(S& stream, cancel_source& stop, bool& closed) {
+  stop.request_cancel();
+  closed = true;
+  stream.close();
+  co_return;
+}
+template <class F>
+vtr::task<void> closed_before_it_ran(F& fixture, report& rep) {
+  auto [a, b] = co_await fixture.connect();
+  cancel_source stop;
+  bool closed = false;
+  co_await vtr::when_all(waits_past_its_end(b, stop.token(), closed, rep),
+                         cancels_and_closes(b, stop, closed));
   a.close();
 }
 

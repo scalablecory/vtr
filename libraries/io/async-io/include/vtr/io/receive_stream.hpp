@@ -45,13 +45,18 @@ enum class arrival : std::uint8_t {
 //    whatever the token says. Bytes that lie in two buffers are joined then: a copy only for who
 //    asks for more than one piece has. Who waits holds no buffer.
 //    It says `ended` when the peer has ended its side and no more than `beyond` are left; those can
-//    still be looked at, together. It says `full` when the layer never takes more than `beyond`
+//    still be looked at, together. A reset that comes after that end changes nothing here; only
+//    the writing side hears of it. It says `full` when the layer never takes more than `beyond`
 //    bytes that nobody consumed (its window): to wait on would be for ever. It says so at once,
 //    also when less lies here; who asks with what it has looked at is told when all is full.
+//    `full` joins nothing: data() shows the piece that it showed before.
 //    Canceling is local, and loses nothing: what comes in that moment is told, or stays.
-//    Throws: connection_failure when the connection failed and no more than `beyond` are left,
-//    which stay in data() until they are consumed or the stream is closed; state_conflict
-//    (closed) on a closed stream, and when it is closed meanwhile.
+//    Throws: connection_failure when the connection failed, or this side's stack ended it, and no
+//    more than `beyond` are left, which stay in data() until they are consumed or the stream is
+//    closed; state_conflict (closed) on a closed stream, and when it is closed meanwhile, also
+//    after the wait was over and before its coroutine ran.
+//    To read on, wait with data().size(). One who waits with a fixed number and consumes less
+//    makes the layer join again and again.
 //  data(): the first unconsumed bytes that lie together; none when there are none. What lies in
 //    another buffer is the next piece, after these are consumed. The bytes stay there unchanged
 //    until this reader's next consume(), take() or wait(), or the stream's close, whatever

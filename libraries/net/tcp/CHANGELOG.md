@@ -7,8 +7,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Added: a reader can look at what came where it lies (decision 0297):
   `connection::first_readable`, `gather`, `consume` and `take`, with `opens_window` and
   `most_unread` for the one who waits. The head of a receive buffer is 40 bytes where it
-  was 32.
+  was 32. `consume` and `take` take the time, since they settle the window at once.
   Usage guide unchanged: `read` is shorter for its programs, which keep nothing.
+- Changed: `abort()` keeps what was received, which a reader may be looking at;
+  `drop_unread()` gives it back.
+  Usage guide unchanged: its programs end after an abort.
 - Added: `connection::move_external`, for whoever has to give lent memory back before the
   peer has acknowledged it: the caller copies the bytes, and they are sent from there.
   Usage guide unchanged: its programs lend nothing.

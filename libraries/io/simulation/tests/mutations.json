@@ -7,7 +7,7 @@
  {"file": "libraries/io/simulation/include/vtr/net/testing/stop_sweep.hpp", "from": "  network.w.at(until, [] {}); // or", "to": "  // or", "test": "simulation_stop_sweep_test", "filter": "a lease left at the peer is found", "why": "a stop comes at its moment and not at the next event"},
  {
   "file": "libraries/io/simulation/src/devices.cpp",
-  "from": "    p->reset = true;\n    serve_readers(*p);",
+  "from": "    p->reset = !p->eof;\n    serve_readers(*p);",
   "to": "    serve_readers(*p);",
   "test": "simulation_contracts_test",
   "filter": "an abort gives the peer a reset",
@@ -271,5 +271,7 @@
  {"file": "libraries/io/simulation/src/devices.cpp", "from": "         (e->cfg.capacity != 0 && e->cfg.capacity <= beyond);", "to": "         (e->cfg.capacity != 0 && e->cfg.capacity < beyond);", "test": "simulation_receive_test", "filter": "every rule of the receive contract", "why": "a wait for more than the pipe holds says full, at the limit itself too"},
  {"file": "libraries/io/simulation/src/devices.cpp", "from": "  e->rx.consume(count);\n  e->has_read(count);", "to": "  e->rx.consume(count);", "test": "simulation_receive_test", "filter": "every rule of the receive contract", "why": "consume opens the pipe"},
  {"file": "libraries/io/simulation/src/devices.cpp", "from": "  vtr::lease given = e->rx.take(count);\n  e->has_read(count);", "to": "  vtr::lease given = e->rx.take(count);", "test": "simulation_receive_test", "filter": "every rule of the receive contract", "why": "take opens the pipe as consume does"},
- {"file": "libraries/io/simulation/include/vtr/sim/detail/arrived.hpp", "from": "    std::memset(pieces_.front()->bytes.data() + used_, 0xdd, count);", "to": "    (void)0;", "test": "simulation_receive_test", "filter": "what was consumed is overwritten", "why": "a reader who looks at consumed bytes meets nonsense"}
+ {"file": "libraries/io/simulation/include/vtr/sim/detail/arrived.hpp", "from": "    std::memset(pieces_.front()->bytes.data() + used_, 0xdd, count);", "to": "    (void)0;", "test": "simulation_receive_test", "filter": "what was consumed is overwritten", "why": "a reader who looks at consumed bytes meets nonsense"},
+ {"file": "libraries/io/simulation/src/devices.cpp", "from": "    p->reset = !p->eof;", "to": "    p->reset = true;", "test": "simulation_receive_test", "filter": "every rule of the receive contract", "why": "a reset after the end takes away what had arrived"},
+ {"file": "libraries/io/simulation/src/devices.cpp", "from": "  if (!enough && !e->eof && !e->reset)\n    return io::arrival::full;\n  if (e->rx.first().size() <= beyond)\n    e->rx.join();", "to": "  if (e->rx.first().size() <= beyond)\n    e->rx.join();\n  if (!enough && !e->eof && !e->reset)\n    return io::arrival::full;", "test": "simulation_receive_test", "filter": "every rule of the receive contract", "why": "a wait that says full joins the pieces"}
 ]

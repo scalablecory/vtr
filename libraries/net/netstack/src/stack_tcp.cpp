@@ -511,15 +511,17 @@ void stack::after_change(conn_slot& c) noexcept {
     c.lent[*t].reset();
   const auto& connection = c.c;
   const bool dead = connection.finished();
-  if (c.reader &&
-      (connection.sunk() > 0 ||
-       connection.readable_bytes() > static_cast<const detail::read_wait_node&>(*c.reader).beyond ||
-       connection.eof() || connection.error() || dead)) {
+  if (c.reader) {
     // TCP readers are registered only by tcp_stream's read_awaiter and wait_awaiter (also for
-    // IPv6).
+    // IPv6), and only the latter's waits for more than a byte.
     auto& reader = static_cast<detail::read_wait_node&>(*c.reader);
-    reader.received = c.c.take_sunk(); // withdraw before a detached slot can be released
-    wake(c.reader);
+    if (connection.sunk() > 0 || connection.readable_bytes() > reader.beyond || connection.eof() ||
+        connection.error() || dead ||
+        (reader.beyond != 0 &&
+         static_cast<detail::look_wait_node&>(reader).too_many(connection, reader.beyond))) {
+      reader.received = c.c.take_sunk(); // withdraw before a detached slot can be released
+      wake(c.reader);
+    }
   }
   if (c.writer) {
     if (connection.error() || !connection.can_write()) {

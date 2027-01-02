@@ -70,8 +70,9 @@ public:
   // clear().
   [[nodiscard]] std::span<const std::byte> first() const noexcept;
   // Has more than `beyond` bytes lie together, or all that there are: what is missing behind
-  // first() is copied to it, or both to a buffer in front of the others. It takes up to as many
-  // again, so that a message that is looked at after each segment is copied once or twice.
+  // first() is copied to it, or both to a buffer in front of the others, which has room for as
+  // many again. So no byte is copied more than twice or so for a reader who waits for a message
+  // that grows, or looks so far ahead each time and consumes little.
   void gather(std::uint32_t beyond) noexcept;
   // The first bytes of first(), which has as many, were used.
   void consume(std::uint32_t bytes) noexcept;

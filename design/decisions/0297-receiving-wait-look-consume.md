@@ -87,6 +87,8 @@ for (;;) {
   waiting would be for ever; it is said at once. A connection that broke throws, as every
   failure does (0096), once no more than `beyond` are left. Canceling is local and loses
   nothing. What is there is told before all else: also after a cancel, an end or a reset.
+  A reset that comes after the end leaves the reader that end, since nothing is missing;
+  the writing side hears of it. `full` joins nothing.
   - TCP says `full` up to a segment and a step of its scale before the window is full: an
     opening that small is not told (item 4), so a reader who consumed one byte of a full
     window and waits for the next would wait for ever.

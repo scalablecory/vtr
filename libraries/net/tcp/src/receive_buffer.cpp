@@ -266,7 +266,8 @@ void receive_buffer::gather(std::uint32_t beyond) noexcept {
   const std::uint32_t wanted = std::min(size_ - asked, std::max(asked, ahead)) + asked;
   block* into = head_;
   if (static_cast<std::uint32_t>(begin_ - into->start) + wanted > into->capacity) {
-    into = wanted <= stretch() ? make(begin_, head_) : make_large(begin_, head_, wanted * 2);
+    const std::uint32_t room = wanted * 2;
+    into = room <= stretch() ? make(begin_, head_) : make_large(begin_, head_, room);
     into->room = 0;
     head_ = into;
   }

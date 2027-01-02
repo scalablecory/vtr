@@ -119,17 +119,32 @@ or built; the decision record comes first (the next free number), with an
     | waiting, nothing there | nobody; the wait is a node in the stack | data, the end, a failure, `close()`, a cancel, the wait's destruction |
     | data there, looked at | the connection's list of pool buffers; new ones go behind | `consume`, `take`, a `wait` that joins, `close()` |
     | half consumed | the first buffer, whole | its last byte consumed |
-    | `wait(beyond)` over two buffers | one more in front, with copies of up to twice as many bytes as were asked for; those wholly copied go back | as data there |
+    | `wait(beyond)` over two buffers | one more in front, with copies of up to twice as many bytes as were asked for and room for twice as many again, from the pages when that is over a receive buffer; those wholly copied go back. `take(1)` of it holds all of it. `full` joins nothing | as data there |
     | taken | the buffer, which counts the list and each lease | the last of them; on the connection's core |
-    | reset or ended by the peer | the list, as before | as data there |
+    | reset or ended by the peer | the list, as before; a reset after the end stays the end | as data there |
+    | ended by the stack: `end_connections()` | the list, as before; then `ended` if the FIN had come, else the failure | as data there |
+    | ended by the stack: its IPv4 address is lost to somebody else | the same | as data there |
+    | ended by the stack: its IPv6 address is removed | the same | as data there |
+    | ended by the stack: its IPv6 address has run out (`flush_conn6`) | the same | as data there |
     | closed with a piece held | nobody: `close()` ends the piece | - |
     | stream or stack gone, a lease out | the lease; the pool outlives it | the lease's end |
 
-  - [x] `io::receive_stream`, `io::arrival`, the suite (`receive_contract.hpp`, 15 cases),
+  - [x] `io::receive_stream`, `io::arrival`, the suite (`receive_contract.hpp`, 19 cases),
         the simulator's stream, and `io::read_by_lease`, with the old stream suite over it
         (`simulation_receive_test`).
   - [x] The native TCP's streams, over IPv4 and IPv6 (`netstack_receive_test`,
         `netstack_ipv6_test`, `tcp_test`); `read` keeps its way into the reader's lease.
+    - [x] After its reader: what was received outlives a connection that the stack ends
+          (the table's four rows). A wait that nothing could end had two causes, and each
+          has its repair: `consume` settles the window at once, so that `most_unread`
+          promises only what will be told; and a window that shrinks before it could be
+          told (the card is full, another connection is first in its queue, a second is
+          quiet) ends the wait with `full`. The same settling lets a window start again
+          after a quiet time for who consumes, as for who reads. A fixed look ahead just
+          under a buffer's size is copied once for each time it was used up, not each
+          time.
+    - [ ] While the card is full its retry asks the connections in an order that stays, so
+          only the first of them is ever tried (`stack::retry_blocked_output`).
     - [ ] Over the adapter the server's read costs 132 instructions more for the kept GET
           above, 22,432.5 (+0.6 %), since its bytes lie in a buffer before they are copied
           into the reader's lease. Plain `read` still puts them there at once: 22,293.5,

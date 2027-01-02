@@ -452,13 +452,14 @@ public:
   // The same for a reader who looks at the bytes where they lie (io::receive_stream): the first
   // of them that lie together; more than `beyond` of them together, or all (gather); the first
   // `bytes` used, or given away as a lease, of no more than first_readable() has. What it gave
-  // stays there until the next of these calls, read() or abort(), whatever comes.
+  // stays there until the next of these calls, read() or drop_unread(), whatever comes, an
+  // abort() too.
   [[nodiscard]] std::span<const std::byte> first_readable() const noexcept { return rx_.first(); }
   void gather(std::size_t beyond) noexcept {
     rx_.gather(static_cast<std::uint32_t>(std::min<std::size_t>(beyond, rx_.size())));
   }
-  void consume(std::size_t bytes) noexcept;
-  [[nodiscard]] lease take(std::size_t bytes) noexcept;
+  void consume(std::size_t bytes, time::instant now) noexcept;
+  [[nodiscard]] lease take(std::size_t bytes, time::instant now) noexcept;
   // Whether what was consumed since our last segment opens the window by enough for a segment of
   // its own. If not, the next acknowledgment tells it, and next_output() needs no call for it.
   [[nodiscard]] bool opens_window() const noexcept;
@@ -567,7 +568,8 @@ public:
   void set_nodelay(bool on) noexcept { cfg_.nodelay = on; }
   void set_quickack(bool on) noexcept { cfg_.quickack = on; }
   void set_keepalive(bool on, time::instant now) noexcept;
-  // Closes at once, both buffers dropped. next_output then gives the one reset the peer is
+  // Closes at once, and drops what was not sent. What came can still be read, and stays until
+  // drop_unread(), as after a reset by the peer. next_output then gives the one reset the peer is
   // owed (none in SYN-SENT and TIME-WAIT, or once closed; one owed already still goes), and
   // no timer is left: next_deadline() is max.
   void abort() noexcept;

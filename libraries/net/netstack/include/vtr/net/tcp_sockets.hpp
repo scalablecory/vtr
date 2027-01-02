@@ -19,10 +19,19 @@
 #include <vtr/io/receive_stream.hpp>
 #include <vtr/net/detail/stack_waits.hpp>
 #include <vtr/net/tcp_waits.hpp>
+#include <vtr/tcp/tcp.hpp>
 
 namespace vtr::net {
 
 class stack;
+
+namespace detail {
+// A tcp_stream::wait for more than a byte also hears when its connection never holds so many.
+// Called through a pointer: a program without such waits links nothing of it.
+struct look_wait_node : read_wait_node {
+  bool (*too_many)(const tcp::connection& on, std::uint32_t beyond) noexcept = nullptr;
+};
+} // namespace detail
 
 // A connection with IPv4 endpoints.
 class tcp_stream {
@@ -37,11 +46,13 @@ public:
   class read_awaiter;
   class write_awaiter;
   read_awaiter read(vtr::lease l, io::cancel_token t = {}) noexcept;
-  // io::receive_stream: the bytes are looked at in the stack's receive buffers. A lease of take()
-  // holds such a buffer, whole; it may outlive the stream and the stack, not the pool of receive
-  // buffers, and ends on the stack's core. `full`: `beyond` is the connection's window, or less
-  // than a segment and a step of its scale short of it. A wait and a read are one reader: one at a
-  // time.
+  // io::receive_stream: the bytes are looked at in the stack's receive buffers. A wait for more
+  // than lies together has them joined in a buffer with room for twice as many, so that few
+  // are copied again when more come; one with more room than a receive buffer has is from the page
+  // heap. A lease of take() holds its buffer whole, also for one byte; it may outlive the stream
+  // and the stack, not the pool of receive buffers, and ends on the stack's core. `full`: `beyond`
+  // is the connection's window, or less than a segment and a step of its scale short of it. A wait
+  // and a read are one reader: one at a time.
   class wait_awaiter;
   wait_awaiter wait(std::size_t beyond = 0, io::cancel_token stop = {}) noexcept;
   [[nodiscard]] std::span<const std::byte> data() const noexcept;
@@ -166,7 +177,7 @@ private:
   detail::handle_id id_;
   io::cancel_token stop_;
   std::size_t beyond_;
-  detail::read_wait_node w_{};
+  detail::look_wait_node w_{};
 };
 inline tcp_stream::wait_awaiter tcp_stream::wait(std::size_t beyond,
                                                  io::cancel_token stop) noexcept {

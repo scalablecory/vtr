@@ -267,13 +267,16 @@ io::arrival wait_says(stream_end* e, std::size_t beyond) {
     io::raise_failure(io::error::closed);
   if (!settled(e, beyond))
     return io::arrival::canceled;
+  const bool enough = e->rx.size() > beyond;
+  if (!enough && !e->eof && !e->reset)
+    return io::arrival::full;
   if (e->rx.first().size() <= beyond)
     e->rx.join();
-  if (e->rx.size() > beyond)
+  if (enough)
     return io::arrival::data;
   if (e->reset) // the end that a closing peer sends after its reset is not one
     io::raise_failure(io::error::connection_reset);
-  return e->eof ? io::arrival::ended : io::arrival::full;
+  return io::arrival::ended;
 }
 
 std::span<const std::byte> first_arrived(const stream_end* e) noexcept {
@@ -507,11 +510,12 @@ void abort_stream(io_backend* b, stream_end*& e) noexcept {
   if (!e)
     return;
   // The reset follows what was already written. The EOF close() schedules comes after it
-  // and is never seen: a reset end's reads fail once its data is read.
+  // and is never seen: a reset end's reads fail once its data is read. After an EOF that was
+  // seen, all had arrived, and the reset takes nothing away: only the peer's writes fail.
   stream_end* p = e->peer;
   e->held.clear();
   e->deliver([p] {
-    p->reset = true;
+    p->reset = !p->eof;
     serve_readers(*p);
   });
   close_stream(b, e);

@@ -17,12 +17,17 @@ bool tcp_stream::wait_awaiter::await_ready() noexcept {
 
 bool tcp_stream::wait_awaiter::await_suspend(std::coroutine_handle<> reader) noexcept {
   w_.beyond = static_cast<std::uint32_t>(beyond_); // less than the window
+  // The window can still shrink while it waits: after a quiet second in which an opening was not
+  // told, since the card was full and another connection's output is first there.
+  w_.too_many = [](const tcp::connection& k, std::uint32_t beyond) noexcept {
+    return beyond >= k.most_unread();
+  };
   return s_->register_waiter(w_, s_->conn(id_)->reader, reader, stop_);
 }
 
 io::arrival tcp_stream::wait_awaiter::await_resume() {
   auto* const c = s_ ? s_->conn(id_) : nullptr;
-  if (!c || w_.closed)
+  if (!c || !c->attached) // closed while it waited, or after its wake
     io::raise_failure(io::error::closed);
   auto& k = c->c;
   const bool enough = k.readable_bytes() > beyond_;
@@ -48,7 +53,7 @@ void tcp_stream::consume(std::size_t bytes) noexcept {
   if (bytes == 0)
     return;
   auto* const c = s_->conn(id_);
-  c->c.consume(bytes);
+  c->c.consume(bytes, s_->now());
   if (c->c.opens_window())
     s_->flush_conn(*c);
 }
@@ -56,7 +61,7 @@ void tcp_stream::consume(std::size_t bytes) noexcept {
 vtr::lease tcp_stream::take(std::size_t bytes) noexcept {
   VTR_ASSERT(bytes != 0 && bytes <= data().size()); // more was taken than data() shows
   auto* const c = s_->conn(id_);
-  vtr::lease given = c->c.take(bytes);
+  vtr::lease given = c->c.take(bytes, s_->now());
   if (c->c.opens_window())
     s_->flush_conn(*c);
   return given;
