@@ -125,6 +125,39 @@ TEST_CASE("quic many streams: with max_streams_bidi a client has that many at on
   CHECK_EQ(open_all(pair.h.client, 10), 1u);
 }
 
+TEST_CASE("quic many streams: who asks for it is told of what arrived on a stream and of its end, "
+          "and the stream stays until then") {
+  for (const bool asked : {false, true}) {
+    lean_pair pair;
+    pair.quiet();
+    (void)pair.h.events(pair.h.server);
+    if (asked)
+      pair.h.server.tell_acknowledged();
+    const auto told = [&] {
+      std::size_t count = 0;
+      for (const event& one : pair.h.events(pair.h.server))
+        count += one.kind == event_kind::acknowledged && one.stream == 0;
+      return count;
+    };
+    REQUIRE(pair.h.server.write(0, pattern(100, 1), io::flush).has_value());
+    CHECK_EQ(told(), 0u);
+    pair.quiet();
+    CHECK_EQ(told(), asked ? 1u : 0u);
+    CHECK_EQ(told(), 0u);
+    std::array<std::byte, 128> into{};
+    bool fin = false;
+    REQUIRE(pair.h.client.write(0, {}, io::flush | io::end).has_value());
+    pair.quiet();
+    (void)pair.h.server.read(0, into, fin);
+    const std::uint64_t before = records();
+    REQUIRE(pair.h.server.write(0, {}, io::flush | io::end).has_value());
+    pair.quiet();
+    CHECK_EQ(before - records(), asked ? 0u : 1u); // the server's record
+    CHECK_EQ(told(), asked ? 1u : 0u);
+    CHECK_EQ(before - records(), 1u);
+  }
+}
+
 TEST_CASE("quic many streams: a client that opens and resets without end keeps a server at a "
           "hundred records, also when it acknowledges nothing") {
   for (const bool deaf : {false, true}) {

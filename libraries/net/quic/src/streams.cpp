@@ -319,7 +319,7 @@ void connection::settle(detail::stream_slot& s) noexcept {
                        s.tx_state == send_state::reset_recvd;
   const bool rx_done = s.rx_state == recv_state::none || s.rx_state == recv_state::data_read ||
                        s.rx_state == recv_state::reset_read;
-  if (!tx_done || !rx_done || s.reset_pending || s.stop_pending)
+  if (!tx_done || !rx_done || s.reset_pending || s.stop_pending || s.ev_acknowledged)
     return touch(s);
   const stream_id id = s.id;
   drop_stream(s);

@@ -59,7 +59,7 @@ private:
 };
 
 // Room for one request at a time and both sides' three streams.
-using small_storage = quic::connection_storage<8, 1024, 2048, 16>;
+using small_storage = quic::connection_storage<8, 1024, 2048>;
 
 quic::config small_config(fixture& fx) {
   quic::config cfg = fx.qcfg();

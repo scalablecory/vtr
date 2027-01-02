@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Changed: a connection has any number of requests at once, each found by its stream's ID
+  in a tree, and no event, packet or look at the deadlines goes over those that have
+  nothing to do with it. `quic::config::max_streams_bidi` is the limit where a program
+  sets one.
 - Changed: without memory the program ends (decision 0295), in a handler too: a
   `std::bad_alloc` that it throws is no 500, and a request that finds no memory, no
   response buffer or no frame gets no 503. `server_stats::refused_connections`,

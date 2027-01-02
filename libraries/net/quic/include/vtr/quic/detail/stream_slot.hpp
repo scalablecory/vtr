@@ -193,7 +193,7 @@ struct stream_slot : event_hook, owed_hook, data_hook, hold_hook {
   std::uint64_t blocked_at = 0;
   // Events not yet polled.
   bool ev_opened = false, ev_readable = false, ev_writable = false, ev_reset = false,
-       ev_stop = false;
+       ev_stop = false, ev_acknowledged = false;
   bool was_blocked = false; // a write found no room: report writable later
   bool cut = false;   // the last write did, and its writer has not heard of room since (tail_waits)
   bool large = false; // `lent` is one of config::send_rings
@@ -211,7 +211,7 @@ struct stream_slot : event_hook, owed_hook, data_hook, hold_hook {
     return max_data_pending || blocked_pending || reset_pending || stop_pending;
   }
   [[nodiscard]] bool has_event() const noexcept {
-    return ev_opened || ev_readable || ev_writable || ev_reset || ev_stop;
+    return ev_opened || ev_readable || ev_writable || ev_reset || ev_stop || ev_acknowledged;
   }
   // The octets that wait only because they were written with io::more: neither the stream's window
   // nor the connection's `credit` holds them back.

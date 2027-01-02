@@ -1039,6 +1039,10 @@ bool connection::poll_event(event& e) noexcept {
       e.code = s.reset_code; // which on_stop_sending took from it
     } else if (std::exchange(s.ev_readable, false)) {
       e.kind = event_kind::readable;
+    } else if (std::exchange(s.ev_acknowledged, false)) {
+      e.kind = event_kind::acknowledged;
+      settle(s); // it may have waited for this alone
+      return true;
     } else {
       s.ev_writable = s.was_blocked = s.cut = false;
       s.give_send_ring();

@@ -117,6 +117,7 @@ struct config {
 struct stats {
   std::uint64_t datagrams_received = 0, datagrams_sent = 0, packets_received = 0, packets_sent = 0,
                 bytes_received = 0, bytes_sent = 0;
+  std::uint64_t stream_frames = 0; // sent: until it grows, no stream has less to send
   // Drops, by reason.
   std::uint64_t malformed = 0,   // header or Length past the datagram
       no_keys = 0,               // a level whose keys we do not have (yet, or any more)
@@ -172,6 +173,7 @@ enum class event_kind : std::uint8_t {
   writable,      // `stream` has room again, or more credit
   stream_reset,  // the peer reset `stream` (code)
   stop_sending,  // the peer asked us to stop sending on `stream` (code); we reset it
+  acknowledged,  // with tell_acknowledged(): more of `stream`, or its end, has arrived
   migrated,      // the active path changed
   closed,        // close_reason() says why
 };
@@ -280,6 +282,8 @@ public:
   // flight or declared lost. 0 for a stream that is reset or gone. For a stream that never
   // ends (an HTTP/3 control stream), 0 says that everything written so far has arrived.
   [[nodiscard]] std::uint64_t unacknowledged(stream_id id) const noexcept;
+  // event_kind::acknowledged from here on, for who would else ask that of each stream each time.
+  void tell_acknowledged() noexcept { tells_acknowledged_ = true; }
   // Those of them that have not been in a packet yet (lost ones, which go again, have been), and
   // one more while the stream's FIN waits to go, a lost one too.
   [[nodiscard]] std::uint64_t unsent(stream_id id) const noexcept;
@@ -953,6 +957,7 @@ private:
   std::uint64_t streams_blocked_bidi_at_ = ~std::uint64_t{0},
                 streams_blocked_uni_at_ = ~std::uint64_t{0};
   bool shares_ = false, handshake_done_pending_ = false; // share_packets; server: it is owed
+  bool tells_acknowledged_ = false;                      // tell_acknowledged
 
   // Timers and closing.
   instant handshake_deadline_ = instant::max(); // config::handshake_timeout from start

@@ -48,3 +48,21 @@ have been a way to make the server work for a few bytes.
 | `streams_acknowledged`, asked each turn at a stop and when idle | all streams | a count |
 | A stream opened with a high number | all below it, to the credit | the same: each once in the life of a connection |
 | Resets without end | the credit was for ended streams alone, and a stream whose reset is not acknowledged has not ended | such streams are taken off the credit, so a client that acknowledges nothing stops at 100 |
+
+HTTP/3's server connection and its server, over the same number of requests:
+
+| What starts it | Before | Now |
+|---|---|---|
+| A QUIC event, a call for a stream | all records, to find one; after each event all of them again, for what can be written | the tree, and that stream |
+| Each turn: written queues, waiting writes, objects whose response is out | all requests | the stream that the event names |
+| An insert of QPACK's encoder stream | all requests | the blocked ones, `qpack_blocked_streams` at most |
+| A look at the deadlines (`stall_timeout`, `request_times`) | all requests | those that moved since the last look, and those that are late; each deadline of a kind is as long as the others, so a list is in order |
+| The first look at the stall deadlines | all requests | all, once in a connection's life |
+| A turn's packets have gone, with flushes waiting | all requests | all that wait in a flush, and only when a STREAM frame went, a flush began, or one waits for an acknowledgment |
+| The socket refused a datagram | all requests | the same. A client cannot make the socket refuse |
+| The last answers at a stop | all request IDs since the connection's start, once | the same |
+| The connection's end | all requests | the same |
+
+The flush row is what stays dear: a hundred streams that all wait in a flush are each
+asked at every turn in which one of them sends, as before. Each of them has a handler that
+the client's request pays for, and a turn that sends nothing asks nobody.

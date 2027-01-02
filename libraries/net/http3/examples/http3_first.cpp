@@ -34,13 +34,14 @@ using server_tls = quic::tls_server_session<vtr::tls::default_provider, signer>;
 using udp_socket = vtr::uring::legacy::udp_socket;
 
 // guide: slots
-// What one QUIC connection holds while it lives: 16 streams (a client's 8 requests, its
-// control and QPACK streams, our three), 8 KiB each way per stream, 4 KiB of handshake
-// data per level (the certificate chain must fit in it), 64 packets in flight; and the TLS
-// session of its handshake. A slot whose client vanished is free again after QUIC's idle
-// timeout (30 s).
+// What one QUIC connection holds while it lives: buffers for 16 streams (a client's 8 requests,
+// its control and QPACK streams, our three), 8 KiB each way per stream, 4 KiB of handshake
+// data per level (the certificate chain must fit in it); and the TLS session of its handshake.
+// A slot whose client vanished is free again after QUIC's idle timeout (30 s). A server for many
+// clients takes the buffers from pools instead, for as long as they are used
+// (quic::connection_pools).
 struct slot {
-  quic::connection_storage<16, 8192, 4096, 64> storage;
+  quic::connection_storage<16, 8192, 4096> storage;
   quic::connection connection{storage.memory()};
   std::optional<server_tls> tls;
 };
@@ -163,7 +164,7 @@ int main(int argc, char** argv) {
   quic_config.max_streams_bidi = 8; // requests at once on one connection
   quic_config.max_streams_uni = 4;  // the client's control and QPACK streams, one spare
   quic_config.send_rings = &send_rings;
-  auto connections = std::make_unique<slots>(); // 1.4 MiB, held from the start: on the heap
+  auto connections = std::make_unique<slots>(); // 1.3 MiB, held from the start: on the heap
   connections->tls_config = &tls_config;
   quic::endpoint endpoint(
       quic::endpoint_config{.connection = quic_config, .tls = {connections.get(), &slots::make}},

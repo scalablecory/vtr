@@ -37,7 +37,7 @@ public:
         continue;
       }
       const body_piece got = r_->gone ? body_piece{.size = 0, .ended = false, .failed = true}
-                                      : r_->owner->h3.read_body(r_->stream, {chunk_, chunk_bytes});
+                                      : r_->owner->h3.read_body(r_->id, {chunk_, chunk_bytes});
       if (got.failed) {
         if (!r_->gone)
           self_->wake(*r_->owner); // the stream's reset goes, and a flush that waits hears of it
@@ -81,7 +81,7 @@ public:
   // The request's trailer fields, in its arena: empty until the body has ended (done()),
   // and when it had none.
   [[nodiscard]] std::span<const http::field> trailers() const noexcept {
-    const http::request_head* head = finished_ ? r_->owner->h3.request_head(r_->stream) : nullptr;
+    const http::request_head* head = finished_ ? r_->owner->h3.request_head(r_->id) : nullptr;
     return head != nullptr ? head->trailers() : std::span<const http::field>{};
   }
   // The request's arena (as http::request::arena()): it lives, with the head, until the
@@ -226,15 +226,15 @@ public:
     if (data.empty())
       co_return true;
     session& s = *r_->owner;
-    if (s.h3.response_ended(r_->stream)) { // HEAD, or a status without content: dropped
+    if (s.h3.response_ended(r_->id)) { // HEAD, or a status without content: dropped
       written_ += data.size();
       co_return true;
     }
-    if (!s.h3.respond_data(r_->stream, data, false, more_follows))
+    if (!s.h3.respond_data(r_->id, data, false, more_follows))
       co_return fail();
     written_ += data.size();
     self_->wake(s);
-    while (s.h3.pending_output(r_->stream) > self_->cfg_->write_window) {
+    while (s.h3.pending_output(r_->id) > self_->cfg_->write_window) {
       const time::instant until = self_->timers_->now() + self_->cfg_->write_timeout;
       {
         io::linked_cancel_source woken(stop_);
@@ -244,7 +244,7 @@ public:
       }
       if (lost() || stop_.requested())
         co_return fail();
-      if (s.h3.pending_output(r_->stream) > self_->cfg_->write_window &&
+      if (s.h3.pending_output(r_->id) > self_->cfg_->write_window &&
           self_->timers_->now() >= until) {
         ++self_->stats_->write_timeouts;
         abort();
@@ -287,7 +287,7 @@ public:
   vtr::task<bool> flush() {
     if (failed_ || !head())
       co_return false;
-    const session& s = *r_->owner;
+    session& s = *r_->owner;
     std::uint64_t left = owed(*r_);
     if (left != 0)
       send_now();
@@ -298,9 +298,13 @@ public:
         r_->waiting = &turned;
         r_->flushing = true;
         r_->flushed = false;
+        if (!r_->linked())
+          s.flushes.waiting.push_back(*r_);
+        s.flushes.begun = true;
         co_await io::pause_until(*self_->timers_, until, turned.token());
         r_->flushing = false;
         r_->waiting = nullptr;
+        intrusive_list<run, auto_unlink_hook>::erase(*r_);
       }
       if (r_->flushed || lost())
         break;
@@ -323,7 +327,7 @@ public:
   void abort() noexcept {
     finished_ = true;
     failed_ = true;
-    r_->owner->h3.reset(r_->stream, error_code::internal_error);
+    r_->owner->h3.reset(r_->id, error_code::internal_error);
     self_->wake(*r_->owner);
   }
   [[nodiscard]] bool started() const noexcept { return head_sent_; }
@@ -348,14 +352,14 @@ private:
   // What waits in QUIC for more, of this response and of the others, goes with the next turn.
   void send_now() noexcept {
     if constexpr (takes_rounds) {
-      r_->owner->h3.send_now(r_->stream);
+      r_->owner->h3.send_now(r_->id);
       self_->wake(*r_->owner);
     }
   }
   // What was written and has not gone never will: the client's reset, an error in the rest of its
   // request, or the connection's end.
   [[nodiscard]] bool lost() const noexcept {
-    return r_->gone || r_->owner->h3.response_lost(r_->stream);
+    return r_->gone || r_->owner->h3.response_lost(r_->id);
   }
   [[nodiscard]] bool said_nothing() const noexcept {
     return written_ == 0 && status == 200 && trailer_count_ == 0;
@@ -397,8 +401,8 @@ private:
     return send_head(false);
   }
   bool send_head(bool whole) noexcept {
-    const std::uint16_t refused = self_->send_head(*r_->owner, r_->stream, *this, prepared_,
-                                                   content_length, whole, more_follows);
+    const std::uint16_t refused =
+        self_->send_head(*r_->owner, r_->id, *this, prepared_, content_length, whole, more_follows);
     head_sent_ = refused == 0;
     return head_sent_ || refuse_head(refused);
   }
@@ -413,7 +417,7 @@ private:
     if (failed_ || r_->gone)
       return fail();
     session& s = *r_->owner;
-    if (head_sent_ && s.h3.response_ended(r_->stream)) { // the head ended it (no content)
+    if (head_sent_ && s.h3.response_ended(r_->id)) { // the head ended it (no content)
       finished_ = true;
       return true;
     }
@@ -430,15 +434,15 @@ private:
       const bool whole = !trailing && !unmet;
       if (!send_head(whole))
         return false;
-      if (whole || s.h3.response_ended(r_->stream)) // no content: trailers dropped
+      if (whole || s.h3.response_ended(r_->id)) // no content: trailers dropped
         return true;
     }
     if (unmet) {
       abort();
       return false;
     }
-    const bool ended = trailing ? s.h3.respond_trailers(r_->stream, trailers())
-                                : s.h3.respond_data(r_->stream, {}, true);
+    const bool ended =
+        trailing ? s.h3.respond_trailers(r_->id, trailers()) : s.h3.respond_data(r_->id, {}, true);
     if (!ended)
       return fail();
     self_->wake(s);
@@ -457,13 +461,13 @@ private:
   bool failed_ = false;
 };
 
-// Wakes the streaming writes whose streams' queues are within the window again.
+// QUIC took some of the stream `id`'s queue, or it will take none any more: wakes its write, if the
+// queue is within the window again, or its flush, if that waits for what will not go.
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
-void server<Socket, Timers, Handler, Frames>::wake_writers(session& s) noexcept {
+void server<Socket, Timers, Handler, Frames>::wake_writer(session& s, quic::stream_id id) noexcept {
   if constexpr (streamed)
-    for (run* r = s.runs; r != nullptr; r = r->next)
-      if (r->waiting != nullptr && !r->flushing &&
-          s.h3.pending_output(r->stream) <= cfg_->write_window)
+    if (run* const r = s.runs.find(id); r != nullptr && r->waiting != nullptr)
+      if (r->flushing ? s.h3.response_lost(id) : s.h3.pending_output(id) <= cfg_->write_window)
         r->waiting->request_cancel();
 }
 
@@ -471,9 +475,8 @@ void server<Socket, Timers, Handler, Frames>::wake_writers(session& s) noexcept 
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 void server<Socket, Timers, Handler, Frames>::wake_reader(session& s, quic::stream_id id) noexcept {
   if constexpr (pulled)
-    for (run* r = s.runs; r != nullptr; r = r->next)
-      if (r->stream == id && r->pull.reading != nullptr)
-        r->pull.reading->request_cancel();
+    if (run* const r = s.runs.find(id); r != nullptr && r->pull.reading != nullptr)
+      r->pull.reading->request_cancel();
 }
 
 // What the client needs to read all that `r`'s response has said and that no packet has had yet:
@@ -484,37 +487,45 @@ std::uint64_t server<Socket, Timers, Handler, Frames>::owed(run& r) noexcept {
   const session& s = *r.owner;
   if (s.quic == nullptr)
     return 0;
-  const std::uint64_t queued =
-      s.h3.pending_output(r.stream) + s.h3.inserts_owed(r.stream, r.missed);
+  const std::uint64_t queued = s.h3.pending_output(r.id) + s.h3.inserts_owed(r.id, r.missed);
   if (!r.missed)
-    return queued + s.quic->unsent(r.stream);
-  const bool end = s.h3.response_ended(r.stream) && !s.quic->send_acknowledged(r.stream);
-  const std::uint64_t left = queued + s.quic->unacknowledged(r.stream) + (end ? 1 : 0);
+    return queued + s.quic->unsent(r.id);
+  const bool end = s.h3.response_ended(r.id) && !s.quic->send_acknowledged(r.id);
+  const std::uint64_t left = queued + s.quic->unacknowledged(r.id) + (end ? 1 : 0);
   r.missed = left != 0;
   return left;
 }
 
-// After a turn's packets: each flush of the connection looks again. None is resumed here, so what
-// is true now is noted: when it runs, the next turn may have begun.
+// After a turn's packets: each flush of the connection looks again, unless none of what they wait
+// for can have happened: a client that sends packets without end and takes nothing makes nobody
+// look. None is resumed here, so what is true now is noted: when it runs, the next turn may have
+// begun.
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 void server<Socket, Timers, Handler, Frames>::packets_sent(quic::connection& c) noexcept {
   auto* const s = static_cast<session*>(c.user());
   if (s == nullptr)
     return;
   s->in_turn = false;
-  for (run* r = s->runs; r != nullptr; r = r->next)
-    if (r->flushing) {
-      r->flushed = owed(*r) == 0;
-      r->waiting->request_cancel();
-    }
+  auto& flushes = s->flushes;
+  const std::uint64_t frames = c.statistics().stream_frames;
+  if (!flushes.begun && !flushes.missed && frames == flushes.frames)
+    return;
+  flushes.frames = frames;
+  flushes.begun = flushes.missed = false;
+  for (run& r : flushes.waiting) {
+    r.flushed = owed(r) == 0;
+    flushes.missed |= r.missed; // it waits for an acknowledgment, which no frame of ours tells
+    r.waiting->request_cancel();
+  }
 }
 
 // The socket refused one of them, and nobody knows whose bytes it had.
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 void server<Socket, Timers, Handler, Frames>::packets_missed(quic::connection& c) noexcept {
-  if (auto* const s = static_cast<session*>(c.user()); s != nullptr)
-    for (run* r = s->runs; r != nullptr; r = r->next)
-      r->missed = true;
+  if (auto* const s = static_cast<session*>(c.user()); s != nullptr) {
+    s->flushes.missed = true;
+    s->runs.for_each([](run& r) { r.missed = true; });
+  }
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
@@ -563,7 +574,7 @@ void server<Socket, Timers, Handler, Frames>::stream_failed(run& r, const http::
   out.failed_ = true;
   if (out.head_sent_ || r.gone) {
     handler_failed(object_of(r), head, what);
-    r.owner->h3.reset(r.stream, error_code::internal_error);
+    r.owner->h3.reset(r.id, error_code::internal_error);
     wake(*r.owner);
     return;
   }
@@ -571,13 +582,13 @@ void server<Socket, Timers, Handler, Frames>::stream_failed(run& r, const http::
   if (rb.empty()) {
     handler_failed(object_of(r), head, what);
     ++stats_->no_response_buffer;
-    r.owner->h3.reset(r.stream, error_code::internal_error);
+    r.owner->h3.reset(r.id, error_code::internal_error);
     wake(*r.owner);
     return;
   }
   response rs(rb, responses_, memory_);
   handler_failed(object_of(r), head, what, rs, rb);
-  answer(*r.owner, r.stream, rs, rb);
+  answer(*r.owner, r.id, rs, rb);
 }
 
 } // namespace vtr::http3

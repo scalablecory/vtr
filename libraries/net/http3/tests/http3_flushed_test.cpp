@@ -164,8 +164,10 @@ struct teller {
       const std::string value = std::to_string(mine) + std::string(all.field, '~');
       if (all.field != 0)
         CHECK(out.add_field("x-long", value));
-      if (all.second_field)
+      if (all.three_fields) {
         CHECK(out.add_field("x-long-too", value));
+        CHECK(out.add_field("x-long-again", value));
+      }
       if (all.way != how::head_too)
         CHECK(co_await out.flush()); // the head
       if (const std::string page(all.before, 'x'); !page.empty())
@@ -233,7 +235,7 @@ struct teller {
   bool busy = false;
   std::size_t chatted = 0;
   std::size_t field = 0; // the length of a field of its own in each head
-  bool second_field = false;
+  bool three_fields = false;
 
   exec::executor* ex = nullptr;
   const quic::connection* ours = nullptr;
@@ -491,20 +493,20 @@ TEST_CASE("http3 flush: when the refused datagram had nothing but the head's QPA
           "flush waits until the client has those") {
   teller handler{.way = how::head_too,
                  .stays = time::seconds(1),
-                 .field = 900, // both are more than a packet
-                 .second_field = true};
+                 .field = 900, // all three are more than two packets
+                 .three_fields = true};
   quiet at(handler, {}, {.qpack_max_table_capacity = 4096, .qpack_blocked_streams = 16});
   at.sc.ss.refuses = 1000;
-  at.sc.ss.but = 1; // it has the response, and the inserts begin in it
+  at.sc.ss.but = 2; // the first is full of inserts, and the second has the response too
   CHECK(!at.heard(time::milliseconds(50)));
   CHECK_EQ(at.sc.ss.but, 0u);
   CHECK_EQ(handler.ours->unacknowledged(0), 0u);
-  CHECK(handler.ours->unacknowledged(encoder_stream) > 600u);
+  CHECK(handler.ours->unacknowledged(encoder_stream) > 200u);
   CHECK_EQ(handler.ours->unsent(encoder_stream), 0u);
   at.sc.ss.refuses = 0;
   REQUIRE(at.heard());
   CHECK(handler.answers[0].said == true);
-  CHECK(handler.answers[0].inserts > 1800u);
+  CHECK(handler.answers[0].inserts > 2600u);
   CHECK_EQ(handler.ours->unacknowledged(encoder_stream), 0u);
 }
 

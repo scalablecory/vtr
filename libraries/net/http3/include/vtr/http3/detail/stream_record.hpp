@@ -1,5 +1,5 @@
 // Internal to http3's sources: the record a server_connection keeps per peer stream
-// (connection.hpp), shared by src/connection.cpp, src/request.cpp, src/arriving.cpp and
+// (connection.hpp), shared by src/connection.cpp, src/request.cpp, src/deadlines.cpp and
 // src/response.cpp.
 #pragma once
 
@@ -10,7 +10,9 @@
 
 namespace vtr::http3 {
 
-struct server_connection::stream_record {
+struct server_connection::stream_record : detail::ready_hook,
+                                          detail::waiting_hook,
+                                          detail::timed_hook {
   // What the stream is: a unidirectional stream before its type is read, one of the
   // peer's critical streams, a request, or a stream read no further.
   enum class role : std::uint8_t { uni_untyped, control, encoder, decoder, request, ignored };
@@ -24,8 +26,7 @@ struct server_connection::stream_record {
       : id(stream), arena(memory), section(memory), held(memory), out(memory) {}
 
   quic::stream_id id;
-  stream_record* next = nullptr;  // the connection's list of records
-  stream_record* ready = nullptr; // the connection's list of requests to offer
+  stream_record* below[2] = {}; // the connection's id_tree
   role kind = role::request;
   phase at = phase::headers;
   // A uni stream's type, read as it arrives (a variable-length integer).
@@ -60,18 +61,9 @@ struct server_connection::stream_record {
   bool gone = false;
   // expire_stalled reset it (with `gone`): poll reports event_kind::stalled, not reset.
   bool stalled = false;
-  bool no_content = false; // respond_head's response carries no content (DATA dropped)
-  // The stall deadline (expire_stalled): octets of `out` QUIC has taken (flush_out), their
-  // count and QUIC's unacknowledged octets of the stream when the deadline last started,
-  // and the deadline ({}: none running).
-  // The third has another use while no deadline runs and there is no response: until when the part
-  // of the request that `timed` names has to arrive (expire_arriving).
-  std::uint64_t out_taken = 0, stall_mark = 0;
-  union {
-    std::uint64_t stall_unacked = 0;
-    time::instant arrives_until;
-  };
-  time::instant stall_until{};
+  bool no_content = false;        // respond_head's response carries no content (DATA dropped)
+  timing timed = timing::untimed; // the list with deadlines that it is in
+  time::instant until{};          // there: the deadline, unless the list says that one is to be set
   bool has_content_length = false;
   std::uint64_t content_length = 0;
   http::request_head head{};
@@ -95,9 +87,6 @@ struct server_connection::stream_record {
   bool trailers_read = false;
   bool body_ready = false;
   bool regathered = false;
-  // Two octets: the constructor then clears it and the six flags in one store.
-  enum class arriving : std::uint16_t { untimed, head, body };
-  arriving timed = arriving::untimed;
   std::byte* pull_out = nullptr;
   std::size_t pull_have = 0, pull_left = 0;
 
@@ -106,6 +95,10 @@ struct server_connection::stream_record {
     if (!pulled)
       return at;
     return trailers_read ? phase::trailers_done : phase::body;
+  }
+  // Whether expire_arriving times it: neither whole, nor its handler's to read, nor answered.
+  [[nodiscard]] bool arriving() const noexcept {
+    return kind == role::request && !gone && !claimed && !pulled && at < phase::offered;
   }
   // Whether the request may still be answered (respond, respond_head): offered whole, or
   // pulled and claimed with no response begun.

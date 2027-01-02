@@ -28,8 +28,7 @@ namespace h3 = vtr::http3;
 
 // Each stream's receive ring, which is its flow-control window (connection_storage).
 inline constexpr std::size_t stream_window = 8192;
-// More sent packets than a turn of quic::driver has.
-using storage = quic::connection_storage<32, stream_window, 4096, 256>;
+using storage = quic::connection_storage<32, stream_window, 4096>;
 // With SENDS_TOGETHER (a definition of the test's target) the driver has several sends on their way
 // at once: a simulated socket can, and doesn't say so by itself.
 #ifdef SENDS_TOGETHER

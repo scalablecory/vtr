@@ -115,8 +115,7 @@ BENCHMARK("http3: a GET answered and read back over the in-memory QUIC link", n)
 }
 
 BENCHMARK("http3: 100 GETs at once, answered and read back over the in-memory QUIC link", n) {
-  quic::testing::basic_harness<quic::testing::pooled_connection_storage<128, 8192, 4096, 128>> link;
-  link.scfg->max_streams_bidi = 100;
+  quic::testing::basic_harness<quic::testing::pooled_connection_storage<8192, 4096>> link;
   // The processor's AES: the portable one is ten times everything else here together.
   link.ccfg->cpu = link.scfg->cpu = vtr::testing::cpu_aes<crypto::cpu_features>();
   link.reconfigure_server();

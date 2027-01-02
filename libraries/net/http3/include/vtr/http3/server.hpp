@@ -8,9 +8,9 @@
 //     request's stream has ended (server_connection offers it then) and answered at once;
 //   - buffered and awaited (decision 0102; 0108 item 16): the call returns an awaitable, which a
 //     task of the request's own awaits (a child of the endpoint's serve: the driver goes on
-//     meanwhile), at most one per open request stream, so at most the QUIC connection's
-//     max_streams_bidi at once. Its frame comes from the server's frame source, `Frames` (the
-//     default pool unless named). The request's stop (http::request::stop())
+//     meanwhile), one for each open request stream: as many at once as the client asks, or
+//     quic::config::max_streams_bidi where that is set. Its frame comes from the server's frame
+//     source, `Frames` (the default pool unless named). The request's stop (http::request::stop())
 //     is requested at the server's stop, the connection's end, and the peer's reset of the stream
 //     (whose response is then dropped). A pulling one (http::pulling_handler) is given the body
 //     through request::streamed_body();
@@ -443,6 +443,7 @@ private:
   void count_answers(session& s) noexcept;
   void on_reset(session& s, quic::stream_id id) noexcept;
   void stop_run(session& s, quic::stream_id id) noexcept;
+  static void cut(run& r) noexcept;
   // The deadlines. A turn asks its connection for each bound that is set (stall_timeout,
   // idle_timeout, a stop's close) and puts the first in alarms_; the one timer runs for the
   // first of all, and gives a turn to those that are due and to no other.
@@ -470,7 +471,7 @@ private:
   static constexpr std::uint8_t most_rounds = 16; // in which 72 octets each fill a datagram
   void end_or_round(session& s) noexcept;
   [[nodiscard]] static bool waits_for_round(quic::connection& c) noexcept;
-  void wake_writers(session& s) noexcept;
+  void wake_writer(session& s, quic::stream_id id) noexcept;
   // For flushes (detail/server_stream.hpp): the turn's packets are with the socket, but for some
   // that it refused; and what a response still has to put into one.
   void packets_sent(quic::connection& c) noexcept;
@@ -489,6 +490,8 @@ private:
   [[nodiscard]] one& handler_of(whose request) noexcept;
   bool make_one(session& s, run& r) noexcept;
   bool awaits_whole(session& s, const http::request_head& head) noexcept;
+  void returned(run& r) noexcept;
+  void drop_written(session& s, quic::stream_id id) noexcept;
   void drop_written(session& s) noexcept;
   void stop_streams(session& s) noexcept;
   void refuse_run(run& r, std::uint16_t status) noexcept;

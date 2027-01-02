@@ -198,16 +198,14 @@ bool server_connection::decode_section(stream_record& s) noexcept {
       }
       s.blocked = true;
       s.section_unread = true;
+      waiting_.push_back(s);
       ++blocked_;
       ++stats_.blocked;
     }
     s.required_inserts = *required;
     return true;
   }
-  if (s.blocked) {
-    s.blocked = false;
-    --blocked_;
-  }
+  unblock(s);
   // A line takes at least one octet and its decoded size at least 32; a literal grows at
   // most 8/5 when Huffman decoded (5-bit codes are the shortest).
   const auto lines = static_cast<std::size_t>(
@@ -253,13 +251,15 @@ bool server_connection::decode_section(stream_record& s) noexcept {
     ++stats_.memory_refusals;
     return answer_here(s, 503);
   }
+  arrives(s);
   // RFC 9110 10.1.1: a 100-continue expectation with content to come is answered by an
   // immediate 100 (Continue) on the stream, ahead of the final response (RFC 9114 4.1).
   if (s.head.expect_continue && !s.fin_read) {
-    if (!encode_head(s, 100, {}, unknown_length, 0) || !flush_out(s)) {
+    if (!encode_head(s, 100, {}, unknown_length, 0)) {
       stream_error(s, error_code::internal_error);
       return false;
     }
+    flush_out(s);
   }
   if (cfg_.offer_heads) { // offered now, its body pulled (the input after it held)
     s.pulled = true;
@@ -269,18 +269,25 @@ bool server_connection::decode_section(stream_record& s) noexcept {
 }
 
 void server_connection::retry_blocked() noexcept {
-  for (stream_record* s = streams_; s != nullptr && !closed_;) {
-    stream_record* next = s->next;
-    if (s->blocked && s->kind == stream_record::role::request &&
-        decoder_.insert_count() >= s->required_inserts) {
-      // Its inserts are in: decoded now. False: the connection failed (the loop ends) or
-      // the record went (a stream error, an answer here); the other records are retried.
-      const quic::stream_id id = s->id;
-      if (decode_section(*s) && find(id) == s)
-        read_request(*s);
-    }
-    s = next;
-  }
+  waiting_.for_each([this](stream_record& s) { // config::qpack_blocked_streams at most
+    if (closed_ || decoder_.insert_count() < s.required_inserts)
+      return;
+    // Its inserts are in: decoded now. False: the connection failed, or the record went (a stream
+    // error, an answer here); the other records are retried.
+    const quic::stream_id id = s.id;
+    if (decode_section(s) && find(id) == &s)
+      read_request(s);
+    else if (!closed_ && find(id) == &s && s.claimed)
+      note_body(s); // its trailers could not be read: who reads the body, or writes, hears of it
+  });
+}
+
+void server_connection::unblock(stream_record& s) noexcept {
+  if (!s.blocked)
+    return;
+  s.blocked = false;
+  --blocked_;
+  intrusive_list<stream_record, detail::waiting_hook>::erase(s);
 }
 
 // 4.3.1: the pseudo fields first, each once, the request ones only; then the regular
@@ -504,14 +511,8 @@ void server_connection::offer(stream_record& s) noexcept {
 
 // Puts `s` at the back of the list poll() reads, unless it is on it.
 void server_connection::list_ready(stream_record& s) noexcept {
-  if (s.ready != nullptr || ready_tail_ == &s)
-    return;
-  s.ready = nullptr;
-  if (ready_tail_ != nullptr)
-    ready_tail_->ready = &s;
-  else
-    ready_head_ = &s;
-  ready_tail_ = &s;
+  if (!static_cast<detail::ready_hook&>(s).linked())
+    ready_.push_back(s);
 }
 
 // --- Pulled bodies (connection.hpp's "Pulled bodies") ----------------------------------
@@ -618,6 +619,7 @@ void server_connection::gather(quic::stream_id stream) noexcept {
   s->body_ready = false;
   if (s->trailers_read)
     s->at = stream_record::phase::trailers_done;
+  arrives(*s);
   read_request(*s);
 }
 

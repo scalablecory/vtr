@@ -6,7 +6,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 # its field sections through qpack into http's request type.
 vtr_library(NAME http3 KIND portable DEPS core allocators arena async-io coro pools http qpack
   quic SOURCES src/frame.cpp src/connection.cpp src/request.cpp src/response.cpp
-  src/arriving.cpp)
+  src/deadlines.cpp)
 vtr_test(NAME http3_frame_test SOURCES tests/http3_frame_test.cpp DEPS http3)
 vtr_test(NAME http3_connection_test SOURCES tests/http3_connection_test.cpp DEPS http3 random)
 vtr_test(NAME http3_steps_test SOURCES tests/http3_steps_test.cpp DEPS http3 random)

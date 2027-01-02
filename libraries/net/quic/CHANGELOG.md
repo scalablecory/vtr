@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `tell_acknowledged()`, after which `event_kind::acknowledged` names each stream
+  of which more has arrived, and `stats::stream_frames`.
 - Changed: a connection has any number of streams at once, each with its record from a
   pool while it is open, and a packet's record while it is on its way.
   `lean_connection_storage` is gone: a composition gives the two pools

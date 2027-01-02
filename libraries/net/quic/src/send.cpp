@@ -478,6 +478,7 @@ void connection::add_stream(builder& b, detail::stream_slot& s, bool firsts) noe
     });
     if (!ok)
       break;
+    ++stats_.stream_frames;
     b.note(detail::frame_kind::stream, s.id, off, len, fin);
     s.tx.sent(off, len, resend);
     if (resend) {
@@ -492,6 +493,7 @@ void connection::add_stream(builder& b, detail::stream_slot& s, bool firsts) noe
   // FIN on its own once every byte has gone (or was sent before the shutdown).
   if (s.fin_pending && s.tx.next == s.fin_at && !b.full() &&
       b.put([&](writer& w) { write_stream_header(w, s.id, s.fin_at, 0, true); })) {
+    ++stats_.stream_frames;
     b.note(detail::frame_kind::stream, s.id, s.fin_at, 0, true);
     s.fin_pending = false;
   }
@@ -629,23 +631,25 @@ void connection::on_packet_acked(level l, detail::sent_packet& p) noexcept {
   using detail::frame_kind;
   auto& sp = spaces_[lvl(l)];
   for (std::size_t i = 0; i < p.nframes; ++i) {
-    const auto& f = p.frames[i];
-    if (f.kind == frame_kind::crypto) {
-      stats_.range_overflows += !sp.ctx.on_ack(f.offset, f.offset + f.len);
+    const auto& sent = p.frames[i];
+    if (sent.kind == frame_kind::crypto) {
+      stats_.range_overflows += !sp.ctx.on_ack(sent.offset, sent.offset + sent.len);
       ticket_acked();
       continue;
     }
-    if (f.kind == frame_kind::retire_connection_id) {
-      on_retire_acked(f.id);
+    if (sent.kind == frame_kind::retire_connection_id) {
+      on_retire_acked(sent.id);
       continue;
     }
-    auto* s = streams_.find(f.id);
+    auto* s = streams_.find(sent.id);
     if (!s)
       continue;
-    if (f.kind == frame_kind::stream) {
-      if (f.len && !s->tx.on_ack(f.offset, f.offset + f.len))
+    if (sent.kind == frame_kind::stream) {
+      const std::uint64_t arrived = s->tx.base;
+      if (sent.len && !s->tx.on_ack(sent.offset, sent.offset + sent.len))
         ++stats_.range_overflows;
-      s->fin_acked |= f.fin;
+      s->fin_acked |= sent.fin;
+      s->ev_acknowledged |= tells_acknowledged_ && (s->tx.base != arrived || sent.fin);
       s->give_send_ring();
       if (s->was_blocked && s->tx.room() > 0)
         s->ev_writable = true;
@@ -653,12 +657,12 @@ void connection::on_packet_acked(level l, detail::sent_packet& p) noexcept {
           (s->tx_state == detail::send_state::send || s->tx_state == detail::send_state::data_sent))
         s->tx_state = detail::send_state::data_recvd;
       settle(*s);
-    } else if (f.kind == frame_kind::reset_stream) {
+    } else if (sent.kind == frame_kind::reset_stream) {
       reset_unacknowledged_ -=
           s->tx_state == detail::send_state::reset_sent && !is_local(s->id, role_);
       s->tx_state = detail::send_state::reset_recvd;
       settle(*s);
-    } else if (f.kind == frame_kind::stop_sending) {
+    } else if (sent.kind == frame_kind::stop_sending) {
       settle(*s);
     }
   }

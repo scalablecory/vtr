@@ -1,8 +1,12 @@
-// The connection over a quic::connection whose rings come from a pool
-// (quic/connection_memory.hpp), when that pool is dry: every step of a response, one that
-// waits for room, and our own streams. Nothing may wait for a ring that nobody announces.
+// What the HTTP/3 connection holds, over a quic::connection whose memory comes from pools
+// (quic/connection_memory.hpp): while it is idle, while 1, 100, 1,000 and 10,000 requests are open
+// on it, and while a client opens requests and resets them without end.
+#include <array>
+#include <cstdio>
 #include <string>
 #include <vector>
+#include <vtr/allocators/pool.hpp>
+#include <vtr/arena/testing/memory.hpp>
 
 #include "http3_fixture.hpp"
 
@@ -10,190 +14,139 @@ using namespace http3_fixture;
 
 namespace {
 
-template <std::size_t SmallRings>
-using pooled_with =
-    qt::pooled_connection_storage<32, 8192, 4096, 64, std::size_t{1} << 24, SmallRings>;
+constexpr std::size_t ring = 1024; // small: a response of a few octets has one until it is taken
+using pooled = qt::pooled_connection_storage<ring, 4096>;
 
-template <class pooled>
-struct fixture_over : basic_fixture<pooled> {
-  using basic_fixture<pooled>::basic_fixture;
-
-  using basic_fixture<pooled>::net, basic_fixture<pooled>::run, basic_fixture<pooled>::reset_code;
-
-  typename pooled::pool& rings() { return net.ss.front().rings; }
-  // No ring for the server from here on, until free_rings().
-  void take_rings() {
-    for (vtr::lease& one : pooled::take_all(rings()))
-      held_.push_back(std::move(one));
+// The server's memory counted: HTTP/3's own, and QUIC's rings. QUIC's records come from
+// alloc::default_pool, as the client's do.
+struct counted : basic_fixture<pooled> {
+  counted() {
+    net.scfg->max_streams_bidi = vtr::quic::no_stream_limit;
+    net.reconfigure_server();
+    server.emplace(net.server, own.memory(), h3::config{});
+    net.most_at_once = 4096; // a packet has ten of these requests
   }
-  void free_rings() { held_.clear(); }
-  // The server's rings in use, but for those taken above.
-  std::size_t in_use() { return rings().stats().live_bytes / 8192 - held_.size(); }
-  [[nodiscard]] bool closed_by_memory() {
-    return run([&] { return net.client.state() != vtr::quic::conn_state::established; }) &&
-           net.client.close_reason().code == h3::code(h3::error_code::internal_error);
+
+  vtr::alloc::testing::test_memory own{nullptr, 1024};
+
+  [[nodiscard]] std::size_t rings() { return net.ss.front().rings.stats().live_bytes / ring; }
+  // Blocks of both ends' QUIC records.
+  static std::uint64_t records() {
+    const vtr::alloc::pool_stats s = vtr::alloc::default_pool::stats();
+    return s.allocations - s.frees;
   }
-  [[nodiscard]] bool reset_by_memory(stream_id id) {
-    return run([&] { return reset_code.count(id) != 0; }) &&
-           reset_code[id] == h3::code(h3::error_code::internal_error);
+
+  // Opens as many requests as `many` and the server's credit allow, each ended, without send():
+  // that looks at every stream that there is.
+  std::size_t open_requests(std::size_t many) {
+    if (request_.empty())
+      request_ = headers(0, {{":method", "GET"},
+                             {":scheme", "https"},
+                             {":authority", "example.com"},
+                             {":path", "/"}});
+    for (std::size_t n = 0; n < many; ++n) {
+      const auto id = net.client.open_stream(vtr::quic::stream_kind::bidi);
+      if (!id)
+        return n;
+      REQUIRE(net.client.write(*id, request_, vtr::io::flush | vtr::io::end).value_or(0) ==
+              request_.size());
+    }
+    return many;
+  }
+  // `many` requests open and with the handler; the round trips that it took.
+  std::size_t open_all(std::size_t many) {
+    std::size_t open = 0, rounds = 0;
+    offered.clear();
+    for (; open < many && rounds < 100; ++rounds) {
+      open += open_requests(many - open);
+      settle();
+    }
+    CHECK_EQ(offered.size(), many);
+    return rounds;
+  }
+  void answer_all() {
+    for (const stream_id id : offered) {
+      CHECK(server->respond(id, 200, {}, text("ok")));
+      server->release(id);
+    }
+    settle();
   }
 
 private:
-  std::vector<vtr::lease> held_;
+  std::vector<std::byte> request_;
 };
-
-using fixture_of_pools = fixture_over<pooled_with<3>>;
 
 } // namespace
 
-TEST_CASE("http3 memory: a request answered and acknowledged leaves no ring behind") {
-  fixture_of_pools fx;
+TEST_CASE("http3 memory: an idle connection holds no request's record and no ring, also after "
+          "1,000 requests at once") {
+  counted fx;
   REQUIRE(fx.start());
-  fx.handler = [&](stream_id id) { CHECK(fx.server->respond(id, 200, {}, text("hello"))); };
-  const stream_id id = fx.get("/");
-  REQUIRE(fx.run([&] { return fx.fin[id]; }));
-  CHECK_EQ(fx.read_response(id).body, std::string("hello"));
   fx.settle();
-  CHECK_EQ(fx.in_use(), 0u);
-}
-
-TEST_CASE("http3 memory: each step of a response that finds no ring resets its stream") {
-  // The step at which the pool is dry: respond, the head, DATA, trailers.
-  for (const int dry_at : {0, 1, 2, 3}) {
-    fixture_of_pools fx;
-    REQUIRE(fx.start());
-    fx.settle();
-    bool refused = false;
-    // Until the peer has acknowledged a step its ring is still there for the next one.
-    stream_id asked = 0;
-    fx.handler = [&](stream_id id) { asked = id; };
-    const stream_id id = fx.get("/");
-    REQUIRE(fx.run([&] { return !fx.offered.empty(); }));
-    const auto step = [&](int number, auto&& take) {
-      if (refused)
-        return;
-      fx.settle();
-      if (number == dry_at)
-        fx.take_rings();
-      refused = !take();
-      CHECK_EQ(refused, number == dry_at);
-    };
-    if (dry_at == 0)
-      step(0, [&] { return fx.server->respond(asked, 204, {}, {}); });
-    step(1, [&] { return fx.server->respond_head(asked, 200, {}); });
-    step(2, [&] { return fx.server->respond_data(asked, text("ab"), false); });
-    step(3, [&] {
-      const vtr::http::field trailers[] = {{"accept-ranges", "bytes"}}; // in the static table
-      return fx.server->respond_trailers(asked, trailers);
-    });
-    CHECK(refused);
-    fx.server->release(asked);
-    CHECK(fx.reset_by_memory(id));
-    // The connection goes on.
-    fx.free_rings();
-    fx.handler = [&](stream_id next) { CHECK(fx.server->respond(next, 204, {}, {})); };
-    const stream_id next = fx.get("/");
-    CHECK(fx.run([&] { return fx.fin[next]; }));
+  CHECK_EQ(fx.rings(), 0u);
+  const std::size_t fresh = fx.own.live_bytes;
+  (void)fx.open_all(1);
+  fx.answer_all();
+  const std::size_t idle = fx.own.live_bytes;
+  CHECK(idle <= fresh + 256); // the block that our QPACK streams write through stays
+  const std::uint64_t records = counted::records();
+  std::printf("idle: %zu bytes of HTTP/3's\n", idle);
+  for (const std::size_t many : {1u, 100u, 1000u}) {
+    (void)fx.open_all(many);
+    const std::size_t each = (fx.own.live_bytes - idle) / many;
+    std::printf("%zu open: %zu bytes of HTTP/3's each, %zu rings\n", many, each, fx.rings());
+    CHECK(each >= 256);
+    CHECK(each <= 2560);      // the record, and the head's arena
+    CHECK_EQ(fx.rings(), 0u); // what has been read needs none
+    fx.answer_all();
+    for (const stream_id id : fx.offered)
+      CHECK(fx.fin[id]);
+    CHECK_EQ(fx.own.live_bytes, idle);
+    CHECK_EQ(fx.rings(), 0u);
+    CHECK_EQ(counted::records(), records);
   }
 }
 
-TEST_CASE("http3 memory: a response that waits for room keeps its ring until all is taken") {
-  fixture_of_pools fx;
+TEST_CASE("http3 memory: 10,000 requests are open at once on one connection and all are answered") {
+  counted fx;
   REQUIRE(fx.start());
-  fx.settle();
-  const std::vector<std::byte> body(20'000, std::byte{'x'}); // more than a ring
-  constexpr stream_id no_stream = ~stream_id{0};
-  stream_id asked = no_stream;
-  vtr::time::instant asked_at = vtr::time::instant::max();
-  fx.handler = [&](stream_id id) {
-    asked = id;
-    asked_at = fx.net.now;
-    CHECK(fx.server->respond_head(id, 200, {}));
-    CHECK(fx.server->respond_data(id, body, true));
-    fx.server->release(id);
-  };
-  // The ACKs that the client sends at once are lost; the one after its delay arrives and
-  // acknowledges the whole ring, which is then empty.
-  fx.net.tap = [&](qt::dir way, std::vector<std::byte>&) {
-    return way == qt::dir::to_client || asked == no_stream ||
-           fx.net.now - asked_at > vtr::time::milliseconds(20);
-  };
-  const stream_id id = fx.get("/");
-  REQUIRE(fx.run([&] { return asked != no_stream; }));
-  REQUIRE(fx.server->pending_output(asked) > 0);
-  // Others would take a ring that goes back, before the connection hears that there is room.
-  bool emptied = false;
-  REQUIRE(fx.net.run_until([&] {
-    fx.take_rings();
-    emptied = emptied || (fx.net.server.writable(asked) == 8192 && fx.in_use() == 1);
-    fx.pump();
-    return fx.fin[id];
-  }));
-  CHECK(emptied);
-  CHECK_EQ(fx.read_response(id).body.size(), body.size());
-  fx.settle();
-  CHECK_EQ(fx.in_use(), 0u);
+  CHECK(fx.open_all(10'000) <= 9); // 100 first, and each round trip doubles them
+  fx.answer_all();
+  std::size_t answered = 0;
+  for (const stream_id id : fx.offered)
+    answered += fx.fin[id] && !fx.received[id].empty();
+  CHECK_EQ(answered, 10'000u);
 }
 
-TEST_CASE("http3 memory: our own streams need no ring of the pool, so the answers go on") {
-  fixture_of_pools fx;
-  REQUIRE(fx.net.handshake());
-  fx.take_rings();
-  fx.pump(); // SETTINGS go
-  fx.free_rings();
+TEST_CASE("http3 memory: a client that opens and resets requests without end makes the server hold "
+          "no more than its first credit") {
+  counted fx;
   REQUIRE(fx.start());
-  stream_id running = 0;
-  fx.handler = [&](stream_id id) {
-    running = id;
-    CHECK(fx.server->respond_head(id, 200, {}));
-    CHECK(fx.server->respond_data(id, text("ab"), false));
-  };
-  const stream_id first = fx.get("/");
-  REQUIRE(fx.run([&] { return running == first && !fx.offered.empty(); }));
   fx.settle();
-  // Another answer finds no ring for itself; what it adds to the encoder's table goes.
-  const std::string value(700, 'v'); // more than one small ring
-  const vtr::http::field fields[] = {{"x-new", value}};
-  fx.handler = [&](stream_id id) {
-    fx.take_rings();
-    CHECK(!fx.server->respond(id, 204, fields, {}));
-    fx.server->release(id);
-  };
-  const stream_id second = fx.get("/");
-  CHECK(fx.reset_by_memory(second));
+  const std::size_t idle = fx.own.live;
+  std::size_t most = 0;
+  std::size_t opened = 0;
+  std::vector<stream_id> open;
+  for (int round = 0; round < 200; ++round) {
+    while (const auto id = fx.net.client.open_stream(vtr::quic::stream_kind::bidi)) {
+      // A head that is cut.
+      REQUIRE(
+          fx.net.client.write(*id, varint(h3::frame_type::headers), vtr::io::flush).has_value());
+      open.push_back(*id);
+    }
+    fx.settle(vtr::time::milliseconds(50));
+    most = std::max(most, fx.own.live - idle);
+    for (const stream_id id : open)
+      REQUIRE(fx.net.client.reset_stream(id, 7).has_value());
+    opened += open.size();
+    open.clear();
+    fx.settle(vtr::time::milliseconds(50));
+  }
   fx.settle();
-  fx.free_rings();
-  CHECK(fx.server->respond_data(first, text("cd"), true));
-  fx.server->release(first);
-  CHECK(fx.run([&] { return fx.fin[first]; }));
-  CHECK_EQ(fx.read_response(first).body, "abcd");
-  // The client's table has the entry: an answer that names it is understood.
-  fx.handler = [&](stream_id id) { CHECK(fx.server->respond(id, 204, fields, {})); };
-  const stream_id third = fx.get("/");
-  CHECK(fx.run([&] { return fx.fin[third]; }));
-  CHECK(fx.read_response(third).fields["x-new"] == value);
+  CHECK(opened >= 5000);
+  CHECK(most >= 100);
+  CHECK(most <= 1000);            // blocks: a few for each
+  CHECK(fx.own.live <= idle + 1); // and the block that our QPACK streams write through
+  CHECK_EQ(fx.rings(), 0u);
   CHECK(fx.net.server.state() == vtr::quic::conn_state::established);
-}
-
-TEST_CASE("http3 memory: our own streams without a ring end the connection, and say why") {
-  using without_small_rings = fixture_over<pooled_with<0>>;
-  // At the start: SETTINGS cannot go.
-  {
-    without_small_rings fx;
-    REQUIRE(fx.net.handshake());
-    fx.take_rings();
-    fx.pump();
-    CHECK(fx.closed_by_memory());
-  }
-  // Later: what the encoder adds to its table.
-  without_small_rings fx;
-  REQUIRE(fx.start());
-  fx.settle();
-  fx.handler = [&](stream_id id) {
-    fx.take_rings();
-    const vtr::http::field fields[] = {{"x-new", "value"}};
-    CHECK(!fx.server->respond(id, 204, fields, {}));
-  };
-  (void)fx.get("/");
-  CHECK(fx.closed_by_memory());
 }

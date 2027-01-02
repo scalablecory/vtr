@@ -390,9 +390,10 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
   burst. `quic_shared_packets_test` (19): small writes of several streams in packets that
   they fill together, and the tail of a full send buffer.
 - `quic_on_demand_test` (22): what a connection with memory on demand holds and until
-  when. `quic_many_streams_test` (4): 10,000 streams at once, an idle connection that
-  holds no record, and a client that opens and resets without end. Eight of these suites
-  also run over such connections (`quic_connection_on_demand_test` and the like).
+  when. `quic_many_streams_test` (5): 10,000 streams at once, an idle connection that
+  holds no record, `acknowledged`, and a client that opens and resets without end. Eight
+  of these suites also run over such connections (`quic_connection_on_demand_test` and the
+  like).
 - One behaviour a case: `quic_streams_test` (32, stream and flow-control frames, when
   MAX_STREAMS goes, lost control frames, a stream's sending end and every stream's
   acknowledged), `quic_handshake_test` (22, keys per level, Retry, Version Negotiation,

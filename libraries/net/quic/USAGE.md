@@ -322,7 +322,7 @@ What each call gives:
 
 | Call | Gives | Note |
 |---|---|---|
-| `poll_event(e)` | `connected`, `stream_opened`, `readable`, `writable`, `stream_reset`, `stop_sending`, `migrated`, `closed`; false when none is left | take them all each time |
+| `poll_event(e)` | `connected`, `stream_opened`, `readable`, `writable`, `stream_reset`, `stop_sending`, `migrated`, `closed`, and after `tell_acknowledged()` `acknowledged`, when the peer has more of what was written; false when none is left | take them all each time |
 | `open_stream(stream_kind::bidi)` | the new stream's id, or `stream_error::limit` without the peer's credit, or a free ring of a `connection_storage` | `not_ready` before the handshake |
 | `write(id, bytes, opt)` | how many bytes it took: what fits the stream's send ring (the peer's credit holds back the sending, not the write) | write the rest at `writable`; the FIN goes only once all is taken |
 | `read(id, out, fin)` | the bytes in order; `fin` true once the end is read | 0 bytes and no `fin`: nothing yet |
