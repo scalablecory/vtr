@@ -173,6 +173,14 @@ class Chosen(unittest.TestCase):
         c.fit(300)
         self.assertEqual(([it.name for it in c.picks], c.left), (['broken', 'other'], {}))
 
+    def test_more_failed_tests_than_are_priced_are_all_picked(self):
+        source = [LIB + '/src/a.cpp']
+        with patch.object(done, 'PRICED', 1):
+            c = self.choice([(item('a', failed=True), source), (item('b', failed=True), source),
+                             (item('c'), source)])
+        self.assertEqual([it.name for it in c.picks], ['a', 'b'])
+        self.assertEqual(c.left, {'linux-gcc c': 'F'})
+
     def test_what_is_left_is_noted_with_its_inputs(self):
         with patch.object(done, 'PRICED', 1):
             c = self.choice([(item('a'), [LIB + '/src/a.cpp']), (item('b'), [LIB + '/src/a.cpp'])])

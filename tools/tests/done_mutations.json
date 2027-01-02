@@ -1,4 +1,5 @@
 [
+ {"file": "tools/done.py", "why": "a changed test past the priced ones ends the tool", "from": "            it for it in self.due[PRICED:] if self.steps[it.key] in MUST]", "to": "            it for it in self.due[PRICED:] if False]", "cmd": "python3 -m unittest -q -f tools/tests/test_done.py"},
  {"file": "tools/done.py", "why": "a test that failed before waits behind the quick ones", "from": "    if item.facts.failed_last:", "to": "    if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_done.py"},
  {"file": "tools/done.py", "why": "the budget of a user goes before the component's own tests", "from": "    if ours and SIZES.search(item.name):", "to": "    if SIZES.search(item.name):", "cmd": "python3 -m unittest -q -f tools/tests/test_done.py"},
  {"file": "tools/done.py", "why": "a component whose name begins the same counts as changed", "from": "(item.definer or '').startswith(d + '/')", "to": "(item.definer or '').startswith(d)", "cmd": "python3 -m unittest -q -f tools/tests/test_done.py"},
