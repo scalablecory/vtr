@@ -162,6 +162,7 @@ import shutil
 import subprocess
 import sys
 import time
+import zlib
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 LOGS = os.path.join(ROOT, 'build', 'logs')
@@ -191,7 +192,11 @@ def rel(line):
 
 
 def log_path(name):
+    """The file for the output of `name`. One of many tests is cut, with a number of the whole:
+    a file's name has 255 bytes, and keep_failed adds to it."""
     os.makedirs(LOGS, exist_ok=True)
+    if len(name) > 150:
+        name = '%s-%08x' % (name[:150], zlib.crc32(name.encode()))
     return os.path.join(LOGS, re.sub(r'[^A-Za-z0-9_.-]+', '_', name) + '.log')
 
 
