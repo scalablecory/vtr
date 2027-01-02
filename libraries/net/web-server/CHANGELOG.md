@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Changed: a secure connection on a `net::machine` holds no buffer of the network's while
+  its client is silent in the middle of a TLS record.
+Usage guide unchanged: no call changed.
+
 - Changed: a connection of HTTP/3 takes some 32 KiB where it was 125, and has as many
   requests at once as its client asks for, each with its own memory, where it was 100 at
   most: set `limits::requests_per_connection` for a bound.

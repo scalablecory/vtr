@@ -104,8 +104,8 @@ Every header is in `include/vtr/io/`; the library is header-only.
   bytes into that window and retains its storage across consumption and take operations;
   a take that exceeds the source's copy capacity returns `no_buffer_space`.
 - `receive_stream.hpp`: `receive_stream`, the concept of receiving by `wait`, `data`,
-  `consume` and `take`, with `arrival`, what a wait says; and `read_by_lease`, which makes
-  a byte stream's `read` of them (decision 0297).
+  `consume` and `take`, with `arrival`, what a wait says; `read_by_lease`, which makes a
+  byte stream's `read` of them (decision 0297); and `drop_received`, for who closes.
 - `received_pieces.hpp`: `received_pieces`, the filled buffers of a stream that its reader
   has not consumed, for a `receive_stream` over a system's sockets: each buffer carries
   its own link and its count of holders, and a join makes a block with room behind it, or

@@ -18,12 +18,6 @@ auto stream_state<Conn, Inner, Frames, Hook>::handshake(io::cancel_token token) 
 }
 
 template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
-auto stream_state<Conn, Inner, Frames, Hook>::read(vtr::lease buffer, io::cancel_token token)
-    -> op_type {
-  return op_type(*this, run_read(std::move(buffer), token), token);
-}
-
-template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
 auto stream_state<Conn, Inner, Frames, Hook>::write(vtr::lease buffer, io::cancel_token token,
                                                     io::write_mode mode) -> op_type {
   return op_type(*this, run_write(std::move(buffer), token, mode), token);
@@ -60,8 +54,16 @@ auto stream_state<Conn, Inner, Frames, Hook>::run_handshake(io::cancel_token tok
         co_return std::unexpected(io::error::canceled);
       continue;
     case next::need_input:
-      if (auto r = co_await fill_input(token); !r)
-        co_return std::unexpected(r.error());
+      if constexpr (receives) {
+        const io::outcome<detail::below> r = co_await wait_below(token);
+        if (!r || *r == detail::below::canceled)
+          co_return std::unexpected(r ? io::error::canceled : r.error());
+        if (*r == detail::below::nothing_more)
+          in_error_ = io::error::connection_reset;
+      } else {
+        if (auto r = co_await fill_input(token); !r)
+          co_return std::unexpected(r.error());
+      }
       continue;
     case next::closed:
       co_return std::unexpected(io::error::connection_reset);
@@ -129,6 +131,72 @@ auto stream_state<Conn, Inner, Frames, Hook>::run_read(vtr::lease buffer, io::ca
       co_return done{std::unexpected(r.error()), std::move(buffer)};
     }
   }
+}
+
+template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
+bool stream_state<Conn, Inner, Frames, Hook>::is_over(std::size_t beyond,
+                                                      const io::cancel_token& stop,
+                                                      io::outcome<io::arrival>& said) noexcept {
+  for (;;) {
+    if (const auto why = usable()) {
+      said = std::unexpected(*why);
+      return true;
+    }
+    if (received_.text().size() > beyond) {
+      said = io::arrival::data;
+      return true;
+    }
+    if (peer_closed_) {
+      said = io::arrival::ended;
+      return true;
+    }
+    if (in_error_) {
+      said = std::unexpected(*in_error_);
+      return true;
+    }
+    if (beyond >= most_unread) {
+      said = io::arrival::full;
+      return true;
+    }
+    const next found = advance();
+    if (found != next::need_input && found != next::need_room)
+      continue; // handled at the top
+    received_.for_room = found == next::need_room;
+    if (!stop.requested())
+      return false;
+    said = io::arrival::canceled;
+    return true;
+  }
+}
+
+template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
+auto stream_state<Conn, Inner, Frames, Hook>::run_wait(std::size_t beyond, io::cancel_token stop,
+                                                       io::outcome<io::arrival>& said)
+    -> vtr::task<void> {
+  bool nothing_below = false; // that a wait for room could look at
+  do {
+    // While it waits for room in `out`, it waits for the transport too, where that is possible:
+    // a cancellation can end this, and the output goes on.
+    const bool for_room = received_.for_room;
+    if (for_room && nothing_below) {
+      co_await wait_for_pump(stop, reader_wait_);
+      nothing_below = false;
+      continue;
+    }
+    const io::outcome<detail::below> r = co_await wait_below(stop, for_room);
+    nothing_below = !r || *r == detail::below::nothing_more;
+    if (for_room || closed_)
+      continue;
+    if (!r) {
+      said = std::unexpected(r.error());
+      co_return;
+    }
+    if (nothing_below) {
+      in_error_ = io::error::connection_reset; // no close_notify: truncated (6.1)
+      if (!received_.record().empty())
+        received_.dropped(); // its rest never comes
+    }
+  } while (!is_over(beyond, stop, said));
 }
 
 template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
@@ -206,6 +274,10 @@ auto stream_state<Conn, Inner, Frames, Hook>::close() noexcept -> void {
   if (closed_)
     return;
   closed_ = true;
+  if constexpr (receives) {
+    received_.clear();
+    io::drop_received(inner_); // or a reset takes our last alert along
+  }
   inner_.close();
 }
 
@@ -216,6 +288,8 @@ void stream_state<Conn, Inner, Frames, Hook>::abort() noexcept
   if (closed_)
     return;
   closed_ = true;
+  if constexpr (receives)
+    received_.clear();
   inner_.abort();
 }
 
@@ -253,7 +327,7 @@ auto stream_state<Conn, Inner, Frames, Hook>::pump_wait::await_suspend(
   place.await_suspend(waiter);
 }
 
-// Processes what `in` holds: at most one record.
+// Processes what has come: at most one record.
 template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
 auto stream_state<Conn, Inner, Frames, Hook>::advance() noexcept -> next {
   // During the handshake a flight must fit `out` whole: wait for it to empty first.
@@ -267,7 +341,16 @@ auto stream_state<Conn, Inner, Frames, Hook>::advance() noexcept -> next {
       return next::failed;
     }
   }
-  const step st = conn_->receive(in_.first(in_len_), q_.subspan(q_len_));
+  std::span<std::byte> in = in_.first(in_len_);
+  if constexpr (receives) {
+    if (!received_.gather(inner_))
+      return next::need_input;
+    if constexpr (rooms_hook<Hook>)
+      if (in_.size() < max_record) // it rests, and a record is whole now
+        wake();
+    in = received_.record();
+  }
+  const step st = conn_->receive(in, q_.subspan(q_len_));
   if constexpr (rooms_hook<Hook>)
     if (conn_->mid_message())
       hook_.used_messages();
@@ -277,6 +360,10 @@ auto stream_state<Conn, Inner, Frames, Hook>::advance() noexcept -> next {
   }
   switch (st.what) {
   case event::data: {
+    if constexpr (receives) {
+      received_.opened(st.data);
+      return next::data;
+    }
     const auto at = static_cast<std::size_t>(st.data.data() - in_.data());
     VTR_ASSERT(at + st.data.size() <= in_len_); // opened in place
     pend_off_ = at;
@@ -365,6 +452,11 @@ auto stream_state<Conn, Inner, Frames, Hook>::fill_input(io::cancel_token token,
 
 template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
 auto stream_state<Conn, Inner, Frames, Hook>::drop_input(std::size_t count) noexcept -> void {
+  if constexpr (receives) {
+    if (count != 0 || in_error_) // (a header that is refused is not consumed)
+      received_.dropped();
+    return;
+  }
   if (count == 0)
     return;
   std::memmove(in_.data(), in_.data() + count, in_len_ - count);
@@ -411,12 +503,15 @@ void stream_state<Conn, Inner, Frames, Hook>::widen_output() noexcept
 template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
 auto stream_state<Conn, Inner, Frames, Hook>::read_wait_now() const noexcept -> read_wait {
   read_wait wait{.what = read_wait::on::next_record, .have = in_len_, .need = 0};
-  if (in_len_ >= record_header_size) // the record's length, in its header (RFC 8446 5.1)
+  if constexpr (receives) {
+    wait.have = received_.record().size();
+    wait.need = received_.record_needs();
+  } else if (in_len_ >= record_header_size) // the record's length, in its header (RFC 8446 5.1)
     wait.need = record_header_size + ((std::to_integer<std::size_t>(in_[3]) << 8) |
                                       std::to_integer<std::size_t>(in_[4]));
   if (!conn_->connected())
     wait.what = read_wait::on::peer_flight;
-  else if (in_len_ != 0)
+  else if (wait.have != 0)
     wait.what = read_wait::on::record_rest;
   return wait;
 }

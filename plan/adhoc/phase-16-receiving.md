@@ -308,6 +308,14 @@ or built; the decision record comes first (the next free number), with an
       not before.
 - [ ] 0297 steps 4 to 6: TLS and HTTP/1.1; HTTP/2, QUIC and HTTP/3; PostgreSQL's column as
       a stream, memcached, DNS and the clients, and the old reads go.
+  - [x] TLS over a transport that gives the contract gives it too, and who waits holds no
+        buffer of either: `phase-16-receiving-tls.md` has who holds what, the ends, and
+        what a peer buys for free.
+    - [ ] Over a transport that only has `read(lease)` (today `net`'s streams on Linux and
+          Windows) the old way stands beside it, with `stream_buffers::in`, `input_owner`
+          and the large `in` of `resting_pages`. They go when `net` gives the contract.
+    - [ ] `watched_stream` and `begun_stream` (web-server, over TLS) wrap `read` and let
+          `wait` through unseen: they have to know it before http's server calls it.
   - [x] On io_uring: a multishot receive with selected buffers, one submission for many
         arrivals. The server's two operations of a kept small request take 1,611
         instructions of user space, where 1,924 are without it and a read takes 1,748; the

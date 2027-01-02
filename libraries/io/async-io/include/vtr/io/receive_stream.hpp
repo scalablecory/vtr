@@ -80,6 +80,15 @@ concept receive_stream =
       { s.take(n) } noexcept -> std::same_as<vtr::lease>;
     };
 
+// Consumes all that has come, for who closes and will read no more: TCP resets a connection that
+// is closed with bytes unread, and the peer may lose what was sent to it last. What comes later
+// resets it still. Also while a wait is out, if the stream is closed next.
+template <receive_stream S>
+void drop_received(S& from) noexcept {
+  for (auto piece = from.data(); !piece.empty(); piece = from.data())
+    from.consume(piece.size());
+}
+
 // `S` with the read(lease) of a byte_stream, for a reader that isn't converted yet: it waits,
 // copies as much as the lease has room for, and consumes that. While it waits the stream holds
 // no buffer, but the reader's lies there. All else that `S` has is reached as before.

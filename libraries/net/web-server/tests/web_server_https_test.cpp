@@ -3,10 +3,12 @@
 #include "secure_caller.hpp"
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <string>
 #include <vector>
 #include <vtr/crypto/sha2.hpp>
 #include <vtr/random/entropy.hpp>
+#include <vtr/sim/stream.hpp>
 #include <vtr/testing/own_stack.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/client.hpp>
@@ -628,6 +630,47 @@ TEST_CASE("web server https: who asks over plain HTTP is told to write https, an
                       "This server speaks https: write https:// before the address.\n");
   CHECK_EQ(at.got[199], at.got[0]);
   CHECK_EQ(at.got[200], "off");
+}
+
+namespace {
+using looking = web::detail::first_look<sim::stream>;
+struct until_both_came {
+  sim::world& world;
+  bool await_ready() const noexcept { return false; }
+  void await_suspend(std::coroutine_handle<> h) {
+    world.after(time::milliseconds(1), [h] { h.resume(); });
+  }
+  void await_resume() const noexcept {}
+};
+task<void> speaks_plainly(sim::world& world, looking& in, sim::stream& client, io::arrival& said,
+                          std::size_t& shown) {
+  std::string asks = get("/porch");
+  for (int i = 0; i < 2; ++i) { // two pieces
+    auto out = lease::borrow(std::as_writable_bytes(std::span(asks)));
+    out.commit(static_cast<std::uint32_t>(asks.size()));
+    (void)co_await io::write_all(client, std::move(out), {}, io::flush);
+  }
+  co_await until_both_came{world};
+  said = co_await in.wait();
+  shown = in.data().size();
+}
+} // namespace
+
+// When too many are told already, the connection goes as it is: with bytes unread, by a reset.
+TEST_CASE("web server https: what came over plain HTTP is not left unread, whoever is told") {
+  sim::world world(1);
+  sim::io_backend devices(world);
+  auto [ours, client] = sim::make_stream_pair(devices);
+  std::optional<sim::stream> plain;
+  looking in(std::move(ours), plain);
+  auto said = io::arrival::data;
+  std::size_t shown = 1;
+  REQUIRE(world.run(speaks_plainly(world, in, client, said, shown)));
+  CHECK(said == io::arrival::ended); // as TLS sees it
+  CHECK_EQ(shown, 0u);
+  in.close();
+  REQUIRE(plain.has_value());
+  CHECK(plain->data().empty());
 }
 
 TEST_CASE("web server https: over the limit a connection is closed, and the next one is served") {
