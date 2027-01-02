@@ -1,6 +1,3 @@
 # Public headers that an ordinary program with all the others in it leaves out, each with why.
 # Read by every_library/CMakeLists.txt and tools/release/package_test.py.
 vtr/throw_trace/microsoft_abi.hpp  # Microsoft's C++ library
-vtr/allocators/testing/refuse_nth.hpp  # only in a vtr_test(... REFUSES_NTH)
-# A program's page source, as refused_frames.hpp is: a program has one of the two.
-vtr/allocators/testing/refusing_pages.hpp

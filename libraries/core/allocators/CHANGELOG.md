@@ -13,6 +13,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - New: `vtr/allocators/new_or_crash.hpp`, `new` for a hosted program that ends when memory
   is out.
 - New: `try_allocate` of `free_list_heap` and `first_of`, for who has another heap to ask.
+- Removed: `testing/refuse_nth.hpp`, `testing/refused_frames.hpp` and
+  `testing/refusing_pages.hpp`, with `vtr_test`'s `REFUSES_NTH`: the default pool and the
+  system's pages can't refuse.
 - Removed: `pool_stats::failures`, `chunk_heap_stats::refusals`, and `allow()` and
   `refused()` of `testing::counting`. `default_pool::prepare_cpu` returns nothing.
 - Known hazards (README): "What a stranger can make large ends the program" and "A

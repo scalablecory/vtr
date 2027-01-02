@@ -60,12 +60,8 @@ Done:
   empty list items as CMake does (2026-12-14).
   - [ ] `web_refused_expect`'s item 0 (`"compiles"`, a workaround) may now be `""`, with
     its comment.
-- [ ] **M60.** A test with `REFUSES_NTH` compiles the sources of every library below it
-  into itself, so weak definitions meet strong ones: `throw-trace`'s `uncaught.cpp`
-  replaces `coro`'s `escaped_detached`, and on Windows `web`'s `error_page.cpp` does not
-  link. `libraries/net/web-server/CMakeLists.txt` filters both out by hand for
-  `web_server_memory_test`. Wanted: `_vtr_refuses_nth` in `cmake/vtr.cmake` leaves such
-  sources in their libraries. (From the Windows PC's `web::serve` worker, 2026-12-26.)
+- [x] **M60.** Void since decision 0295: `vtr_test`'s `REFUSES_NTH`, whose weak and strong
+  definitions met, is gone.
 - [ ] **M-new.** A `vtr_refused(NAME SOURCE DEPS EXPECT...)` helper in `cmake/vtr.cmake`
   that registers compile-fail tests with their include directories from a target, through
   a response file as `hello_web_events_refused` does. Today `web`, `web-json` and `json`

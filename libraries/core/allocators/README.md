@@ -112,14 +112,6 @@ Each header opens with its contract; these lines say only what lives where.
   of the default pool an operation used (the examples `*_cost.cpp` of the storage libraries).
 - `include/vtr/allocators/testing/provider_contract.hpp`: the contract suites for
   providers, `provider_contract` and, for a paging provider, `paging_contract`.
-- `include/vtr/allocators/testing/refused_frames.hpp`: a default pool that a test can
-  empty (`emptied_pool`), to see what a refused coroutine frame does.
-- `include/vtr/allocators/testing/refuse_nth.hpp`: `refuse_nth`, which refuses exactly the
-  n-th request to the default pool, so that a test gives each frame of an operation its
-  turn (`vtr_test`'s `REFUSES_NTH`).
-- `include/vtr/allocators/testing/refusing_pages.hpp`: a system page source that a test
-  can close (`no_more_pages`), to see what a program does when the machine has no memory
-  left.
 - `examples/playlist.hpp`: the class that two of the examples share.
 
 ## Ownership, cancellation, allocation

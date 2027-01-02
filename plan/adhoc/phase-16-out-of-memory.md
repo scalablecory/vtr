@@ -99,18 +99,19 @@ Left (the numbers are those of the brief's list, not an order):
 2. Image programs that die with the message, one for each source: a demo in
    `platforms/uefi-common/demo/` built once for each (as `guides_panic_demo.cpp` is), on
    kvm-x86_64 and aarch64. Boot `gheap_qemu` too, whose demo has changed.
-3. Delete the tests that assert survival, with their helpers and mutation entries, in all
-   components but those above: Windows' parts; then `simulation`'s
-   `faulty_allocator` and `faulty_provider`. Found with
-   `git grep -lE 'faulty_allocator|refusing_pages|refuse_nth|refused_frames|faulty_provider|refuse_after|\.refusals'`.
-   They are red until then. For step 3: the branches for an empty pool in `dns`, `dhcp`,
-   `dhcp6`, `ntp`, `mdns` and `net-config` (its frames that wait for a buffer between
-   cores too; their counters `no_buffer`, `send_no_buffer` and `receive_no_buffer`, the
-   guides' lines "this machine has no buffer free") and `dns`' refused frames in
-   `race.hpp`, which have no test now.
-5. Last of all `arena_stats::refusals`, `test_memory`'s faults, `refuse_nth.hpp`,
-     `refused_frames.hpp`, `refusing_pages.hpp`, `frame_try_allocate` and the refusals of
-     `counting_frames`.
+3. Done: every test that was red. For step 3: the branches for an empty pool in `dns`,
+   `dhcp`, `dhcp6`, `ntp`, `mdns` and `net-config` (its frames that wait for a buffer
+   between cores too; their counters `no_buffer`, `send_no_buffer` and
+   `receive_no_buffer`, the guides' lines "this machine has no buffer free") and `dns`'
+   refused frames in `race.hpp`, which have no test now.
+5. With step 3, once no code asks: `arena_stats::refusals`, `test_memory`'s faults,
+     `frame_try_allocate` (`http3`'s `server.hpp`, `quic`'s `together.hpp`, `dns`'
+     `race.hpp`), the refusals of `counting_frames` (two of `executor`'s tests),
+     `faulty_allocator` and `faulty_provider`, `xhci`'s tests of a host without pages, and
+     the tests that refuse `operator new`: `json_memory_test`,
+     `crypto_passphrase_memory_test`, `audio`, `audio-effect`, `dns-windows`' hosts file,
+     `hello-web`'s pool registry. They pass today. (`refuse_nth.hpp`,
+     `refused_frames.hpp`, `refusing_pages.hpp` and `REFUSES_NTH` are gone.)
 6. Texts: decisions 0113 (item 11), 0205, 0096 and 0251 as far as `core` goes; the limits
    in netstack's README (its receive queues), with an item for `crew_ring`, which has none
    that can be set; rows for the table: drivers' rings, `start_detached` and `spawn`,
