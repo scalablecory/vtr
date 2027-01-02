@@ -206,10 +206,13 @@ vtr::task<void> piece_stays(F& fixture, report& rep) {
   b.close();
 }
 
-// Only consume() opens the window: looking and waiting leave a fast sender where it stands.
+// Only consume() opens the window: looking and waiting leave a fast sender where it stands. The
+// first wait is not counted: over a system's socket it moves bytes out of the system's buffer.
 template <class F, class S>
 vtr::task<void> looks_long(F& fixture, S& stream, std::size_t total, const std::size_t& written,
                            report& rep) {
+  co_await fixture.pause(F::settles);
+  (void)co_await stream.wait();
   co_await fixture.pause(F::settles);
   const std::size_t before = written;
   for (std::size_t i = 0; i < 20; ++i) {
@@ -455,6 +458,58 @@ vtr::task<void> reset_after_the_end(F& fixture, report& rep) {
                         error::connection_reset);
     b.close();
   }
+}
+
+// A reset that a write hears of first is no end: who reads gets what came before it, and then the
+// failure, as often as it is asked.
+template <class F>
+vtr::task<void> reset_that_a_write_hears(F& fixture, report& rep) {
+  if constexpr (abortable_stream<typename F::stream_type>) {
+    auto [a, b] = co_await fixture.connect();
+    co_await sends(fixture, a, 0, 100);
+    co_await fixture.pause(F::settles);
+    a.abort();
+    co_await fixture.pause(F::settles);
+    vtr::lease answer = fixture.buffer();
+    (void)answer.append(10);
+    VTR_CONTRACT_THROWS(rep, co_await write_all(b, std::move(answer)), vtr::connection_failure,
+                        error::connection_reset);
+    const arrival before = co_await b.wait(99);
+    VTR_CONTRACT(rep, before == arrival::data);
+    VTR_CONTRACT(rep, b.data().size() == 100 && is_sent(b.data(), 0));
+    for (int i = 0; i < 2; ++i)
+      VTR_CONTRACT_THROWS(rep, co_await b.wait(100), vtr::connection_failure,
+                          error::connection_reset);
+    b.consume(100);
+    VTR_CONTRACT_THROWS(rep, co_await b.wait(), vtr::connection_failure, error::connection_reset);
+    b.close();
+  }
+}
+
+// Bytes that come one by one under one wait for many take memory as bytes do, not a buffer each.
+template <class F, class S>
+vtr::task<void> sends_bytes(F& fixture, S& stream, std::size_t total, std::size_t& most_held) {
+  for (std::size_t at = 0; at < total; ++at) {
+    co_await sends(fixture, stream, at, at + 1);
+    co_await fixture.pause(F::settles / 1000);
+    most_held = std::max(most_held, fixture.held());
+  }
+}
+template <class F>
+vtr::task<void> single_bytes_hold_little(F& fixture, report& rep) {
+  constexpr std::size_t total = 1000;
+  const std::size_t most = fixture.most_unread();
+  if (most != 0 && most < 2 * total)
+    co_return;
+  auto [a, b] = co_await fixture.connect();
+  std::size_t most_held = 0;
+  co_await vtr::when_all(sends_bytes(fixture, a, total, most_held), waits_for_all(b, total, rep));
+  VTR_CONTRACT(rep, most_held <= 16 * 1024);
+  if (!rep.ok())
+    co_return;
+  b.consume(total);
+  a.close();
+  b.close();
 }
 
 // A stream that is closed while somebody waits, and after it.

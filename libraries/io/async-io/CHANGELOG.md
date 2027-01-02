@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `io::received_pieces` (`received_pieces.hpp`), the filled buffers that a stream
+  has received and its reader has not consumed, for a backend whose system writes into
+  buffers that it is given.
+  Usage guide unchanged: it is for who writes such a backend.
 - Added: `io::receive_stream` (`receive_stream.hpp`), what receives by `wait(beyond)`,
   `data()`, `consume(n)` and `take(n)`: a reader looks at the bytes where they lie, and one
   that waits holds no buffer (decision 0297). `io::read_by_lease` makes today's `read` of

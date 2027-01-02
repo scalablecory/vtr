@@ -6,7 +6,7 @@
 - Governs: `libraries/io/async-io/`, `libraries/net/tcp/`, `libraries/net/netstack/`,
   `libraries/security/tls-stream/`, `libraries/net/http/`, `libraries/net/http2/`,
   `libraries/net/quic/`, `libraries/net/http3/`, `libraries/net/postgres/`,
-  `platforms/web-host/`, `libraries/io/simulation/`
+  `platforms/web-host/`, `libraries/io/simulation/`, `hal/linux/uring/`
 
 Every layer, from TCP to the program, receives with the same three operations: wait until
 something is there, look at it where it lies, consume it. Consuming opens the protocol's
@@ -252,9 +252,13 @@ Each step stands alone on main, and its "done" is a number or a test.
 
 ## What is not known
 
-- Whether io_uring's choice of a buffer at arrival costs more for a small request than
-  today's read into a buffer that lies there. Measured in step 3; if so, a busy connection
-  keeps its buffer and only a waiting one goes without.
+- What io_uring's choice of a buffer at arrival costs inside the kernel. In user space a
+  small kept request costs 191 instructions more than today's read into a buffer that lies
+  there (1,939 and 1,748 for the server's two operations alone, clang, no HTTP; a GET over
+  HTTP/1.1 is 7,385), with the same two system calls. Received by the same contract into
+  memory that lies there it is 1,807. A busy connection does not keep its buffer: 132
+  instructions don't pay for buffers that nobody uses, and for a timer that takes them
+  back from who has fallen quiet.
 - After a path has become longer, item 15 notices it only when the window holds less than
   half of the new round trip. Before that the upload can run at half its speed.
 

@@ -4,6 +4,24 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `tcp_receive_stream` and `tcp6_receive_stream` (`receive.hpp`), a TCP socket that
+  receives by `wait`, `data`, `consume` and `take` (`io::receive_stream`) into buffers
+  that the kernel picks when data is there (`receive_buffers`, a `buffer_ring` with a line
+  for who found none); who waits holds none. New hazard: "`consume()` opens no window by
+  itself".
+  Usage guide unchanged: the guide's programs read with `read(lease)` until the protocols
+  above are converted.
+- Fix: a connection that a reset or a time-out ended could look like one that its peer had
+  ended, when a write heard of it first: the next read of a `tcp_stream`, a `tcp6_stream`
+  or a `tcp_exchange_stream` gave 0 bytes, and a body that ends with the connection was
+  taken for whole. Such a read throws `connection_failure` now, each time. Every program
+  on the ring has 224 bytes of code more for it (`uring_udp`), one that reads TCP 400
+  (`hello_web`); and one with a `buffer_ring` about 100 besides, since taking a buffer
+  from the pool and giving it to the kernel are two functions now.
+  Usage guide unchanged: its programs catch a failed read already.
+- Changed: a `buffer_ring` ends the program when there is no memory for its records of
+  buffers (decision 0295), where a read ended with `no_buffer_space`. It has `headroom()`.
+  Usage guide unchanged: no program of the guide has one.
 - Added: the UDP sockets have `never_fragment()` (`io::whole_datagram_socket`), and
   `uring::never_fragment(fd)` is the same for others' descriptors.
   Usage guide unchanged: who looks for larger datagrams asks for it, and no program of the
