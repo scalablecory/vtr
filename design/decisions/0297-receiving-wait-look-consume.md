@@ -218,7 +218,10 @@ column first.
   over it, with one buffer.
 - A reader must not keep `data()` across a `wait`. Debug builds overwrite what was consumed.
 - The window scale of TCP is chosen at the SYN, for the largest window that may come, not
-  for the ring as today.
+  for the ring as today. It is also the step in which a window can be told, so the default
+  is 10: steps of 1 KiB, and nearly 64 MiB, 3.5 Gbit/s over 150 ms. TCP's largest, 1 GiB,
+  has steps of 16 KiB, in which the told edge goes back as the window closes, and is a
+  program's choice (`tcp::config::largest_window`).
 - The native TCP's receive ring becomes buffers from the pool, in the order of their bytes,
   one for a gap when its data comes.
 

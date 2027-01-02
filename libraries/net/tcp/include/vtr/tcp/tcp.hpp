@@ -599,6 +599,8 @@ private:
   // What the peer may still send after RCV.NXT: up to the edge that our last segment gave it.
   std::uint32_t receive_window() const noexcept;
   std::uint16_t window_field() const noexcept; // receive_window() >> rcv_shift_, capped
+  std::int32_t next_window() const noexcept;
+  std::int32_t least_opening() const noexcept;
   // The largest window that the program's limit and what was negotiated allow.
   std::uint32_t largest_window() const noexcept;
   // The peer's first byte has this number: the window begins, as both SYNs settled it.

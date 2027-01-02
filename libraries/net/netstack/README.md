@@ -399,8 +399,8 @@ a send buffer (`tcp_tx_buffer`) from the first byte that a write copies until al
 copied is acknowledged or the connection has ended (decision 0297). So a quiet connection,
 a half-open one and one in TIME-WAIT hold no buffer. Nobody can make a connection hold
 more input than its window and a few buffers: the window is 64 KiB at first and grows for
-a program that reads what comes, up to `tcp.largest_window`, which bounds nothing unless
-it is set. A closed stream's unread input goes at once. Of the send buffer, one that the
+a program that reads what comes, up to `tcp.largest_window`, nearly 64 MiB unless it is
+set. A closed stream's unread input goes at once. Of the send buffer, one that the
 program closed holds it until the peer has all, and one whose peer acknowledges nothing
 until the retransmissions give up. A `paged_buffer_pool` over the page source holds only
 what is leased, and `tcp_buffer_pools<A>` is the two of them. When the table is full and

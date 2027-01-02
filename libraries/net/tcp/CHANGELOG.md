@@ -11,9 +11,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   connection still has.
 - Changed: the receive window begins at 64 KiB and follows the reader
   (`io::receive_window`), so an upload over a long way is no longer held to a size that
-  the program chose. `config::largest_window` bounds it; by default nothing but TCP does,
-  and the window scale that is offered is 14. To convert:
+  the program chose. `config::largest_window` bounds it, by default at 64 MiB less 1 KiB,
+  the most that a window scale of 10 can say; a larger one has larger steps. To convert:
   `reset(pool, tx, {.largest_window = N})` for a span of N bytes.
+- Changed: a shut window opens by a segment or half of it, also in the answer to a probe,
+  which told of any few bytes before (RFC 9293 3.8.6.2.2).
 - Changed: `cookie_syn_ack` no longer takes the receive buffer's size, and
   `window_shift_for` takes the largest window.
 - Changed: a connection is 1448 bytes and not 1488 (944 and not 848 with every feature

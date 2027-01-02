@@ -221,6 +221,45 @@ TEST_CASE("cold runs: waves over the limit keep their memory from the second one
   }
 }
 
+TEST_CASE("cold runs: after waves, a load of a few free runs gives chunks back again") {
+  machine m;
+  heap_type h(source{&m});
+  constexpr std::size_t wave = 500;
+  for (int i = 0; i < 5; ++i)
+    for (std::byte* p : take(h, wave))
+      h.deallocate(p, run);
+  CHECK(h.stats().chunks >= wave / 15); // 15 runs in a chunk
+  // As many as a wave has are in use now, and one client comes and goes beside them.
+  const auto held = take(h, wave);
+  for (std::size_t i = 0; i < 4 * wave; ++i)
+    h.deallocate(h.allocate(run), run);
+  for (std::byte* p : held)
+    h.deallocate(p, run);
+  CHECK(h.stats().chunks <= 2 + (warm + batch) / 15 + 1);
+}
+
+TEST_CASE("cold runs: after a free that cools some of many, its run is still the next one taken") {
+  machine m;
+  heap_type h(source{&m});
+  const auto large = take(h, 2000); // every second one stays: no chunk goes back
+  for (int i = 0; i < 5; ++i) {     // waves of 500, which may stay
+    for (std::size_t n = 0; n < large.size(); n += 4)
+      h.deallocate(large[n], run);
+    (void)take(h, large.size() / 4);
+  }
+  std::size_t times = 0;
+  for (std::size_t n = 1; n < large.size(); n += 2) { // then twice as many
+    m.cooled.clear();
+    h.deallocate(large[n], run);
+    if (m.cooled.empty())
+      continue;
+    ++times;
+    CHECK(h.allocate(run) == large[n]);
+    h.deallocate(large[n], run);
+  }
+  CHECK(times > 3u);
+}
+
 TEST_CASE("cold runs: waves keep no more than their own limit") {
   constexpr std::size_t most = warm + heap_type::most_waves / run;
   machine m(4 * most / 15 + 1); // 15 runs in a chunk
@@ -380,8 +419,8 @@ TEST_CASE("cold runs: a free looks at the other free runs only when it cools som
     CHECK(memory.cooled.empty());
     pairs(h, mine);
   }
-  // And so do those that were cooled. The free that cools takes the stack and puts back what stays;
-  // beside a free chunk too, since those whose runs it cools are in use.
+  // And so do those that were cooled. The free that cools pops those that it puts back and those
+  // that it cools; beside a free chunk too, since those whose runs it cools are in use.
   machine memory;
   counted_heap h(source{&memory});
   (void)h.allocate(run);
@@ -403,7 +442,8 @@ TEST_CASE("cold runs: a free looks at the other free runs only when it cools som
     most = std::max(most, counted::swaps);
   }
   CHECK(!memory.cooled.empty());
-  CHECK_EQ(most, 1 + 2 + batch);
+  // A push; the newest popped and put back at once; those cooled popped and pushed.
+  CHECK_EQ(most, 1 + warm + 1 + 2 * batch);
   pairs(h, mine);
 }
 

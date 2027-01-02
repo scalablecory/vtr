@@ -194,7 +194,7 @@ another heap to ask. Nothing else here throws.
   system for nothing. One that swings over it, as when hundreds of connections are
   answered together, pays once: runs that lost their memory and are taken again may stay
   warm from then on, at most 64 MiB of a size (`most_waves`), and go back once twice as
-  many frees have passed in which nobody took them. A program that frees nothing after its
+  many frees have passed that had no use for them. A program that frees nothing after its
   last wave keeps that wave's memory. 500 runs of 16 KiB taken and given back together
   cost 41 ns each that way, and 1,890 ns when each wave gives them back to Linux
   (linux-clang, a desktop processor, load 1).
@@ -299,9 +299,9 @@ another heap to ask. Nothing else here throws.
 - `allocators_chunk_heap_test` (13 cases, 12 under the sanitizers): the page heap's
   growth, give-back and races.
 - In the three above, each source without memory ends a child process with its message.
-- `allocators_cold_runs_test` (15 cases): which free runs give their memory back and when,
-  that waves keep theirs, that nobody has one meanwhile, and random loads against a list
-  of what is held.
+- `allocators_cold_runs_test` (17 cases): which free runs give their memory back and when,
+  that waves keep theirs and a small load after them doesn't, that nobody has one
+  meanwhile, and random loads against a list of what is held.
 - `allocators_giveback_test` (9 cases): the default pool's chunks given back.
 - `allocators_burst_test` (13 cases): what giving a burst back costs, in blocks looked at,
   in all and in one free, in four orders; what stays after it; none for a level load.

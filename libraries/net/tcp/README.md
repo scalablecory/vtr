@@ -83,10 +83,13 @@ A closed connection keeps what came before it ended; `drop_unread` gives it back
 reader can come, as do `reset` and the destructor.
 
 The window is `io::receive_window`'s (decision 0297): it begins at 64 KiB and follows what
-the program reads in a round trip, up to `config::largest_window`, by default TCP's own
-limit of 1 GiB. The window scale that is offered is the largest window's. Reading opens
-the window, and the next `next_output` says so to the peer, in a segment of its own only
-when the window is then a segment, or half, larger than the last one said.
+the program reads in a round trip, up to `config::largest_window`. By default that is 64
+MiB less 1 KiB, which holds one connection to 3.5 Gbit/s over 150 ms, and to 27 Gbit/s
+over 20 ms. TCP allows 1 GiB, at a price: the window scale that is offered is the largest
+window's, and a window is told in the scale's steps, of 1 KiB by default and of 16 KiB
+from 512 MiB on. Reading opens the window, and the next `next_output` says so to the peer,
+in a segment of its own only when the window is then a segment, or half, larger than the
+last one said. A shut window opens by no less than that.
 
 The send ring is the caller's memory, a span or one that comes and goes:
 `reset(rx, send_bytes, ...)` takes only its size, `lend_send_ring` its memory before a

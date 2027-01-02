@@ -39,17 +39,17 @@
 //     runs of 16 KiB and more are warm or cold. Cold ones have no memory until somebody writes to
 //     them: they were never used, or Source has cooled them. An allocation takes a warm one first.
 //     A few of each size stay warm (warm_runs), so that a load that is steady cools nothing; a
-//     deallocate that makes them a quarter more cools what is over, neighbors in one call. It takes
-//     the whole warm stack for that and puts back what stays, so nobody can pop a run that is
-//     being cooled, and no lock is held meanwhile.
+//     deallocate that makes them a quarter more cools what is over, 32 at most, neighbors in one
+//     call. It pops those first, so nobody else can have a run that is being cooled, and no lock is
+//     held meanwhile; the warm_runs freed last are popped before them and put back.
 //   - Waves: a load that takes hundreds of runs, frees them and takes them again would have them
 //     cooled and faulted in at every wave. So as many as lost their memory, by themselves or with
 //     their chunk, and are taken again may stay warm the next time (warm_counts::more, at most
 //     most_waves bytes of them), and while there are more no chunk goes back for a free of that
 //     order. One burst is thus given back at once, and a wave keeps its memory from the second
-//     time on. After twice as many frees as runs may stay, those that nobody took in that time
-//     (the fewest there were) may stay no longer. A program that frees nothing more keeps them:
-//     the heap has no clock.
+//     time on. After twice as many frees as runs may stay, no more may stay than the load used in
+//     that time: the most warm ones there were less the fewest. A program that frees nothing more
+//     keeps them: the heap has no clock.
 //   - The lock: a spin lock serializing Source's calls (take and give back) and the
 //     give-back's walk of the stacks; never held in an interrupt handler or across a
 //     co_await, and nothing under it allocates. With `local` it compiles to nothing.
@@ -281,10 +281,11 @@ private:
     using count = typename Sync::template atomic<std::int32_t>;
     count of[chunk_orders]{};
     // Waves (this header's comment): how many may stay warm beyond warm_runs; how many lost
-    // their memory and were not taken again yet; the fewest warm ones since the last look; and
-    // the frees since then that found warm_runs or more. Threads that write at once may lose a
-    // step: it is a matter of when, not of whose a run is.
-    count more[chunk_orders]{}, lost[chunk_orders]{}, least[chunk_orders]{}, frees[chunk_orders]{};
+    // their memory and were not taken again yet; the fewest and the most warm ones since the last
+    // look; and the frees since then, counted while `more` isn't 0. Threads that write at once may
+    // lose a step: it is a matter of when, not of whose a run is.
+    count more[chunk_orders]{}, lost[chunk_orders]{}, least[chunk_orders]{},
+        highest[chunk_orders]{}, frees[chunk_orders]{};
   };
   struct no_counts {};
 
@@ -310,7 +311,7 @@ private:
     requires cooling_source<Source>;
   void look_at_waves(unsigned order, int warm) noexcept
     requires cooling_source<Source>;
-  void cool_surplus(unsigned order, unsigned keep) noexcept
+  void cool_surplus(unsigned order, unsigned surplus) noexcept
     requires cooling_source<Source>;
 
   // Of stack `o`, as push and take_all.
