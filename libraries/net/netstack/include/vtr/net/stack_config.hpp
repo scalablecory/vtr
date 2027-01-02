@@ -71,13 +71,15 @@ struct stack_config {
   time::duration tcp_orphan_drain_limit = time::duration::max();
 };
 
-// The pools a stack with TCP leases each connection's buffers from (decision 0113 item 8):
-// a receive buffer of stack_config::tcp_rx_buffer bytes from `rx` and a send buffer of
-// tcp_tx_buffer from `tx` when the connection's slot is taken, returned when it is freed
-// (`paged_buffer_pool`s over the page source, so memory follows the connections). A pool
-// that runs dry refuses the connection, as a full table does: a SYN dropped or answered
-// with a cookie, an open's no_buffer_space. Both pools must outlive the stack, and their
-// buffers be at least those sizes (asserted). None (`{}`) for a stack without TCP.
+// The pools a stack with TCP leases each connection's buffers from (decisions 0113 item 8 and
+// 0297), `paged_buffer_pool`s over the page source, so memory follows the traffic:
+// - from `rx` a receive buffer of stack_config::tcp_rx_buffer bytes while the connection's
+//   slot is taken;
+// - from `tx` a send buffer of tcp_tx_buffer bytes from the first byte that a write copies
+//   until all that was copied is acknowledged, or the connection has ended. A connection that
+//   has nothing to send holds none, nor does a lent write (write_owned of over a segment).
+// Without memory the program ends (decision 0295). Both pools must outlive the stack, and
+// their buffers be at least those sizes (asserted). None (`{}`) for a stack without TCP.
 struct tcp_pools {
   tcp_pools() noexcept = default;
   tcp_pools(buffer_pool& receive, buffer_pool& send) noexcept : rx(&receive), tx(&send) {}

@@ -1,8 +1,7 @@
 // A stack's TCP buffers as two growing pools (decision 0113 item 8): the receive and send
-// paged_buffer_pools a composition hands its stack as `tcp_pools`, leased from the page
-// source as connections open and returned as they close. An idle stack's pools hold nothing;
-// each holds at most its current slab and one spare once its connections close
-// (paged_buffer_pool.hpp).
+// paged_buffer_pools a composition hands its stack as `tcp_pools` (stack_config.hpp says
+// when a connection holds a buffer of each). An idle stack's pools hold nothing; each holds
+// at most its current slab and one spare once its buffers are back (paged_buffer_pool.hpp).
 #pragma once
 
 #include <cstdint>

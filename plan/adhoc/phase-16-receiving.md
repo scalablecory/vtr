@@ -76,6 +76,13 @@ or built; the decision record comes first (the next free number), with an
         KiB: 30.75 MB/s over 100 MB, where a fixed 64 MiB gives 43.74. To be looked at
         when a real upload asks for it.
 - [ ] 0297 step 2: the native TCP's buffers from the pool, with that window.
+  - [x] Sending (also step A of `phase-16-copies.md`): the ring comes with the first
+        copied byte and goes back when all is acknowledged or the connection has ended.
+        1,000 quiet connections hold 0 bytes of it, established, after an answer and
+        half-open (16,384,000 before): `netstack_held_memory_test`,
+        `tcp_test_send_ring.cpp`.
+  - [ ] Receiving: each connection still holds its receive ring for life (16,384,000 bytes
+        in the same test).
 - [ ] 0297 step 3: the contract, its suite, and the adapter.
 - [ ] 0297 steps 4 to 6: TLS and HTTP/1.1; HTTP/2, QUIC and HTTP/3; PostgreSQL's column as
       a stream, memcached, DNS and the clients, and the old reads go.

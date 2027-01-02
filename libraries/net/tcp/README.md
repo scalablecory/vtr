@@ -69,21 +69,24 @@ Compliance matrices (`research/protocols/compliance/`): `rfc9293.md`, `rfc2018.m
 
 ## Ownership, cancellation, allocation
 No allocation: each connection works in two caller-provided spans (receive and send
-rings), which are its independent memory budget. The receive ring bounds the advertised
-window and picks the window scale shift. A `challenge_limiter`, if given, is shared and
-must outlive the connections. `offer_sink` lends the connection a waiting reader's buffer:
-in-order data that arrives while the receive ring is empty is copied straight there (one
-copy instead of two; `connection_stats::direct_bytes`), and `take_sunk` withdraws it. On
-the send side, `write_external(span, token)` lends a span instead of copying it into the
-send ring: the send buffer (`send_buffer`) keeps copied and lent bytes in write order as a
-queue of at most eight ranges, frames are built from the lent memory (retransmissions
-too), and the token comes back from `take_released` once the peer acknowledged the span,
-or at once on abort or reset. `owned_room(n)` is the admission a caller holding a buffer
-for each write uses (decision 0117 amendment A1): a write of at most a segment that the
-ring can hold is copied (`copies_owned`), so its buffer goes back at once; a larger one is
-lent only when what waits unsent is less than a segment and part of the newest range
-(`lend_room`), so one writer holds one buffer unsent plus what the peer's window has in
-flight, whatever the reader's pace.
+rings), which are its independent memory budget. The send ring's memory may also come and
+go: `reset(rx, send_bytes, ...)` takes only its size, `lend_send_ring` its memory before a
+write copies something (`needs_send_ring`), and `return_send_ring` is true once all that
+was copied is acknowledged or the connection is closed. The receive ring bounds the
+advertised window and picks the window scale shift. A `challenge_limiter`, if given, is
+shared and must outlive the connections. `offer_sink` lends the connection a waiting
+reader's buffer: in-order data that arrives while the receive ring is empty is copied
+straight there (one copy instead of two; `connection_stats::direct_bytes`), and
+`take_sunk` withdraws it. On the send side, `write_external(span, token)` lends a span
+instead of copying it into the send ring: the send buffer (`send_buffer`) keeps copied and
+lent bytes in write order as a queue of at most eight ranges, frames are built from the
+lent memory (retransmissions too), and the token comes back from `take_released` once the
+peer acknowledged the span, or at once on abort or reset. `owned_room(n)` is the admission
+a caller holding a buffer for each write uses (decision 0117 amendment A1): a write of at
+most a segment that the ring can hold is copied (`copies_owned`), so its buffer goes back
+at once; a larger one is lent only when what waits unsent is less than a segment and part
+of the newest range (`lend_room`), so one writer holds one buffer unsent plus what the
+peer's window has in flight, whatever the reader's pace.
 
 Nothing waits, so there is nothing to cancel; `abort()` ends a connection at once, with a
 reset if the peer knows of it.
@@ -343,13 +346,14 @@ play the peer of every exchange the connection starts: a peer that accepts, refu
 answers late, twice or never. `tests/tcp_test_packets.cpp` has the whole packets, the
 first numbers and `limited_connection`, and `tests/tcp_test_held.cpp` what a writer
 promised to follow with more. `tests/tcp_test_shut_window.cpp` has one direction's
-acknowledgments and resets while the other's window is shut. `tcp_differential_netns`
-sends the same segments to Linux's TCP over TAP and to this stack and compares the
-answers; in `tcp_with_linux_netns` the two are each other's peer, with either window shut.
-`tcp_web_runs` has `curl` visit the guide's server through a TUN device, where the machine
-gives an unprivileged namespace and one, and is skipped elsewhere. SYN flood eviction is
-tested in `netstack_ipv4_test`; the fuzz targets are named under "Untrusted input".
-Per-test evidence is in `tests/README.md`.
+acknowledgments and resets while the other's window is shut, and
+`tests/tcp_test_send_ring.cpp` a send ring whose memory comes and goes.
+`tcp_differential_netns` sends the same segments to Linux's TCP over TAP and to this stack
+and compares the answers; in `tcp_with_linux_netns` the two are each other's peer, with
+either window shut. `tcp_web_runs` has `curl` visit the guide's server through a TUN
+device, where the machine gives an unprivileged namespace and one, and is skipped
+elsewhere. SYN flood eviction is tested in `netstack_ipv4_test`; the fuzz targets are
+named under "Untrusted input". Per-test evidence is in `tests/README.md`.
 
 ## Benchmarks
 

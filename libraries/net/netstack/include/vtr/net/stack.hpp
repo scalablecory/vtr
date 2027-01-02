@@ -355,7 +355,7 @@ private:
     bool writer_owned = false; // the writer waits for a send range, not ring space
     // Leases lent to the send buffer, indexed by token.
     vtr::lease lent[tcp::send_buffer::max_ranges];
-    // Its receive and send buffers, from tcp_pools while it is taken (alloc_conn).
+    // From tcp_pools: the one while it is taken, the other from write_now to after_change.
     detail::held_buffer rx_buffer, tx_buffer;
     wait_node* connector = nullptr; // the connect that waits, and then tcp_stream::changed's
     // Its places in the stack's lists (classify, slot_list.hpp): `kind` and `silent` (none:

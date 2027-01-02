@@ -329,7 +329,29 @@ public:
   // previous connection is forgotten, including the tokens of memory it was lent (released
   // or not): the lender reclaims those itself before reusing the connection.
   void reset(std::span<std::byte> rx, std::span<std::byte> tx, const config& cfg,
-             challenge_limiter* limiter = nullptr) noexcept;
+             challenge_limiter* limiter = nullptr) noexcept {
+    start_over(rx, byte_ring(tx), cfg, limiter);
+  }
+  // With a send ring of `send_bytes` bytes that has no memory yet: a connection that sends
+  // nothing needs none. What can be written is said as if it were there, and before the
+  // first byte of a write() the caller lends it (lend_send_ring, needs_send_ring).
+  void reset(std::span<std::byte> rx, std::size_t send_bytes, const config& cfg,
+             challenge_limiter* limiter = nullptr) noexcept {
+    start_over(rx, byte_ring(send_bytes), cfg, limiter);
+  }
+  [[nodiscard]] bool needs_send_ring() const noexcept { return !tx_.has_ring(); }
+  // `memory`: as many bytes as reset() was told, which stay until return_send_ring() is true.
+  void lend_send_ring(std::byte* memory) noexcept { tx_.set_ring(memory); }
+  // True when the connection has let go of its send ring's memory: all that was copied there
+  // is acknowledged, or the connection is closed and sends nothing again. Asked after each
+  // event (on_segment, on_timer, abort) it is given back as soon as it can be. A lent write
+  // that is still on its way doesn't hold it.
+  [[nodiscard]] bool return_send_ring() noexcept {
+    if (!tx_.has_ring() || (tx_.ring_in_use() && state_ != state::closed))
+      return false;
+    tx_.set_ring(nullptr);
+    return true;
+  }
 
   // `ts_offset` is added to the timestamp clock (RFC 7323 7.1: a per-connection value
   // from a keyed hash, so timestamps reveal neither uptime nor other connections'). It has
@@ -698,6 +720,9 @@ private:
   // The tail loss probe timer (RFC 8985 7.2).
   void tlp_arm(time::instant now) noexcept;
 #endif
+
+  void start_over(std::span<std::byte> rx, byte_ring tx, const config& cfg,
+                  challenge_limiter* limiter) noexcept; // reset()'s body
 
   config cfg_{};
   state state_ = state::closed;

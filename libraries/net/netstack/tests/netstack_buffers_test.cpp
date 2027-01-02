@@ -1,6 +1,6 @@
 // netstack_ipv4_test: the connections' buffers (decision 0113 item 8), leased from the
-// stack's receive and send pools when a slot is taken and returned when it is freed
-// (see ipv4_test.hpp).
+// stack's pools: the receive buffer while a slot is taken, and what a stack demands of its
+// pools (see ipv4_test.hpp; the send buffer's time is in netstack_held_memory_test.cpp).
 #include "ipv4_test.hpp"
 
 #include <optional>
@@ -62,8 +62,8 @@ struct pooled_stack {
 
 } // namespace
 
-TEST_CASE("netstack: each connection leases a receive and a send buffer from the stack's pools "
-          "and returns both when its slot is freed") {
+TEST_CASE("netstack: each connection leases a receive buffer from the stack's pool and returns it "
+          "when its slot is freed") {
   pooled_stack s(/*syn_cookies=*/false);
   CHECK_EQ(s.tcp_rx.stats().live_bytes, 0u); // an idle stack holds no connection buffer
   CHECK_EQ(s.tcp_rx.slabs().slabs, 0u);
@@ -71,15 +71,13 @@ TEST_CASE("netstack: each connection leases a receive and a send buffer from the
   s.syn(1);
   CHECK_EQ(s.st->connections_in_use(), 2u);
   CHECK_EQ(s.tcp_rx.stats().live_bytes, 2u * 1024);
-  CHECK_EQ(s.tcp_tx.stats().live_bytes, 2u * 2048);
+  CHECK_EQ(s.tcp_tx.stats().live_bytes, 0u); // nothing was written
   CHECK(s.last_segment().flags == (tcp::flag::syn | tcp::flag::ack));
   s.reset(0);
   CHECK_EQ(s.st->connections_in_use(), 1u);
   CHECK_EQ(s.tcp_rx.stats().live_bytes, 1024u);
-  CHECK_EQ(s.tcp_tx.stats().live_bytes, 2048u);
   s.reset(1);
   CHECK_EQ(s.tcp_rx.stats().live_bytes, 0u);
-  CHECK_EQ(s.tcp_tx.stats().live_bytes, 0u);
 }
 
 TEST_CASE("netstack: a stack with TCP whose pools are missing or hold smaller buffers than its "

@@ -16,14 +16,25 @@
 namespace vtr::tcp {
 inline namespace VTR_TCP_ABI {
 
-// Fixed-capacity byte ring over caller storage.
+// Fixed-capacity byte ring over caller storage, which may come after the ring is made and go
+// while nothing in the ring is wanted: the capacity, and so free(), is the same without it.
 class byte_ring {
 public:
   byte_ring() noexcept = default;
-  explicit byte_ring(std::span<std::byte> storage) noexcept : buf_(storage) {}
-  [[nodiscard]] std::size_t capacity() const noexcept { return buf_.size(); }
+  explicit byte_ring(std::span<std::byte> storage) noexcept
+      : data_(storage.data()), capacity_(storage.size()) {}
+  explicit byte_ring(std::size_t capacity) noexcept : capacity_(capacity) {}
+  [[nodiscard]] std::size_t capacity() const noexcept { return capacity_; }
   [[nodiscard]] std::size_t size() const noexcept { return size_; }
-  [[nodiscard]] std::size_t free() const noexcept { return buf_.size() - size_; }
+  [[nodiscard]] std::size_t free() const noexcept { return capacity_ - size_; }
+  [[nodiscard]] bool has_storage() const noexcept { return data_ != nullptr; }
+  // capacity() bytes, or none: then no byte is pushed or peeked until there are some again.
+  // An empty ring begins at the front of them, in the bytes that were used last.
+  void set_storage(std::byte* data) noexcept {
+    data_ = data;
+    if (size_ == 0)
+      head_ = 0;
+  }
   std::size_t push(std::span<const std::byte> d) noexcept;
   // Copies bytes at logical offset `off` (from the head) into `out`; returns bytes copied.
   std::size_t peek(std::size_t off, std::span<std::byte> out) const noexcept;
@@ -36,7 +47,8 @@ public:
 
 private:
   [[nodiscard]] std::size_t wrap(std::size_t i) const noexcept;
-  std::span<std::byte> buf_{};
+  std::byte* data_ = nullptr;
+  std::size_t capacity_ = 0;
   std::size_t head_ = 0;
   std::size_t size_ = 0;
 };
@@ -50,7 +62,11 @@ public:
   static constexpr unsigned max_ranges = 8;
 
   send_buffer() noexcept = default;
-  explicit send_buffer(std::span<std::byte> ring) noexcept : ring_(ring) {}
+  explicit send_buffer(byte_ring ring) noexcept : ring_(ring) {}
+  [[nodiscard]] bool has_ring() const noexcept { return ring_.has_storage(); }
+  void set_ring(std::byte* storage) noexcept { ring_.set_storage(storage); }
+  // Whether a copied byte is here that is not acknowledged; lent ones don't count.
+  [[nodiscard]] bool ring_in_use() const noexcept { return ring_.size() != 0; }
   [[nodiscard]] std::size_t size() const noexcept { return size_; }
   // The bytes of the newest range not yet acknowledged (0 when the buffer is empty).
   [[nodiscard]] std::size_t back_size() const noexcept {
