@@ -95,9 +95,21 @@ or built; the decision record comes first (the next free number), with an
         `tcp_test_received.cpp`). 1,000 quiet or half-open connections hold 0 bytes of
         them (16,384,000 before). hello_web held 128 KiB for each connection only so that
         a window scale was in use; it says nothing now. No frame more leaves. Code:
-        hello_web +1,856 bytes on x86-64, +2,048 on Arm.
-    - [ ] The kept GET above costs 185 instructions more: 22,276.5, +0.8 %.
-    - [ ] The mutation entries of the receiving half, after its reader.
+        hello_web +1,648 bytes on x86-64, +2,048 on Arm.
+    - [ ] The kept GET above costs 209 instructions more: 22,300.5, +0.9 %.
+    - [x] After its reader: a window that shrank below what lies unread draws no segment
+          for each read (64 and 255 of them in two cases); the scale is 10 by default, not
+          14, so windows are told in steps of 1 KiB and go to nearly 64 MiB; a shut window
+          opens by a segment or half of it, also for a probe; the page heap lets go what
+          waves kept under a small load too, and cools at a fixed price. The mutation
+          entries of the half and of these repairs ran, all killed.
+    - [ ] The told edge still goes back by less than 1 KiB as a window closes, so a
+          segment that is on its way may be sent twice. A sender that waits for its ACK
+          would not.
+    - [ ] Bytes behind a gap that stay alone: a peer that sends 8 bytes in the right
+          places holds up to 8 buffers (128 KiB) until the connection ends, no timer ends
+          it, and the window never rests meanwhile. Such data is dropped after a while,
+          which RFC 2018 8 allows, or moved to a room of its size.
 - [ ] 0297 step 3: the contract, its suite, and the adapter.
 - [ ] 0297 steps 4 to 6: TLS and HTTP/1.1; HTTP/2, QUIC and HTTP/3; PostgreSQL's column as
       a stream, memcached, DNS and the clients, and the old reads go.

@@ -218,7 +218,10 @@ column first.
   over it, with one buffer.
 - A reader must not keep `data()` across a `wait`. Debug builds overwrite what was consumed.
 - The window scale of TCP is chosen at the SYN, for the largest window that may come, not
-  for the ring as today.
+  for the ring as today. It is also the step in which a window can be told, so the default
+  is 10: steps of 1 KiB, and nearly 64 MiB, 3.5 Gbit/s over 150 ms. TCP's largest, 1 GiB,
+  has steps of 16 KiB, in which the told edge goes back as the window closes, and is a
+  program's choice (`tcp::config::largest_window`).
 - The native TCP's receive ring becomes buffers from the pool, in the order of their bytes,
   one for a gap when its data comes.
 
@@ -247,8 +250,8 @@ Each step stands alone on main, and its "done" is a number or a test.
 - After a path has become longer, item 15 notices it only when the window holds less than
   half of the new round trip. Before that the upload can run at half its speed.
 
-Answered by step 2: a list of buffers in place of the native TCP's ring costs 185
-instructions of 22,091 for a kept GET over HTTP/1.1, server, client and wire (0.8 %),
+Answered by step 2: a list of buffers in place of the native TCP's ring costs 209
+instructions of 22,091 for a kept GET over HTTP/1.1, server, client and wire (0.9 %),
 since a waiting reader gets its bytes without a buffer;
 `libraries/net/tcp/tests/README.md` has the uploads over our TCP (`tcp_upload_trial`).
 

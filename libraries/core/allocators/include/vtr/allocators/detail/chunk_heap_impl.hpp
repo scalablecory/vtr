@@ -41,7 +41,7 @@ void chunk_page_heap<Sync, Source, ChunkBytes>::deallocate_order(void* run_start
   if constexpr (cooling_source<Source>) {
     if (cools(order)) {
       const int had = warm_.of[order].fetch_add(1, std::memory_order_relaxed);
-      if ((!last || waves) && had >= static_cast<int>(warm_runs(order)))
+      if (waves || had >= static_cast<int>(warm_runs(order)))
         look_at_waves(order, had + 1);
     }
   }
@@ -63,8 +63,9 @@ void chunk_page_heap<Sync, Source, ChunkBytes>::taken_again(unsigned order, int 
   warm_.more[order].store(more < most ? more : most, std::memory_order_relaxed);
 }
 
-// After a free that left `warm` runs, more than warm_runs(): every so often takes back what was
-// kept for waves that come no longer, and cools some when they are a quarter over what may stay.
+// After a free that left `warm` runs, more than warm_runs() or with waves: every so often no more
+// may stay for waves than the count of warm runs rose and fell by since the last look; and some
+// are cooled when they are a quarter over what may stay.
 template <class Sync, chunk_source Source, std::size_t ChunkBytes>
 void chunk_page_heap<Sync, Source, ChunkBytes>::look_at_waves(unsigned order, int warm) noexcept
   requires cooling_source<Source>
@@ -72,49 +73,57 @@ void chunk_page_heap<Sync, Source, ChunkBytes>::look_at_waves(unsigned order, in
   const int always = static_cast<int>(warm_runs(order));
   int more = warm_.more[order].load(std::memory_order_relaxed);
   if (more != 0) {
+    int highest = warm_.highest[order].load(std::memory_order_relaxed);
+    if (warm > highest) {
+      highest = warm;
+      warm_.highest[order].store(warm, std::memory_order_relaxed);
+    }
     const int frees = warm_.frees[order].load(std::memory_order_relaxed) + 1;
     const bool look = frees > 2 * (always + more);
     warm_.frees[order].store(look ? 0 : frees, std::memory_order_relaxed);
     if (look) {
-      const int unused = warm_.least[order].exchange(warm, std::memory_order_relaxed);
-      if (unused > 0) {
-        more = unused < more ? more - unused : 0;
+      const int used = highest - warm_.least[order].exchange(warm, std::memory_order_relaxed);
+      warm_.highest[order].store(warm, std::memory_order_relaxed);
+      if (used < always + more) {
+        more = used > always ? used - always : 0;
         warm_.more[order].store(more, std::memory_order_relaxed);
       }
     }
   }
   const int keep = always + more;
   if (warm >= keep + keep / 4)
-    cool_surplus(order, static_cast<unsigned>(keep));
+    cool_surplus(order, static_cast<unsigned>(warm - keep));
 }
 
-// The warm runs of `order` over `keep` become cold, 32 at most: those freed first. Another
-// thread meanwhile finds fewer free runs than there are, and takes a cold or a fresh one.
+// `surplus` warm runs of `order` become cold, 32 at most: those under the warm_runs() that were
+// freed last. However many stay, it touches no others. Another thread meanwhile finds fewer free
+// runs than there are, and takes an older, a cold or a fresh one.
 template <class Sync, chunk_source Source, std::size_t ChunkBytes>
-void chunk_page_heap<Sync, Source, ChunkBytes>::cool_surplus(unsigned order, unsigned keep) noexcept
+void chunk_page_heap<Sync, Source, ChunkBytes>::cool_surplus(unsigned order,
+                                                             unsigned surplus) noexcept
   requires cooling_source<Source>
 {
   constexpr unsigned most_at_once = 32;
   word ours[most_at_once];
-  const auto back = [&](unsigned stack, word t, unsigned count) { // the first `count` from `t` on
-    const word first = t - 1;
-    word last = first;
-    for (; count != 0 && t != 0; --count) {
-      last = t - 1;
-      t = load_link(last);
-    }
-    push_chain(stack, first, last);
-    return t;
-  };
-  word t = take_all(order);
-  if (t == 0)
-    return;
-  t = back(order, t, keep);
+  word first = no_page, last = no_page; // of those freed last, in their order
+  for (unsigned n = warm_runs(order); n != 0; --n) {
+    const word i = pop(order);
+    if (i == no_page)
+      break;
+    if (first == no_page)
+      first = i;
+    else
+      store_link(last, i + 1);
+    last = i;
+  }
   unsigned count = 0;
-  for (; t != 0 && count < most_at_once; t = load_link(ours[count++]))
-    ours[count] = t - 1;
-  if (t != 0)
-    (void)back(order, t, ~0u);
+  for (; count < surplus && count < most_at_once; ++count) {
+    ours[count] = pop(order);
+    if (ours[count] == no_page)
+      break;
+  }
+  if (first != no_page)
+    push_chain(order, first, last);
   if (count == 0)
     return;
   warm_.of[order].fetch_sub(static_cast<int>(count), std::memory_order_relaxed);

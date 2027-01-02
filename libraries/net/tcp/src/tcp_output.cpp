@@ -12,6 +12,17 @@ std::uint32_t connection::receive_window() const noexcept {
   return left > 0 ? static_cast<std::uint32_t>(left) : 0;
 }
 
+// The least window that we open: a full segment, or half of a window that is smaller than two.
+std::int32_t connection::least_opening() const noexcept {
+  return static_cast<std::int32_t>(std::min<std::uint32_t>(mss_, window_.window() / 2));
+}
+
+// The window that a segment would say if the edge moved now, in steps of the scale. Below 0 when
+// more lies unread than the window aimed at, which may have shrunk (a quiet time, a slow reader).
+std::int32_t connection::next_window() const noexcept {
+  return (rx_.begin() + window_.window() - rcv_nxt_) >> rcv_shift_ << rcv_shift_;
+}
+
 // What was read since the last segment counts now: the edge may move with what leaves next. A
 // segment of its own goes only when the window that it says, in steps of the scale, is larger
 // than the last by one segment or half the window (RFC 9293 3.8.6.2.2): else the next
@@ -21,9 +32,7 @@ void connection::open_window(time::instant now) noexcept {
   window_.consumed(rx_.begin().v, now, largest_window());
   if (state_ != state::established && state_ != state::fin_wait_1 && state_ != state::fin_wait_2)
     return;
-  const auto next = static_cast<std::uint32_t>(rx_.begin() + window_.window() - rcv_nxt_);
-  if (next >> rcv_shift_ << rcv_shift_ >=
-      rcv_wnd_advertised_ + std::min<std::uint32_t>(mss_, window_.window() / 2))
+  if (next_window() >= static_cast<std::int32_t>(rcv_wnd_advertised_) + least_opening())
     ack_now_ = true;
 }
 
@@ -112,7 +121,9 @@ outgoing connection::make(std::uint8_t flags, seq s) noexcept {
     o.seg.window = static_cast<std::uint16_t>(std::min<std::uint32_t>(cfg_.largest_window, 65535));
     rcv_wnd_advertised_ = o.seg.window;
   } else {
-    window_.offer(now_);
+    // No silly window (RFC 9293 3.8.6.2.2): the edge waits until a full segment fits before it.
+    if (next_window() >= least_opening())
+      window_.offer(now_);
     o.seg.window = window_field();
     rcv_wnd_advertised_ = std::uint32_t{o.seg.window} << rcv_shift_;
   }

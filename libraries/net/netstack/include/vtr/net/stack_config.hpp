@@ -27,8 +27,8 @@ struct stack_config {
   random::key secret;
   io::mac_address mac{};
   ip::interface_config ip{}; // may start unconfigured (DHCP)
-  // Its `largest_window` bounds what a connection receives ahead of its reader; there is no
-  // bound by default.
+  // Its `largest_window` bounds what a connection receives ahead of its reader: 64 KiB at
+  // first, and by default nearly 64 MiB for one that reads as fast as that needs.
   tcp::config tcp{};
   std::uint32_t tcp_tx_buffer = default_tcp_buffer; // the most copied and not acknowledged
   bool verify_checksums = true;

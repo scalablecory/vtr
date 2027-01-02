@@ -23,7 +23,7 @@ struct receiver {
   std::vector<std::byte> all; // what the stranger sends, by its place
 
   explicit receiver(tcp::config cfg = test_config(), [[maybe_unused]] bool sack = false,
-                    std::uint32_t start = 0xffff'f000u)
+                    std::uint32_t start = 0xffff'f000u, duration round_trip = {})
       : first{start + 1}, all(pattern(1 << 20, 3)) {
     conn.reset(pool, sends, cfg);
     tcp::segment syn;
@@ -36,6 +36,7 @@ struct receiver {
 #endif
     conn.open_passive(syn, {5000}, now, 0);
     (void)conn.next_output(now);
+    now = now + round_trip;
     send(0, 0);
     VTR_ASSERT(conn.current() == tcp::state::established);
   }
@@ -46,7 +47,7 @@ struct receiver {
     s.sequence = first + at;
     s.acknowledgment = {5001};
     s.window = 65535;
-    s.payload = std::span(all).subspan(at, n);
+    s.payload = std::span(all).subspan(at % all.size(), n); // again from its start after 1 MiB
     conn.on_segment(s, now);
     answer();
   }
@@ -122,9 +123,25 @@ TEST_CASE("tcp: one byte in each buffer's stretch takes a buffer for each range 
     for (std::uint32_t i = 1; i < 40; ++i)
       r.send(i * in_each + 100, 1);
     CHECK(held(r.pool) <= 4u);
+    if (!sack) { // the nearest four are there: two bytes in each of the first two stretches
+      r.send(0, 2 * in_each);
+      r.send(2 * in_each + 1, 99);
+      CHECK_EQ(r.conn.readable_bytes(), 2 * in_each + 101);
+    }
     r.conn.abort();
     CHECK_EQ(held(r.pool), 0u);
   }
+}
+
+TEST_CASE("tcp: bytes behind a gap that come again are not copied again") {
+  receiver r;
+  const std::vector<std::byte> sent = r.all;
+  r.send(1000, 300);
+  std::ranges::fill(r.all, std::byte{0}); // other bytes under the same numbers show a copy
+  r.send(1000, 300);
+  r.all = sent;
+  r.send(0, 1000);
+  CHECK(r.reads(0, 1300));
 }
 
 TEST_CASE("tcp: every end of a connection gives the receive buffers back at the right time") {
@@ -234,30 +251,91 @@ TEST_CASE("tcp: a reader that stops holds the first window and no more") {
   CHECK(h.buffers.stats().high_water_live <= 65536u + 3 * 4096u);
 }
 
-TEST_CASE("tcp: without a limit the scale is 14, and a shut window opens again by its steps") {
-  tcp::config cfg = test_config();
-  cfg.quickack = true; // each segment is answered, and says the window
-  receiver r(cfg);
-  CHECK_EQ(r.conn.receive_shift(), 14);
-  // 65536 bytes less those unread, in steps of 16 KiB.
-  r.send(0, 1000);
-  REQUIRE(r.last.has_value());
-  CHECK_EQ(r.last->window, 3u);
-  for (std::uint32_t at = 1000; at < 50'000; at += 1000)
-    r.send(at, 1000);
-  CHECK_EQ(r.last->window, 0u);
-  // What was sent before the edge came nearer is still taken.
-  for (std::uint32_t at = 50'000; at < 65'000; at += 1000)
-    r.send(at, 1000);
-  CHECK_EQ(r.conn.readable_bytes(), 65'000u);
-  CHECK(r.reads(0, 10'000));
-  CHECK_EQ(r.answer(), 0); // no step more: nothing to tell
-  CHECK(r.reads(10'000, 10'000));
-  CHECK_EQ(r.answer(), 1);
-  CHECK_EQ(r.last->window, 1u);
-  CHECK(r.reads(20'000, 45'000));
-  CHECK_EQ(r.answer(), 1);
-  CHECK_EQ(r.last->window, 4u);
+TEST_CASE("tcp: the scale is 10 by default and 14 for the largest window, told in its steps") {
+  for (const int shift : {10, 14}) {
+    tcp::config cfg = test_config();
+    cfg.quickack = true; // each segment is answered, and says the window
+    if (shift == 14)
+      cfg.largest_window = io::receive_window::most;
+    receiver r(cfg);
+    CHECK_EQ(r.conn.receive_shift(), shift);
+    const std::uint32_t step = 1u << shift;
+    const auto told = [&] { return std::uint32_t{r.last->window} << shift; };
+    // 65536 bytes less those unread. The edge never seems to go back by a whole step.
+    std::uint32_t edge = 0;
+    for (std::uint32_t at = 0; at < 65'000; at += 1000) {
+      r.send(at, 1000);
+      REQUIRE(r.last.has_value());
+      CHECK_EQ(told(), (65536 - at - 1000) / step * step);
+      CHECK(at + 1000 + told() + step > edge);
+      edge = std::max(edge, at + 1000 + told());
+    }
+    CHECK_EQ(told(), 0u);
+    CHECK_EQ(r.conn.readable_bytes(), 65'000u); // also what a window of 0 had told off
+    CHECK(r.reads(0, step - 537));
+    CHECK_EQ(r.answer(), 0); // no step more: nothing to tell
+    CHECK(r.reads(step - 537, 1));
+    CHECK_EQ(r.answer(), 1);
+    CHECK_EQ(told(), step);
+    CHECK(r.reads(step - 536, 65'000 - step + 536));
+    CHECK_EQ(r.answer(), 1);
+    CHECK_EQ(told(), 65536u);
+  }
+}
+
+TEST_CASE("tcp: a window that shrank below what lies unread draws no segment for each read") {
+  for (const bool quiet : {true, false}) {
+    tcp::config cfg = test_config();
+    cfg.quickack = true;
+    receiver r(cfg, false, 7, milliseconds(50));
+    std::vector<std::byte> out(1 << 15);
+    const auto piece = static_cast<std::uint32_t>(out.size());
+    const auto told = [&] { return std::uint32_t{r.last->window} << r.conn.receive_shift(); };
+    std::uint32_t at = piece;
+    r.send(0, piece); // its answer is the first whose window has the scale
+    REQUIRE(r.conn.read(out) == piece);
+    r.answer();
+    REQUIRE(r.last.has_value());
+    for (int rounds = 0; told() < (4u << 20); ++rounds) { // all that may come, read at once
+      REQUIRE(rounds < 100);
+      r.now = r.now + milliseconds(50);
+      for (std::uint32_t left = told() / piece; left != 0; --left, at += piece) {
+        r.send(at, piece);
+        REQUIRE(r.conn.read(out) == piece);
+        r.answer();
+      }
+    }
+    // After a quiet time 64 KiB are aimed at again, for a slow reader an eighth less: in both
+    // cases more is unread than that.
+    if (quiet)
+      r.now = r.now + seconds(10);
+    const std::uint32_t burst = quiet ? 1u << 20 : told() / piece * piece;
+    for (std::uint32_t sent = 0; sent < burst; sent += piece)
+      r.send(at + sent, piece);
+    REQUIRE(r.conn.readable_bytes() == burst);
+    int told_of = 0;
+    for (std::uint32_t read = 0; read < burst / 16; read += 1024) {
+      REQUIRE(r.conn.read(std::span(out).first(1024)) == 1024u);
+      r.now = r.now + milliseconds(60);
+      told_of += r.answer();
+    }
+    CHECK(told_of <= (quiet ? 0 : 1)); // (the first read may still find a faster reader)
+  }
+}
+
+TEST_CASE("tcp: a shut window opens by a segment or half of it, also when it is asked for") {
+  for (const std::uint32_t window : {8192u, 600u}) {
+    receiver r(receiving(window));
+    const std::uint32_t least = std::min(536u, window / 2); // the stranger takes 536 at most
+    r.send(0, window);
+    CHECK(r.reads(0, least - 1));
+    CHECK_EQ(r.answer(), 0);
+    r.send(window, 1); // the probe is not taken
+    CHECK_EQ(r.last->window, 0u);
+    CHECK(r.reads(least - 1, 1));
+    CHECK_EQ(r.answer(), 1);
+    CHECK_EQ(r.last->window, least);
+  }
 }
 
 TEST_CASE("tcp: what is read is told in a segment of its own when it adds one to the window") {
