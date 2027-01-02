@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Faster: a `tcp_receive_stream` asks Windows what it has only once half of
+  `locked_bytes` is registered (`engine::nears_limit`), so an upload by `wait` takes some
+  16 % less time. Until then a peer who is silent after just filling a slot holds a buffer.
+  Usage guide unchanged: no guide's program receives by this stream yet.
 - Added: `tcp_receive_stream` and `tcp6_receive_stream` (`receive.hpp`), TCP sockets that
   receive by wait, look and consume (decision 0297). A connection that waits has one slot
   of 256 bytes, and a request that fits is read where it came. Each is promised its slot,

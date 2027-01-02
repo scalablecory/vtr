@@ -369,9 +369,29 @@ TEST_CASE("rio receive: a flow comes in buffers, and after the answer a slot lie
   CHECK(is_over(in, got));
 }
 
-TEST_CASE("rio receive: a silent connection holds one slot, whatever it has sent") {
+TEST_CASE("rio receive: who fills a slot is given a buffer while the limit is far") {
+  for (const std::uint32_t most : {0u, 1000u}) {
+    world in({.buffers = most, .slots = most, .socket_buffers = 0});
+    auto end = connected(in);
+    CHECK(!in.on.nears_limit());
+    sends(*end, 272);
+    in.passes(time::milliseconds(10));
+    outcome got;
+    begin(end->ours, got, 30'000);
+    in.passes(time::milliseconds(30));
+    CHECK_EQ(in.slots_leased(), 1u); // where the 272 lie
+    CHECK_EQ(leased(in.on), 1u);
+    sends(*end, 30'001 - 272);
+    CHECK(is_over(in, got));
+    CHECK(shows(end->ours, 30'001));
+  }
+}
+
+TEST_CASE("rio receive: a silent connection holds one slot near the limit, whatever it has sent") {
   for (const std::size_t sent : {5, 271, 272, 273, 544, 272 + 4048, 272 + 2 * 4048, 20'000}) {
-    world in({.socket_buffers = 0});
+    world in({.buffers = 8, .slots = 4, .socket_buffers = 0});
+    (void)in.on.buffers().try_acquire(); // registers some
+    REQUIRE(in.on.nears_limit());
     auto end = connected(in);
     sends(*end, sent);
     in.passes(time::milliseconds(10));

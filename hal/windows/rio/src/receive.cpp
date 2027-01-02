@@ -59,12 +59,12 @@ void receive_state::hear_ends() noexcept {
     failure = io::error::connection_aborted;
 }
 
-// Whether bytes lie in the socket. A filled slot is no proof: the peer may have sent just so
-// much, and be silent from then on.
+// Whether bytes lie in the socket, or probably do. A filled slot is no proof: the peer may have
+// sent just so much, and hold a buffer from then on. That counts only where buffers run short.
 bool receive_state::more_is_there() noexcept {
   if (!flowing)
     return false;
-  if (received < arrived)
+  if (received < arrived || !on->nears_limit())
     return true;
   // A registered socket refuses FIONREAD. This takes some 4 us, so once all that it told of was
   // received, the next receive is into a slot, and only another filled one asks again.
@@ -189,9 +189,7 @@ void receive_state::completed(std::uint64_t id, std::int32_t status, std::uint32
         read_failure = iocp::from_win32(static_cast<std::uint32_t>(status));
     } else if (!stream_state::closed) {
       received += bytes;
-      const bool filled_slot =
-          bytes == came.tailroom() && came.capacity() == slot_of.pool().buffer_size();
-      flowing = received < arrived || filled_slot;
+      flowing = received < arrived || bytes == came.tailroom();
       paused = bytes < came.tailroom();
       came.commit(bytes);
       land(std::move(came));

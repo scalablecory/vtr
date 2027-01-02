@@ -5,14 +5,15 @@
 // Windows fails a receive of zero bytes here, so a small piece of registered memory lies with it
 // while somebody waits (receive_options::slot_bytes), and nothing while nobody does. What arrives
 // in it is a piece as it lies there, without a copy: a small request needs no more. After a
-// receive that filled it the next one goes into one of the engine's buffers, if Windows says that
-// more is there already; else into a slot again, since a peer may be silent after just so much.
+// receive that filled it the next one goes into one of the engine's buffers. Once half of
+// engine_options::locked_bytes is registered, only if Windows says that more is there already;
+// else into a slot again, since a peer may be silent after just so much.
 //
 // A wait for more than a first piece has moves that piece into a block of pages, which is not
 // registered, and what comes goes behind it, by a copy. A short rest in front of a full buffer is
-// moved before it. So a stream whose peer is silent holds one slot, whatever came before. (It may
-// hold a buffer when the peer sent bytes twice, which Windows counts twice, or when some were
-// read before adopt().)
+// moved before it. So a stream whose peer is silent holds one slot, whatever came before; or one
+// buffer when what came last filled its memory and half of the limit is free. (Past the half too
+// when the peer sent bytes twice, which Windows counts twice, or some were read before adopt().)
 // What lies here is at most the stream's `most_unread`; the rest stays in the socket's buffer,
 // whose window Windows moves by what it gives out. `full` says that `beyond` is as many or more.
 //

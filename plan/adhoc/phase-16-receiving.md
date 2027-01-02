@@ -263,12 +263,12 @@ or built; the decision record comes first (the next free number), with an
           model of the calls of IOCP's receive, over the same class).
     - [ ] Only the first in RIO's line tries in each pass; before, each looked. No test
           shows that the others rest: the tries were as few before.
-    - [ ] The question to Windows costs an upload on RIO some 20 % where both ends share a
-          thread over loopback: 21.3 to 22.3 us for 64 KiB, and 17.6 to 18.0 without it
-          (`rio_bench`, "rio, by wait: TCP bulk", three runs each by turns, no measuring
-          window). Each backlog pays one question and one slot. It comes back with a
-          buffer after a filled slot, which a stranger then holds who sends 272 bytes and
-          is silent.
+    - [x] The question to Windows cost an upload on RIO some 20 % where both ends share a
+          thread over loopback. It is asked only once half of `locked_bytes` is
+          registered; before that, and without a limit, filled memory is followed by a
+          buffer, which a stranger then holds who sends 272 bytes and is silent. 64 KiB
+          take 19.1 us, and 22.8 with the question each time (`rio_bench`, "rio, by wait:
+          TCP bulk", the medians of seven runs each by turns, no measuring window).
     - [x] A wait for a first byte on io_uring looks at no block: the server's two
           operations of a kept small request take 1,924 instructions of user space, before
           1,955 (a read takes 1,748).

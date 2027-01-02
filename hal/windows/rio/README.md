@@ -163,11 +163,12 @@ that came.
 **What a `tcp_receive_stream` holds.** While it waits, one slot of
 `receive_options::slot_bytes` (256 by default, 320 with the piece's head); while it
 doesn't, nothing but what its reader left. A request that fits is read in the slot. After
-a receive that filled the slot the next goes into a buffer when Windows has more already
-(`SIO_TCP_INFO`, some 4 µs, asked once for what is there at a time), else into a slot. A
-part that waits for its rest lies in a block of pages, 4 KiB for most. What lies here is
-at most `beyond` bytes and one receive more, and never more than `most_unread` (1 MiB by
-default).
+a receive that filled the slot the next goes into a buffer, which a peer then holds who is
+silent after just so much. Once half of `engine_options::locked_bytes` is registered, it
+does so only when Windows has more already (`SIO_TCP_INFO`, some 4 µs, asked once for what
+is there at a time), and else into a slot. A part that waits for its rest lies in a block
+of pages, 4 KiB for most. What lies here is at most `beyond` bytes and one receive more,
+and never more than `most_unread` (1 MiB by default).
 
 **`locked_bytes` with such streams**: 320 bytes for each of `connections`, 64 for the
 engine, and the rest is buffers, for uploads and for what is written. A connection whose
@@ -220,7 +221,7 @@ Mutations: `tests/mutations.json`; those of the port's hook are in iocp's.
   over IPv4 and IPv6, unchanged.
 - `rio_stream_test` (21 cases): the closes, a reset that a write hears first, what a
   cancel does, and the limits.
-- `rio_receive_test` (24 cases): the receive contract over IPv4, IPv6 and little memory;
+- `rio_receive_test` (25 cases): the receive contract over IPv4, IPv6 and little memory;
   which memory lies with Windows and when, one slot after any number of bytes, a small
   request by one receive; the slot that each connection is promised; the line, each way
   out of it, and random readers who share little; every end against the receive that
@@ -301,9 +302,9 @@ buffers of 4 KiB, one run:
 | `rio`, a quiet connection | 3,256 | 2,699 | |
 
 `iocp`'s `wait` makes one call to Windows more for each receive. An upload by `wait` on
-`rio` is slower than one by reads, since Windows is asked what it has after a filled slot:
-21.3 to 22.3 us for 64 KiB in three runs of `rio_bench` ("rio, by wait: TCP bulk"), with
-other work on the computer.
+`rio` takes 19.1 us for 64 KiB, and 22.8 when Windows is asked each time what it has, as
+it is once half of `locked_bytes` is registered: the medians of seven runs by turns of
+`rio_bench` ("rio, by wait: TCP bulk"), with other work on the computer.
 
 **UDP: a datagram sent and received on one thread**, nanoseconds. `rio_bench`, 1,200 bytes
 in bursts of 32, 2026-12-24, five rounds of the rows in turn, each figure the median of
