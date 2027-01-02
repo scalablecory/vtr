@@ -73,17 +73,17 @@ qemu-user).
   from its pool, what it gives back, a receive with no spare taking one, ids past one
   block; its refusals and its panic when destroyed with a lease out; bounded SEND length
   and scripted zero, negative and canceled completions on real ring and socket state.
-- `uring_receive_test` (31 cases): the receive contract over loopback through
+- `uring_receive_test` (38 cases): the receive contract over loopback through
   `tcp_receive_stream`, with buffers of 2,048 and 256 bytes, with none kept ready and with
-  four for both streams, and the byte stream contract through `io::read_by_lease`; what a
-  slow reader leaves with us; how many receives an upload takes whose reader leaves a
-  rest; who finds no buffer waits without a spin and has the next one, three in turn, two
-  with a part each, a newcomer behind them, and one who leaves the line; who has nothing
-  to receive asks for none, and hears an end or a reset without one; buffers that come
-  back past the line; close, cancel,
-  the stream's and the buffer ring's end with an operation in the kernel, its buffer
-  chosen or not; an IPv6 socket; refusals; and 20 random runs of three readers over four
-  buffers.
+  four for both streams, and the byte stream contract through `io::read_by_lease`; one
+  submission for many requests, what it brings unasked and its bound, and the ends that
+  come then; what a slow reader leaves with us; how many receives an upload takes whose
+  reader leaves a rest; who finds no buffer waits without a spin and has the next one,
+  three in turn, two with a part each, a newcomer behind them, and one who leaves the
+  line; who has nothing to receive asks for none, and hears an end or a reset without one;
+  buffers that come back past the line; close, cancel, the stream's and the buffer ring's
+  end with an operation in the kernel, its buffer chosen or not; an IPv6 socket; refusals;
+  and 20 random runs of three readers over four buffers.
 - The guide's examples, each compared with its `.out`: `uring_first_runs` (200 echo
   visitors on one thread, fewer system calls than operations), `uring_udp_runs` (a
   question answered, one unanswered within its limit, a taken port refused),

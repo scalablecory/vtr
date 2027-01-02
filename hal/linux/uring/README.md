@@ -149,14 +149,18 @@ they panic); a closed stream's last operation may end after them.
 
 ### What lies where when a reader is slow
 
-A `tcp_receive_stream` has a receive in the kernel only while somebody waits, so what
-nobody asked for stays in the kernel's socket buffer, and a slow reader bounds what we
-hold: `wait(beyond)` leaves at most `beyond` bytes and one receive more with the stream,
-and never more than its `most_unread` (1 MiB unless the program says otherwise). `full`
-says that `beyond` is as large as that. The memory follows the bytes and not the segments
-in which they came: two buffers at most, or one block with room for as much again as lies
-in it, or for 64 KiB where a fast sender fills what it is offered; twice that for the
-moment in which a block is replaced. With the kernel's buffer (`net.ipv4.tcp_rmem`,
+A wait for a first byte on a `tcp_receive_stream` begins one receive for many arrivals,
+which spares a submission for each request. The kernel ends it once half a buffer's bytes
+came, so less than two buffers' bytes come before somebody asks, and they are copied into
+pages and hold no buffer. That needs Linux 6.17, a buffer in the kernel's ring and a
+`most_unread` of more than that; else a receive is in the kernel only while somebody
+waits. All other bytes stay in the kernel's socket buffer, and a slow reader bounds what
+we hold: `wait(beyond)` leaves at most `beyond` bytes and two buffers' more with the
+stream, and never more than its `most_unread` (1 MiB unless the program says otherwise).
+`full` says that `beyond` is as large as that. The memory follows the bytes and not the
+segments in which they came: two buffers at most, or one block with room for as much again
+as lies in it, or for 64 KiB where a fast sender fills what it is offered; twice that for
+the moment in which a block is replaced. With the kernel's buffer (`net.ipv4.tcp_rmem`,
 often up to 6 MiB, which Linux sizes itself) that is all that a peer can have sent and
 nobody read.
 
@@ -464,7 +468,8 @@ ring) tells nobody: each in the line looks for that once a second.
 - Zero copy over a real NIC and registered buffers (which mainly serve zero-copy sends)
   are measured on phase 14's cloud hosts: this machine has no NIC to measure them on
   (loopback says nothing about either).
-- On `tcp_receive_stream`: multishot receives.
+- On `tcp_receive_stream`: a receive for many arrivals for a wait that asks for more than
+  lies there; each of those is a submission.
 - On `tcp_exchange_stream`: multishot and incremental receives (`IOU_PBUF_RING_INC`,
   the "adjacent" refill: the installed kernel header lacks the flag), several sends in
   flight (one at a time keeps their order), `MSG_MORE` for writes issued with `none`,

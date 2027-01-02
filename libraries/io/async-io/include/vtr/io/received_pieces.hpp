@@ -53,6 +53,11 @@ public:
 
   // `filled`'s bytes, at least one, come behind what is there. Its headroom is the head's.
   void append(vtr::lease filled) noexcept;
+  // The same by a copy, for bytes that nobody asked for yet: they hold no buffer of a pool, which
+  // others may be out of. They go behind the last piece when that is a block with room, else into
+  // a block of their own from `pages`. What is there already stays where it lies.
+  [[gnu::noinline]] inline void append_copy(const op_page_source& pages,
+                                            std::span<const std::byte> bytes) noexcept;
   // Consumes bytes of the first piece. Panics when it has fewer.
   void consume(std::size_t count) noexcept;
   // Gives bytes of the first piece away. Panics when it has fewer, and for none.
@@ -129,6 +134,9 @@ private:
   [[nodiscard]] std::size_t block_for(std::size_t room) const noexcept {
     return (sizeof(block_head) + size_ + room + page - 1) / page * page;
   }
+  // An empty one of so many bytes, its head included.
+  [[nodiscard]] static inline head* new_block(const op_page_source& pages,
+                                              std::size_t bytes) noexcept;
   inline void gather(const op_page_source& pages, std::size_t block_bytes) noexcept;
   [[nodiscard]] bool is_block() const noexcept {
     return first_ != nullptr && first_ == last_ && first_->release == &block_head::give_back;
@@ -172,7 +180,8 @@ inline vtr::lease received_pieces::take(std::size_t count) noexcept {
 }
 
 void received_pieces::join(const op_page_source& pages, std::size_t room) noexcept {
-  if (room == 0 && first_ != nullptr && first_->next == last_ && first_ != last_) {
+  if (room == 0 && first_ != nullptr && first_->next == last_ && first_ != last_ &&
+      last_->release != &block_head::give_back) { // whose head is a larger one
     const auto front = first();
     if (last_->begin - head_size >= front.size()) { // nobody has a lease there yet
       head* const into = last_;
@@ -194,19 +203,39 @@ void received_pieces::settle(const op_page_source& pages) noexcept {
     gather(pages, own);
 }
 
-// All that is there goes into a new block of `bytes`, which has room for it.
-void received_pieces::gather(const op_page_source& pages, std::size_t bytes) noexcept {
+received_pieces::head* received_pieces::new_block(const op_page_source& pages,
+                                                  std::size_t bytes) noexcept {
   void* const memory = pages.take(pages.ctx, bytes);
   if (memory == nullptr)
     out_of_memory("received bytes that are joined", bytes);
-  auto* const block = new (memory) block_head{{.next = nullptr,
-                                               .release = &block_head::give_back,
-                                               .ctx = nullptr,
-                                               .begin = sizeof(block_head),
-                                               .end = sizeof(block_head),
-                                               .capacity = static_cast<std::uint32_t>(bytes),
-                                               .holders = 1},
-                                              pages};
+  return new (memory) block_head{{.next = nullptr,
+                                  .release = &block_head::give_back,
+                                  .ctx = nullptr,
+                                  .begin = sizeof(block_head),
+                                  .end = sizeof(block_head),
+                                  .capacity = static_cast<std::uint32_t>(bytes),
+                                  .holders = 1},
+                                 pages};
+}
+
+void received_pieces::append_copy(const op_page_source& pages,
+                                  std::span<const std::byte> bytes) noexcept {
+  VTR_ASSERT(!bytes.empty());
+  if (last_ == nullptr || last_->release != &block_head::give_back ||
+      last_->capacity - last_->end < bytes.size()) {
+    head* const block =
+        new_block(pages, (sizeof(block_head) + bytes.size() + page - 1) / page * page);
+    (last_ == nullptr ? first_ : last_->next) = block;
+    last_ = block;
+  }
+  std::memcpy(last_->at(last_->end), bytes.data(), bytes.size());
+  last_->end += static_cast<std::uint32_t>(bytes.size());
+  size_ += bytes.size();
+}
+
+// All that is there goes into a new block of `bytes`, which has room for it.
+void received_pieces::gather(const op_page_source& pages, std::size_t bytes) noexcept {
+  head* const block = new_block(pages, bytes);
   const std::size_t all = size_;
   while (first_ != nullptr) {
     const auto piece = first();

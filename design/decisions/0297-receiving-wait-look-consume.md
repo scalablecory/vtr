@@ -254,12 +254,10 @@ Each step stands alone on main, and its "done" is a number or a test.
 ## What is not known
 
 - What io_uring's choice of a buffer at arrival costs inside the kernel. In user space a
-  small kept request costs 191 instructions more than today's read into a buffer that lies
-  there (1,939 and 1,748 for the server's two operations alone, clang, no HTTP; a GET over
-  HTTP/1.1 is 7,385), with the same two system calls. Received by the same contract into
-  memory that lies there it is 1,807. A busy connection does not keep its buffer: 132
-  instructions don't pay for buffers that nobody uses, and for a timer that takes them
-  back from who has fallen quiet.
+  small kept request costs 137 instructions less than today's read into a buffer that lies
+  there (1,611 and 1,748 for the server's two operations alone, clang, no HTTP; a GET over
+  HTTP/1.1 is 7,385), with the same two system calls. That is one receive for many
+  arrivals, bounded by the kernel (Linux 6.17); with a receive for each it is 1,924.
 - After a path has become longer, item 15 notices it only when the window holds less than
   half of the new round trip. Before that the upload can run at half its speed.
 

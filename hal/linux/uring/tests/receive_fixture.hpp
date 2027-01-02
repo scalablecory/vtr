@@ -45,6 +45,7 @@ struct options {
   std::uint32_t spare = 2;
   std::uint32_t most_unread = 64 * 1024;
   int socket_buffers = 32 * 1024; // the kernel's: a sender stands soon; 0: as it makes them
+  bool kernel_bounds = true;      // false: as if it took no receive for many arrivals
 };
 
 struct receive_fixture {
@@ -75,6 +76,8 @@ struct receive_fixture {
     buffers.emplace(ring, receives,
                     vtr::uring::buffer_ring_config{
                         .spare = set.spare, .headroom = vtr::io::received_pieces::head_size});
+    if (!set.kernel_bounds)
+      buffers->kernel_refused_bound();
   }
 
   // Runs the ring and the sleepers until `done`, at most `limit`.

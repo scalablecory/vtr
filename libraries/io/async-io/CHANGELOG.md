@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `received_pieces::append_copy`, by which bytes that nobody asked for hold no
+  buffer of a pool.
+  Usage guide unchanged: it is for who writes a backend.
 - Added: `io::receive_wait` and `io::receiving` (`receive_wait.hpp`), the wait of a
   `receive_stream` over a system's sockets; `received_pieces::settle`, by which a part
   that waits for its rest holds no buffer of a pool, and a join that moves a short rest in

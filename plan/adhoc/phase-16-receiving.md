@@ -311,9 +311,13 @@ or built; the decision record comes first (the next free number), with an
       not before.
 - [ ] 0297 steps 4 to 6: TLS and HTTP/1.1; HTTP/2, QUIC and HTTP/3; PostgreSQL's column as
       a stream, memcached, DNS and the clients, and the old reads go.
-  - [ ] On io_uring: a multishot receive with selected buffers, one submission for many
-        arrivals. A prototype took 1,584 instructions for the kept small request, where
-        1,924 are without it and a read takes 1,748; the two `io_uring_enter` stay.
+  - [x] On io_uring: a multishot receive with selected buffers, one submission for many
+        arrivals. The server's two operations of a kept small request take 1,611
+        instructions of user space, where 1,924 are without it and a read takes 1,748; the
+        two `io_uring_enter` stay.
+    - [ ] What a kernel without the bound answers is not tested: the fallback is taken
+          from its source, and only one of 6.18 is here. Nor is it known what the kernel's
+          own part of a request costs, with it or without.
     - What it takes before anybody asked is bounded by the kernel: `optlen` is a total
       after which the receive ends, `len` the most of one arrival, so at most `optlen - 1
       + len` bytes come (Linux 6.17; an older kernel refuses `len` there, from memory of
@@ -325,7 +329,13 @@ or built; the decision record comes first (the next free number), with an
     - Bytes that nobody waits for hold no buffer: they are copied behind the last block of
       pages, or into a new one. The bound counts memory then too, whatever the pieces.
       What a reader looks at stays where it is. An idle connection has the operation and
-      no buffer, since the kernel polls first.
+      no buffer: the kernel's first try gives its buffer back when nothing is there.
+    - It is never submitted with `IORING_RECVSEND_POLL_FIRST`, as the single receive is.
+      With it, bytes and a reset that were in the socket before the submission gave the
+      bytes and then nothing, for ever (Linux 6.18, a program of its own, 3 of 3; without
+      the flag 0 of 10, and 0 of 1,500 with the reset at a random moment). So the first
+      try needs a buffer in the kernel's ring; with none the single receive waits as
+      before, and who has nothing to receive stands in no line.
     - Who ends it: its total (the last arrival has no `IORING_CQE_F_MORE`); the peer's
       end or reset (told to the next wait if none is out); `ENOBUFS` (with a wait as
       before, without one nothing: the next wait begins anew); a canceled token (the

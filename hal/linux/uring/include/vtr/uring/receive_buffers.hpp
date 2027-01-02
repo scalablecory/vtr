@@ -53,6 +53,14 @@ public:
   [[nodiscard]] bool has_line() const noexcept { return !line_.empty(); }
   // Lends what the pool has to the line, from its first on.
   void serve_line() noexcept;
+  // The most that one of its buffers receives.
+  [[nodiscard]] std::uint32_t largest_arrival() const noexcept {
+    return source().buffer_size() - headroom();
+  }
+  // Whether the kernel takes one receive for many arrivals with a bound (receive.hpp): so until
+  // it refused one.
+  [[nodiscard]] bool kernel_bounds() const noexcept { return kernel_bounds_; }
+  void kernel_refused_bound() noexcept { kernel_bounds_ = false; }
 
 private:
   static void recycle(void* ctx, std::byte* storage) noexcept;
@@ -61,6 +69,7 @@ private:
 
   vtr::intrusive_list<detail::receive_user, detail::attached_hook> users_;
   vtr::intrusive_list<detail::receive_user, detail::in_line_hook> line_;
+  bool kernel_bounds_ = true;
 };
 
 } // namespace vtr::uring
