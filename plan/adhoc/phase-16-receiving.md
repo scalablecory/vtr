@@ -61,7 +61,15 @@ or built; the decision record comes first (the next free number), with an
 
 ## To decide in the design
 
-- [ ] The design and its decision record, held against every layer (card, TCP, TLS, HTTP/1.1,
+- [x] The design: decision 0297 (proposed, 2027-01-01), which wins over the readings above.
+      `intent-reviewer`: serves, no departure; its seven holes in the contract are closed in
+      the text. It answers the open points below except `postgres`' build.
+- [ ] 0297 step 1: the window's calculation without I/O, tried in the simulator.
+- [ ] 0297 step 2: the native TCP's buffers from the pool, with that window.
+- [ ] 0297 step 3: the contract, its suite, and the adapter.
+- [ ] 0297 steps 4 to 6: TLS and HTTP/1.1; HTTP/2, QUIC and HTTP/3; PostgreSQL's column as
+      a stream, memcached, DNS and the clients, and the old reads go.
+- [ ] What the design had to decide, held against every layer (card, TCP, TLS, HTTP/1.1,
       HTTP/2, QUIC, HTTP/3, the program) and every backend (io_uring, IOCP, RIO, the native
       stack, the simulator), with what each costs for a small request and a large upload.
   - [ ] A table of every protocol here: what it holds whole today, how large a peer can make
