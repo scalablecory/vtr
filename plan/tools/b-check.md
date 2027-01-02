@@ -10,8 +10,11 @@
     2026-12-28.)
 - [ ] **B102.** `done` says of a failed test whether main prints the same, by running that
   program from main's build where there is one; and `gate --presets P --only tests` counts
-  the components that it skipped in its last line. (Quiet connection self-review,
-  2027-01-01.)
+  the components that it skipped in its last line. (Quiet connection and larger QUIC
+  datagrams self-reviews, 2027-01-01.)
+- [ ] **B103.** `tools/probe.py` with two revisions of a library that has sources, over the
+  same seeds: the time for each seed, and how many end sooner, later and alike. (Larger
+  QUIC datagrams self-review, 2027-01-01.)
 - [ ] **B66.** `done` names its skipped tests with their reasons, and a skip for want of a
   curl with HTTP/3 names `VTR_CURL_H3`; `probe.py --like T --link L` has L's include
   folders too, or its help says that it has not. (12r every core HTTP/2 self-review,
