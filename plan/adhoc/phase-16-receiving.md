@@ -130,6 +130,13 @@ or built; the decision record comes first (the next free number), with an
         (`simulation_receive_test`).
   - [x] The native TCP's streams, over IPv4 and IPv6 (`netstack_receive_test`,
         `netstack_ipv6_test`, `tcp_test`); `read` keeps its way into the reader's lease.
+    - [ ] Over the adapter the server's read costs 132 instructions more for the kept GET
+          above, 22,432.5 (+0.6 %), since its bytes lie in a buffer before they are copied
+          into the reader's lease. Plain `read` still puts them there at once: 22,293.5,
+          where it was 22,300.5. That way goes with the old reads in step 6.
+    - [ ] hello_web, which does not use the contract, grew by 160 bytes of code on x86-64
+          (+0 on Arm with its padding, 184 in its symbols): a receive buffer says how much
+          room it has and who holds it, and each read says what it waits for.
     - [ ] Half a request that waits for its rest holds a whole receive buffer, 16 KiB
           unless the program says less.
   - [ ] io_uring, and what its choice of a buffer at arrival costs a small request.
