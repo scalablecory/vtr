@@ -215,8 +215,10 @@ retransmissions included, until the peer acknowledged it. The write waits until
 `tcp::connection::owned_room` admits it: ring room for a copy, or for a lent lease what
 waits unsent is less than a segment (decision 0117 amendment A1), so a reader that stops
 reading holds one unsent lease plus what its window took, and a stream of small flushes
-(an event stream's) holds none in flight. Closing or resetting the connection releases
-them.
+(an event stream's) holds none in flight. Once `close()`, `abort()` or the stream's
+destructor has returned, the stack holds no lease of the caller's, so a pool may end with
+the program's last stream: what a close finds lent and not acknowledged is copied into
+pages of the stack's own and sent from there.
 
 ### When a write leaves
 
@@ -783,7 +785,7 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
 
 ## Verification
 
-- `netstack_test` (84 cases), `netstack_levels_test` (20: which bytes `io::more`,
+- `netstack_test` (85 cases), `netstack_levels_test` (20: which bytes `io::more`,
   `io::write` and `io::flush` hold), `netstack_full_card_test` (14: what a UDP socket and
   a ping say when the card refuses, what TCP keeps, and who waits for an IPv4 neighbor),
   `netstack_held_memory_test` (4: the buffers of 1,000 connections that do nothing, and

@@ -145,6 +145,78 @@ TEST_CASE("netstack: a peer that stops acknowledging holds lent writes to its wi
   CHECK(f.n.run_until([&] { return pool.available() == 64; }, seconds(10)));
 }
 
+namespace {
+// The byte at `i` of a stream: another one a buffer, a segment or a page further on.
+std::byte told_byte(std::size_t i) noexcept {
+  return static_cast<std::byte>((i ^ (i >> 8) ^ (i >> 13)) & 0xff);
+}
+struct closed_early {
+  std::size_t buffers; // of 16 KiB, which the writer lends before it closes
+  std::uint32_t back_after_close = 0;
+  std::size_t got = 0;
+  bool right = true;
+};
+// Lends and closes. The pool is the writer's own and ends with it, as a server's does.
+task<void> lend_and_close(net::tcp_stream s, closed_early& r) {
+  fixed_buffer_pool<16384, 16> pool;
+  for (std::size_t n = 0, at = 0; n < r.buffers; ++n) {
+    lease buf = pool.try_acquire();
+    REQUIRE(!buf.empty());
+    for (std::byte& b : buf.append(16384))
+      b = told_byte(at++);
+    REQUIRE((co_await s.write_owned(std::move(buf))).status.has_value());
+  }
+  CHECK(pool.available() < 16u); // so the case asks something
+  s.close();
+  r.back_after_close = pool.available();
+  lease again[16]; // they are the program's again, which writes something else there
+  for (std::uint32_t i = 0; i < r.back_after_close; ++i) {
+    again[i] = pool.try_acquire();
+    std::ranges::fill(again[i].append(16384), std::byte{0xee});
+  }
+}
+task<void> hear_all(stream_fixture& f, net::tcp_stream& s, closed_early& r) {
+  for (;;) {
+    auto c = co_await s.read(f.pool.try_acquire());
+    if (c.status.value_or(0) == 0)
+      co_return;
+    for (const std::byte b : c.buffer.bytes())
+      r.right = r.right && b == told_byte(r.got++);
+  }
+}
+task<void> closed_early_run(stream_fixture& f, closed_early& r) {
+  auto [a, b] = co_await f.connect();
+  co_await when_all(lend_and_close(std::move(a), r), hear_all(f, b, r));
+}
+void closes_early(std::size_t buffers, double loss) {
+  sim::link_config link;
+  link.latency = milliseconds(20);
+  link.loss = loss;
+  stream_fixture f(40 + buffers, link, 128 * 1024, 8192);
+  closed_early r{buffers};
+  REQUIRE(f.n.run(closed_early_run(f, r), seconds(300)));
+  CHECK_EQ(r.back_after_close, 16u);
+  CHECK_EQ(r.got, buffers * 16384);
+  CHECK(r.right);
+}
+} // namespace
+
+TEST_CASE("netstack: a closed stream has given every lent buffer back, and its peer still gets "
+          "all of them") {
+  // Up to twice what the window takes at first: some are acknowledged, in part too, and some
+  // are unsent at the close. With losses what is sent again comes from the same place.
+  for (const double loss : {0.0, 0.05})
+    for (std::size_t buffers = 1; buffers <= 9; ++buffers)
+      closes_early(buffers, loss);
+#if !VTR_ALLOC_PAGES_FROM_NEW // (there the sanitizer finds what is kept)
+  // And the stack's own pages, which hold them after the close, come back too.
+  const std::size_t held = alloc::system_page_heap().gauge().held;
+  for (int again = 0; again < 20; ++again)
+    closes_early(4, 0.0);
+  CHECK(alloc::system_page_heap().gauge().held < held + 64); // of 20 times 4 at least
+#endif
+}
+
 TEST_CASE("netstack: owned writes pace a download at the window's rate, not a buffer per round "
           "trip") {
   // 16 KiB buffers (a response buffer's size) over a 1 ms link with a 128 KiB window.
