@@ -634,11 +634,23 @@ TEST_CASE("web server https: who asks over plain HTTP is told to write https, an
 
 namespace {
 using looking = web::detail::first_look<sim::stream>;
-task<void> speaks_plainly(looking& in, sim::stream& client, io::arrival& said, std::size_t& shown) {
+struct until_both_came {
+  sim::world& world;
+  bool await_ready() const noexcept { return false; }
+  void await_suspend(std::coroutine_handle<> h) {
+    world.after(time::milliseconds(1), [h] { h.resume(); });
+  }
+  void await_resume() const noexcept {}
+};
+task<void> speaks_plainly(sim::world& world, looking& in, sim::stream& client, io::arrival& said,
+                          std::size_t& shown) {
   std::string asks = get("/porch");
-  auto out = lease::borrow(std::as_writable_bytes(std::span(asks)));
-  out.commit(static_cast<std::uint32_t>(asks.size()));
-  (void)co_await io::write_all(client, std::move(out), {}, io::flush);
+  for (int i = 0; i < 2; ++i) { // two pieces
+    auto out = lease::borrow(std::as_writable_bytes(std::span(asks)));
+    out.commit(static_cast<std::uint32_t>(asks.size()));
+    (void)co_await io::write_all(client, std::move(out), {}, io::flush);
+  }
+  co_await until_both_came{world};
   said = co_await in.wait();
   shown = in.data().size();
 }
@@ -653,7 +665,7 @@ TEST_CASE("web server https: what came over plain HTTP is not left unread, whoev
   looking in(std::move(ours), plain);
   auto said = io::arrival::data;
   std::size_t shown = 1;
-  REQUIRE(world.run(speaks_plainly(in, client, said, shown)));
+  REQUIRE(world.run(speaks_plainly(world, in, client, said, shown)));
   CHECK(said == io::arrival::ended); // as TLS sees it
   CHECK_EQ(shown, 0u);
   in.close();
