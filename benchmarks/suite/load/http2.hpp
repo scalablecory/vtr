@@ -9,9 +9,8 @@
 // would only push each other out of the table. Of a body the server may let no more than a part go
 // at first; then nothing else is asked for before the rest has gone.
 //
-// A connection holds for each request that it may have about 120 bytes, a place for the head of
-// one answer (16 KiB, of which the system gives what is used), and the server's compression table,
-// at most 4 KiB as far as the server fills it.
+// A connection holds for each open request some 120 bytes, and two compression tables, its own and
+// the server's, each at most 4 KiB and as large as what is in it.
 //
 // The numbers of the streams end after 2^30 requests (RFC 9113 5.1.1). A connection that has had
 // them answers what it has, and is over: the worker makes a new one.
@@ -46,36 +45,32 @@ public:
   // every answer's content is added when it is given.
   class common {
   public:
-    common(const target& page, const right_answer& right, std::size_t at_once,
-           std::string* kept = nullptr)
-        : right_(&right), kept_(kept), at_once_(at_once),
-          pseudo_{{{":method", "GET"},
-                   {":scheme", page.secure ? "https" : "http"},
-                   {":authority", page.authority},
-                   {":path", page.path}}},
-          decoded_(settings().max_header_list_size), decoded_fields_(most_fields) {
+    common(const target& page, const right_answer& right, std::size_t, std::string* kept = nullptr)
+        : right_(&right), kept_(kept), pseudo_{{{":method", "GET"},
+                                                {":scheme", page.secure ? "https" : "http"},
+                                                {":authority", page.authority},
+                                                {":path", page.path}}} {
+      std::size_t table = 0; // that holds fields_
       for (const header& each : page.headers) {
         fields_.push_back({each.name, each.value});
-        table_ += each.name.size() + each.value.size() + entry_overhead;
+        table += each.name.size() + each.value.size() + entry_overhead;
       }
-      table_ = std::min<std::size_t>(table_, 4096); // what a server takes before it says more
+      // At most what a server takes before it says more.
+      settings_.encoder_table_size = static_cast<std::uint32_t>(std::min<std::size_t>(table, 4096));
     }
     common(const common&) = delete;
     common& operator=(const common&) = delete;
 
   private:
     friend class basic_http2;
-    static constexpr std::size_t most_fields = 128;
     static constexpr std::size_t entry_overhead = 32; // RFC 7541 4.1
+    static constexpr vtr::http2::config all{.side = vtr::http2::role::client,
+                                            .initial_window_size = vtr::http2::max_window,
+                                            .max_header_list_size = answer_reader::head_room,
+                                            .connection_window = vtr::http2::max_window,
+                                            .max_field_block = answer_reader::head_room};
+    static_assert(all.valid());
 
-    [[nodiscard]] static const vtr::http2::config& settings() noexcept {
-      static constexpr vtr::http2::config ours{.side = vtr::http2::role::client,
-                                               .initial_window_size = vtr::http2::max_window,
-                                               .max_header_list_size = answer_reader::head_room,
-                                               .connection_window = vtr::http2::max_window};
-      static_assert(ours.valid());
-      return ours;
-    }
     [[nodiscard]] vtr::http2::header_list asks() const noexcept {
       return {.pseudo = pseudo_, .prepared = differs_, .fields = fields_};
     }
@@ -101,7 +96,7 @@ public:
 
     const right_answer* right_;
     std::string* kept_;
-    std::size_t at_once_;
+    vtr::http2::config settings_ = all; // of every connection
     std::array<vtr::http::field, 4> pseudo_;
     std::vector<vtr::http::field> fields_;
     // Of a scenario's request, while it is written: its words, and those fields that differ from
@@ -109,12 +104,7 @@ public:
     request_text words_;
     std::string value_;
     std::vector<std::byte> differs_;
-    std::size_t table_ = 0; // bytes of a table that holds fields_
     vtr::http2::stats counts_;
-    // The fields of the answer's head that has just come. They are done with before anybody else
-    // reads one.
-    std::vector<char> decoded_;
-    std::vector<vtr::http::field> decoded_fields_;
   };
   // Of a request that is sent.
   struct mark {
@@ -125,24 +115,11 @@ public:
   };
 
   // `of` outlives it.
-  explicit basic_http2(common& of)
-      : of_(&of), streams_(of.at_once_), resets_(of.at_once_ + vtr::http2::resets_owed_bound),
-        table_(of.table_), table_slots_(of.table_ / common::entry_overhead),
-        block_(std::make_unique_for_overwrite<std::byte[]>(answer_reader::head_room)) {}
+  explicit basic_http2(common& of) : of_(&of) {}
 
   // A new connection.
   void begin() {
-    connection_.emplace(common::settings(),
-                        vtr::http2::storage_view{
-                            .streams = streams_,
-                            .encoder_table = table_,
-                            .encoder_slots = table_slots_,
-                            .block = std::span(block_.get(), answer_reader::head_room),
-                            .decoded = of_->decoded_,
-                            .fields = of_->decoded_fields_,
-                            .resets = resets_,
-                        },
-                        of_->counts_);
+    connection_.emplace(of_->settings_, of_->counts_);
     // Room for the first write: the preface, the settings and a request.
     out_.resize(std::max<std::size_t>(1024, of_->most_of_one(*connection_) + 256));
     held_ = false;
@@ -206,6 +183,7 @@ public:
         break;
       }
       take(got.ev, asked);
+      connection_->release_fields();
     }
     return used;
   }
@@ -251,7 +229,7 @@ private:
   void forget_rest() {
     if (rest_.empty())
       return;
-    const vtr::http2::stream_slot* const its = connection_->find(rest_of_);
+    const vtr::http2::stream_record* const its = connection_->find(rest_of_);
     if (its != nullptr && its->state == vtr::http2::stream_state::open)
       return;
     if (its != nullptr) // answered without it
@@ -296,7 +274,7 @@ private:
     std::size_t at = 0;
     while (bytes.size() - at >= vtr::http2::frame_header_size) {
       const auto head = vtr::http2::read_frame_header(bytes.data() + at);
-      if (head.length > common::settings().max_frame_size)
+      if (head.length > common::all.max_frame_size)
         return head.stream;
       if (at == consumed)
         break;
@@ -368,11 +346,6 @@ private:
   }
 
   common* of_;
-  std::vector<vtr::http2::stream_slot> streams_;
-  std::vector<vtr::http2::reset_record> resets_;
-  std::vector<char> table_; // of what this side compresses with
-  std::vector<vtr::http2::hpack::dynamic_table::slot> table_slots_;
-  std::unique_ptr<std::byte[]> block_; // a head as it comes
   std::vector<std::byte> out_;
   std::optional<vtr::http2::connection> connection_; // from begin() on
   bool held_ = false;                                // owed answers have to be written first

@@ -79,18 +79,9 @@ class http2_guest {
 public:
   http2_guest(vtr::net::testing::made_up_network& net, Stream& way, const http2_behaviour& how,
               http2_served& seen)
-      : loop_(&net.loop()), way_(&way), how_(&how), seen_(&seen), streams_(how.streams),
-        resets_(how.streams + vtr::http2::resets_owed_bound),
-        settings_{.initial_window_size = how.window}, connection_(settings_,
-                                                                  {.streams = streams_,
-                                                                   .encoder_table = {},
-                                                                   .encoder_slots = {},
-                                                                   .block = block_,
-                                                                   .decoded = decoded_,
-                                                                   .fields = fields_,
-                                                                   .resets = resets_},
-                                                                  counts_),
-        news_(net.loop()) {}
+      : loop_(&net.loop()), way_(&way), how_(&how), seen_(&seen),
+        settings_{.initial_window_size = how.window, .max_concurrent_streams = how.streams},
+        connection_(settings_, counts_), news_(net.loop()) {}
 
   // Until one of the two hangs up, or `stop`.
   vtr::task<void> serve(vtr::io::cancel_token stop) {
@@ -258,11 +249,6 @@ private:
   Stream* way_;
   const http2_behaviour* how_;
   http2_served* seen_;
-  std::vector<vtr::http2::stream_slot> streams_;
-  std::vector<vtr::http2::reset_record> resets_;
-  std::vector<std::byte> block_ = std::vector<std::byte>(16'384);
-  std::vector<char> decoded_ = std::vector<char>(16'384);
-  std::vector<vtr::http::field> fields_ = std::vector<vtr::http::field>(100);
   vtr::http2::stats counts_;
   vtr::http2::config settings_;
   vtr::http2::connection connection_;

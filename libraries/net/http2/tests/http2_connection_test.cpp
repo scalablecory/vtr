@@ -16,8 +16,8 @@ using namespace h2t;
 namespace {
 
 // The helpers below are mirrored in http2_edges_test.cpp: change both.
-using server = endpoint<connection_storage<8>>;
-using client = endpoint<connection_storage<8>>;
+using server = endpoint;
+using client = endpoint;
 
 // A server past the preface and the SETTINGS exchange.
 struct ready {
@@ -795,8 +795,9 @@ TEST_CASE("h2 settings: a stream window we raise takes DATA under it from when i
 }
 
 TEST_CASE("h2 settings: an encoder table is resized by the peer and announced") {
-  using big = endpoint<connection_storage<8, 4096>>;
-  big s;
+  config with_table = server::make(role::server);
+  with_table.encoder_table_size = 4096;
+  server s(with_table);
   peer p;
   p.preface();
   p.settings({{setting_id::header_table_size, 256}});
@@ -831,7 +832,7 @@ TEST_CASE("h2 continuation: a block split over CONTINUATION frames is one event"
   CHECK_EQ(r.s.heads[0][1], std::string("/long"));
 }
 
-TEST_CASE("h2 continuation: floods and blocks over the storage end the connection") {
+TEST_CASE("h2 continuation: floods and blocks over max_field_block end the connection") {
   {
     config c = server::make(role::server);
     c.max_continuations = 4;
@@ -843,10 +844,11 @@ TEST_CASE("h2 continuation: floods and blocks over the storage end the connectio
     CHECK_EQ(r.s.counts.continuation_floods, 1u);
   }
   {
-    // The block storage is 64 octets here: more is COMPRESSION_ERROR (it cannot be decoded,
-    // so the table would fall out of step), counted.
-    using small = endpoint<connection_storage<8, 0, 64>>;
-    small s;
+    // A block may have 64 octets here: more is COMPRESSION_ERROR (it is not decoded, so the
+    // table would fall out of step), counted.
+    config small = server::make(role::server);
+    small.max_field_block = 64;
+    server s(small);
     peer p;
     p.preface();
     p.settings();
@@ -860,7 +862,7 @@ TEST_CASE("h2 continuation: floods and blocks over the storage end the connectio
     CHECK(failed);
     CHECK_EQ(s.counts.oversized_blocks, 1u);
     // ... and a HEADERS fragment alone over it.
-    small s2;
+    server s2(small);
     peer p2;
     p2.preface();
     p2.settings();
@@ -1391,8 +1393,8 @@ TEST_CASE("h2 headers: a block over the peer's frame size goes out as CONTINUATI
   n += *w;
   config c = server::make(role::server);
   c.max_header_list_size = 65536;
-  using roomy = endpoint<connection_storage<8, 0, 65536, 65536>>;
-  roomy s2(c);
+  c.max_field_block = 65536;
+  server s2(c);
   auto& ev = s2.feed(std::span(b).first(n));
   REQUIRE(ev.size() == 1u);
   CHECK(!ev[0].too_large);

@@ -33,12 +33,10 @@ inline bool split_lines(std::string_view lines, http::field* out, std::size_t& c
 
 // Writes a response's HEADERS and, when it has content, queues its body. Without `rs` it
 // is an error answer: no content.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-void server_connection<Stream, Timers, Handler, Storage>::answer(std::uint32_t id,
-                                                                 std::uint16_t status,
-                                                                 stream_ctx* c, bool head_request,
-                                                                 response* rs,
-                                                                 vtr::lease* body) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+void server_connection<Stream, Timers, Handler>::answer(std::uint32_t id, std::uint16_t status,
+                                                        stream_ctx* c, bool head_request,
+                                                        response* rs, vtr::lease* body) noexcept {
   c->answered = true;
   if constexpr (streamed)
     if (told_.ends != time::instant{} && streams_out(*c)) [[unlikely]]
@@ -69,14 +67,15 @@ void server_connection<Stream, Timers, Handler, Storage>::answer(std::uint32_t i
     if (rs->more().holds()) [[unlikely]]
       c->more = std::move(rs->more()); // its buffers, and the fields write_head read
   }
-  c_->set_pending(id, length, true);
+  to_send(*c, length, true);
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
 template <class R>
-bool server_connection<Stream, Timers, Handler, Storage>::write_head(
-    std::uint32_t id, std::uint16_t status, stream_ctx* c, R* rs,
-    const std::uint64_t* content_length, bool end) noexcept {
+bool server_connection<Stream, Timers, Handler>::write_head(std::uint32_t id, std::uint16_t status,
+                                                            stream_ctx* c, R* rs,
+                                                            const std::uint64_t* content_length,
+                                                            bool end) noexcept {
   const bool no_content = status < 200 || status == 204 || status == 304;
   // :status is exactly three digits (RFC 9113 8.3.2, RFC 9110 15): written in place.
   char digits[3] = {static_cast<char>('0' + status / 100),
@@ -183,17 +182,18 @@ bool server_connection<Stream, Timers, Handler, Storage>::write_head(
 }
 
 // The response ended: a request still sending is told to stop (RFC 9113 8.1).
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-void server_connection<Stream, Timers, Handler, Storage>::response_done(stream_ctx& c) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+void server_connection<Stream, Timers, Handler>::response_done(stream_ctx& c) noexcept {
   hurry();
   const std::uint32_t id = c.id;
   if (!c.request_done && c_->find(id))
     c_->reset(id, error_code::no_error);
   if constexpr (tasked) {
     if (c.run.task) { // a streaming handler still running: released when it ends
-      c.sent = wake_.outlived = true;
+      c.sent = true;
+      outlives(c);
       c.request_done = true;
-      c.resp.reset(); // sent: the slot may be held until the connection has closed
+      c.resp.reset(); // sent: the record may be held until the connection has closed
       c.more.reset(); // its trailers (only a handler that has returned forwards a body)
       mark(c);
       return;
@@ -202,8 +202,8 @@ void server_connection<Stream, Timers, Handler, Storage>::response_done(stream_c
   release(id);
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-void server_connection<Stream, Timers, Handler, Storage>::fill_output() noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+void server_connection<Stream, Timers, Handler>::fill_output() noexcept {
   const std::size_t control = c_->write_control(out_.spare());
   out_.commit(static_cast<std::uint32_t>(control));
   if (control != 0)
@@ -237,7 +237,10 @@ void server_connection<Stream, Timers, Handler, Storage>::fill_output() noexcept
       if (at->window_until != time::instant{})
         h_->window_waited(id); // its wait, told by arm_windows, ends
     }
-    at->window_until = {}; // it sent: a wait for window starts again (arm_windows)
+    if (at->window_until != time::instant{}) [[unlikely]] {
+      leave_windows(*at); // it sent: a wait for window starts again (arm_windows)
+      unarmed_.push_back(*at);
+    }
     out_.commit(static_cast<std::uint32_t>(data.written));
     if (at->fwd)
       at->fwd_sent += data.taken;
@@ -258,8 +261,8 @@ void server_connection<Stream, Timers, Handler, Storage>::fill_output() noexcept
 
 // DATA of the stream went. When `resp` went whole and the writer has more behind it, the next turn
 // takes that, and what the windows let go then is on its way already for the write in between.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-void server_connection<Stream, Timers, Handler, Storage>::look_behind(stream_ctx& c) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+void server_connection<Stream, Timers, Handler>::look_behind(stream_ctx& c) noexcept {
   if constexpr (streamed) {
     if (c.resp.size() != 0)
       return;
@@ -267,7 +270,7 @@ void server_connection<Stream, Timers, Handler, Storage>::look_behind(stream_ctx
     if (!c.body.held && !c.body.posting)
       return;
     mark(c);
-    const stream_slot* s = c_->find(c.id);
+    const stream_record* s = c_->find(c.id);
     if (s != nullptr && s->send_window > 0 && c_->connection_send_window() > 0)
       left_ = true;
   }
@@ -281,9 +284,8 @@ void server_connection<Stream, Timers, Handler, Storage>::look_behind(stream_ctx
 // flushed. A section over response_room, or one write_headers refuses (a field HTTP/2
 // cannot carry), resets the stream instead (INTERNAL_ERROR, counted in oversized_heads;
 // ended, nothing written): its body is out, so no status can answer it.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-data_written
-server_connection<Stream, Timers, Handler, Storage>::write_more(stream_ctx& c) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+data_written server_connection<Stream, Timers, Handler>::write_more(stream_ctx& c) noexcept {
   if (c.resp.size() == 0) // the next buffer
     c.resp = c.more.take(http::response_more::part::body);
   const std::span<const std::byte> rest = c.resp.bytes();
@@ -310,9 +312,8 @@ server_connection<Stream, Timers, Handler, Storage>::write_more(stream_ctx& c) n
 
 // The origin's rules are alt_svc_handler's. The connection's SETTINGS went out before any
 // request was received (run writes it before its first read), so the frame comes after it.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-void server_connection<Stream, Timers, Handler, Storage>::announce(
-    std::string_view authority) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+void server_connection<Stream, Timers, Handler>::announce(std::string_view authority) noexcept {
   if (announced_)
     return;
   const std::string_view value = h_->alt_svc();

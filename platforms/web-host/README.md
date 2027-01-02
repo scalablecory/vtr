@@ -310,20 +310,19 @@ handler: one table for both versions, coroutine routes included) and any other w
 `http`'s; a client offering only other protocols gets `no_application_protocol`. The
 HTTP/2 server takes HTTP/1.1's config: its name, limits and timeouts, and as its
 `request_timeout` (a request's whole receipt) HTTP/1.1's `head_timeout` plus
-`body_timeout`, so a client that keeps a stream open with a frame now and then is
-answered 408 when an HTTP/1.1 one would be, and as its `window_timeout` HTTP/1.1's
-`write_timeout`, so a response whose window the client keeps closed is reset when an
-HTTP/1.1 send the client does not take would fail. An HTTP/2
-connection takes its buffers from the host's connection pool, as HTTP/1.1's do: its input
-(a frame longer than the buffer comes in pieces), its output while it has something to
-send, and its request bodies: a router with a body route pulls each body as its DATA
-arrives (`http::pulling_handler`), each stream holding at most
-`http2::server::body_buffers` plus one, its window reopened only as the router reads; any
-other handler's body is one buffer, at most `max_request_buffers` at once. Its limits
-(streams, windows, `max_body`), not a pool of its own, bound what it holds. A dry pool is
-answered at once (decision 0124): the connection closes (`h2.no_buffer`) or the stream is
-refused. The most one connection held is `h2.buffers_peak`. Its connection storage
-(`h2_streams` streams) comes from the default pool with the connection's frame.
+`body_timeout`, so a client that keeps a stream open with a frame now and then is answered
+408 when an HTTP/1.1 one would be, and as its `window_timeout` HTTP/1.1's `write_timeout`,
+so a response whose window the client keeps closed is reset when an HTTP/1.1 send the
+client does not take would fail. An HTTP/2 connection takes its buffers from the host's
+connection pool, as HTTP/1.1's do: its input (a frame longer than the buffer comes in
+pieces), its output while it has something to send, and its request bodies: a router with
+a body route pulls each body as its DATA arrives (`http::pulling_handler`), each stream
+holding at most `http2::server::body_buffers` plus one, its window reopened only as the
+router reads; any other handler's body is one buffer, at most `max_request_buffers` at
+once. Its limits (streams, windows, `max_body`), not a pool of its own, bound what it
+holds. The most one connection held is `h2.buffers_peak`. Each open stream takes its
+records from the default pool, at most `h2_streams` of a connection at once (the host's
+pools have an end), and a connection without one has its own frame.
 
 With `web::h3{}` (decision 0125 item 8; `https_h3.hpp`, `h3_service`, `h3_side`) the HTTPS
 part also binds UDP at its port (dual-stack with `web::ipv6`) and serves the same handler

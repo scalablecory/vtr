@@ -121,8 +121,8 @@ struct limits {
   // At the same time. A request over the limit is answered with 503, and its connection stays.
   unsigned requests = no_limit;
   // At the same time on one connection, for web::h2 (vtr/web/h2.hpp): over HTTP/1.1 there is one.
-  // The client is told the number, and holds more back. With `no_limit` it is told 100, which is
-  // as many as a connection has room for.
+  // The client is told the number, and holds more back. With `no_limit` it is told none, and each
+  // request takes its memory when it comes.
   unsigned requests_per_connection = no_limit;
   // One after the other on one connection over HTTP/1.1: the answer to the last one says that the
   // server closes it, and the client opens another. For who has a reason to, such as clients that

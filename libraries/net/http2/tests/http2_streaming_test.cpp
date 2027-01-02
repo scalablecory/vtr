@@ -578,8 +578,8 @@ TEST_CASE("h2 streaming: trailers over the response room reset the stream, count
           "connection goes on") {
   stream_fixture<streaming_h> f;
   f.start();
-  // More rounds than the connection has stream slots: each reset stream's slot comes back.
-  constexpr std::size_t rounds = http2::connection_storage<>::max_streams + 2;
+  // Each reset stream's record goes.
+  constexpr std::size_t rounds = 102;
   for (std::size_t i = 0; i < rounds; ++i) {
     peer_stream& s = open(f.st, "GET", "/trailers-huge", 0);
     REQUIRE(f.until([&] { return s.ended; }));

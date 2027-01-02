@@ -4,6 +4,20 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: a connection has as many streams as its client opens, unless
+  `config::max_concurrent_streams` says otherwise (a number without a bound of its own; by
+  default `no_limit`, and no such setting is sent). Each open stream takes its records
+  from `alloc::default_pool`, or the memory given, and gives them back at its end: an idle
+  connection holds none. `connection_storage`, `storage_view` and the `Storage` arguments
+  of `server_connection`, `serve`, `serve_connection` and `client` are gone;
+  `connection(config, stats, memory)` and `client(stream, timers, pool, config, stats)`
+  take their place, and `config::max_field_block` and `config::encoder_table_size` two of
+  its arguments. Fields of a list are bounded by `max_header_list_size` alone, which
+  counts 32 octets for each. Who reads an event's fields calls `release_fields()` after
+  them. A client opens a hundred streams at most before the server's SETTINGS have come.
+  New hazard: "Without a limit on streams one client decides how much memory its requests
+  take".
+
 - Fixed: over TLS a client that asked, ended its side and then read slowly lost the end of
   the answers that were finished. A connection closes only once the stream has sent all,
   within `write_timeout`; `server_config::cut` ends the wait. Named as a hazard, and as it

@@ -527,7 +527,7 @@ delays a lone answer isn't one.
           its turn ends (`http2_flushed_test`; over the native stack, `http2_rooms_test`).
     - [x] A stream is found by its ID, and a free place for one, without a look at each
           open stream, in `connection` and in the server's slots
-          (`http2_places_random_test`). A small answer costs `connection` 3,145
+          (`http2_streams_random_test`). A small answer costs `connection` 3,145
           instructions alone (3,164 before), 2,895 with 100 at once (4,708) and 3,171
           beside 99 that wait (6,842).
     - [ ] The server's loop still goes over each open stream at every turn: for its window

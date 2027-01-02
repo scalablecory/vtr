@@ -11,8 +11,8 @@ namespace vtr::http2 {
 
 // A writer's place in its stream's line, in the frame of its post(). The first posts, and is called
 // when the loop has taken its piece; when it leaves, however that comes, the next is called.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-struct server_connection<Stream, Timers, Handler, Storage>::post_place {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+struct server_connection<Stream, Timers, Handler>::post_place {
   explicit post_place(pulled_state& of) noexcept : stream(&of) {
     post_place** last = &of.line;
     while (*last != nullptr)
@@ -39,8 +39,8 @@ struct server_connection<Stream, Timers, Handler, Storage>::post_place {
   io::cancel_source* waits = nullptr; // its wait, while it waits
 };
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-struct server_connection<Stream, Timers, Handler, Storage>::wire_wait {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+struct server_connection<Stream, Timers, Handler>::wire_wait {
   explicit wire_wait(told_slots& of) noexcept : told(&of), next(of.flushers) { of.flushers = this; }
   wire_wait(const wire_wait&) = delete;
   wire_wait& operator=(const wire_wait&) = delete;
@@ -70,8 +70,8 @@ struct server_connection<Stream, Timers, Handler, Storage>::wire_wait {
 
 // Whose bytes are in a write under way with io::flush needs no other: nothing is added to a write
 // that has begun, so what the loop took by now is in it or before it.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-vtr::task<bool> server_connection<Stream, Timers, Handler, Storage>::reach_the_wire() {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+vtr::task<bool> server_connection<Stream, Timers, Handler>::reach_the_wire() {
   if (wake_.over)
     co_return false;
   if (told_.below != told_slots::place::flushing) {
@@ -83,9 +83,8 @@ vtr::task<bool> server_connection<Stream, Timers, Handler, Storage>::reach_the_w
   co_return place.reached;
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-void server_connection<Stream, Timers, Handler, Storage>::took(pulled_state& q,
-                                                               bool refused) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+void server_connection<Stream, Timers, Handler>::took(pulled_state& q, bool refused) noexcept {
   q.posting = false;
   ++q.pieces;
   q.refused = refused;
@@ -93,22 +92,23 @@ void server_connection<Stream, Timers, Handler, Storage>::took(pulled_state& q,
   post_place::call_first(q);
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-void server_connection<Stream, Timers, Handler, Storage>::mark(stream_ctx& c) noexcept {
-  if constexpr (streamed) {
-    const auto at = static_cast<std::size_t>(&c - ctx_.begin());
-    told_.bits[at / 64] |= std::uint64_t{1} << (at % 64);
-  }
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+void server_connection<Stream, Timers, Handler>::mark(stream_ctx& c) noexcept {
+  if constexpr (streamed)
+    if (!is_in<told_hook>(c)) {
+      told_.marked.push_back(c);
+      ++told_.count;
+    }
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-void server_connection<Stream, Timers, Handler, Storage>::tell(stream_ctx& c) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+void server_connection<Stream, Timers, Handler>::tell(stream_ctx& c) noexcept {
   mark(c);
   wake();
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-void server_connection<Stream, Timers, Handler, Storage>::shut_writer(stream_ctx& c) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+void server_connection<Stream, Timers, Handler>::shut_writer(stream_ctx& c) noexcept {
   pulled_state& q = c.body;
   q.held = false;
   bool whole = false; // a response without a body, whose head has gone: nothing was lost
@@ -122,20 +122,21 @@ void server_connection<Stream, Timers, Handler, Storage>::shut_writer(stream_ctx
   if constexpr (roomy)
     q.rooms.close();
   if (c.sent || c.run.orphaned)
-    c.resp.reset(); // the rest of a piece that a reset cut: the slot may stay until the close
+    c.resp.reset(); // the rest of a piece that a reset cut: the record may stay to the close
   if (q.posting)
     took(q, !whole);
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-void server_connection<Stream, Timers, Handler, Storage>::reset_response(stream_ctx& c) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+void server_connection<Stream, Timers, Handler>::reset_response(stream_ctx& c) noexcept {
   c_->reset(c.id, error_code::internal_error);
   c_->set_pending(c.id, 0, false);
   c.resp.reset();
   if constexpr (roomy)
     c.body.rooms.close();
   c.request_done = true;
-  c.sent = wake_.outlived = true;
+  c.sent = true;
+  outlives(c);
 }
 
 // What handlers write with io::more goes together for as long as each round of the ready tasks
@@ -143,8 +144,8 @@ void server_connection<Stream, Timers, Handler, Storage>::reset_response(stream_
 // a full buffer (left_), and at once when something else is to go (hurry). When no task is ready it
 // does not begin: nobody is there to bring more before the core sleeps. What fills packets on its
 // own (passed_on) goes before the round, and the layer below keeps its tail for what comes.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-bool server_connection<Stream, Timers, Handler, Storage>::another_round() noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+bool server_connection<Stream, Timers, Handler>::another_round() noexcept {
   if constexpr (takes_rounds) {
     if (left_ || told_.hurry || told_.rounds == most_rounds || !told_.gathers || !t_->has_ready())
       return false;
@@ -155,18 +156,21 @@ bool server_connection<Stream, Timers, Handler, Storage>::another_round() noexce
   return false;
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-void server_connection<Stream, Timers, Handler, Storage>::take_posts() noexcept {
-  for (std::size_t word = 0; word < std::size(told_.bits); ++word)
-    for (std::uint64_t bits = std::exchange(told_.bits[word], 0); bits != 0; bits &= bits - 1)
-      take_post(ctx_.begin()[word * 64 + static_cast<std::size_t>(std::countr_zero(bits))]);
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+void server_connection<Stream, Timers, Handler>::take_posts() noexcept {
+  // One that is marked meanwhile has its turn next time.
+  for (std::uint32_t left = told_.count; left != 0; --left) {
+    stream_ctx& c = *told_.marked.pop_front();
+    --told_.count;
+    take_post(c);
+  }
 }
 
 // The head first, then the piece that a writer waits for, then what is held; each of the last two
 // only when `resp` is empty (fill_output marks the stream again when it has sent that).
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-void server_connection<Stream, Timers, Handler, Storage>::take_post(stream_ctx& c) noexcept {
-  if (c.id == 0 || !c.run.task || c.run.ended)
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+void server_connection<Stream, Timers, Handler>::take_post(stream_ctx& c) noexcept {
+  if (!c.run.task || c.run.ended)
     return;
   pulled_state& body = c.body;
   if (body.reset && !c.sent)
@@ -197,7 +201,7 @@ void server_connection<Stream, Timers, Handler, Storage>::take_post(stream_ctx& 
       body.end_after = body.end;
       if (body.end)
         keep_trailers(c);
-      c_->set_pending(c.id, c.resp.size(), body.end);
+      to_send(c, c.resp.size(), body.end);
       took(body, false);
       return;
     }
@@ -205,7 +209,7 @@ void server_connection<Stream, Timers, Handler, Storage>::take_post(stream_ctx& 
     told_.gathers = true;
     if (body.out->pending_.size() != 0) {
       c.resp = std::move(body.out->pending_);
-      c_->set_pending(c.id, c.resp.size(), false);
+      to_send(c, c.resp.size(), false);
     }
   }
 }
@@ -213,14 +217,14 @@ void server_connection<Stream, Timers, Handler, Storage>::take_post(stream_ctx& 
 // Its body all posted, what the writer's memory holds (its trailers, the fields past
 // inline_fields the head was written from) goes with the stream, for fill_output to send
 // the trailers last (write_more) and release with it.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-void server_connection<Stream, Timers, Handler, Storage>::keep_trailers(stream_ctx& c) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+void server_connection<Stream, Timers, Handler>::keep_trailers(stream_ctx& c) noexcept {
   if (c.body.out->more().holds())
     c.more = std::move(c.body.out->more());
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-bool server_connection<Stream, Timers, Handler, Storage>::take_head(stream_ctx& c) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+bool server_connection<Stream, Timers, Handler>::take_head(stream_ctx& c) noexcept {
   pulled_state& body = c.body;
   response_stream& out = *body.out;
   if (out_.tailroom() < response_room + 64) {
@@ -264,8 +268,8 @@ bool server_connection<Stream, Timers, Handler, Storage>::take_head(stream_ctx& 
   return true;
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-bool server_connection<Stream, Timers, Handler, Storage>::ends_after(const stream_ctx& c) noexcept {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+bool server_connection<Stream, Timers, Handler>::ends_after(const stream_ctx& c) noexcept {
   if constexpr (streamed)
     if (c.answered) // a refusal's page, whole in `resp` and `more`
       return true;

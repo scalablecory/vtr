@@ -95,14 +95,10 @@ struct throwing_h {
 template <class H>
 struct awaited_fixture : fixture_t<H> {
   awaited_fixture() { this->h.ex = &this->ex; }
-  // A connection served with `Storage` (its stream slots: SETTINGS_MAX_CONCURRENT_STREAMS).
-  template <class Storage>
-  sim::legacy::stream serve_with() {
-    auto [client, server] = sim::legacy::make_stream_pair(this->b, this->stream_cfg);
-    this->ex.spawn(http2::serve_connection<Storage>(std::move(server), this->ex, this->conn_pool,
-                                                    this->resp_pool, this->h, this->scfg,
-                                                    this->sstats, this->stop.token()));
-    return std::move(client);
+  // A connection served with SETTINGS_MAX_CONCURRENT_STREAMS of `most`.
+  sim::legacy::stream serve_with(std::uint32_t most) {
+    this->scfg.protocol.max_concurrent_streams = most;
+    return this->serve();
   }
 };
 
@@ -203,7 +199,7 @@ TEST_CASE("h2 awaited: a handler that runs past read_timeout is answered, the co
 
 TEST_CASE("h2 awaited: at most SETTINGS_MAX_CONCURRENT_STREAMS handlers run at once") {
   awaited_fixture<awaited_h> f;
-  auto s = f.serve_with<http2::connection_storage<3>>();
+  auto s = f.serve_with(3);
   client_t c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
   batch first({"/fast"}); // the client learns the server's SETTINGS
   REQUIRE(f.run(exchange(c, first.rq, first.rs, &first.ok)));
@@ -308,7 +304,7 @@ TEST_CASE("h2 awaited: a reset stream's handler is stopped and its response drop
 TEST_CASE("h2 awaited: a new stream past the slots is refused while a reset stream's handler "
           "still holds one") {
   awaited_fixture<awaited_h> f;
-  auto s = f.serve_with<http2::connection_storage<1>>();
+  auto s = f.serve_with(1);
   raw_peer p(s, http2::role::client);
   p.used += p.c.write_control(p.spare());
   const std::uint32_t deaf = send_get(p, "/deaf"); // ignores its stop for 200 ms

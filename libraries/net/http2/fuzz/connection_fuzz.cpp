@@ -40,9 +40,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   cfg.max_continuations = 4;
   cfg.reset_budget = 8;
   cfg.control_frame_budget = 64;
-  static connection_storage<4, 4096, 8192, 4096, 32> st;
+  cfg.max_concurrent_streams = 4;
+  cfg.encoder_table_size = 4096;
+  cfg.max_field_block = 8192;
   stats s;
-  connection c(cfg, st.view(), s);
+  connection c(cfg, s);
 
   static std::byte in[(1 << 16) + 64];
   // With bit 3 the input buffer holds `cap` octets and says when it is full, so frames
@@ -116,7 +118,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       const std::uint32_t id = c.next_stream();
       if (id == 0)
         break;
-      const stream_slot* sl = c.find(id);
+      const stream_record* sl = c.find(id);
       if (!sl)
         __builtin_trap(); // next_stream named a stream that is not open
       const std::size_t len = sl->pending < sizeof body ? sl->pending : sizeof body;

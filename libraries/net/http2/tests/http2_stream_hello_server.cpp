@@ -61,7 +61,7 @@ int main(int argc, char** argv) {
   cfg.limits.max_body = 16384;
   vtr::http2::server_stats stats;
   vtr::io::cancel_source stop;
-  // At most 32 connections, 100 streams each (the default storage).
+  // At most 32 connections, each with as many streams as its client opens.
   vtr::exec::run(ex,
                  vtr::http2::serve(*listener, ex, ex, conn_pool, resp_pool, handler, cfg, stats, 32,
                                    stop.token()),

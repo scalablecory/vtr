@@ -88,8 +88,83 @@ task<void> ask(Client& client, std::uint64_t rounds, std::size_t at_once, std::s
   done = true;
 }
 
-// `rounds` times 200 requests one after the other, while the 99 before them are event streams: a
-// connection has a hundred places.
+// The requests of `/wait` are event streams that say nothing for an hour.
+struct beside_quiet {
+  exec::executor* ex = nullptr;
+  task<void> stream(const http::request_head& head, auto&, auto& out) {
+    if (head.target == "/wait") {
+      (void)co_await out.flush();
+      (void)co_await ex->sleep_for(time::seconds(3600));
+    } else {
+      (void)co_await out.write(row);
+    }
+  }
+};
+
+// `count` requests one after the other, by the protocol alone: what this client does for one does
+// not grow with the `Waiting` quiet event streams that it opens first.
+template <std::uint32_t Waiting, class Stream>
+task<void> ask_in_turn(Stream& stream, buffer_pool& buffers, std::uint64_t count, bool& done) {
+  const http2::config config{.side = http2::role::client,
+                             .initial_window_size = http2::max_window,
+                             .connection_window = http2::max_window};
+  http2::stats counts;
+  http2::connection peer(config, counts);
+  vtr::lease out = buffers.try_acquire(), in = buffers.try_acquire();
+  std::uint32_t awaited = 0; // heads and ends still to come
+  const auto ask = [&](std::string_view path) {
+    const http::field request[] = {
+        {":method", "GET"}, {":scheme", "http"}, {":path", path}, {":authority", "h"}};
+    std::uint32_t id = 0;
+    const auto written = peer.write_request({request, {}, {}}, true, out.spare(), id);
+    if (!written)
+      __builtin_trap();
+    out.commit(static_cast<std::uint32_t>(*written));
+  };
+  out.commit(static_cast<std::uint32_t>(peer.write_control(out.spare())));
+  std::uint32_t opened = 0;
+  for (std::uint64_t asked = 0; opened < Waiting || asked < count || awaited != 0;) {
+    if (awaited == 0) {
+      if (opened < Waiting) {
+        for (; opened < Waiting && awaited < 64; ++opened, ++awaited)
+          ask("/wait");
+      } else {
+        ask("/");
+        ++asked;
+        awaited = 1;
+      }
+    }
+    if (peer.wants_control())
+      out.commit(static_cast<std::uint32_t>(peer.write_control(out.spare())));
+    if (out.size() != 0) {
+      auto sent = co_await io::write_all(stream, std::move(out));
+      out = std::move(sent.buffer);
+      out.clear();
+    }
+    auto got = co_await stream.read(std::move(in));
+    if (!got.status || *got.status == 0)
+      __builtin_trap();
+    in = std::move(got.buffer);
+    for (;;) {
+      const http2::receive_result r = peer.receive(in.bytes());
+      in.trim_front(static_cast<std::uint32_t>(r.consumed));
+      if (r.ev.kind == http2::event_kind::none)
+        break;
+      if (r.ev.kind == http2::event_kind::data)
+        peer.consume(r.ev.stream, r.ev.data.size());
+      peer.release_fields();
+      if (r.ev.stream != 0 && (r.ev.end_stream || opened < Waiting || asked == 0))
+        --awaited;
+    }
+    if (in.size() == 0)
+      in.clear();
+  }
+  stream.close();
+  done = true;
+}
+
+// `rounds` times 200 requests one after the other, while the 99 before them are event streams: as
+// the limit is a hundred, no two of the 200 are open at once.
 constexpr std::size_t in_turn = 200;
 template <class Client>
 task<void> ask_beside_events(Client& client, std::uint64_t rounds, bool& done) {
@@ -118,7 +193,7 @@ task<void> ask_beside_events(Client& client, std::uint64_t rounds, bool& done) {
   done = true;
 }
 
-template <class Handler>
+template <class Handler, std::uint32_t Waiting = 0>
 void serve(std::uint64_t rounds, std::size_t at_once, std::size_t size) {
   sim::world world;
   sim::io_backend network(world);
@@ -132,18 +207,22 @@ void serve(std::uint64_t rounds, std::size_t at_once, std::size_t size) {
   io::cancel_source stop;
   Handler handler;
   constexpr bool events = std::is_same_v<Handler, beside_events>;
-  if constexpr (events) {
+  constexpr bool in_turns = std::is_same_v<Handler, beside_quiet>;
+  if constexpr (events || in_turns) {
     handler.ex = &ex;
     config.window_timeout = time::seconds(30); // as web-server has it
   }
+  if constexpr (events)
+    config.protocol.max_concurrent_streams = 100;
   auto [near, far] = sim::legacy::make_stream_pair(network);
   ex.spawn(http2::serve_connection(std::move(far), ex, buffers, answers, handler, config, stats,
                                    stop.token()));
   bool done = false;
   {
-    http2::client<std::remove_cvref_t<decltype(near)>, exec::executor, http2::connection_storage<>>
-        client(near, ex, client_buffers, client_config, client_stats);
-    if constexpr (events)
+    http2::client client(near, ex, client_buffers, client_config, client_stats);
+    if constexpr (in_turns)
+      ex.spawn(ask_in_turn<Waiting>(near, client_buffers, rounds, done));
+    else if constexpr (events)
       ex.spawn(ask_beside_events(client, rounds, done));
     else
       ex.spawn(ask(client, rounds, at_once, size, done));
@@ -180,6 +259,15 @@ BENCHMARK("http2: a hundred streams of one row at once, as text", n) {
 }
 BENCHMARK("http2: 200 streams of one row in turn beside 99 that wait, as text", n) {
   serve<beside_events>(n, 1, row.size());
+}
+BENCHMARK("http2: a streamed answer of one row beside no other stream", n) {
+  serve<beside_quiet, 0>(n, 1, 0);
+}
+BENCHMARK("http2: a streamed answer of one row beside 99 quiet streams", n) {
+  serve<beside_quiet, 99>(n, 1, 0);
+}
+BENCHMARK("http2: a streamed answer of one row beside 9999 quiet streams", n) {
+  serve<beside_quiet, 9999>(n, 1, 0);
 }
 BENCHMARK("http2: a streamed answer of one row, in a room", n) {
   serve<in_a_room<1>>(n, 1, row.size());

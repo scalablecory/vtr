@@ -2,7 +2,7 @@
 // response that uses an http::prepared_head its handler lists (prepared_heads) goes out as
 // that head's HPACK image (http2::prepared_head), :status included, and decodes to the
 // fields the same response gets without it; one its handler does not list is encoded field
-// by field. Where the encoder has no dynamic table (the default storage) the two are the
+// by field. Where the encoder has no dynamic table (the default) the two are the
 // same bytes; with one, a run-time field is indexed and the image is told apart.
 #include "adapter_fixture.hpp"
 #include <algorithm>
@@ -105,18 +105,19 @@ task<void> headers_block(raw_peer& p, std::string_view path, io::cancel_token st
   }
 }
 
-// Storage whose encoder has a dynamic table: a field encoded at run time is then indexed
-// (RFC 7541 6.2.1), so it differs from a prepared image's literal without indexing.
-using indexing_storage = http2::connection_storage<100, 4096>;
+// An encoder with a dynamic table: a field encoded at run time is then indexed (RFC 7541 6.2.1),
+// so it differs from a prepared image's literal without indexing.
+constexpr std::uint32_t indexing = 4096;
 
-// The block for `path` from a handler of type H, on a connection of its own with `Storage`
-// (the default's encoder has no dynamic table).
-template <class H, class Storage = http2::connection_storage<>>
-std::vector<std::byte> block_of(std::string_view path) {
+// The block for `path` from a handler of type H, on a connection of its own whose encoder has a
+// table of `table` octets (none by default).
+template <class H>
+std::vector<std::byte> block_of(std::string_view path, std::uint32_t table = 0) {
   fixture_t<H> f;
+  f.scfg.protocol.encoder_table_size = table;
   auto [client, server] = sim::legacy::make_stream_pair(f.b, f.stream_cfg);
-  f.ex.spawn(http2::serve_connection<Storage>(std::move(server), f.ex, f.conn_pool, f.resp_pool,
-                                              f.h, f.scfg, f.sstats, f.stop.token()));
+  f.ex.spawn(http2::serve_connection(std::move(server), f.ex, f.conn_pool, f.resp_pool, f.h, f.scfg,
+                                     f.sstats, f.stop.token()));
   auto s = std::move(client);
   raw_peer p(s, http2::role::client);
   std::vector<std::byte> block;
@@ -147,14 +148,14 @@ bool starts_with_image(const std::vector<std::byte>& block) {
 } // namespace
 
 TEST_CASE("h2 heads: a listed prepared head goes as its HPACK image, :status first") {
-  const std::vector<std::byte> block = block_of<listed_h, indexing_storage>("/head");
+  const std::vector<std::byte> block = block_of<listed_h>("/head", indexing);
   CHECK(starts_with_image(block));
   CHECK_EQ(static_cast<unsigned>(block.at(0)), 0x88u); // :status 200, static index 8
 }
 
 TEST_CASE("h2 heads: a head the handler does not list, or none, is encoded field by field") {
-  CHECK(!starts_with_image(block_of<unlisted_h, indexing_storage>("/head")));
-  CHECK(!starts_with_image(block_of<listed_h, indexing_storage>("/runtime")));
+  CHECK(!starts_with_image(block_of<unlisted_h>("/head", indexing)));
+  CHECK(!starts_with_image(block_of<listed_h>("/runtime", indexing)));
 }
 
 TEST_CASE("h2 heads: without an encoder table a prepared head is byte for byte the head "

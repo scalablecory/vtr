@@ -27,7 +27,7 @@ event connection::start_piece(const frame_header& h, std::span<const std::byte> 
     // Padding as long as the rest is refused by start_data (its whole length as the data).
     const std::uint32_t data_size =
         pad < h.length - pad_length ? h.length - pad_length - pad : h.length;
-    stream_slot* s = nullptr;
+    stream_record* s = nullptr;
     bool deliver = false;
     ev = start_data(h, data_size, s, deliver);
     if (deliver)
@@ -99,7 +99,7 @@ event connection::take_piece(std::span<const std::byte> p, std::size_t& taken) n
   switch (kind) {
   case piece_kind::data: {
     // A stream the caller reset meanwhile takes no more: its octets go back to the window.
-    stream_slot* s = slot(h.stream);
+    stream_record* s = streams_.find(h.stream);
     if (s == nullptr) {
       conn_unacked_ += static_cast<std::uint32_t>(body.size());
       return {};
@@ -109,7 +109,7 @@ event connection::take_piece(std::span<const std::byte> p, std::size_t& taken) n
   case piece_kind::block:
     append_block(body);
     if (last && (h.flags & flags::end_headers))
-      return on_block();
+      return on_gathered_block();
     return {};
   case piece_kind::settings:
     if (event e = settings_entries(body, first_settings); e.kind != event_kind::none)
