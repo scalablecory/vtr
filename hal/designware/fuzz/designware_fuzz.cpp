@@ -161,7 +161,7 @@ void fuzz_i2c(source& s, unsigned pick, bool irqs) {
   auto d = ctl.attach({vtr::i2c::address::seven(0x50), 400'000});
   if (!d)
     std::abort();
-  vtr::fixed_buffer_pool<64, 1> pool;
+  vtr::fixed_buffer_pool<64, 2> pool; // the probe's is taken while the first is held
   vtr::lease buf = pool.try_acquire();
   (void)buf.append(40);
   const vtr::i2c::message msgs[] = {vtr::i2c::message::write(40), vtr::i2c::message::read(40),

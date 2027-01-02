@@ -121,8 +121,8 @@ void run(reader& in, std::uint8_t setup) {
       forged = true;
       break;
     case 4: { // a frame sent (0 to 1600 bytes: some refused, decision 0096's documented throw)
-      lease out = tx_pool.try_acquire();
-      if (!out.empty()) {
+      if (tx_pool.available() != 0) {
+        lease out = tx_pool.try_acquire();
         out.append(in.word() % 1601);
         try {
           (void)drv.try_transmit(std::move(out));

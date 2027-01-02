@@ -15,6 +15,9 @@ using namespace vtr;
 using driver = virtio::blk_device<virtio::testing::sim_blk_device, virtio::testing::host_dma, 8>;
 
 namespace {
+// A buffer, or an empty lease when the pool has none left.
+lease lent(buffer_pool& pool) { return pool.available() != 0 ? pool.try_acquire() : lease{}; }
+
 alignas(64) std::byte dma_memory[driver::memory_needed(32)];
 unsigned completions = 0;
 
@@ -79,7 +82,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         dev.inject_used(a, static_cast<std::uint32_t>(b) * 37);
         break;
       case 1: { // a request (kind b & 3), out of range now and then
-        lease l = pool.try_acquire();
+        lease l = lent(pool);
         if (l.empty())
           break;
         ++started;
@@ -88,7 +91,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       }
       case 2: // an abandoned read
       {
-        auto aw = drv.read_blocks(a % blocks, 1, pool.try_acquire());
+        auto aw = drv.read_blocks(a % blocks, 1, lent(pool));
         if (!aw.await_ready())
           (void)aw.await_suspend(std::noop_coroutine());
         break;

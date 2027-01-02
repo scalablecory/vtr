@@ -22,6 +22,9 @@ using namespace vtr;
 
 namespace {
 
+// A buffer, or an empty lease when the pool has none left.
+lease lent(buffer_pool& pool) { return pool.available() != 0 ? pool.try_acquire() : lease{}; }
+
 constexpr io::ipv4_address addr(std::uint8_t last) { return io::ipv4_address{(10u << 24) | last}; }
 const io::mac_address our_mac{{0x02, 0, 0, 0, 0, 0x02}};
 const io::mac_address peer_mac{{0x02, 0, 0, 0, 0, 0x99}};
@@ -95,7 +98,7 @@ task<void> serve(app& a, net::tcp_stream s) {
   ++a.live;
   try {
     for (;;) {
-      auto r = co_await s.read(a.pool->try_acquire(), a.stop.token());
+      auto r = co_await s.read(lent(*a.pool), a.stop.token());
       if (!r.status || *r.status == 0)
         break;
       const auto first = std::to_integer<std::uint8_t>(r.buffer.bytes()[0]);
@@ -107,7 +110,7 @@ task<void> serve(app& a, net::tcp_stream s) {
         s.mark_urgent();
       // Answer with what was read, several times over for 'W' (fills the send ring).
       for (int i = 0; i < (first == 'W' ? 8 : 1); ++i) {
-        lease out = a.pool->try_acquire();
+        lease out = lent(*a.pool);
         if (out.empty())
           break;
         const auto n = static_cast<std::uint32_t>(r.buffer.size());
@@ -142,7 +145,7 @@ task<void> udp_sink(app& a, net::udp_socket& s) {
   ++a.live;
   try {
     for (;;) {
-      auto r = co_await s.receive_from(a.pool->try_acquire(), a.stop.token());
+      auto r = co_await s.receive_from(lent(*a.pool), a.stop.token());
       if (!r.status)
         break;
     }
@@ -202,7 +205,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     start_detached(udp_sink(a, udp));
 
     auto feed = [&](std::span<const std::byte> f, bool vouched) {
-      lease l = rx.try_acquire();
+      lease l = lent(rx);
       if (f.empty() || l.empty() || f.size() > l.tailroom())
         return;
       std::memcpy(l.append(static_cast<std::uint32_t>(f.size())).data(), f.data(), f.size());

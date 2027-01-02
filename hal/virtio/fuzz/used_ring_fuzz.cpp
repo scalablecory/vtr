@@ -155,8 +155,8 @@ void run(const std::uint8_t* data, std::size_t size) {
         break;
       }
       case 3: { // a real transmit
-        lease l = pool.try_acquire();
-        if (!l.empty()) {
+        if (pool.available() != 0) {
+          lease l = pool.try_acquire();
           l.append(static_cast<std::uint32_t>(14 + a % 1500));
           transmit(q, std::move(l), 0);
         }
@@ -190,8 +190,8 @@ void run(const std::uint8_t* data, std::size_t size) {
             }
           break;
         case 2: { // a frame for the device to cut
-          lease l = pool.try_acquire();
-          if (!l.empty()) {
+          if (pool.available() != 0) {
+            lease l = pool.try_acquire();
             tcp_frame(l, a % 1900);
             transmit(q, std::move(l), 1 + b * 8u);
           }
