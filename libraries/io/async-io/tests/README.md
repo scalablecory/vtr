@@ -57,7 +57,7 @@ that executable.
 
 ## The receive window
 
-`async_io_receive_window_test.cpp` (25 cases): growth to twice what is consumed in a round
+`async_io_receive_window_test.cpp` (26 cases): growth to twice what is consumed in a round
 trip, and none for a sender that isn't held back, a slow reader or a rare one; the steps
 down, the quiet time, a program's largest window; what is worth a packet; the ends of
 TCP's and QUIC's numbers; what counts as a round trip; bytes behind a gap; a peer beyond

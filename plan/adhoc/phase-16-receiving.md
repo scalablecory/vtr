@@ -64,7 +64,17 @@ or built; the decision record comes first (the next free number), with an
 - [x] The design: decision 0297 (proposed, 2027-01-01), which wins over the readings above.
       `intent-reviewer`: serves, no departure; its seven holes in the contract are closed in
       the text. It answers the open points below except `postgres`' build.
-- [ ] 0297 step 1: the window's calculation without I/O, tried in the simulator.
+- [x] 0297 step 1: the window's calculation without I/O, `io::receive_window` in
+      `async-io` (2027-01-01), 44 bytes. Tried in virtual time over a model of a sender,
+      since the native TCP's window is its ring: `async_io_receive_window_trial`, with its
+      tables in `libraries/io/async-io/tests/README.md`. From 16 KiB to the window that
+      follows, an upload at 20 ms on 1 Gbit/s goes from 0.73 to 98.73 MB/s (the best fixed
+      window: 106.34 with 4 MiB). It changed items 14 to 16 of the record.
+  - [ ] The same trial over vtr's own TCP, whose losses, ACKs and recovery the model only
+        imitates: with step 2.
+  - [ ] An upload at 150 ms on 1 Gbit/s takes the first second and more to grow from 64
+        KiB: 30.75 MB/s over 100 MB, where a fixed 64 MiB gives 43.74. To be looked at
+        when a real upload asks for it.
 - [ ] 0297 step 2: the native TCP's buffers from the pool, with that window.
 - [ ] 0297 step 3: the contract, its suite, and the adapter.
 - [ ] 0297 steps 4 to 6: TLS and HTTP/1.1; HTTP/2, QUIC and HTTP/3; PostgreSQL's column as

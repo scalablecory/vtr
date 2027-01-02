@@ -246,6 +246,8 @@ TEST_CASE("receive window: it stops at 2^30, whatever the line") {
   r.stream(40, receive_window::most);
   CHECK_EQ(r.window.window(), receive_window::most);
   CHECK_EQ(r.window.edge(r.used), r.used + receive_window::most);
+  r.stream(5, receive_window::most, 0xffff'ffff); // a program's limit beyond it, too
+  CHECK_EQ(r.window.window(), receive_window::most);
 }
 
 TEST_CASE("receive window: the shortest time from an edge to a byte beyond the last one counts") {
@@ -360,6 +362,34 @@ TEST_CASE("receive window: bytes that trickle for hours don't make a round trip 
   CHECK_EQ(r.window.round_trip().ns, 0);
   r.window.offer(at_us(r.now));
   r.stream(3, 1'000'000);
+  CHECK_EQ(r.window.round_trip().count_us(), 10'000);
+
+  // The first edge is passed a millisecond after the clock has gone round once.
+  receiver once(0);
+  once.arrive(10);
+  once.consume(10);
+  once.window.offer(at_us(once.now));
+  const std::int64_t round = (std::int64_t{1} << 32) + 1000;
+  for (int i = 0; i < round / 900'000; ++i) {
+    once.now += 900'000;
+    once.arrive(1);
+    once.consume(1);
+  }
+  once.now += round % 900'000;
+  once.arrive(once.window.room());
+  CHECK_EQ(once.window.round_trip().ns, 0);
+}
+
+TEST_CASE("receive window: a long pause before the edge, and one burst past it, is no distance") {
+  receiver r(0);
+  r.window.round_trip(time::microseconds(r.trip));
+  r.arrive(20'000);
+  r.consume(20'000);
+  r.window.offer(at_us(r.now)); // measured up to the first edge, at 65,536
+  r.now += 10'000;
+  r.arrive(30'000);
+  r.now += 300'000;
+  r.arrive(20'000);
   CHECK_EQ(r.window.round_trip().count_us(), 10'000);
 }
 

@@ -64,7 +64,7 @@ public:
     consumed_ = low(end);
     last_ = ticks(now);
     end_round(last_);
-    window_ = std::min(window_, largest);
+    window_ = std::min({window_, largest, most});
   }
 
   // A round trip that the protocol measured itself (TCP, QUIC). It counts where it is smaller.
@@ -163,8 +163,8 @@ private:
   // Once a round trip: what became readable and was consumed within it, twice, is the window
   // that the sender needs. What lay there when it began says nothing about the sender, and a
   // reader that didn't even get through that is the slower of the two: the window goes down a
-  // step. What waits behind a missing byte takes up window by no fault of the reader, so it
-  // comes on top: else a line that loses a little keeps the window small for ever.
+  // step. What waits behind a missing byte wasn't readable, and takes up window by no fault
+  // of the reader, so it comes on top: else a line that loses a little is slower for it.
   constexpr void end_round(std::uint32_t t) noexcept {
     const std::uint32_t taken = t - round_time_;
     if (round_trip_ == 0 || taken < round_trip_)
@@ -179,8 +179,8 @@ private:
       if (taken > round_trip_)
         in_one = in_one * round_trip_ / taken;
       const std::uint32_t behind_a_gap = after(arrived_, whole_) ? arrived_ - whole_ : 0;
-      window_ = static_cast<std::uint32_t>(
-          std::clamp<std::uint64_t>(2 * in_one + behind_a_gap, window_, std::max(window_, most)));
+      // No window is over `most`, so nothing here is over three times that.
+      window_ = std::max(window_, static_cast<std::uint32_t>(2 * in_one + behind_a_gap));
     }
     round_mark_ = whole_;
     round_time_ = t;
