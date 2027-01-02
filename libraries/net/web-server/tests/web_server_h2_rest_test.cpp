@@ -100,13 +100,13 @@ TEST_CASE("web server h2 rest: a quiet connection of HTTP/2 holds as much as one
           "its state, of a thousand") {
   const std::size_t more = more_by_http2<caller>(1000, 1);
   CHECK(!counts || more >= 1'000); // (it does count)
-  CHECK(more <= 135'000);
+  CHECK(more <= 7'000);
 }
 
 TEST_CASE("web server h2 rest: the same over TLS") {
-  CHECK(more_by_http2<secure_caller>(counts ? 1000 : 20, 1, safe) <= 135'000);
+  CHECK(more_by_http2<secure_caller>(counts ? 1000 : 20, 1, safe) <= 7'000);
 }
 
 TEST_CASE("web server h2 rest: also when its client once asked for sixty at once") {
-  CHECK(more_by_http2<caller>(200, 60) <= 135'000);
+  CHECK(more_by_http2<caller>(200, 60) <= 10'000);
 }

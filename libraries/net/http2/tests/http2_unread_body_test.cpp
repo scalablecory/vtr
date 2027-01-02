@@ -105,6 +105,9 @@ void all_end(way does, std::uint64_t octets) {
   REQUIRE(served.until([&] { return last.ended; }));
   CHECK_EQ(last.status, 200u);
   CHECK_EQ(served.h.read, 200'000u);
+  // The count of what it holds forgets a stream's buffers when they go: input, output, and
+  // body_buffers + 1 for each of the streams at once.
+  CHECK(served.sstats.buffers_peak <= 2u + (together + 1u) * 5u);
 }
 
 } // namespace

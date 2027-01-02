@@ -75,15 +75,19 @@ void tree_is_the_map(sim::trial& t, tree_seen& seen) {
     } else if (!plain.empty()) {
       const auto at = std::next(plain.begin(), upto(plain.size()));
       seen.inner += at->second->below[0] != nullptr || at->second->below[1] != nullptr;
+      if (upto(2) == 0)
+        (void)tree.find(at->first); // it is the last one found, or another is
       tree.erase(*at->second);
+      t.must(tree.find(at->first) == nullptr, "{} is gone", at->first);
       plain.erase(at);
     }
     seen.many += plain.size() > 50;
     t.must(tree.size() == plain.size(), "{} are in, not {}", plain.size(), tree.size());
     for (const auto& [id, r] : plain) {
       t.must(tree.find(id) == r.get(), "{} is found", id);
-      if (!plain.contains(id + 2))
-        t.must(tree.find(id + 2) == nullptr, "{} is not in", id + 2);
+      for (const std::uint32_t other : {id + 2, id ^ 1u}) // the latter would be the other side's
+        if (!plain.contains(other))
+          t.must(tree.find(other) == nullptr, "{} is not in", other);
     }
     std::uint64_t sum = 0, count = 0;
     tree.for_each([&](const leaf& r) { sum += r.id, ++count; });

@@ -807,13 +807,13 @@ $ fg
 - **Pages that listen for events** gain the most: over HTTP/1.1 a browser with six such
   streams open, in all its tabs together, has no connection left for anything else.
 - **Say how many requests one connection may bring.** Without `.requests_per_connection`
-  it is 100 at once on each connection. The 200 connections allowed here could then bring
-  20,000 requests at the same moment, and each takes 8 KiB, its body, and what your
-  handler holds. With 50 it is half of that. Browsers and curl are told the number, and
-  wait with the next request until an answer has come. `web::limits{.requests = 1000}` is
-  for all clients together, and answers what is over it with a 503.
-- **A connection takes more memory:** about 110 KiB while it is open, beside what https
-  needs.
+  it is as many as its client asks for, and each takes some 9 KiB, its body, and what your
+  handler holds. With 50, the 200 connections allowed here bring 10,000 at the same moment
+  at most. Browsers and curl are told the number, and wait with the next request until an
+  answer has come. `web::limits{.requests = 1000}` is for all clients together, and
+  answers what is over it with a 503.
+- **A connection that is open and asks nothing holds more memory:** over https 100 KiB,
+  where one of HTTP/1.1 gives back all but 20 KiB after a few seconds.
 
 ## Answer people whose network loses packets
 

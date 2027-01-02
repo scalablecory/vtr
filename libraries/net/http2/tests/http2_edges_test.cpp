@@ -489,6 +489,16 @@ TEST_CASE("h2 streams: past resets_before_ping streams that we reset the peer is
     const std::uint32_t kept = resets_before_ping + 1 + 7 - resets_kept;
     CHECK_EQ(is_forgotten(r, 1 + 2 * (newest_gone ? kept - 1 : kept)), newest_gone);
   }
+  // More than resets_kept after the question: the answer says nothing of them.
+  ready r;
+  std::uint32_t next = 1;
+  const std::vector<frame> asked = resets(r, next, resets_before_ping + 1);
+  REQUIRE(asked.size() == 1u);
+  const std::uint32_t after = next;
+  CHECK(resets(r, next, 2 * resets_kept).empty());
+  r.from.frame_of(frame_type::ping, flags::ack, 0, asked[0].payload);
+  (void)r.srv.feed(r.from);
+  CHECK(!is_forgotten(r, after));
 }
 
 TEST_CASE("h2 streams: of a peer that does not answer that question, a reset stream is remembered "

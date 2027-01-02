@@ -181,6 +181,31 @@ TEST_CASE("h2 streams: a field block in pieces has a block of memory until its e
   CHECK_EQ(u.memory.takes, takes + 2); // the stream and the list
 }
 
+TEST_CASE("h2 streams: a field block that outgrows its room has one block of memory all the same") {
+  unlimited u;
+  const std::string long_value(6000, '#'); // '#' is longer in Huffman's code: sent as it is
+  const std::vector<std::byte> block = u.client.block({{":method", "GET"},
+                                                       {":scheme", "http"},
+                                                       {":path", "/long"},
+                                                       {":authority", "h"},
+                                                       {"x", long_value}});
+  const std::span<const std::byte> all(block);
+  REQUIRE(all.size() > 5000u);
+  const std::size_t before = u.memory.live, taken = u.memory.takes;
+  u.client.frame_of(http2::frame_type::headers, http2::flags::end_stream, 1, all.first(1000));
+  for (std::size_t at = 1000; at < 5000; at += 1000) {
+    u.client.frame_of(http2::frame_type::continuation, 0, 1, all.subspan(at, 1000));
+    u.srv.feed(u.client);
+    CHECK_EQ(u.memory.live, before + 1);
+  }
+  CHECK(u.memory.takes >= taken + 3u); // it did grow
+  u.client.frame_of(http2::frame_type::continuation, http2::flags::end_headers, 1,
+                    all.subspan(5000));
+  REQUIRE(u.srv.feed(u.client).size() == 1u);
+  u.srv.c.release_fields();
+  CHECK_EQ(u.memory.live, before + 1); // the stream
+}
+
 namespace {
 
 // --- the tree -----------------------------------------------------------------------------------

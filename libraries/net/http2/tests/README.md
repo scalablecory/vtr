@@ -49,7 +49,7 @@ What each test checks; the README's Verification is the summary.
   reset remembered until the peer has acknowledged a PING sent after it. The decoder's
   table: a peer filling a `header_table_size` of 8192 decoded, a peer filling the initial
   4096 octets before it acknowledged our smaller `header_table_size` decoded.
-- `http2_streams_test` (9 cases): as many streams as the client opens. The core: what
+- `http2_streams_test` (10 cases): as many streams as the client opens. The core: what
   SETTINGS say of a limit; one block of memory for each of ten thousand open streams, and
   none after; each of ten thousand that the server reset at once remembered, then
   forgotten; priorities for streams that are not open kept for a bounded number; a

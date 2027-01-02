@@ -449,7 +449,7 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   DATA (12 cases of `http2_window_test`); the buffers that a connection holds
   (`http2_pool_test`); bodies past the buffers, ALTSVC (7 cases of `http2_altsvc_test`),
   the written-stream hook (2 cases of `http2_told_test`); ten thousand streams of one
-  connection at once, and no memory of them held after (9 cases of `http2_streams_test`),
+  connection at once, and no memory of them held after (10 cases of `http2_streams_test`),
   streams that come, end and are reset by dice (3 cases of `http2_streams_random_test`);
   which stream sends next, against a look at all of them (`http2_next_stream_test`).
 - Rooms (decision 0294): http's shared suite over simulated streams, the native TCP stack
