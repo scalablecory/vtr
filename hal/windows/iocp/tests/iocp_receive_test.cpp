@@ -107,6 +107,11 @@ struct none_left {
     VTR_ASSERT(held.size() == 4);
   }
 };
+// Gives one of them back when `on` tells of its end, inside the port's pass.
+task<void> gives_back(stream& on, std::vector<lease>& held) {
+  (void)co_await on.wait();
+  held.pop_back();
+}
 
 } // namespace
 
@@ -272,6 +277,29 @@ TEST_CASE("iocp receive: a newcomer takes no buffer from one who stands in the l
   CHECK(two.over && !one.over);
   late->second.consume(100);
   CHECK(is_over(in, one));
+}
+
+TEST_CASE("iocp receive: a newcomer leaves the buffer that came back in its own pass to the line") {
+  none_left world;
+  fixture& in = world.in;
+  auto first = connected(in), late = connected(in), giver = connected(in);
+  outcome one, two;
+  sends(first->first, 0, 100);
+  begin(first->second, one);
+  in.passes(time::milliseconds(20)); // it stands in the line
+  start_detached(gives_back(giver->second, world.held));
+  begin(late->second, two);
+  in.passes(time::milliseconds(5));
+  giver->first.close();
+  sleeps(time::milliseconds(20));
+  sends(late->first, 0, 100);
+  sleeps(time::milliseconds(20)); // the port has both, the end first
+  CHECK(in.pump([&] { return one.over || two.over; }, time::milliseconds(400)));
+  in.passes(time::milliseconds(20));
+  CHECK_EQ(world.held.size(), 3u);
+  CHECK(one.over && !two.over);
+  first->second.consume(100);
+  CHECK(is_over(in, two));
 }
 
 TEST_CASE("iocp receive: one who leaves the line hands the buffer that came for it on") {

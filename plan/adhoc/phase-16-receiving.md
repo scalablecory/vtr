@@ -225,8 +225,9 @@ or built; the decision record comes first (the next free number), with an
         two of IPv6) pass the suite over loopback, also with few buffers for two streams.
         A quiet connection holds 1,634 and 2,699 bytes of the process, where a read that
         waits holds 5,480 (a 4 KiB buffer) and 3,256. An exchange of two small requests
-        takes 2.5 % fewer instructions on IOCP, though each receive is one call more, and
-        0.8 % more on RIO; Windows' own are counted.
+        takes as many instructions on IOCP within the spread of 2 % (115,900 and 114,500),
+        though each receive is one call more, and 0.8 % more on RIO; Windows' own are
+        counted.
     - [x] What IOCP's second call costs: it is a receive that doesn't wait and ends in the
           call, without a completion. The wait before it ends in its call too when bytes
           are there (`FILE_SKIP_COMPLETION_PORT_ON_SUCCESS`, which the port sets on each
@@ -268,6 +269,14 @@ or built; the decision record comes first (the next free number), with an
           window). Each backlog pays one question and one slot. It comes back with a
           buffer after a filled slot, which a stranger then holds who sends 272 bytes and
           is silent.
+    - [ ] `settle` costs io_uring's kept small request 21 instructions of user space, 1.1
+          % (1,934 to 1,955 for the server's two operations; a read takes 1,748): the call
+          is made with nothing there too. A test of the size before the call would win
+          most of them.
+    - [ ] Without a mutation entry yet, of IOCP's and RIO's streams: each order in
+          `receive_wait.hpp`'s `is_over` and its `refuse`; on IOCP `leave_line`, the
+          growth of `room`, `in_event` and the buffers' count; on RIO the two `hear_ends`
+          of `ask` and a receive that Windows refuses.
     - [ ] RIO's engine has 32 bytes more, 432, also without such a stream: the line.
     - Who holds what, with Windows as a party. IOCP: W has a receive of zero bytes, so no
       buffer of ours; the bytes come by a receive that doesn't wait and ends in its call.

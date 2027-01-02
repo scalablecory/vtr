@@ -220,7 +220,7 @@ Mutations: `tests/mutations.json`; those of the port's hook are in iocp's.
   over IPv4 and IPv6, unchanged.
 - `rio_stream_test` (21 cases): the closes, a reset that a write hears first, what a
   cancel does, and the limits.
-- `rio_receive_test` (23 cases): the receive contract over IPv4, IPv6 and little memory;
+- `rio_receive_test` (24 cases): the receive contract over IPv4, IPv6 and little memory;
   which memory lies with Windows and when, one slot after any number of bytes, a small
   request by one receive; the slot that each connection is promised; the line, each way
   out of it, and random readers who share little; every end against the receive that
@@ -295,13 +295,15 @@ buffers of 4 KiB, one run:
 
 | | a read that waits | `wait` | |
 |---|---|---|---|
-| `iocp`, instructions | 116,500 (0.6%) | 113,600 (1.3%) | -2.5% |
-| `rio`, instructions | 96,980 (0.2%) | 97,790 (0.0%) | +0.8% |
+| `iocp`, instructions | 115,900 (1.9%) | 114,500 (2.1%) | within the spread |
+| `rio`, instructions | 97,080 (0.1%) | 97,880 (0.0%) | +0.8% |
 | `iocp`, a quiet connection | 5,480 | 1,634 | |
 | `rio`, a quiet connection | 3,256 | 2,699 | |
 
-`iocp`'s `wait` makes one call to Windows more for each receive. Why it takes fewer
-instructions all the same was not looked at.
+`iocp`'s `wait` makes one call to Windows more for each receive. An upload by `wait` on
+`rio` is slower than one by reads, since Windows is asked what it has after a filled slot:
+21.3 to 22.3 us for 64 KiB in three runs of `rio_bench` ("rio, by wait: TCP bulk"), with
+other work on the computer.
 
 **UDP: a datagram sent and received on one thread**, nanoseconds. `rio_bench`, 1,200 bytes
 in bursts of 32, 2026-12-24, five rounds of the rows in turn, each figure the median of

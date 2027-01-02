@@ -21,7 +21,7 @@ clients and server are two programs has to see to it alone.
   stream, datagram, listener, socket source, stream source and clock contracts of
   `vtr/io/testing/`, over IPv4 and IPv6, and streams with 4 KiB socket buffers; the write
   levels' contract, less the two cases that ask what Windows was given.
-- `iocp_receive_test` (29 cases): the receive contract over IPv4, IPv6, one small buffer
+- `iocp_receive_test` (30 cases): the receive contract over IPv4, IPv6, one small buffer
   and a small bound, and today's `read` made of it; that a wait holds no buffer; the line
   for the pool's buffers, each way out of it, and random readers who share few; every end
   against a receive that Windows has; and what a reset drops.

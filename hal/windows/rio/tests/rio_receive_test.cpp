@@ -696,6 +696,28 @@ TEST_CASE("rio receive: who each hold a part and want more don't wait for each o
   }
 }
 
+TEST_CASE("rio receive: who comes behind the line with a part gives the slot it lies in to it") {
+  none_left none;
+  world& in = none.in;
+  stream &first = none.ends[0]->ours, &second = none.ends[1]->ours;
+  outcome one, two;
+  none.held.pop_back();
+  sends(*none.ends[1], 50);
+  begin(second, two);
+  REQUIRE(is_over(in, two)); // the last slot holds its part
+  begin(first, one);
+  in.passes(time::milliseconds(5));
+  CHECK(in.on.has_line());
+  begin(second, two, 50);
+  sends(*none.ends[0], 50);
+  CHECK(is_over(in, one));
+  CHECK(!two.over);
+  first.consume(50);
+  sends(*none.ends[1], 50);
+  CHECK(is_over(in, two));
+  CHECK(shows(second, 100, 100));
+}
+
 TEST_CASE("rio receive: what cannot receive is refused, and keeps its socket") {
   world in;
   std::optional<std::pair<iocp::tcp_stream, iocp::tcp_stream>> plain;

@@ -187,7 +187,9 @@ TEST_CASE("received pieces: a part that waits for its rest lies in a block of ab
   list.join(from.pages(), 60'000);
   CHECK(list.room_behind(60'000).size() >= 60'000);
   list.consume(9);
+  const auto* const large = list.first().data();
   list.settle(from.pages());
+  CHECK(list.first().data() != large);
   CHECK_EQ(from.blocks, 1);
   CHECK(list.room_behind().size() < 4096);
   CHECK(same(list.first(), some(1, 9)));
@@ -196,6 +198,13 @@ TEST_CASE("received pieces: a part that waits for its rest lies in a block of ab
   list.settle(from.pages());
   CHECK_EQ(from.buffers, 0);
   CHECK(same(list.first(), some(11, 9)));
+  // One that nearly fills a page has room behind it as well.
+  received_pieces other;
+  other.append(from.filled(some(4000, 0)));
+  other.settle(from.pages());
+  const auto* const part = other.first().data();
+  CHECK(other.room_behind().size() >= received_pieces::least_room);
+  CHECK(other.first().data() == part);
 }
 
 TEST_CASE("received pieces: one join makes the room that is asked for") {
