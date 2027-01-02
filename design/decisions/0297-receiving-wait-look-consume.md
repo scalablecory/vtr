@@ -136,17 +136,29 @@ for (;;) {
   holds little.
 - **14. It follows what was consumed in one round trip: twice that.** It grows only while
   the window is what holds the sender back, and the reader keeps up. This is the one
-  calculation (Dynamic Right-Sizing, which Linux uses for TCP in its own form), in one type
-  without I/O, for TCP, HTTP/2 and QUIC. It answers the owner's three: the round trip is its
-  measure of time, what was consumed in it is the smaller of transmit speed and consumption
-  speed.
+  calculation (Dynamic Right-Sizing, which Linux uses for TCP in its own form), in one
+  type without I/O, for TCP, HTTP/2 and QUIC. It answers the owner's three: the round trip
+  is its measure of time, what was consumed in it is the smaller of transmit speed and
+  consumption speed. Three things that step 1's trial showed:
+  - What lay unread when the round trip began doesn't count: it says how fast the reader
+    is, not the sender.
+  - **What waits behind a missing byte is not unread, and comes on top** of the twice. It
+    takes up window by no fault of the reader. An upload at 20 ms on 1 Gbit/s that loses
+    1 % and goes on had 29 MB/s when it was taken for unread, 77 when it was left out, and
+    has 88 with it on top.
+  - A reader that takes everything, but only every ten round trips, is counted for a
+    tenth. Else its window grows to all that comes while it sleeps.
 - **15. The round trip is measured the same way everywhere:** from the moment an edge was
-  offered to the first byte beyond the edge before it. Only a sender that was held back says
-  anything by it. QUIC and TCP take their own measurement where it is smaller. HTTP/2 has
-  none of its own and needs no PING for this.
+  offered to the first byte beyond the edge before it. It is never less than the true one,
+  and longer when the sender wasn't held back, so the shortest counts. A longer one counts
+  only when the sender had used all that it was offered and then stood still for more than
+  half of that time, and then at most twice the last. QUIC and TCP take their own
+  measurement where it is smaller. HTTP/2 has none of its own and needs no PING for this.
 - **16. It shrinks without taking back what was offered** (RFC 9293 3.8.6): the edge stays
-  where it is until the reader has used up the difference. After a quiet time the next
-  window is the first one again.
+  where it is until the reader has used up the difference. It goes down by an eighth when
+  a round trip wasn't enough for the reader to get through what lay there at its
+  beginning. After a quiet time (a second, and four round trips) the next window is the
+  first one again.
 - **17. A reader that stops stops its sender,** by the window alone. No limit of ours, and
   none by default (the owner: no limit that nobody configured). A program may set the
   **largest window of a connection**: `INTENT.md` names the receive buffer's size among the
@@ -230,5 +242,16 @@ Each step stands alone on main, and its "done" is a number or a test.
   today's read into a buffer that lies there. Measured in step 3; if so, a busy connection
   keeps its buffer and only a waiting one goes without.
 - What a list of buffers costs the native TCP against its ring, for a small request.
-- How well item 15 measures when the sender pauses by itself: an overestimate makes the
-  window larger than needed, and step 1 shows by how much.
+- After a path has become longer, item 15 notices it only when the window holds less than
+  half of the new round trip. Before that the upload can run at half its speed.
+
+Answered by step 1 (`io::receive_window`, 44 bytes; the tables are in
+`libraries/io/async-io/tests/README.md`; a model of a sender, not our TCP):
+
+- **How well item 15 measures when the sender pauses by itself.** A sender that fills a
+  window now and then (100 KB and more at once) is measured at 1.0 to 1.7 times the true
+  round trip. One that writes 10 KB and pauses is measured 5 to 27 times too long, and its
+  window stayed below 200 KB all the same: what is consumed in that time is little too. So
+  the error costs a promise of up to three first windows, and no PING is needed.
+  The one case outside: 64 KiB take 5 ms on 100 Mbit/s, so at 1 ms even a steady sender
+  is measured at 5 times, and its window is 127 KB.
