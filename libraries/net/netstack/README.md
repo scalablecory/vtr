@@ -778,6 +778,7 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
 - `netstack_test` (84 cases), `netstack_levels_test` (20: which bytes `io::more`,
   `io::write` and `io::flush` hold), `netstack_full_card_test` (14: what a UDP socket and
   a ping say when the card refuses, what TCP keeps, and who waits for an IPv4 neighbor),
+  `netstack_held_memory_test` (2: the buffers of 1,000 connections that do nothing),
   `netstack_orphan_test` (2), `netstack_unpinged_test` (6), `netstack_ipv4_test`,
   `netstack_ipv6_test` (with their `_minimal_cubic` builds, the TCP features off),
   `netstack_tso_test`, `netstack_known_frame_test` (5, each frame held against what

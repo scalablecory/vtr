@@ -52,6 +52,12 @@ write with `io::more` took doesn't wait. Streams of short writes, with send buff
 to 16 KiB, are as fast as with `io::flush` where nothing is held, and take at most half as
 long again elsewhere.
 
+## netstack_held_memory_test
+
+`tests/netstack_held_memory_test.cpp` (2 cases) counts the bytes that 1,000 connections of
+a server hold in its two pools while they do nothing: established, a second after each
+sent a small answer, and half-open.
+
 ## netstack_full_card_test
 
 `tests/netstack_full_card_test.cpp` (14 cases): with a card that refuses, a datagram over
