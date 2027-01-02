@@ -20,6 +20,7 @@ struct receive_state : receive_user {
   enum class operation : std::uint8_t {
     none,
     selects, // a receive that picks a buffer when data is there
+    flows,   // the same for each arrival, until it gave its total; also while nobody waits
     behind,  // a receive behind the bytes of a joined block
     pauses,  // in the line for a buffer: a time-out, canceled when one is lent
   };
@@ -101,8 +102,8 @@ bool receive_state::is_over(receive_wait& wait) noexcept {
       pieces.join(owner->pages());
     wait.said_ = io::arrival::data;
   } else if (ended) {
-    // What is left lies together: the receive that heard the end began with one piece at most.
-    VTR_ASSERT(pieces.first().size() == pieces.size());
+    if (pieces.first().size() != pieces.size())
+      pieces.join(owner->pages());
     wait.said_ = io::arrival::ended;
   } else if (failure != io::error{}) {
     wait.failure_ = failure;
@@ -134,27 +135,48 @@ bool receive_state::is_over(receive_wait& wait) noexcept {
 }
 
 bool receive_state::receive() noexcept {
-  // A part whose rest the peer may never send holds no buffer. While more is there already, two
-  // pieces are joined: bytes that come in small segments would hold a buffer for each otherwise.
-  if (!data_waits)
-    pieces.settle(owner->pages());
-  else if (pieces.first().size() != pieces.size())
-    pieces.join(owner->pages());
   // Less lies here than the wait asks for, which is less than most_unread.
   const auto most = static_cast<std::uint32_t>(most_unread - pieces.size());
-  const std::span<std::byte> behind = pieces.room_behind(std::min(room, most));
-  ::io_uring_sqe* const sqe =
-      submit(behind.empty() ? operation::selects : operation::behind, IORING_OP_RECV, fd);
+  std::span<std::byte> behind;
+  if (pieces.size() != 0) {
+    // A part whose rest the peer may never send holds no buffer. While more is there already, two
+    // pieces are joined: bytes that come in small segments would hold a buffer for each otherwise.
+    if (!data_waits)
+      pieces.settle(owner->pages());
+    else if (pieces.first().size() != pieces.size())
+      pieces.join(owner->pages());
+    behind = pieces.room_behind(std::min(room, most));
+  }
+  // One submission for many arrivals: the kernel ends it once `total` bytes came, the last
+  // arrival whole. So what comes unasked is less than two buffers' bytes, which has to fit. It
+  // tries the socket before it polls, which takes a buffer for the moment: one has to be there.
+  // (`ready` also counts buffers that the kernel has filled and we have not heard of yet. With
+  // none but those it finds no buffer, and the next receive is a single one.)
+  const std::uint32_t arrival = buffers->largest_arrival(), total = arrival / 2 + 1;
+  const bool flows = pieces.size() == 0 && arrival + total - 1 <= most &&
+                     buffers->stats().ready != 0 && buffers->flows();
+  ::io_uring_sqe* const sqe = submit(!behind.empty() ? operation::behind
+                                     : flows         ? operation::flows
+                                                     : operation::selects,
+                                     IORING_OP_RECV, fd);
   if (sqe == nullptr)
     return false;
   if (behind.empty()) {
     sqe->flags = IOSQE_BUFFER_SELECT;
     sqe->buf_group = buffers->group();
     sqe->len = most; // the kernel takes the buffer's length when that is less
-    // The kernel picks the buffer before it looks at the socket, unless it polls first. A
-    // stream without data would find out that there is none, and stand in line for one.
-    if (!data_waits)
+    if (flows) {
+      slot->payload.multishot = true;
+      sqe->len = arrival;
+      sqe->optlen = total;
+      // Never with POLL_FIRST: when bytes and a reset lie there before it is submitted, it would
+      // give the bytes and then wait for ever (Linux 6.18).
+      sqe->ioprio = IORING_RECV_MULTISHOT;
+    } else if (!data_waits) {
+      // The kernel picks the buffer before it looks at the socket, unless it polls first. A
+      // stream without data would find out that there is none, and stand in line for one.
       sqe->ioprio = IORING_RECVSEND_POLL_FIRST;
+    }
     published_seen = buffers->stats().published;
   } else {
     offered = static_cast<std::uint32_t>(std::min<std::size_t>(behind.size(), most));
@@ -249,8 +271,13 @@ void receive_state::find_no_buffer() noexcept {
 }
 
 void receive_state::end(std::int64_t result) noexcept {
-  const operation did = std::exchange(does, operation::none);
-  const std::uint32_t flags = std::exchange(slot, nullptr)->flags;
+  const operation did = does;
+  const std::uint32_t flags = slot->flags;
+  const bool goes_on = (flags & IORING_CQE_F_MORE) != 0; // only of `flows`
+  if (!goes_on) {
+    does = operation::none;
+    slot = nullptr;
+  }
 
   if (did == operation::behind)
     land(result);
@@ -258,8 +285,12 @@ void receive_state::end(std::int64_t result) noexcept {
     const auto came = static_cast<std::uint32_t>(result > 0 ? result : 0);
     vtr::lease filled =
         buffers->take(static_cast<std::uint16_t>(flags >> IORING_CQE_BUFFER_SHIFT), came);
-    if (came != 0 && !closed)
-      pieces.append(std::move(filled)); // else it goes back here
+    if (came != 0 && !closed) { // else it goes back here
+      if (waiter != nullptr && (did == operation::selects || pieces.size() == 0))
+        pieces.append(std::move(filled));
+      else
+        pieces.append_copy(owner->pages(), filled.bytes());
+    }
   }
   if (did == operation::pauses) {
     end_pause();
@@ -273,6 +304,10 @@ void receive_state::end(std::int64_t result) noexcept {
     if (result == -ENOBUFS)
       find_no_buffer();
     if (!is_over(*waiter)) {
+      if (goes_on) {
+        pieces.settle(owner->pages()); // the peer may never say the rest
+        return;
+      }
       if (in_line() ? pause() : receive())
         return;
       waiter->failure_ = io::error::no_buffer_space;
@@ -337,7 +372,8 @@ receive_wait::~receive_wait() {
   from_->waiter = nullptr;
   // A receive that picks its buffer goes on, and the next wait takes it over. Another one holds
   // a block or a place in the line for nobody.
-  if (from_->does != detail::receive_state::operation::selects)
+  using operation = detail::receive_state::operation;
+  if (from_->does == operation::behind || from_->does == operation::pauses)
     from_->cancel();
 }
 
@@ -348,11 +384,16 @@ bool receive_wait::await_ready() noexcept {
   canceled_ = stop_.requested();
   if (from_->is_over(*this))
     return true;
-  if (from_->slot == nullptr && !from_->receive()) {
-    failure_ = io::error::no_buffer_space;
-    return true;
+  if (from_->slot != nullptr) {
+    // A part that lies here holds no buffer while its rest may never come.
+    if (from_->does == detail::receive_state::operation::flows && from_->pieces.size() != 0)
+      from_->pieces.settle(from_->owner->pages());
+    return false;
   }
-  return false;
+  if (from_->receive())
+    return false;
+  failure_ = io::error::no_buffer_space;
+  return true;
 }
 
 void receive_wait::await_suspend(std::coroutine_handle<> reader) noexcept {

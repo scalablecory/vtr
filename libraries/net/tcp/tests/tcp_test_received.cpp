@@ -15,7 +15,7 @@ std::size_t held(const buffer_pool& pool) { return pool.in_use(); }
 
 // One end, and a stranger who sends it what a case asks for.
 struct receiver {
-  paged_buffer_pool<> pool{buffer};
+  paged_buffer_pool<> pool;
   std::vector<std::byte> sends = std::vector<std::byte>(4096);
   tcp::connection conn;
   instant now{};
@@ -23,8 +23,9 @@ struct receiver {
   std::vector<std::byte> all; // what the stranger sends, by its place
 
   explicit receiver(tcp::config cfg = test_config(), [[maybe_unused]] bool sack = false,
-                    std::uint32_t start = 0xffff'f000u, duration round_trip = {})
-      : first{start + 1}, all(pattern(1 << 20, 3)) {
+                    std::uint32_t start = 0xffff'f000u, duration round_trip = {},
+                    std::uint32_t pooled = buffer)
+      : pool(pooled), first{start + 1}, all(pattern(1 << 20, 3)) {
     conn.reset(pool, sends, cfg);
     tcp::segment syn;
     syn.flags = tcp::flag::syn;
@@ -239,10 +240,11 @@ TEST_CASE("tcp: whatever order, overlap and reading, the stream is whole and its
 TEST_CASE("tcp: what is looked at stays, and is right, whatever comes, is gathered or is taken") {
   std::mt19937_64 dice(12);
   const auto upto = [&](std::uint32_t n) { return static_cast<std::uint32_t>(dice() % (n + 1)); };
-  std::uint64_t large = 0, in_front = 0, over_gaps = 0;
-  for (int run = 0; run < 300; ++run) {
+  std::uint64_t large = 0, in_front = 0, over_gaps = 0, settled = 0;
+  for (int run = 0; run < 400; ++run) {
     const std::uint32_t window = 200 + upto(8000);
-    receiver r(receiving(window), run % 2 == 0, static_cast<std::uint32_t>(0u - upto(20'000)));
+    receiver r(receiving(window), run % 2 == 0, static_cast<std::uint32_t>(0u - upto(20'000)), {},
+               run % 4 == 3 ? 16 * 1024 : buffer); // in the large ones a part may settle
     const auto is_stream = [&](std::span<const std::byte> piece, std::uint32_t at) {
       return std::ranges::equal(piece, std::span(r.all).subspan(at, piece.size()));
     };
@@ -257,7 +259,16 @@ TEST_CASE("tcp: what is looked at stays, and is right, whatever comes, is gather
       const auto there = static_cast<std::uint32_t>(r.conn.readable_bytes());
       const std::uint32_t next = read + there;
       REQUIRE(is_stream(looked_at, read)); // whatever came since
-      switch (upto(6)) {
+      switch (upto(7)) {
+      case 7: {
+        const std::size_t before = held(r.pool);
+        r.conn.settle();
+        settled += held(r.pool) < before;
+        looked_at = r.conn.first_readable();
+        REQUIRE(r.conn.readable_bytes() == there);
+        REQUIRE(is_stream(looked_at, read));
+        break;
+      }
       case 0: {
         const std::uint32_t beyond = upto(1) == 0 ? upto(there + 10) : upto(40);
         const auto before = r.conn.first_readable();
@@ -323,6 +334,40 @@ TEST_CASE("tcp: what is looked at stays, and is right, whatever comes, is gather
   CHECK(large > 1000u);   // in a buffer from the pages
   CHECK(in_front > 300u); // a part of what there was
   CHECK(over_gaps > 1000u);
+  CHECK(settled > 100u); // out of a buffer into pages
+}
+
+TEST_CASE("tcp: a part that waits for its rest holds no buffer, and moves seldom") {
+  receiver r(receiving(60'000), true, 1, {}, 16 * 1024);
+  const std::byte* lay = nullptr;
+  int moves = 0;
+  for (std::uint32_t at = 0; at < 4000; at += 10) {
+    r.send(at, 10);
+    r.conn.settle();
+    REQUIRE(held(r.pool) == 0u);
+    REQUIRE(r.conn.first_readable().size() == at + 10);
+    moves += std::exchange(lay, r.conn.first_readable().data()) != lay;
+  }
+  CHECK_EQ(moves, 1); // into one page
+  r.send(4000, 200);  // over its end
+  CHECK_EQ(held(r.pool), 1u);
+  r.conn.settle(); // half a buffer's pages would not hold twice as many
+  CHECK_EQ(held(r.pool), 1u);
+  CHECK(r.reads(0, 4200));
+
+  r.send(4200, 100);
+  r.send(4400, 100); // it lies in the same buffer, behind a gap
+  r.conn.settle();
+  CHECK_EQ(held(r.pool), 1u);
+  r.send(4300, 100);
+  r.conn.settle();
+  CHECK_EQ(held(r.pool), 0u);
+  CHECK(r.reads(4200, 300));
+
+  receiver small(receiving(8000)); // its buffers are less than a page
+  small.send(0, 10);
+  small.conn.settle();
+  CHECK_EQ(held(small.pool), 1u);
 }
 
 TEST_CASE("tcp: a message that is looked at after each segment is not copied from its start") {

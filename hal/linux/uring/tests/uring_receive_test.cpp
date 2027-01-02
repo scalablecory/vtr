@@ -10,6 +10,7 @@
 
 #include <random>
 #include <string_view>
+#include <sys/ioctl.h>
 #include <unistd.h>
 
 using namespace vtr;
@@ -86,6 +87,16 @@ void sends(stream& peer, std::size_t from, std::size_t to) {
   VTR_ASSERT(::send(peer.fd(), bytes.data(), bytes.size(), MSG_NOSIGNAL) ==
              static_cast<ssize_t>(bytes.size()));
 }
+// Whether `on` shows just the pattern's bytes [from, to).
+bool shows(const stream& on, std::size_t from, std::size_t to) {
+  return on.data().size() == to - from && cases::is_sent(on.data(), from);
+}
+// What its socket holds.
+std::size_t waiting(const stream& on) {
+  int bytes = 0;
+  VTR_ASSERT(::ioctl(on.fd(), FIONREAD, &bytes) == 0);
+  return static_cast<std::size_t>(bytes);
+}
 void passes_time(receive_fixture& in, time::duration how_long) {
   const auto until = receive_fixture::clock{}.now() + how_long;
   (void)in.pump([&] { return receive_fixture::clock{}.now() >= until; });
@@ -125,6 +136,12 @@ TEST_CASE("uring receive: the contract's cases hold when each buffer is fetched 
 
 TEST_CASE("uring receive: the contract's cases hold with four buffers for both streams") {
   CHECK(passes_all(few_buffers));
+  CHECK(passes_all({.buffer = 1024, .buffer_bytes = 4096, .spare = 1}));
+}
+
+TEST_CASE("uring receive: the contract's cases hold with a receive for each arrival") {
+  CHECK(passes_all({.buffer = 256, .flows = false}));
+  CHECK(passes_all({.buffer = 1024, .buffer_bytes = 4096, .spare = 0, .flows = false}));
 }
 
 TEST_CASE("uring receive: read(lease) over it is a byte stream's") {
@@ -145,6 +162,164 @@ TEST_CASE("uring receive: a sender who is not read leaves nothing with us but wh
   CHECK(in.pump([&] { return got.over; }));
   passes_time(in, time::milliseconds(30));
   CHECK_EQ(in.held(), 2048u);
+}
+
+TEST_CASE("uring receive: the trial says no to a kernel that tells no end") {
+  using uring::detail::flow_order;
+  using uring::detail::tells_the_end;
+  for (int i = 0; i < 20; ++i) {
+    CHECK_EQ(tells_the_end(flow_order::while_it_waits), uring::detail::kernel_flows());
+    // Linux 6.18 has this fault. Once a kernel repairs it, the case needs another one.
+    CHECK(!tells_the_end(flow_order::there_before));
+  }
+  receive_fixture in;
+  CHECK_EQ(in.buffers->flows(), uring::detail::kernel_flows());
+}
+
+TEST_CASE("uring receive: on a kernel that failed the trial each arrival has its submission") {
+  receive_fixture in({.flows = false});
+  auto ends = connected(in);
+  const auto before = in.ring.stats().sqes;
+  for (std::size_t at = 0; at < 500; at += 50) {
+    outcome got;
+    begin(ends->second, got);
+    sends(ends->first, at, at + 50);
+    REQUIRE(in.pump([&] { return got.over; }));
+    CHECK(shows(ends->second, at, at + 50));
+    ends->second.consume(50);
+  }
+  CHECK_EQ(in.ring.stats().sqes - before, 10u);
+  sends(ends->first, 500, 550);
+  passes_time(in, time::milliseconds(5));
+  CHECK_EQ(waiting(ends->second), 50u); // nobody asked, so it stays with the kernel
+}
+
+TEST_CASE("uring receive: one submission brings many requests, and no system call more") {
+  if (!uring::detail::kernel_flows())
+    SKIP("this kernel has no receive for many arrivals that can be trusted");
+  receive_fixture in;
+  auto ends = connected(in);
+  const auto before = in.ring.stats().sqes;
+  for (std::size_t at = 0; at < 1000; at += 50) {
+    outcome got;
+    begin(ends->second, got);
+    sends(ends->first, at, at + 50);
+    REQUIRE(in.pump([&] { return got.over; }));
+    CHECK(shows(ends->second, at, at + 50));
+    CHECK_EQ(in.held(), 2048u); // it lies where it came
+    ends->second.consume(50);
+  }
+  CHECK_EQ(in.ring.stats().sqes - before, 1u);
+  passes_time(in, time::milliseconds(5));
+  CHECK_EQ(in.held(), 0u);        // nobody waits, and the kernel has no buffer either
+  sends(ends->first, 1000, 1050); // the flow's last, before anybody asked
+  passes_time(in, time::milliseconds(5));
+  CHECK_EQ(in.buffers->stats().out, 0u);
+  CHECK(shows(ends->second, 1000, 1050));
+}
+
+TEST_CASE("uring receive: a sender in small pieces who is not read fills less than two buffers") {
+  receive_fixture in;
+  auto ends = connected(in);
+  outcome got;
+  begin(ends->second, got);
+  sends(ends->first, 0, 10);
+  REQUIRE(in.pump([&] { return got.over; }));
+  const auto looked_at = ends->second.data();
+  for (std::size_t at = 10; at < 12'000; at += 10) {
+    sends(ends->first, at, at + 10);
+    in.ring.poll();
+  }
+  passes_time(in, time::milliseconds(10));
+  CHECK(cases::is_sent(looked_at, 0)); // which stays where it lay
+  CHECK(in.buffers->stats().out == 1);
+  CHECK(in.held() <= 2048 + 2 * 4096); // what it looks at, and the unasked in pages
+  // Ten segments may be on their way until the kernel acknowledges them, 40 ms later.
+  CHECK(in.pump([&] { return waiting(ends->second) > 12'000 - 2 * 2048; }, time::seconds(2)));
+  CHECK(waiting(ends->second) <= 11'000); // some did come unasked
+  begin(ends->second, got, 11'999);
+  REQUIRE(in.pump([&] { return got.over; }));
+  CHECK(shows(ends->second, 0, 12'000));
+}
+
+TEST_CASE("uring receive: an end and a reset that come unasked are the next wait's") {
+  for (const bool resets : {false, true}) {
+    receive_fixture in;
+    auto ends = connected(in);
+    outcome got;
+    begin(ends->second, got);
+    sends(ends->first, 0, 10);
+    REQUIRE(in.pump([&] { return got.over; }));
+    for (std::size_t at = 10; at < 40; at += 10) { // behind what it looks at
+      sends(ends->first, at, at + 10);
+      passes_time(in, time::milliseconds(2));
+    }
+    if (resets)
+      ends->first.abort();
+    else
+      ends->first.close();
+    passes_time(in, time::milliseconds(10));
+    CHECK_EQ(ends->second.data().size(), 10u);
+    begin(ends->second, got, 1000);
+    REQUIRE(in.pump([&] { return got.over; }, time::milliseconds(400)));
+    CHECK(resets ? got.failed == io::error::connection_reset : got.said == arrival::ended);
+    if (!resets)
+      CHECK(shows(ends->second, 0, 40)); // together
+  }
+}
+
+TEST_CASE("uring receive: a request and its reset that were there before the wait are both told") {
+  for (const std::uint32_t most : {64u * 1024, 2500u}) { // by a flow, and by two single receives
+    receive_fixture in({.most_unread = most});
+    auto ends = connected(in);
+    sends(ends->first, 0, 100);
+    ends->first.abort();
+    ::usleep(10'000);
+    outcome got;
+    begin(ends->second, got);
+    REQUIRE(in.pump([&] { return got.over; }));
+    CHECK(shows(ends->second, 0, 100));
+    ends->second.consume(100);
+    begin(ends->second, got);
+    REQUIRE(in.pump([&] { return got.over; }, time::milliseconds(400)));
+    CHECK(got.failed == io::error::connection_reset);
+  }
+}
+
+TEST_CASE("uring receive: a part of a message that came by a flow holds no buffer") {
+  receive_fixture in;
+  auto ends = connected(in);
+  outcome got;
+  begin(ends->second, got, 99); // the flow's first arrival is a part
+  sends(ends->first, 0, 50);
+  passes_time(in, time::milliseconds(10));
+  CHECK(!got.over);
+  CHECK_EQ(in.buffers->stats().out, 0u);
+  sends(ends->first, 50, 100);
+  REQUIRE(in.pump([&] { return got.over; }));
+  ends->second.consume(100);
+  begin(ends->second, got); // a flow is out when the wait for more begins
+  sends(ends->first, 100, 150);
+  REQUIRE(in.pump([&] { return got.over; }));
+  CHECK_EQ(in.buffers->stats().out, 1u);
+  begin(ends->second, got, 99);
+  CHECK_EQ(in.buffers->stats().out, 0u);
+  sends(ends->first, 150, 200);
+  REQUIRE(in.pump([&] { return got.over; }));
+  CHECK(shows(ends->second, 100, 200));
+}
+
+TEST_CASE("uring receive: a stream whose bound two buffers exceed receives only what was asked") {
+  receive_fixture in({.most_unread = 2500});
+  auto ends = connected(in);
+  outcome got;
+  begin(ends->second, got);
+  sends(ends->first, 0, 10);
+  REQUIRE(in.pump([&] { return got.over; }));
+  sends(ends->first, 10, 1000);
+  passes_time(in, time::milliseconds(10));
+  CHECK_EQ(ends->second.data().size(), 10u);
+  CHECK_EQ(waiting(ends->second), 990u);
 }
 
 TEST_CASE("uring receive: who finds no buffer waits without a spin, and has the next one") {
@@ -408,17 +583,24 @@ TEST_CASE("uring receive: a wait in the line ends with its stream or its token a
 }
 
 TEST_CASE("uring receive: four who each hold a part and want more don't wait for each other") {
-  receive_fixture in(few_buffers);
+  options few = few_buffers;
+  few.spare = 4;     // each picks one in the same submission
+  few.flows = false; // else their parts come by one receive each, and need no more
+  receive_fixture in(few);
   std::vector<std::optional<both_ends>> all; // as many as there are buffers
   outcome got[4];
-  for (outcome& one : got) {
+  for (int i = 0; i < 4; ++i) {
     all.push_back(connected(in));
-    begin(all.back()->second, one, 7999);
-    sends(all.back()->first, 0, 500);
-    passes_time(in, time::milliseconds(2));
+    sends(all.back()->first, 0, 3000); // more than a buffer, so each goes on at once
   }
+  passes_time(in, time::milliseconds(5));
+  for (int i = 0; i < 4; ++i)
+    begin(all[i]->second, got[i], 7999);
+  passes_time(in, time::milliseconds(20));
   CHECK_EQ(in.buffers->stats().out, 0u);
-  for (std::size_t at = 500; at < 8000; at += 500) {
+  for (const auto& ends : all)
+    CHECK(shows(ends->second, 0, 3000));
+  for (std::size_t at = 3000; at < 8000; at += 500) {
     for (auto& ends : all)
       sends(ends->first, at, at + 500);
     passes_time(in, time::milliseconds(2));
@@ -459,7 +641,7 @@ TEST_CASE("uring receive: closed when the kernel has written and nobody has hear
 }
 
 TEST_CASE("uring receive: a token that fires after its wait was over does nothing") {
-  receive_fixture in;
+  receive_fixture in({.flows = false}); // else a receive is still there to be canceled
   auto ends = connected(in);
   io::cancel_source stop;
   auto past = ends->second.wait(0, stop.token());
@@ -711,10 +893,32 @@ task<void> reads_at_random(receive_fixture& in, stream& from, std::size_t total,
       taken.clear();
     }
   }
+  if (!right)
+    co_return;
+  outcome last; // the end that sends_and_ends makes
+  begin(from, last);
+  while (!last.over)
+    co_await in.pause(time::microseconds(50));
+  right = seed % 2 == 0 ? last.failed == io::error::connection_reset
+                        : last.failed == io::error{} && last.said == arrival::ended;
+}
+// An even seed's stream ends with a reset, as soon as the other system has all bytes.
+task<void> sends_and_ends(receive_fixture& in, stream& peer, std::size_t total,
+                          std::uint64_t seed) {
+  co_await cases::sends(in, peer, 0, total);
+  for (int left = 1; left != 0;) {
+    VTR_ASSERT(::ioctl(peer.fd(), TIOCOUTQ, &left) == 0);
+    if (left != 0)
+      co_await in.pause(time::microseconds(50));
+  }
+  if (seed % 2 == 0)
+    peer.abort();
+  else
+    peer.close();
 }
 task<void> sends_and_reads(receive_fixture& in, both_ends& ends, std::size_t total,
                            std::uint64_t seed, bool& right) {
-  co_await when_all(cases::sends(in, ends.first, 0, total),
+  co_await when_all(sends_and_ends(in, ends.first, total, seed),
                     reads_at_random(in, ends.second, total, seed, right));
 }
 
@@ -723,7 +927,11 @@ task<void> sends_and_reads(receive_fixture& in, both_ends& ends, std::size_t tot
 TEST_CASE("uring receive: readers at random share few buffers, and each has all of its bytes") {
   for (std::uint64_t seed = 1; seed <= 20; ++seed) {
     // Four buffers, of which each of three readers keeps one at most in a lease while it waits.
-    receive_fixture in({.buffer = 1024, .buffer_bytes = 4096, .spare = 0});
+    // With one in the kernel's ring a receive brings many arrivals, also unasked.
+    receive_fixture in({.buffer = 1024,
+                        .buffer_bytes = 4096,
+                        .spare = static_cast<std::uint32_t>(seed % 2),
+                        .flows = seed % 3 != 0});
     std::vector<std::optional<both_ends>> all;
     bool right[3] = {true, true, true};
     constexpr std::size_t total = 60'000;

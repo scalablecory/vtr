@@ -518,7 +518,7 @@ void stack::after_change(conn_slot& c) noexcept {
     if (connection.sunk() > 0 || connection.readable_bytes() > reader.beyond || connection.eof() ||
         connection.error() || dead ||
         (reader.beyond != 0 &&
-         static_cast<detail::look_wait_node&>(reader).too_many(connection, reader.beyond))) {
+         !static_cast<detail::look_wait_node&>(reader).goes_on(c.c, reader.beyond))) {
       reader.received = c.c.take_sunk(); // withdraw before a detached slot can be released
       wake(c.reader);
     }

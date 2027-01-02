@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <vtr/core/intrusive.hpp>
 #include <vtr/uring/buffer_ring.hpp>
+#include <vtr/uring/detail/flow_trial.hpp>
 
 namespace vtr::uring {
 
@@ -53,6 +54,16 @@ public:
   [[nodiscard]] bool has_line() const noexcept { return !line_.empty(); }
   // Lends what the pool has to the line, from its first on.
   void serve_line() noexcept;
+  // The most that one of its buffers receives.
+  [[nodiscard]] std::uint32_t largest_arrival() const noexcept {
+    return source().buffer_size() - headroom();
+  }
+  // Whether the streams use one receive for many arrivals (receive.hpp): where the kernel bounds
+  // it and tells its end, which a trial says when the process makes its first receive_buffers
+  // (detail/flow_trial.hpp).
+  [[nodiscard]] bool flows() const noexcept { return flows_; }
+  // From now on a receive for each arrival, as on a kernel that failed the trial. For tests.
+  void receive_singly() noexcept { flows_ = false; }
 
 private:
   static void recycle(void* ctx, std::byte* storage) noexcept;
@@ -61,6 +72,7 @@ private:
 
   vtr::intrusive_list<detail::receive_user, detail::attached_hook> users_;
   vtr::intrusive_list<detail::receive_user, detail::in_line_hook> line_;
+  bool flows_ = detail::kernel_flows();
 };
 
 } // namespace vtr::uring

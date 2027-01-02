@@ -379,7 +379,7 @@ what the loop does next.
 - `async_io_within_refused_0` to `_3`: what `within` cannot limit does not compile.
 - `async_io_adapter_allocation_test` (1 case): what the adapter takes for its state and
   frames goes back.
-- `async_io_received_pieces_test` (11 cases): the list of received buffers, also at random
+- `async_io_received_pieces_test` (12 cases): the list of received buffers, also at random
   beside a plain string.
 - `async_io_receive_window_test` (26 cases): the window's calculation, also at random beside
   a plain model.

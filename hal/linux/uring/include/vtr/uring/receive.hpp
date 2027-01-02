@@ -1,9 +1,16 @@
 // A connected TCP socket that receives by wait, look and consume (io::receive_stream, decision
-// 0297), into buffers that the kernel picks from receive_buffers when data is there. Nothing is
-// received ahead: a receive is in the kernel only while somebody waits, and who waits for a first
-// byte holds no buffer.
+// 0297), into buffers that the kernel picks from receive_buffers when data is there. Who waits for
+// a first byte holds no buffer.
 //
-// What a wait(beyond) leaves with the reader is at most `beyond` bytes and one receive more, and
+// A wait for a first byte begins one receive for many arrivals, which spares a submission for each
+// request (IORING_RECV_MULTISHOT with a total, Linux 6.17). It goes on when the wait is over, so
+// bytes may come that nobody asked for yet: less than two buffers' in all before it ends by
+// itself, copied into pages, so that they hold no buffer. It is not begun while the kernel's ring
+// is empty, nor on a stream whose `most_unread` is smaller than that; then, and on an older kernel
+// or one that loses the end of such a receive (detail/flow_trial.hpp),
+// a receive is in the kernel only while somebody waits.
+//
+// What a wait(beyond) leaves with the reader is at most `beyond` bytes and two buffers' more, and
 // never more than the stream's `most_unread`; everything else stays in the kernel's socket buffer.
 // Its memory follows the bytes, in whatever pieces they come: two buffers at most, or one block
 // of pages with room for as much again as lies in it, or for 64 KiB where a fast sender fills

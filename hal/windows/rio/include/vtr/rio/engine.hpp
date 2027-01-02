@@ -99,6 +99,11 @@ public:
   [[nodiscard]] std::uint32_t closing() const noexcept { return closing_; }
   // The memory registered now, that of the UDP sockets included.
   [[nodiscard]] std::size_t locked_bytes() const noexcept { return account_.used; }
+  // At least half of engine_options::locked_bytes is registered: who may be silent gets no
+  // buffer on a guess. Never without a limit.
+  [[nodiscard]] bool nears_limit() const noexcept {
+    return account_.limit != 0 && account_.used >= account_.limit / 2;
+  }
 
   // For the sockets (src/).
   // Makes `state` a socket of the engine with a request queue on `socket`, cutting off

@@ -76,6 +76,8 @@ selects it (the M1 TAP image keeps `tap_device`).
   and its wait.
 - `include/vtr/uring/receive_buffers.hpp`, `src/receive_buffers.cpp`: `receive_buffers`,
   the `buffer_ring` of those streams, which keeps the line of who found no buffer.
+- `include/vtr/uring/detail/flow_trial.hpp`, `src/flow_trial.cpp`: the trial that says
+  whether the kernel's receive for many arrivals has its bound and tells its end.
 - `include/vtr/uring/tap.hpp`: `tap_device` and `segmenting_tap_device`, a TAP as a
   packet device.
 - `include/vtr/uring/block.hpp`: `block_file`, a file or block device as an
@@ -149,14 +151,19 @@ they panic); a closed stream's last operation may end after them.
 
 ### What lies where when a reader is slow
 
-A `tcp_receive_stream` has a receive in the kernel only while somebody waits, so what
-nobody asked for stays in the kernel's socket buffer, and a slow reader bounds what we
-hold: `wait(beyond)` leaves at most `beyond` bytes and one receive more with the stream,
-and never more than its `most_unread` (1 MiB unless the program says otherwise). `full`
-says that `beyond` is as large as that. The memory follows the bytes and not the segments
-in which they came: two buffers at most, or one block with room for as much again as lies
-in it, or for 64 KiB where a fast sender fills what it is offered; twice that for the
-moment in which a block is replaced. With the kernel's buffer (`net.ipv4.tcp_rmem`,
+A wait for a first byte on a `tcp_receive_stream` begins one receive for many arrivals,
+which spares a submission for each request. The kernel ends it once half a buffer's bytes
+came, so less than two buffers' bytes come before somebody asks, and they are copied into
+pages and hold no buffer. That needs a kernel that passes a trial (Linux 6.17, with a
+repair: "Known hazards"), a buffer in the kernel's ring and a
+`most_unread` of more than that; else a receive is in the kernel only while somebody
+waits. All other bytes stay in the kernel's socket buffer, and a slow reader bounds what
+we hold: `wait(beyond)` leaves at most `beyond` bytes and two buffers' more with the
+stream, and never more than its `most_unread` (1 MiB unless the program says otherwise).
+`full` says that `beyond` is as large as that. The memory follows the bytes and not the
+segments in which they came: two buffers at most, or one block with room for as much again
+as lies in it, or for 64 KiB where a fast sender fills what it is offered; twice that for
+the moment in which a block is replaced. With the kernel's buffer (`net.ipv4.tcp_rmem`,
 often up to 6 MiB, which Linux sizes itself) that is all that a peer can have sent and
 nobody read.
 
@@ -407,6 +414,17 @@ ring) tells nobody: each in the line looks for that once a second.
   lease and its slot stay taken until the stream is closed and the peer goes. After a
   failed zero-copy send the lease comes back empty (details under "Not supported").
 
+- **A kernel can lose the end of a multishot receive.** When bytes and the peer's end or
+  reset come together, a kernel without the repair a68ed2df7213 ("io_uring/poll: fix
+  multishot recv missing EOF on wakeup race", CVE-2026-23473; affected from Linux 5.19 on,
+  and 6.18 up to 6.18.19 as the CVE's record says) gives the bytes and never the end. A
+  `tcp_receive_stream` uses such a receive only where the kernel passes a trial of just
+  that, over a socket pair and a ring of its own, some 40 us when a process makes its
+  first `receive_buffers`; else each arrival has its own submission. The trial has not run
+  on a kernel with the fault: there is none here. That it can say no is shown with another
+  order, in which 6.18.58 tells no end either (`IORING_RECVSEND_POLL_FIRST`, with bytes
+  and end there before the submission); the streams never submit so. No other receive here
+  is a multishot one.
 - **`consume()` opens no window by itself** on a `tcp_receive_stream`. A program that
   consumes and doesn't wait again leaves the peer where the kernel's buffer stopped it.
 - **An exchange stream's operation that must end from an event waits for a ring slot.**
@@ -464,7 +482,8 @@ ring) tells nobody: each in the line looks for that once a second.
 - Zero copy over a real NIC and registered buffers (which mainly serve zero-copy sends)
   are measured on phase 14's cloud hosts: this machine has no NIC to measure them on
   (loopback says nothing about either).
-- On `tcp_receive_stream`: multishot receives.
+- On `tcp_receive_stream`: a receive for many arrivals for a wait that asks for more than
+  lies there; each of those is a submission.
 - On `tcp_exchange_stream`: multishot and incremental receives (`IOU_PBUF_RING_INC`,
   the "adjacent" refill: the installed kernel header lacks the flag), several sends in
   flight (one at a time keeps their order), `MSG_MORE` for writes issued with `none`,

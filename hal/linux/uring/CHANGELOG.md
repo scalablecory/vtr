@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Faster: one submission of a `tcp_receive_stream` brings many arrivals where the kernel
+  bounds them (Linux 6.17) and tells their end, which a trial of some 40 us finds out once
+  in a process; less than two buffers' bytes may come before a wait. `receive_buffers` has
+  `largest_arrival` and `flows` for it. New hazard: "A kernel can lose the end of a
+  multishot receive".
+  Usage guide unchanged: no guide's program receives by this stream yet.
 - Added: `tcp_receive_stream` and `tcp6_receive_stream` (`receive.hpp`), a TCP socket that
   receives by `wait`, `data`, `consume` and `take` (`io::receive_stream`) into buffers
   that the kernel picks when data is there (`receive_buffers`, a `buffer_ring` with a line

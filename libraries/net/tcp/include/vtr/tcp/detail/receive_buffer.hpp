@@ -66,14 +66,19 @@ public:
   std::size_t read(std::span<std::byte> out) noexcept;
 
   // To look at the bytes where they lie (io::receive_stream). The first of them that lie
-  // together: they stay there, whatever comes, until consume(), take(), gather(), read() or
-  // clear().
+  // together: they stay there, whatever comes, until consume(), take(), gather(), settle(), read()
+  // or clear().
   [[nodiscard]] std::span<const std::byte> first() const noexcept;
   // Has more than `beyond` bytes lie together, or all that there are: what is missing behind
   // first() is copied to it, or both to a buffer in front of the others, which has room for as
   // many again. So no byte is copied more than twice or so for a reader who waits for a message
   // that grows, or looks so far ahead each time and consumes little.
   void gather(std::uint32_t beyond) noexcept;
+  // What lies here waits for a rest that may never come. When it is little it moves to pages, with
+  // room for as much again, and holds no buffer of the pool: if those pages are half of one at
+  // most, and nothing lies behind a gap. Called again after each segment, it moves what has
+  // doubled since, so no byte is copied more than twice or so.
+  void settle() noexcept;
   // The first bytes of first(), which has as many, were used.
   void consume(std::uint32_t bytes) noexcept;
   // The same, and they go on as a lease, which holds their buffer and may outlive this.
@@ -84,6 +89,7 @@ public:
 private:
   [[nodiscard]] std::uint32_t stretch() const noexcept; // bytes in a buffer
   [[nodiscard]] block* make(seq start, block* next) noexcept;
+  [[nodiscard]] static std::size_t in_pages(std::uint32_t bytes) noexcept;
   [[nodiscard]] static block* make_large(seq start, block* next, std::uint32_t bytes) noexcept;
   static void give_back(block* b) noexcept;
   void skip(std::uint32_t bytes) noexcept;

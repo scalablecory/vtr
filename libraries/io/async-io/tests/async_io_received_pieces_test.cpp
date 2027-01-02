@@ -122,6 +122,35 @@ TEST_CASE("received pieces: a joined block takes what comes next behind its byte
   CHECK_EQ(from.blocks, 0);
 }
 
+TEST_CASE("received pieces: what nobody asked for lies in pages, and moves nothing") {
+  memory from;
+  received_pieces list;
+  list.append(from.filled(some(10, 0), 0, 200)); // whose own room is not for them
+  const auto looked_at = list.first();
+  for (std::uint8_t at = 10; at < 110; at += 10)
+    list.append_copy(from.pages(), some(10, at));
+  CHECK(list.first().data() == looked_at.data() && list.first().size() == 10);
+  CHECK_EQ(from.buffers, 1);
+  CHECK_EQ(from.blocks, 1); // for all ten
+  CHECK_EQ(list.size(), 110u);
+  // The bytes before a block go into no headroom: its head is there.
+  list.join(from.pages());
+  CHECK(same(list.first(), some(110, 0)));
+  CHECK_EQ(from.buffers, 0);
+  CHECK_EQ(from.blocks, 1);
+  list.append_copy(from.pages(), some(10, 110));
+  CHECK_EQ(from.blocks, 1); // behind the joined ones
+  CHECK(same(list.first(), some(120, 0)));
+  list.append_copy(from.pages(), std::vector<std::byte>(5000));
+  CHECK_EQ(from.blocks, 2); // no room
+  CHECK_EQ(list.first().size(), 120u);
+  list.clear();
+  list.append_copy(from.pages(), some(10, 0)); // where nothing is
+  CHECK(same(list.first(), some(10, 0)));
+  list.clear();
+  CHECK_EQ(from.blocks, 0);
+}
+
 TEST_CASE("received pieces: a block has the room that is asked for, and no more for a small rest") {
   memory from;
   received_pieces list;
@@ -285,7 +314,9 @@ TEST_CASE("received pieces: any order of calls gives the bytes of a plain string
       const auto room = list.room_behind();
       if (dice() % 2 == 0) { // something comes
         std::size_t n = more.size();
-        if (room.empty()) {
+        if (seed % 2 == 0 && dice() % 3 == 0) { // and nobody asked for it
+          list.append_copy(from.pages(), more);
+        } else if (room.empty()) {
           list.append(from.filled(more, static_cast<std::uint32_t>(dice() % 60)));
         } else {
           REQUIRE(room.size() >= list.size() / 4 + 512);

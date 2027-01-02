@@ -43,7 +43,7 @@ struct stream_state : socket_state {
   io::error read_failure{};    // the reads after what is queued end with it
   io::error write_failure{};   // a send failed: the pending and later writes end with it
   bool receive_posted = false; // Windows holds a receive
-  bool flowing = false;        // the next receive goes into a buffer: the last filled a slot
+  bool flowing = false;        // the next receive goes into a buffer: the last was filled
   bool paused = false;         // the last receive left room in its buffer: a write ends the flow
   bool read_canceled = false;  // the outstanding read's cancel was asked for
   bool ended_by_peer = false;  // the peer's end arrived, after what is queued

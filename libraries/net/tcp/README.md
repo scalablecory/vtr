@@ -102,7 +102,9 @@ straight there (one copy instead of two, and no buffer taken;
 the bytes where they lie has `first_readable`, the first of them that lie together. They
 stay there, whatever comes, until it calls `consume`, `take` or `gather`. `gather(n)` has
 more than `n` lie together: it copies what is missing behind the first ones, into a buffer
-of the pool, or of the system's pages when that is too small. `take` gives bytes away as a
+of the pool, or of the system's pages when that is too small. `settle` is for a part of a
+message whose rest may never come: a little of it moves to pages, of half a buffer's size
+at most, and holds no buffer. `take` gives bytes away as a
 lease, which holds their whole buffer and must end before the pool. `most_unread` says
 what is sure to fit while nobody reads on: after a small read up to a segment less than
 the window, since an opening that small isn't told. On the send side,
