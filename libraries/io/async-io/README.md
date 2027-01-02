@@ -103,6 +103,9 @@ Every header is in `include/vtr/io/`; the library is header-only.
   allowing a bounded window larger than the stream's buffers. Append copies received
   bytes into that window and retains its storage across consumption and take operations;
   a take that exceeds the source's copy capacity returns `no_buffer_space`.
+- `receive_stream.hpp`: `receive_stream`, the concept of receiving by `wait`, `data`,
+  `consume` and `take`, with `arrival`, what a wait says; and `read_by_lease`, which makes
+  a byte stream's `read` of them (decision 0297).
 - `stream_adapters.hpp` (bodies in `detail/stream_adapters_impl.hpp`):
   `byte_stream_as_stream` and `stream_as_byte_stream`, each concept over the other.
 - `timer.hpp`: the timer service protocol clients need, and `pause_until`.
@@ -123,6 +126,8 @@ Every header is in `include/vtr/io/`; the library is header-only.
   `testing/detail/stream_cancel_cases.hpp`, those about refused calls in
   `testing/detail/stream_misuse_cases.hpp`, the one about a read that waits through many
   writes in `testing/detail/stream_waiting_read_cases.hpp`).
+- `testing/receive_contract.hpp` (cases in `testing/detail/receive_cases.hpp`): the suite
+  of `receive_stream`, run over the simulator's stream.
 - `testing/write_level_contract.hpp`: the suite of the write levels (`io::more`,
   `io::write`, `io::flush`) and of the end, for byte streams.
 - `testing/socket_source_contract.hpp`, `testing/stream_source_contract.hpp`: the suites

@@ -63,7 +63,7 @@ for (;;) {
   }
   switch (co_await in.wait(bytes.size())) {   // more than these
   case io::arrival::data: break;
-  case io::arrival::end: co_return bytes.empty() ? nothing_more() : cut_short();
+  case io::arrival::ended: co_return bytes.empty() ? nothing_more() : cut_short();
   case io::arrival::full: co_return too_large();
   case io::arrival::canceled: co_return stopped();
   }
@@ -80,10 +80,12 @@ for (;;) {
     second whole message that lies behind the first would be waited for, and without one
     half a message would wake its reader without end.
   - It completes at once, without suspending, when the bytes are there.
-- **2. It says `data`, `end`, `full` or `canceled`.** `end`: the peer has ended its side and
-  no more than `beyond` are left; those can still be looked at. `full`: this layer can't
-  hold more than `beyond` together for a reader, so waiting would be for ever. A connection
-  that broke throws, as every failure does (0096). Canceling is local and loses nothing.
+- **2. It says `data`, `ended`, `full` or `canceled`.** `ended` (`io::end` is a write's):
+  the peer has ended its side and no more than `beyond` are left; those can still be
+  looked at. `full`: this layer can't hold more than `beyond` together for a reader, so
+  waiting would be for ever; it is said at once. A connection that broke throws, as every
+  failure does (0096), once no more than `beyond` are left. Canceling is local and loses
+  nothing. What is there is told before all else: also after a cancel, an end or a reset.
 - **3. `data()` is the first piece that lies together.** Bytes in several buffers come one
   piece after the other. It stays valid until the reader's next `consume()` or `wait()`,
   **whatever the layer does meanwhile**, also while the reader awaits something else: the
@@ -214,8 +216,8 @@ column first.
 ## Consequences
 
 - 0054's reading half is superseded once step 6 is done; its writing half stays with 0293.
-  `byte_stream::read` goes with its last user; until then an adapter gives the new operations
-  over it, with one buffer.
+  `byte_stream::read` goes with its last user; until then an adapter, `io::read_by_lease`,
+  makes it of the new operations, so that a stream can be converted before its callers.
 - A reader must not keep `data()` across a `wait`. Debug builds overwrite what was consumed.
 - The window scale of TCP is chosen at the SYN, for the largest window that may come, not
   for the ring as today. It is also the step in which a window can be told, so the default

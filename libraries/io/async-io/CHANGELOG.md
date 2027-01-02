@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `io::receive_stream` (`receive_stream.hpp`), what receives by `wait(beyond)`,
+  `data()`, `consume(n)` and `take(n)`: a reader looks at the bytes where they lie, and one
+  that waits holds no buffer (decision 0297). `io::read_by_lease` makes today's `read` of
+  them. Its suite is `testing/receive_contract.hpp`.
+  Usage guide unchanged: programs read as before until the protocols above are converted.
 - Changed: a parameter of `io::receive_window` is `until`, not `end`, a name that programs
   have at global scope.
   Usage guide unchanged: callers pass it by place.

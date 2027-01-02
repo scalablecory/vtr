@@ -92,6 +92,11 @@ public:
   // its own history (and its seed), never on what else ran in the process.
   std::uint64_t next_tag() noexcept { return ++tags_; }
 
+  // The bytes of buffers that the streams hold for what arrived, and the leases of
+  // stream::take(). `received_counter` is the streams'.
+  [[nodiscard]] std::size_t received_held() const noexcept { return received_; }
+  std::size_t& received_counter() noexcept { return received_; }
+
 private:
   void list_waits(std::string& out) const override {
     for (const detail::endpoint* e : endpoints_)
@@ -105,6 +110,7 @@ private:
 
   world* w_;
   table_type table_;
+  std::size_t received_ = 0;                       // received_held(); counted by owned_'s streams
   std::vector<detail::owned_object> owned_;        // what make() created, freed with the backend
   std::vector<const detail::endpoint*> endpoints_; // those of owned_ that are endpoints
   std::uint64_t tags_ = 0;                         // the last tag next_tag() handed out

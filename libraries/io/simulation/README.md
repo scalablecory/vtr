@@ -41,7 +41,8 @@ the same op-table ownership machinery as the io_uring backend.
 - `include/vtr/sim/backend.hpp`: `io_backend` (the op table), the slot result encoding,
   and `raising_ops` (a device policy in the form whose failures throw).
 - `include/vtr/sim/stream.hpp`: stream pairs, `stream` and `legacy::stream`, and `cable`,
-  which a test pulls out.
+  which a test pulls out. `include/vtr/sim/detail/arrived.hpp`: what has arrived and is
+  not consumed, in pieces.
 - `include/vtr/sim/exchange_stream.hpp`: `exchange_stream` and `make_exchange_pair`,
   connected ends under decision 0054's `stream` (async-io's `stream.hpp`): reads take
   the end's own buffers, writes are sent from the writer's lent bytes, each end's receive

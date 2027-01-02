@@ -111,6 +111,26 @@ or built; the decision record comes first (the next free number), with an
           it, and the window never rests meanwhile. Such data is dropped after a while,
           which RFC 2018 8 allows, or moved to a room of its size.
 - [ ] 0297 step 3: the contract, its suite, and the adapter.
+  - Who holds what arrived, and what ends that (the native TCP; the simulator does the
+    same):
+
+    | State | Holds the bytes | Ends with |
+    |---|---|---|
+    | waiting, nothing there | nobody; the wait is a node in the stack | data, the end, a failure, `close()`, a cancel, the wait's destruction |
+    | data there, looked at | the connection's list of pool buffers; new ones go behind | `consume`, `take`, a `wait` that joins, `close()` |
+    | half consumed | the first buffer, whole | its last byte consumed |
+    | `wait(beyond)` over two buffers | one larger buffer in their place | as data there |
+    | taken | the buffer, which counts the list and each lease | the last of them; on the connection's core |
+    | reset or ended by the peer | the list, as before | as data there |
+    | closed with a piece held | nobody: `close()` ends the piece | - |
+    | stream or stack gone, a lease out | the lease; the pool outlives it | the lease's end |
+
+  - [x] `io::receive_stream`, `io::arrival`, the suite (`receive_contract.hpp`, 14 cases),
+        the simulator's stream, and `io::read_by_lease`, with the old stream suite over it
+        (`simulation_receive_test`).
+  - [ ] The native TCP.
+  - [ ] io_uring, and what its choice of a buffer at arrival costs a small request.
+  - [ ] IOCP and RIO.
 - [ ] 0297 steps 4 to 6: TLS and HTTP/1.1; HTTP/2, QUIC and HTTP/3; PostgreSQL's column as
       a stream, memcached, DNS and the clients, and the old reads go.
 - [x] QUIC and HTTP/3: each stream takes its record from a pool when it opens, any number of
