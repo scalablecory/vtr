@@ -33,6 +33,7 @@
 
 #include <cstdint>
 #include <vtr/buffer/lease.hpp>
+#include <vtr/core/intrusive.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/uring/ring.hpp>
 
@@ -77,6 +78,19 @@ struct buffer_ring_stats {
   std::uint32_t ready = 0;     // buffers in the kernel's ring now (no receive took them yet)
 };
 
+namespace detail {
+struct attached_hook : vtr::list_hook {};
+struct in_line_hook : vtr::list_hook {};
+// A tcp_receive_stream's state, as the buffer ring knows it: on the list of its streams, and in
+// the line of those for which no buffer was left.
+struct buffer_ring_user : attached_hook, in_line_hook {
+  // A buffer came back for it, which has left the line. Resumes nothing.
+  void (*buffer_came_back)(buffer_ring_user& user) noexcept = nullptr;
+  // The buffer ring goes; the user has been detached. Panics when it is still open.
+  void (*ring_ends)(buffer_ring_user& user) noexcept = nullptr;
+};
+} // namespace detail
+
 // The provided-buffer ring (the header comment).
 class buffer_ring {
 public:
@@ -95,6 +109,7 @@ public:
   ~buffer_ring();
 
   [[nodiscard]] std::uint16_t group() const noexcept { return cfg_.group; }
+  [[nodiscard]] std::uint32_t headroom() const noexcept { return cfg_.headroom; }
   [[nodiscard]] ring& owner() const noexcept { return *ring_; }
   // The pool the buffers come from (a stream's buffers(): where writes are best sent from).
   [[nodiscard]] vtr::buffer_pool& source() const noexcept { return *source_; }
@@ -119,6 +134,20 @@ public:
   // the read ends with no_buffer_space.
   [[nodiscard]] bool refill(std::uint64_t seen) noexcept;
 
+  // For tcp_receive_stream: its list, and the line, whose first is woken by each buffer that
+  // comes back.
+  void attach(detail::buffer_ring_user& user) noexcept { users_.push_back(user); }
+  void detach(detail::buffer_ring_user& user) noexcept { users_.erase(user); }
+  void stand_in_line(detail::buffer_ring_user& user) noexcept { line_.push_back(user); }
+  void leave_line(detail::buffer_ring_user& user) noexcept {
+    if (static_cast<detail::in_line_hook&>(user).linked())
+      line_.erase(user);
+  }
+  void wake_next() noexcept {
+    if (detail::buffer_ring_user* const first = line_.pop_front())
+      first->buffer_came_back(*first);
+  }
+
 private:
   // One buffer id: its storage as the pool lent it (null while the id holds no buffer).
   struct entry {
@@ -138,11 +167,10 @@ private:
     return chunks_[id / chunk_entries][id % chunk_entries];
   }
   // Takes a buffer from the pool under a free id and publishes it. False when the kernel's
-  // ring is full, the pool gives none, max_ids are out, or a block of entries (or a larger
-  // directory of them) cannot be allocated.
+  // ring is full, the pool gives none (its allocator's limit), or max_ids are out.
   bool grow() noexcept;
-  // Doubles the directory of blocks. False when the allocation fails.
-  bool grow_directory() noexcept;
+  // Doubles the directory of blocks.
+  void grow_directory() noexcept;
   // Adds buffer `id` at the ring's tail and publishes it to the kernel.
   void publish(std::uint16_t id) noexcept;
   void unwind() noexcept; // releases what the constructor took
@@ -160,6 +188,8 @@ private:
   std::uint16_t tail_ = 0;         // the next ring index to fill (wraps at entries)
   bool registered_ = false;
   buffer_ring_stats stats_{};
+  vtr::intrusive_list<detail::buffer_ring_user, detail::attached_hook> users_;
+  vtr::intrusive_list<detail::buffer_ring_user, detail::in_line_hook> line_;
 };
 
 } // namespace vtr::uring

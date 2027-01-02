@@ -1,0 +1,219 @@
+// What a stream has received and its reader has not consumed, for a backend whose system writes
+// into buffers that it is given (io_uring, and Windows'): the filled buffers in their order, each
+// a piece of its own. It is the half of a receive_stream (receive_stream.hpp) that needs no
+// system: data(), consume() and take(), and the join for a wait that asks for more than one piece.
+//
+// Each buffer begins with a head of `head_size` bytes that links it and counts its holders: the
+// list, every lease of take(), and an operation that still writes behind its bytes. The last of
+// them gives the buffer back. So nothing is allocated for a piece; whoever lends the buffers
+// leaves that room in front (lease::headroom).
+//
+// A join copies all that is there into one block of pages with room for as much again. What the
+// system receives next goes behind it, without a copy (room_behind). Single-threaded.
+#pragma once
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <new>
+#include <span>
+#include <utility>
+#include <vtr/buffer/lease.hpp>
+#include <vtr/core/out_of_memory.hpp>
+#include <vtr/core/panic.hpp>
+#include <vtr/io/growing_op_table.hpp>
+
+namespace vtr::io {
+
+// The list (the header comment).
+class received_pieces {
+  struct head;
+
+public:
+  // What a buffer leaves free before the bytes that are received into it.
+  static constexpr std::uint32_t head_size = 48;
+  // The most that lies together: a wait for more would never end.
+  static constexpr std::size_t largest = std::size_t{1} << 30;
+
+  received_pieces() noexcept = default;
+  received_pieces(const received_pieces&) = delete;
+  received_pieces& operator=(const received_pieces&) = delete;
+  ~received_pieces() { clear(); }
+
+  [[nodiscard]] std::size_t size() const noexcept { return size_; }
+  // The first piece's bytes that are not consumed.
+  [[nodiscard]] std::span<const std::byte> first() const noexcept {
+    return first_ == nullptr
+               ? std::span<const std::byte>{}
+               : std::span<const std::byte>(first_->at(first_->begin), first_->end - first_->begin);
+  }
+
+  // `filled`'s bytes, at least one, come behind what is there. Its headroom is the head's.
+  void append(vtr::lease filled) noexcept;
+  // Consumes bytes of the first piece. Panics when it has fewer.
+  void consume(std::size_t count) noexcept;
+  // Gives bytes of the first piece away. Panics when it has fewer, and for none.
+  [[nodiscard]] vtr::lease take(std::size_t count) noexcept;
+  // All that is there lies together then; memory from `pages`, which outlives every lease.
+  // Out of line: most readers never have two pieces.
+  [[gnu::noinline]] inline void join(const op_page_source& pages) noexcept;
+
+  // Where the system may write what comes next: behind the bytes of a joined block that is all
+  // there is, which gets a larger one first when little is left. Empty when there is none: the
+  // system then needs a buffer.
+  [[nodiscard]] std::span<std::byte> room_behind() noexcept;
+  // For an operation that writes there: it is a holder from hold_last() until landed(), which
+  // says how many bytes came (0 after a clear(), which wants no more). `block` is what
+  // hold_last() gave. Nothing is appended or joined in between.
+  [[nodiscard]] void* hold_last() noexcept;
+  void landed(void* block, std::size_t count) noexcept;
+
+  void clear() noexcept;
+
+private:
+  // In front of each buffer's bytes; offsets count from the buffer's start, where this lies.
+  struct head {
+    head* next;
+    vtr::release_fn release; // the lender's
+    void* ctx;
+    std::uint32_t begin; // the first byte that is not consumed
+    std::uint32_t end;
+    std::uint32_t capacity; // all of the buffer, this included
+    std::uint32_t holders;
+
+    [[nodiscard]] std::byte* at(std::uint32_t offset) noexcept {
+      return reinterpret_cast<std::byte*>(this) + offset;
+    }
+  };
+  // A joined block's head, and who gave its pages.
+  struct block_head : head {
+    op_page_source pages;
+    static void give_back(void*, std::byte* storage) noexcept {
+      auto* const block = reinterpret_cast<block_head*>(storage);
+      const op_page_source from = block->pages;
+      from.give(from.ctx, storage, block->capacity);
+    }
+  };
+  static_assert(sizeof(head) <= head_size);
+
+  static void drop(void* piece, std::byte*) noexcept {
+    auto* const p = static_cast<head*>(piece);
+    if (--p->holders == 0)
+      p->release(p->ctx, reinterpret_cast<std::byte*>(p));
+  }
+  void pass(std::uint32_t count) noexcept {
+    size_ -= count;
+    if ((first_->begin += count) == first_->end) {
+      head* const used = first_;
+      first_ = used->next;
+      if (first_ == nullptr)
+        last_ = nullptr;
+      drop(used, nullptr);
+    }
+  }
+  [[nodiscard]] bool is_block() const noexcept {
+    return first_ != nullptr && first_ == last_ && first_->release == &block_head::give_back;
+  }
+
+  head* first_ = nullptr; // in their order; each has a byte that is not consumed
+  head* last_ = nullptr;
+  std::size_t size_ = 0; // of all pieces' bytes
+};
+
+inline void received_pieces::append(vtr::lease filled) noexcept {
+  VTR_ASSERT(filled.size() != 0 && filled.offset() >= head_size);
+  const std::uint32_t from = filled.offset(), to = from + filled.size();
+  const vtr::lease::raw raw = filled.detach();
+  VTR_ASSERT(reinterpret_cast<std::uintptr_t>(raw.storage) % alignof(head) == 0);
+  auto* const piece =
+      new (raw.storage) head{nullptr, raw.release, raw.ctx, from, to, raw.capacity, 1};
+  (last_ == nullptr ? first_ : last_->next) = piece;
+  last_ = piece;
+  size_ += to - from;
+}
+
+inline void received_pieces::consume(std::size_t count) noexcept {
+  VTR_ASSERT(count <= first().size()); // more was consumed than data() shows
+  if (count == 0)
+    return;
+#ifdef VTR_DEBUG_FILL
+  std::memset(first_->at(first_->begin), 0xdd, count);
+#endif
+  pass(static_cast<std::uint32_t>(count));
+}
+
+inline vtr::lease received_pieces::take(std::size_t count) noexcept {
+  VTR_ASSERT(count != 0 && count <= first().size()); // more was taken than data() shows
+  const auto n = static_cast<std::uint32_t>(count);
+  ++first_->holders;
+  vtr::lease given(first_->at(first_->begin), n, &drop, first_);
+  given.commit(n);
+  pass(n);
+  return given;
+}
+
+void received_pieces::join(const op_page_source& pages) noexcept {
+  constexpr std::size_t page = 4096;
+  const std::size_t bytes = (sizeof(block_head) + 2 * size_ + page - 1) / page * page;
+  void* const memory = pages.take(pages.ctx, bytes);
+  if (memory == nullptr)
+    out_of_memory("received bytes that are joined", bytes);
+  auto* const block = new (memory) block_head{{.next = nullptr,
+                                               .release = &block_head::give_back,
+                                               .ctx = nullptr,
+                                               .begin = sizeof(block_head),
+                                               .end = sizeof(block_head),
+                                               .capacity = static_cast<std::uint32_t>(bytes),
+                                               .holders = 1},
+                                              pages};
+  const std::size_t all = size_;
+  while (first_ != nullptr) {
+    const auto piece = first();
+    std::memcpy(block->at(block->end), piece.data(), piece.size());
+    block->end += static_cast<std::uint32_t>(piece.size());
+    pass(static_cast<std::uint32_t>(piece.size()));
+  }
+  first_ = last_ = block;
+  size_ = all;
+}
+
+inline std::span<std::byte> received_pieces::room_behind() noexcept {
+  if (!is_block())
+    return {};
+  constexpr std::size_t worth_a_receive = 512;
+  if (first_->capacity - first_->end < size_ / 4 + worth_a_receive)
+    join(static_cast<block_head*>(first_)->pages);
+  return {first_->at(first_->end), first_->capacity - first_->end};
+}
+
+inline void* received_pieces::hold_last() noexcept {
+  ++last_->holders;
+  return last_;
+}
+
+inline void received_pieces::landed(void* block, std::size_t count) noexcept {
+  auto* const piece = static_cast<head*>(block);
+  if (piece == last_) {
+    piece->end += static_cast<std::uint32_t>(count);
+    size_ += count;
+  } else if (count != 0) {
+    // All before it was consumed meanwhile: what came makes it a piece again, also when a
+    // lease still holds bytes before these.
+    piece->begin = piece->end;
+    piece->end += static_cast<std::uint32_t>(count);
+    piece->next = nullptr;
+    (last_ == nullptr ? first_ : last_->next) = piece;
+    last_ = piece;
+    size_ += count;
+    return; // the operation's hold is the list's now
+  }
+  drop(piece, nullptr);
+}
+
+inline void received_pieces::clear() noexcept {
+  while (first_ != nullptr)
+    pass(first_->end - first_->begin);
+}
+
+} // namespace vtr::io

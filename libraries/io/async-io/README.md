@@ -106,6 +106,9 @@ Every header is in `include/vtr/io/`; the library is header-only.
 - `receive_stream.hpp`: `receive_stream`, the concept of receiving by `wait`, `data`,
   `consume` and `take`, with `arrival`, what a wait says; and `read_by_lease`, which makes
   a byte stream's `read` of them (decision 0297).
+- `received_pieces.hpp`: `received_pieces`, the filled buffers of a stream that its reader
+  has not consumed, for a `receive_stream` over a system's sockets: each buffer carries
+  its own link and its count of holders, and a join makes a block with room behind it.
 - `stream_adapters.hpp` (bodies in `detail/stream_adapters_impl.hpp`):
   `byte_stream_as_stream` and `stream_as_byte_stream`, each concept over the other.
 - `timer.hpp`: the timer service protocol clients need, and `pause_until`.
@@ -127,7 +130,7 @@ Every header is in `include/vtr/io/`; the library is header-only.
   `testing/detail/stream_misuse_cases.hpp`, the one about a read that waits through many
   writes in `testing/detail/stream_waiting_read_cases.hpp`).
 - `testing/receive_contract.hpp` (cases in `testing/detail/receive_cases.hpp`): the suite
-  of `receive_stream`, run over the simulator's stream.
+  of `receive_stream`, run over the simulator's stream, the native TCP and io_uring.
 - `testing/write_level_contract.hpp`: the suite of the write levels (`io::more`,
   `io::write`, `io::flush`) and of the end, for byte streams.
 - `testing/socket_source_contract.hpp`, `testing/stream_source_contract.hpp`: the suites
@@ -371,6 +374,8 @@ what the loop does next.
 - `async_io_within_refused_0` to `_3`: what `within` cannot limit does not compile.
 - `async_io_adapter_allocation_test` (1 case): what the adapter takes for its state and
   frames goes back.
+- `async_io_received_pieces_test` (7 cases): the list of received buffers, also at random
+  beside a plain string.
 - `async_io_receive_window_test` (26 cases): the window's calculation, also at random beside
   a plain model.
 - `async_io_receive_window_trial` (5 cases): uploads in virtual time beside fixed windows;

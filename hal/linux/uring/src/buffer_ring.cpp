@@ -5,6 +5,7 @@
 #include <linux/io_uring.h>
 #include <new>
 #include <sys/mman.h>
+#include <vtr/core/out_of_memory.hpp>
 #include <vtr/core/panic.hpp>
 
 namespace vtr::uring {
@@ -41,6 +42,10 @@ buffer_ring::buffer_ring(ring& owner, vtr::buffer_pool& source, buffer_ring_conf
 buffer_ring::~buffer_ring() {
   if (stats_.out != 0)
     vtr::panic("uring::buffer_ring: destroyed while a reader holds one of its buffers");
+  while (detail::buffer_ring_user* const user = users_.pop_front()) {
+    leave_line(*user);
+    user->ring_ends(*user);
+  }
   unwind();
 }
 
@@ -70,17 +75,16 @@ void buffer_ring::unwind() noexcept {
   shared_ = nullptr;
 }
 
-bool buffer_ring::grow_directory() noexcept {
+void buffer_ring::grow_directory() noexcept {
   const std::uint32_t size = directory_ == 0 ? 1 : directory_ * 2;
   entry** grown = new (std::nothrow) entry* [size] {};
   if (grown == nullptr)
-    return false;
+    vtr::out_of_memory("a buffer ring's directory", size * sizeof(entry*));
   for (std::uint32_t c = 0; c < directory_; ++c)
     grown[c] = chunks_[c];
   delete[] chunks_;
   chunks_ = grown;
   directory_ = size;
-  return true;
 }
 
 bool buffer_ring::grow() noexcept {
@@ -90,13 +94,13 @@ bool buffer_ring::grow() noexcept {
   if (id == no_id) {
     if (minted_ == max_ids)
       return false; // every id the kernel can name holds a buffer
-    if (minted_ / chunk_entries == directory_ && !grow_directory())
-      return false;
+    if (minted_ / chunk_entries == directory_)
+      grow_directory();
     if (minted_ % chunk_entries == 0) {
       entry*& chunk = chunks_[minted_ / chunk_entries];
       chunk = new (std::nothrow) entry[chunk_entries];
       if (chunk == nullptr)
-        return false;
+        vtr::out_of_memory("a buffer ring's entries", chunk_entries * sizeof(entry));
     }
     id = minted_++;
     at(id) = {.owner = this, .id = static_cast<std::uint16_t>(id)};
@@ -158,10 +162,11 @@ void buffer_ring::recycle(void* ctx, std::byte*) noexcept {
     e->next_free = self.free_ids_;
     self.free_ids_ = e->id;
     ++self.stats_.returned;
-    return;
+  } else {
+    ++self.stats_.recycled;
+    self.publish(e->id);
   }
-  ++self.stats_.recycled;
-  self.publish(e->id);
+  self.wake_next();
 }
 
 bool buffer_ring::refill(std::uint64_t seen) noexcept {

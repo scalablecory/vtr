@@ -206,10 +206,13 @@ vtr::task<void> piece_stays(F& fixture, report& rep) {
   b.close();
 }
 
-// Only consume() opens the window: looking and waiting leave a fast sender where it stands.
+// Only consume() opens the window: looking and waiting leave a fast sender where it stands. The
+// first wait is not counted: over a system's socket it moves bytes out of the system's buffer.
 template <class F, class S>
 vtr::task<void> looks_long(F& fixture, S& stream, std::size_t total, const std::size_t& written,
                            report& rep) {
+  co_await fixture.pause(F::settles);
+  (void)co_await stream.wait();
   co_await fixture.pause(F::settles);
   const std::size_t before = written;
   for (std::size_t i = 0; i < 20; ++i) {
