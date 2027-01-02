@@ -417,6 +417,40 @@ TEST_CASE("tls stream: a wait that ends within a record loses nothing of it") {
   }
 }
 
+namespace {
+
+task<void> leaves_a_little(lab& on, std::size_t& looking, std::size_t& waiting, bool& right) {
+  auto& in = on.ours();
+  on.peer.record(16'000);
+  saw first, second;
+  co_await on.send(9000);
+  auto one = waits(in, 0, {}, first);
+  one.handle().resume();
+  co_await on.send_all();
+  VTR_ASSERT(first.done);
+  in.consume(15'900);
+  looking = in.received_block();
+  io::cancel_source stop;
+  auto more = waits(in, 100, stop.token(), second);
+  more.handle().resume();
+  waiting = in.received_block();
+  stop.request_cancel();
+  co_await on.pause(milliseconds(1));
+  right = second.done && in.data().size() == 100 && is_text(in.data(), 15'900);
+}
+
+} // namespace
+
+TEST_CASE("tls stream: who waits with a little text has no large block for it") {
+  lab on;
+  std::size_t looking = 0, waiting = 0;
+  bool right = false;
+  REQUIRE(on.world.run(leaves_a_little(on, looking, waiting, right)));
+  CHECK(looking >= 16'000); // nothing moves while the reader looks
+  CHECK(waiting <= 512);
+  CHECK(right);
+}
+
 // --- Silent peers of the native stack -------------------------------------------------------
 
 namespace {

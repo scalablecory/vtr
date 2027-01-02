@@ -238,7 +238,7 @@ inside the first read or write (the composition runs `handshake()` and bounds it
   record, over a transport that splits records). `tls_stream_leases_test` is the same file
   over a transport that only has `read(lease)`.
 - `tls_stream_receive_test` (1 case): the receive contract's suite over transports with
-  four sizes of pieces and pipes. `tls_stream_endings_test` (5 cases): random records,
+  four sizes of pieces and pipes. `tls_stream_endings_test` (6 cases): random records,
   cuts and readers, each end of the input, and a hundred silent peers of the native stack.
   `tls_stream_records_test` (8 cases): what `received_records` holds, and what it wipes.
 - `tls_stream_levels_test` (12 cases): what `io::more` holds back from the transport, what
