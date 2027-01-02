@@ -244,6 +244,7 @@ behind; `shutdown_write()` or `io::more` and then `close()` promises nothing (de
 | The stop came before | the same | the one end of all sends after the stop |
 | `cut` | nobody | ends the wait at once |
 | The client resets, or the stream is broken | nobody | the write fails at once |
+| A send failed before, or ran out of its time | nobody | no wait: nothing is written behind it |
 | A busy connection | | never comes here |
 
 **On Linux too** (`web::serve` with `web::https`, a client with a receive buffer of 4 KiB

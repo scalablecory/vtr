@@ -38,6 +38,12 @@ TEST_CASE("http ending: what the close does, for every combination that there ca
             }
             const bool keeps = sent == last::more || sent == last::write;
             CHECK_EQ(e.may_keep(), keeps);
+            if (sent != last::none) {
+              CHECK(e.sent(true));
+              connection_ending broken = e;
+              CHECK(!broken.sent(false));
+              CHECK(broken.how() == how::orderly); // nothing goes after it
+            }
             if (waited)
               e.without_request(true);
             if (cut)

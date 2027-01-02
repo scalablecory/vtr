@@ -6,6 +6,7 @@
 //
 //   a send is under way   with any other but `waited`, which is said when nothing is sent
 //   the stream may keep   the last send was no io::flush. With any other
+//   lost                  a send failed or ran out of its time. With any other
 //   waited                the connection ended while it waited for a request. Never with `cut
 //                         short`, which is an answer's
 //   cut short             an answer that has begun isn't whole, and the client couldn't tell: it
@@ -49,6 +50,13 @@ public:
   }
   // Whether a send is under way, from its begin to its end.
   void sending(bool now) noexcept { sending_ = now; }
+  // What a send said, passed on. One that failed or ran out of its time has none after it, and the
+  // stream owes nothing more.
+  bool sent(bool went) noexcept {
+    if (!went) [[unlikely]]
+      lost_ = true;
+    return went;
+  }
   // The stop: a send that is under way keeps its own time, and the later ones have theirs from
   // now. Without one, their time begins with the first.
   void stopped(time::instant now, time::duration timeout) noexcept {
@@ -78,7 +86,7 @@ public:
   [[nodiscard]] close how() const noexcept {
     if (cut_)
       return answered_ ? close::late_reset : close::reset;
-    return kept_ ? close::flush_first : close::orderly;
+    return kept_ && !lost_ ? close::flush_first : close::orderly;
   }
   // Whether the stop ends the reading behind the close too: no request is unanswered, and no
   // answer could be lost.
@@ -86,7 +94,8 @@ public:
 
 private:
   time::instant until_{}; // when all sends after the stop end; unset until it is known
-  bool sending_ = false, kept_ = false, waited_ = false, cut_ = false, answered_ = false;
+  bool sending_ = false, kept_ = false, lost_ = false, waited_ = false, cut_ = false,
+       answered_ = false;
 };
 
 } // namespace vtr::http::detail

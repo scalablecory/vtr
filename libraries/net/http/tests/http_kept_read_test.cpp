@@ -15,6 +15,16 @@
 
 namespace {
 
+// A streaming handler whose answer is one slice.
+struct gives_rooms {
+  task<void> stream(const http::request_head&, auto&, http::room_stream auto& out) {
+    auto room = co_await out.send_room();
+    http::slice piece = room.slice(0, 50);
+    std::memset(piece.bytes().data(), '#', 50);
+    out.write(std::move(piece), io::write);
+  }
+};
+
 // Waits a millisecond or for its stop, and answers "done"; some targets answer otherwise.
 struct waits_h {
   exec::executor* ex = nullptr;
@@ -476,6 +486,18 @@ TEST_CASE("http kept read: a send that fails ends it") {
   one.run_for(milliseconds(5));
   CHECK(one.ended());
   CHECK_EQ(one.on.cancels, 1u);
+  one.serving.reset();
+  one.check_all_back();
+}
+TEST_CASE("http kept read: behind a send of slices that fails nothing is written, no end either") {
+  kept_twin<gives_rooms> one;
+  one.answer_on_its_way();
+  one.on.reset = true;
+  one.on.take_write();
+  one.on.reset = false;
+  one.run_for(milliseconds(5));
+  CHECK(one.ended());
+  CHECK(!one.on.writing);
   one.serving.reset();
   one.check_all_back();
 }

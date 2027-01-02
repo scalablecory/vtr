@@ -667,7 +667,7 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::send(vtr::lease l, 
     auto&& f = coroutine_frame_allocator();
     auto c = co_await io::send_owned(std::allocator_arg, f, *s_, std::move(l), limit.token(),
                                      held_.empty() ? o : io::more);
-    if (!c.status.has_value())
+    if (!ending_.sent(c.status.has_value()))
       co_return false;
     if (held_.empty())
       co_return true;
@@ -694,7 +694,7 @@ connection<Stream, Timers, Handler, Frames>::send_borrowed(std::span<const std::
   l.commit(static_cast<std::uint32_t>(data.size()));
   auto&& f = coroutine_frame_allocator();
   auto c = co_await io::write_all(std::allocator_arg, f, *s_, std::move(l), limit.token(), o);
-  co_return c.status.has_value();
+  co_return ending_.sent(c.status.has_value());
 }
 
 // A gather table (io::gather) in `g`, whose borrowed ranges stay valid until this
@@ -707,7 +707,7 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::send_gather(vtr::le
   auto&& f = coroutine_frame_allocator();
   auto c =
       co_await io::write_all_gather(std::allocator_arg, f, *s_, std::move(g), limit.token(), o);
-  co_return c.status.has_value();
+  co_return ending_.sent(c.status.has_value());
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>

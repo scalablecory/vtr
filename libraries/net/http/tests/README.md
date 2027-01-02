@@ -118,7 +118,7 @@ What each test covers, the evidence behind the README's Verification.
   only when the stream gives the lease back. And a handler that gives up a read of the
   body and goes on: one connection ends, and what the client still sends is read into
   another buffer.
-- `tests/http_kept_read_test.cpp` (`http_kept_read_test`, 23 cases): the read that waits
+- `tests/http_kept_read_test.cpp` (`http_kept_read_test`, 24 cases): the read that waits
   beside a handler and is the next request's, over the same stream: what it saves, when it
   is not kept, what comes or ends while the answer is on its way, that a client which
   leaves then touches no frame that has ended, and random connections.
