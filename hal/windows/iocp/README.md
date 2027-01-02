@@ -136,12 +136,13 @@ A lease goes back to its pool before the throw. A write that threw may have sent
   which.
 - A gather write sends at most 1 GiB in one operation and reports the part it sent.
 - One poll takes at most 64 completions from Windows.
-- A `tcp_receive_stream` takes its state from the general heap, and one slot of the port
-  while it waits. `wait(beyond)` leaves at most `beyond` bytes and one receive more with
-  the stream, in one buffer or one block of pages, and never more than `most_unread` (1
-  MiB by default). Where the pool has a limit and is empty, who has something to receive
-  stands in a line, and has the first buffer that comes back; who only waits stays out of
-  it.
+- A `tcp_receive_stream` takes its state (168 bytes) from the general heap, and one slot
+  of the port while it waits. A receive is two calls to Windows, the wait and the one that
+  takes the bytes, and one completion ([what it costs](../rio/README.md#benchmarks)).
+  `wait(beyond)` leaves at most `beyond` bytes and one receive more with the stream, in
+  one buffer or one block of pages, and never more than `most_unread` (1 MiB by default).
+  Where the pool has a limit and is empty, who has something to receive stands in a line,
+  and has the first buffer that comes back; who only waits stays out of it.
 - Random UDP ports are not even: Windows gives the port after each range it has reserved
   (`netsh int ipv4 show excludedportrange udp`) about 1 time in 100. With seven such
   ports, 6% of the picks were one of them. A resolver's source ports are that much easier

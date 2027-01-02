@@ -215,7 +215,29 @@ or built; the decision record comes first (the next free number), with an
       no use for it (canceled, closed) gives it back, so to the next in line. One that holds a part of what
       it waits for never stands there: it copies its part into a block, gives the buffers
       back, and receives behind the block. Else two could wait for each other.
-  - [ ] IOCP and RIO.
+  - [x] IOCP and RIO: `iocp::tcp_receive_stream` and `rio::tcp_receive_stream` (and the
+        two of IPv6) pass the suite over loopback, also with few buffers for two streams.
+        A quiet connection holds 1,634 and 2,699 bytes of the process, where a read that
+        waits holds 5,480 (a 4 KiB buffer) and 3,256. An exchange of two small requests
+        takes 2.5 % fewer instructions on IOCP, though each receive is one call more, and
+        0.8 % more on RIO; Windows' own are counted.
+    - [x] What IOCP's second call costs: it is a receive that doesn't wait and ends in the
+          call, without a completion. The wait before it ends in its call too when bytes
+          are there (`FILE_SKIP_COMPLETION_PORT_ON_SUCCESS`, which the port sets on each
+          socket), so a receive is two calls and one completion at most. A receive that
+          was filled is followed by the next one without a wait. To try before each wait
+          would be a call for nothing on a kept connection, whose next request is never
+          there yet.
+    - [x] A reset that a write hears first is told to who reads, by today's reads too: a
+          case in `iocp_ownership_test` and one in `rio_stream_test`.
+    - [ ] Windows drops at a reset what nobody has received (the suite's
+          `drops_at_a_reset`): what step 4 makes of an answer before a reset is its to
+          say.
+    - [ ] `uring::tcp_receive_stream` has a wait of its own, which is this one's twin:
+          it takes `io::receiving` (`receive_wait.hpp`) when it is next changed.
+    - [ ] The shop's `conformance.py` on Windows, which needs the databases' machine.
+    - [ ] RIO's engine has 8 bytes and one store for each pass more, also without such a
+          stream: the count of those that stand in line for memory.
     - Who holds what, with Windows as a party. IOCP: W has a receive of zero bytes, so no
       buffer of ours; the bytes come by a receive that doesn't wait and ends in its call.
       RIO: W has a receive into a registered slot or buffer and can't give it back.

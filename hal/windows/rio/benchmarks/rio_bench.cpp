@@ -9,8 +9,10 @@
 #include <vtr/coro/detached.hpp>
 #include <vtr/io/stream_util.hpp>
 #include <vtr/iocp/net.hpp>
+#include <vtr/iocp/receive.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/rio/datagram.hpp>
+#include <vtr/rio/receive.hpp>
 #include <vtr/rio/stream.hpp>
 
 #include "blocking_udp.hpp"
@@ -25,6 +27,7 @@ constexpr std::uint32_t datagram_bytes = 1200;
 constexpr std::uint32_t burst = 32;
 fixed_buffer_pool<bulk_bytes, 16> bulk_pool; // too large for the stack
 fixed_buffer_pool<2048, 256> small_pool;
+fixed_buffer_pool<16384, 128> receive_pool;
 
 void require(bool ok) {
   if (!ok)
@@ -38,7 +41,9 @@ struct ordinary {
   static constexpr bool registered = false;
   using stream = iocp::tcp_stream;
   using socket = iocp::udp_socket;
-  static stream make(rio::engine&, iocp::tcp_stream&& from) { return std::move(from); }
+  static stream make(rio::engine&, iocp::receive_buffers&, iocp::tcp_stream&& from) {
+    return std::move(from);
+  }
   static task<std::size_t> read(stream& s, buffer_pool& pool) {
     auto got = co_await s.read(pool.try_acquire());
     require(got.status.has_value());
@@ -57,7 +62,7 @@ struct over_rio {
   static constexpr bool registered = true;
   using stream = rio::tcp_stream;
   using socket = rio::udp_socket;
-  static stream make(rio::engine& on, iocp::tcp_stream&& from) {
+  static stream make(rio::engine& on, iocp::receive_buffers&, iocp::tcp_stream&& from) {
     auto made = rio::tcp_stream::adopt(on, std::move(from), {.sends = Sends, .slot_bytes = Slot});
     require(made.has_value());
     return std::move(*made);
@@ -80,6 +85,40 @@ struct over_rio {
                                   .send_size = burst * datagram_bytes});
   }
 };
+// The same two, received by wait, look and consume (decision 0297).
+template <class Stream>
+task<std::size_t> wait_and_consume(Stream& s) {
+  require(co_await s.wait() == io::arrival::data);
+  const std::size_t came = s.data().size();
+  s.consume(came);
+  co_return came;
+}
+struct ordinary_waits : ordinary {
+  using stream = iocp::tcp_receive_stream;
+  static stream make(rio::engine&, iocp::receive_buffers& buffers, iocp::tcp_stream&& from) {
+    return {std::move(from), buffers};
+  }
+  static task<std::size_t> read(stream& s, buffer_pool&) { return wait_and_consume(s); }
+  static task<void> write(stream& s, buffer_pool& pool, std::uint32_t size) {
+    lease out = pool.try_acquire();
+    out.append(size);
+    require((co_await s.write(std::move(out))).status == size);
+  }
+};
+struct over_rio_waits : over_rio<> {
+  using stream = rio::tcp_receive_stream;
+  static stream make(rio::engine& on, iocp::receive_buffers&, iocp::tcp_stream&& from) {
+    auto made = stream::adopt(on, std::move(from));
+    require(made.has_value());
+    return std::move(*made);
+  }
+  static task<std::size_t> read(stream& s, buffer_pool&) { return wait_and_consume(s); }
+  static task<void> write(stream& s, buffer_pool&, std::uint32_t size) {
+    lease out = s.buffers().try_acquire();
+    out.append(size);
+    require((co_await s.write(out.bytes())).has_value());
+  }
+};
 
 template <class Backend>
 struct connections {
@@ -88,6 +127,7 @@ struct connections {
   };
   iocp::port port;
   rio::engine on{port, setup};
+  iocp::receive_buffers buffers{port, receive_pool};
   std::vector<std::unique_ptr<pair>> pairs;
   unsigned running = 0;
 
@@ -110,14 +150,14 @@ struct connections {
   task<void> accept(iocp::tcp_listener& listener, typename Backend::stream& out) {
     auto stream = co_await listener.accept();
     require(stream.has_value());
-    out = Backend::make(on, std::move(*stream));
+    out = Backend::make(on, buffers, std::move(*stream));
     --running;
   }
   task<void> connect(io::ipv4_endpoint to, iocp::tcp_options options,
                      typename Backend::stream& out) {
     auto stream = co_await iocp::connect(port, to, {}, options);
     require(stream.has_value());
-    out = Backend::make(on, std::move(*stream));
+    out = Backend::make(on, buffers, std::move(*stream));
     --running;
   }
   task<void> answer(pair& p, std::uint64_t n) {
@@ -287,6 +327,14 @@ constexpr unsigned many = 64;
 BENCHMARK("iocp: TCP 64-byte exchange, 1 connection", n) { exchanges<ordinary>(n, 1); }
 BENCHMARK("rio:  TCP 64-byte exchange, 1 connection", n) { exchanges<over_rio<>>(n, 1); }
 BENCHMARK("rio, no slot: TCP 64-byte exchange, 1 connection", n) { exchanges<over_rio<0>>(n, 1); }
+BENCHMARK("iocp, by wait: TCP 64-byte exchange, 1 connection", n) {
+  exchanges<ordinary_waits>(n, 1);
+}
+BENCHMARK("rio, by wait: TCP 64-byte exchange, 1 connection", n) {
+  exchanges<over_rio_waits>(n, 1);
+}
+BENCHMARK("iocp, by wait: TCP bulk, per 64 KiB", n) { bulk<ordinary_waits>(n); }
+BENCHMARK("rio, by wait: TCP bulk, per 64 KiB", n) { bulk<over_rio_waits>(n); }
 BENCHMARK("iocp: TCP 64-byte exchange, 64 connections", n) { exchanges<ordinary>(n, many); }
 BENCHMARK("rio:  TCP 64-byte exchange, 64 connections", n) { exchanges<over_rio<>>(n, many); }
 BENCHMARK("rio, no slot: TCP 64-byte exchange, 64 connections", n) {

@@ -278,6 +278,23 @@ waits in its slot posts the buffer after them, and one without a slot is as slow
 bytes come first. With the sender on a thread of its own the slot cost 1% (24,985 against
 24,701, by a probe). Whether a real network shows any of this is not known.
 
+**By wait, look and consume** (`tcp_receive_stream`), instructions of the whole program,
+Windows' own among them, for an exchange of 64 bytes on one connection: two sends and two
+receives. `rio_bench`'s rows by hardware counters (`uprof.py --counters core`), 200,000
+exchanges, 2027-01-02, median of 3, spread in brackets. And what a connection holds that
+sent five bytes and is quiet since: bytes of the process resident, 1,000 connections,
+buffers of 4 KiB, one run:
+
+| | a read that waits | `wait` | |
+|---|---|---|---|
+| `iocp`, instructions | 116,500 (0.6%) | 113,600 (1.3%) | -2.5% |
+| `rio`, instructions | 96,980 (0.2%) | 97,790 (0.0%) | +0.8% |
+| `iocp`, a quiet connection | 5,480 | 1,634 | |
+| `rio`, a quiet connection | 3,256 | 2,699 | |
+
+`iocp`'s `wait` makes one call to Windows more for each receive. Why it takes fewer
+instructions all the same was not looked at.
+
 **UDP: a datagram sent and received on one thread**, nanoseconds. `rio_bench`, 1,200 bytes
 in bursts of 32, 2026-12-24, five rounds of the rows in turn, each figure the median of
 the five. WSL's load at most 0.98, Windows' CPU use at most 5%, at most 1 connection in
