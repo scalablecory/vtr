@@ -9,6 +9,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   connection that waits. The pools, their sizes and every call are as before. A send pool
   without memory ends the program at the write (decision 0295); it no longer refuses the
   connection.
+- Fixed: a connection whose IPv6 address is gone ended at a write, a read or a
+  `set_nodelay`, and another coroutine that waited on it was not woken.
 
 - Changed: memory that runs out ends the program (decision 0295). `hold_datagrams` no
   longer looks whether its page source has room for others before it takes a block: a

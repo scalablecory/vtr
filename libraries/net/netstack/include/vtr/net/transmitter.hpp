@@ -14,6 +14,9 @@ namespace vtr::net {
 // Transmits one frame (the lease's active region), taking ownership. `segment_size`, not 0 only
 // for a device with segmentation offload (capabilities().tso_max_frame): the frame is a TCP
 // segment to cut into segments of that many payload bytes (io::segmenting_packet_device).
+// It gives the stack no frame before it returns, not even one that the machine sends to itself:
+// the stack calls it in the middle of a connection's work. A device's driver delivers from its
+// poll; what turns a frame round keeps it for the next one.
 using transmit_fn = io::result<void> (*)(void* ctx, vtr::lease frame,
                                          std::uint32_t segment_size) noexcept;
 
