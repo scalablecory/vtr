@@ -120,6 +120,19 @@ Left (the numbers are those of the brief's list, not an order):
 7. The cost in bytes on kvm-x86_64 against the merge base (`.text`, `.rodata`; `.data` and
    `.bss` are as they were): `hello_minimal` -240, +336; `hello_web` -3,920, +272;
    `shop_uefi` -14,080, +240.
-8. Not run so far: clang-tidy and the release step from `uri` on, the twins on linux-clang
-   and linux-asan, `uri`, `web` and `web-json` on windows-clang, the users of `coro`, any
-   image on QEMU, `ci.sh deps`.
+8. Not run: `insn.py` for the other libraries, aarch64's images, the footprint tests.
+9. More for step 3's table. Callers that still look at what `start_detached` or `spawn`
+   returns: `storage-demo`'s `uefi.cpp`, `designware_freezer_pico2.cpp`, `dwc2_keys.cpp`,
+   `hyperv-board` (`power_button.hpp`, `time_on_bus.hpp`, `testing/board.hpp`),
+   `uring_udp.cpp`, `iocp_echo.cpp`, `ioring_copy.cpp`, `rio_echo.cpp`,
+   `throw_trace_awaited.cpp`, `async-io`'s examples, `executor`'s `event_loop.hpp`,
+   `sim_network.hpp`, `world.cpp`, `http3_test.cpp`, `net-config`'s `machine_impl.hpp`,
+   `phy_task.cpp`, `quic_first.cpp`, `usb`'s `typed_alone.hpp`. `new (std::nothrow)` in
+   `uring`'s `buffer_ring.cpp`. In `web-host`: `pools_unlisted`, `h3_service`'s
+   `slot_refusals`, the refused slot in `https_server`, `refusals()` in `delivery.hpp` and
+   `memory_gauges.hpp`. `net-config`'s `has_room` has a branch that no test reaches.
+10. No test shows that the program ends when `smp.cpp` has no memory for the cores'
+    stacks.
+11. Suspected, not shown: `gheap_linux_idle_runs` waits 4 s for its idle thread, too short
+    on a busy linux-tsan (12 of 12 pass alone, 24 of 24 fail with 24 at once; main was not
+    tried).
