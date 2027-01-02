@@ -81,6 +81,10 @@ then chose the small version that is described here.
         hundred streams at once 2.2 % more with server and client: two blocks taken from
         the pool and given back, and the tree. One stream alone costs 0.9 % less.
   - [ ] HTTP/3 and QUIC still have a number of streams from a template.
+  - [ ] A request that the server answers before its body has ended earns nothing back for
+        `reset_budget` when the body then ends, as it always was: `end_local` notes an
+        answer only on a stream whose request has ended. So 200 resets in the life of a
+        connection with such answers alone end it.
   - [x] A reader's two findings: a SETTINGS that changes the initial window, and a GOAWAY,
         go over every open stream, which a peer has for nothing only 16 times now; and the
         newest 116 resets stay remembered, as before the change, not 16.
