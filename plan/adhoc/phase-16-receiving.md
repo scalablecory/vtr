@@ -145,13 +145,14 @@ or built; the decision record comes first (the next free number), with an
           time.
     - [ ] While the card is full its retry asks the connections in an order that stays, so
           only the first of them is ever tried (`stack::retry_blocked_output`).
-    - [ ] Over the adapter the server's read costs 132 instructions more for the kept GET
-          above, 22,432.5 (+0.6 %), since its bytes lie in a buffer before they are copied
-          into the reader's lease. Plain `read` still puts them there at once: 22,293.5,
+    - [ ] Over the adapter the server's read costs 162 instructions more for the kept GET
+          above, 22,462.5 (+0.7 %), since its bytes lie in a buffer before they are copied
+          into the reader's lease. Plain `read` still puts them there at once: 22,296.5,
           where it was 22,300.5. That way goes with the old reads in step 6.
-    - [ ] hello_web, which does not use the contract, grew by 160 bytes of code on x86-64
-          (+0 on Arm with its padding, 184 in its symbols): a receive buffer says how much
-          room it has and who holds it, and each read says what it waits for.
+    - [ ] hello_web, which does not use the contract, grew by 240 bytes of code on x86-64
+          (+0 on Arm, whose padding takes it): a receive buffer says how much room it has
+          and who holds it, each read says what it waits for, and a change asks whether a
+          wait has become too long for the window.
     - [ ] Half a request that waits for its rest holds a whole receive buffer, 16 KiB
           unless the program says less.
   - [ ] io_uring, and what its choice of a buffer at arrival costs a small request.

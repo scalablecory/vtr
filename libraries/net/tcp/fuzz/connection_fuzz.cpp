@@ -79,7 +79,8 @@ void check_queries(const tcp::connection& c) {
 // What nobody has read takes the buffers of one window and the two at its ends, whatever the
 // peer sends; and when nothing is unread, none.
 void check_received(const side& s, std::size_t largest_window) {
-  constexpr std::size_t in_each = rx_buffer - 4 * sizeof(void*);
+  // Less the head of a buffer (`receive_buffer::block`).
+  constexpr std::size_t in_each = rx_buffer - 3 * sizeof(void*) - 16;
   const std::size_t held = s.received.stats().live_bytes / rx_buffer;
   if (held > largest_window / in_each + 2 || (held != 0) != s.c.unread())
     __builtin_trap();
