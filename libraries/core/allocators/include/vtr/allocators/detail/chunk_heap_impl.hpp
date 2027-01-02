@@ -30,24 +30,68 @@ void chunk_page_heap<Sync, Source, ChunkBytes>::deallocate_order(void* run_start
   if (last) // one push for both, and no guard: nothing here throws
     lock_.lock();
   push(order, i);
+  bool waves = false; // the order's runs are used again and again: no chunk goes back for them
+  if constexpr (cooling_source<Source>)
+    waves = cools(order) && warm_.more[order].load(std::memory_order_relaxed) != 0;
   if (last) {
-    give_back(chunk_of(i));
+    if (!waves)
+      give_back(chunk_of(i));
     lock_.unlock();
   }
   if constexpr (cooling_source<Source>) {
     if (cools(order)) {
-      const int most = static_cast<int>(warm_runs(order));
       const int had = warm_.of[order].fetch_add(1, std::memory_order_relaxed);
-      if (!last && had >= most + most / 4 - 1)
-        cool_surplus(order);
+      if ((!last || waves) && had >= static_cast<int>(warm_runs(order)))
+        look_at_waves(order, had + 1);
     }
   }
 }
 
-// The warm runs of `order` over warm_runs() become cold, 32 at most: those freed first. Another
+// `runs` of the order without memory are taken: those of them that had lost it may stay warm.
+template <class Sync, chunk_source Source, std::size_t ChunkBytes>
+void chunk_page_heap<Sync, Source, ChunkBytes>::taken_again(unsigned order, int runs) noexcept
+  requires cooling_source<Source>
+{
+  const int lost = warm_.lost[order].load(std::memory_order_relaxed);
+  if (runs > lost)
+    runs = lost;
+  if (runs <= 0)
+    return;
+  warm_.lost[order].fetch_sub(runs, std::memory_order_relaxed);
+  const int most = static_cast<int>(most_waves / (page_bytes << order));
+  const int more = warm_.more[order].load(std::memory_order_relaxed) + runs;
+  warm_.more[order].store(more < most ? more : most, std::memory_order_relaxed);
+}
+
+// After a free that left `warm` runs, more than warm_runs(): every so often takes back what was
+// kept for waves that come no longer, and cools some when they are a quarter over what may stay.
+template <class Sync, chunk_source Source, std::size_t ChunkBytes>
+void chunk_page_heap<Sync, Source, ChunkBytes>::look_at_waves(unsigned order, int warm) noexcept
+  requires cooling_source<Source>
+{
+  const int always = static_cast<int>(warm_runs(order));
+  int more = warm_.more[order].load(std::memory_order_relaxed);
+  if (more != 0) {
+    const int frees = warm_.frees[order].load(std::memory_order_relaxed) + 1;
+    const bool look = frees > 2 * (always + more);
+    warm_.frees[order].store(look ? 0 : frees, std::memory_order_relaxed);
+    if (look) {
+      const int unused = warm_.least[order].exchange(warm, std::memory_order_relaxed);
+      if (unused > 0) {
+        more = unused < more ? more - unused : 0;
+        warm_.more[order].store(more, std::memory_order_relaxed);
+      }
+    }
+  }
+  const int keep = always + more;
+  if (warm >= keep + keep / 4)
+    cool_surplus(order, static_cast<unsigned>(keep));
+}
+
+// The warm runs of `order` over `keep` become cold, 32 at most: those freed first. Another
 // thread meanwhile finds fewer free runs than there are, and takes a cold or a fresh one.
 template <class Sync, chunk_source Source, std::size_t ChunkBytes>
-void chunk_page_heap<Sync, Source, ChunkBytes>::cool_surplus(unsigned order) noexcept
+void chunk_page_heap<Sync, Source, ChunkBytes>::cool_surplus(unsigned order, unsigned keep) noexcept
   requires cooling_source<Source>
 {
   constexpr unsigned most_at_once = 32;
@@ -65,7 +109,7 @@ void chunk_page_heap<Sync, Source, ChunkBytes>::cool_surplus(unsigned order) noe
   word t = take_all(order);
   if (t == 0)
     return;
-  t = back(order, t, warm_runs(order));
+  t = back(order, t, keep);
   unsigned count = 0;
   for (; t != 0 && count < most_at_once; t = load_link(ours[count++]))
     ours[count] = t - 1;
@@ -74,6 +118,7 @@ void chunk_page_heap<Sync, Source, ChunkBytes>::cool_surplus(unsigned order) noe
   if (count == 0)
     return;
   warm_.of[order].fetch_sub(static_cast<int>(count), std::memory_order_relaxed);
+  warm_.lost[order].fetch_add(static_cast<int>(count), std::memory_order_relaxed);
   // Neighbors together: runs that were freed one after the other often are.
   const word run = word{1} << order;
   word from = ours[0], until = from + run;
@@ -220,6 +265,9 @@ auto chunk_page_heap<Sync, Source, ChunkBytes>::grow(unsigned o, std::size_t cou
     source_.give(chunk, ChunkBytes);
     return no_page;
   }
+  if constexpr (cooling_source<Source>)
+    if (o < chunk_orders && cools(o))
+      taken_again(o, static_cast<int>(chunk_pages >> o));
   new (chunk) header; // `held` 0; the links are written only as runs are pushed
   const word first = (addr - base_) / page_bytes;
   const word start = align_up(first + 1, align_pages);
@@ -292,8 +340,10 @@ void chunk_page_heap<Sync, Source, ChunkBytes>::give_back(word chunk) noexcept {
       t = load_link(i);
       if (give && chunk_of(i) == chunk) {
         if constexpr (cooling_source<Source>)
-          if (cools(o))
+          if (cools(o)) {
             warm_.of[o].fetch_sub(1, std::memory_order_relaxed);
+            warm_.lost[o].fetch_add(1, std::memory_order_relaxed);
+          }
         continue;
       }
       if (first == no_page)

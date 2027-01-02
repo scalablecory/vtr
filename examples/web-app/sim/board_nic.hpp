@@ -54,9 +54,9 @@ struct app_host {
   static constexpr const char* nic_group = "virtio";
   static constexpr bool device_segments = true;
   static constexpr std::size_t ring_align = 64;
-  // The large frames' pool grew for /stats (a slab a buffer: the one this response holds
-  // and the spare its predecessor gave back).
-  static constexpr const char* stats_keys[] = {"\npool.tso.count 2 gauge\n",
+  // The large frames' pool grew for the answers before (a slab a buffer: the spare that the
+  // last one gave back).
+  static constexpr const char* stats_keys[] = {"\npool.tso.count 1 gauge\n",
                                                "\nvirtio.needs_reset 0\n"};
 #endif
   static constexpr bool brings_up = false;
@@ -145,7 +145,7 @@ struct app_host {
   device_dma dma;
   std::vector<std::byte> dma_mem;
   nic_type nic;
-  net::tcp_buffer_pools<twin_pages> tcp_buffers{native_tcp_rx, native_tcp_tx, pages};
+  net::tcp_buffer_pools<twin_pages> tcp_buffers{native_tcp_tx, pages};
   std::optional<native_stack> st;
   std::optional<net::legacy::tcp_listener> listener;
   std::optional<net::legacy::udp_socket> mdns, dhcp_sock;

@@ -20,6 +20,7 @@ void connection::rtt_sample(time::duration r) noexcept {
                     cfg_.rto_min, cfg_.rto_max);
   stats_.srtt = srtt_;
   stats_.rto = rto_;
+  window_.round_trip(r);
 }
 
 void connection::note_activity(time::instant now) noexcept {

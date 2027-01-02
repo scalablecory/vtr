@@ -412,7 +412,7 @@ task<void> read_with_pause(net::stack& client, buffer_pool& pool, exec::executor
 
 TEST_CASE("hello-web events twin: a held response whose client pauses tells its send wait once "
           "and that wait's end at most once, when more of it goes, before the response's end") {
-  // /big is 32 KiB; the client's receive ring and the server's send ring hold 8 KiB each. The
+  // /big is 32 KiB; the client's window and the server's send ring hold 8 KiB each. The
   // client reads `first` bytes, then none for two seconds, then the rest: over a sweep of
   // `first`, on a clean link and one losing 5 % both ways. The server's last write finds the
   // window open on every one (the wait is for acknowledgments); a wait for the peer's window

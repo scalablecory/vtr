@@ -297,13 +297,13 @@ void byte_ring::consume(std::size_t n) noexcept {
 
 // --- connection -------------------------------------------------------------------------------
 
-void connection::start_over(std::span<std::byte> rx, byte_ring tx, const config& cfg,
+void connection::start_over(buffer_pool& rx, byte_ring tx, const config& cfg,
                             challenge_limiter* limiter) noexcept {
   this->~connection();
   new (this) connection();
   cfg_ = cfg;
   limiter_ = limiter;
-  rx_ = byte_ring(rx);
+  rx_.take_from(rx);
   tx_ = send_buffer(tx);
   rto_ = cfg.rto_initial;
   rcv_mss_ = std::min<std::uint16_t>(cfg.mss, 536);
@@ -351,7 +351,6 @@ void connection::open_passive(const segment& syn, seq iss, time::instant now,
 #endif
   irs_ = syn.sequence;
   rcv_nxt_ = syn.sequence + 1;
-  rcv_read_ = rcv_nxt_;
 #if VTR_TCP_TIMESTAMPS
   // Timestamps on if the SYN carried them and we allow them (RFC 7323 3.2); TS.Recent
   // starts at the SYN's TSval, which our SYN-ACK echoes.
@@ -382,8 +381,9 @@ void connection::open_passive(const segment& syn, seq iss, time::instant now,
   if (cfg_.window_scaling && syn.wscale >= 0) {
     ws_offered_ = true;
     snd_shift_ = static_cast<std::uint8_t>(syn.wscale);
-    rcv_shift_ = wanted_shift();
+    rcv_shift_ = window_shift_for(cfg_.largest_window);
   }
+  start_receiving(rcv_nxt_, now);
   snd_wnd_ = syn.window; // never scaled in a SYN
   max_snd_wnd_ = snd_wnd_;
   note_activity(now);
@@ -408,14 +408,27 @@ void connection::update_mss() noexcept {
   mss_ = std::min(m, link);
 }
 
-std::uint8_t window_shift_for(std::size_t rx_capacity) noexcept {
+std::uint8_t window_shift_for(std::size_t largest) noexcept {
   std::uint8_t sh = 0;
-  while (sh < max_window_shift && (rx_capacity >> sh) > 65535)
+  while (sh < max_window_shift && (largest >> sh) > 65535)
     ++sh;
   return sh;
 }
 
-std::uint8_t connection::wanted_shift() const noexcept { return window_shift_for(rx_.capacity()); }
+std::uint32_t connection::largest_window() const noexcept {
+  std::uint32_t most = 65535U << rcv_shift_;
+#if VTR_TCP_TIMESTAMPS
+  if (cfg_.scaled_window_needs_timestamps && !ts_on_)
+    most = 65535; // no PAWS: no window that could wrap the sequence space in time
+#endif
+  return std::min(most, cfg_.largest_window);
+}
+
+void connection::start_receiving(seq first, time::instant now) noexcept {
+  rx_.start(first);
+  window_ = io::receive_window(first.v, now,
+                               std::min(largest_window(), io::receive_window::first_window));
+}
 
 void connection::open_from_cookie(const segment& syn, const segment& ack, time::instant now,
                                   std::uint32_t ts_offset) noexcept {
@@ -446,19 +459,19 @@ std::uint8_t cookie_mss_index(const segment& syn) noexcept {
   return i;
 }
 
-segment cookie_syn_ack(const segment& syn, seq cookie, const config& cfg, std::size_t rx_capacity,
-                       time::instant now, std::uint32_t ts_offset) noexcept {
+segment cookie_syn_ack(const segment& syn, seq cookie, const config& cfg, time::instant now,
+                       std::uint32_t ts_offset) noexcept {
   segment o;
   o.flags = flag::syn | flag::ack;
   o.sequence = cookie;
   o.acknowledgment = syn.sequence + 1;
-  o.window = static_cast<std::uint16_t>(std::min<std::size_t>(rx_capacity, 65535));
+  o.window = static_cast<std::uint16_t>(std::min<std::uint32_t>(cfg.largest_window, 65535));
   o.mss = cfg.mss;
 #if VTR_TCP_TIMESTAMPS
   if (cfg.timestamps && syn.has_ts) {
     std::uint32_t opt = 0;
     if (cfg.window_scaling && syn.wscale >= 0) {
-      o.wscale = static_cast<std::int8_t>(window_shift_for(rx_capacity));
+      o.wscale = static_cast<std::int8_t>(window_shift_for(cfg.largest_window));
       opt |= static_cast<std::uint32_t>(std::min<int>(syn.wscale, max_window_shift)) + 1;
     }
 #if VTR_TCP_SACK
@@ -521,9 +534,9 @@ void connection::mark_urgent() noexcept {
 }
 
 std::optional<std::size_t> connection::urgent_offset() const noexcept {
-  if (!rcv_urgent_ || rcv_up_ <= rcv_read_)
+  if (!rcv_urgent_ || rcv_up_ <= rx_.begin())
     return std::nullopt;
-  return static_cast<std::size_t>(rcv_up_ - rcv_read_);
+  return static_cast<std::size_t>(rcv_up_ - rx_.begin());
 }
 
 bool connection::can_write() const noexcept {
@@ -591,20 +604,16 @@ void connection::on_mss_limit_changed() noexcept {
 }
 
 std::size_t connection::read(std::span<std::byte> out) noexcept {
-  const std::size_t n = rx_.peek(0, out);
-  rx_.consume(n);
-  rcv_read_ += static_cast<std::uint32_t>(n);
-  if (rcv_urgent_ && rcv_read_ >= rcv_up_)
-    rcv_urgent_ = false;
-  if (n && (state_ == state::established || state_ == state::fin_wait_1 ||
-            state_ == state::fin_wait_2)) {
-    const std::uint32_t w = std::uint32_t{window_field()} << rcv_shift_;
-    const std::uint32_t threshold =
-        std::min<std::uint32_t>(mss_, static_cast<std::uint32_t>(rx_.capacity() / 2));
-    if (w >= rcv_wnd_advertised_ + threshold)
-      ack_now_ = true; // window update (receiver-side SWS avoidance, RFC 9293 3.8.6.2.2)
-  }
+  const std::size_t n = rx_.read(out);
+  if (n != 0)
+    note_read();
   return n;
+}
+
+void connection::note_read() noexcept {
+  was_read_ = true;
+  if (rcv_urgent_ && rx_.begin() >= rcv_up_)
+    rcv_urgent_ = false;
 }
 
 // What a write leaves of the promises: its own bytes added, or none.

@@ -5,7 +5,8 @@
 - Phase: 16
 - Governs: `libraries/io/async-io/`, `libraries/net/tcp/`, `libraries/net/netstack/`,
   `libraries/security/tls-stream/`, `libraries/net/http/`, `libraries/net/http2/`,
-  `libraries/net/quic/`, `libraries/net/http3/`, `libraries/net/postgres/`
+  `libraries/net/quic/`, `libraries/net/http3/`, `libraries/net/postgres/`,
+  `platforms/web-host/`, `libraries/io/simulation/`
 
 Every layer, from TCP to the program, receives with the same three operations: wait until
 something is there, look at it where it lies, consume it. Consuming opens the protocol's
@@ -89,10 +90,12 @@ for (;;) {
   layer holds that buffer by a count and goes on in another. So a handler that looks and
   then asks a database pins one buffer, and stops nobody.
 - **4. `consume(n)` opens the window, and nothing else does.** At most what was there. The
-  layer tells the peer at its next turn, not at the reader's next `wait`, so a program that
-  consumes and then works for long doesn't leave its sender standing. It tells of an opening
-  of two segments or half the window (after RFC 9293 3.8.6.2.2), and of a smaller one only
-  with other traffic.
+  layer tells the peer at its next turn, not at the reader's next `wait`, so a program
+  that consumes and then works for long doesn't leave its sender standing. It tells of an
+  opening of two segments or half the window (after RFC 9293 3.8.6.2.2), and of a smaller
+  one only with other traffic. TCP, which acknowledges every second segment anyway,
+  compares with the window that its last segment said, and tells when it is a segment
+  more.
 - **5. `take(n)` gives the first `n` away as a lease,** consumed, for who keeps or passes on
   bytes without a copy (a write to a disk). Their memory is then the taker's matter.
 - **6. One reader at a time.** What is easier to use stands on top, in the layer whose user
@@ -241,9 +244,13 @@ Each step stands alone on main, and its "done" is a number or a test.
 - Whether io_uring's choice of a buffer at arrival costs more for a small request than
   today's read into a buffer that lies there. Measured in step 3; if so, a busy connection
   keeps its buffer and only a waiting one goes without.
-- What a list of buffers costs the native TCP against its ring, for a small request.
 - After a path has become longer, item 15 notices it only when the window holds less than
   half of the new round trip. Before that the upload can run at half its speed.
+
+Answered by step 2: a list of buffers in place of the native TCP's ring costs 185
+instructions of 22,091 for a kept GET over HTTP/1.1, server, client and wire (0.8 %),
+since a waiting reader gets its bytes without a buffer;
+`libraries/net/tcp/tests/README.md` has the uploads over our TCP (`tcp_upload_trial`).
 
 Answered by step 1 (`io::receive_window`, 44 bytes; the tables are in
 `libraries/io/async-io/tests/README.md`; a model of a sender, not our TCP):

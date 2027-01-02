@@ -174,14 +174,15 @@ void connection::xmit_note(seq begin, seq end, time::instant at, bool retx) noex
     // the later time (which only delays a loss verdict); if none adjoin, the oldest goes.
     unsigned best = max_xmit;
     for (unsigned i = 0; i + 1 < xmit_count_; ++i)
-      if (xmit_[i].end == xmit_[i + 1].begin && xmit_[i].retx == xmit_[i + 1].retx &&
-          (best == max_xmit || xmit_[i + 1].at - xmit_[i].at < xmit_[best + 1].at - xmit_[best].at))
+      if (xmit_[i].end == xmit_[i + 1].begin && xmit_[i].retx() == xmit_[i + 1].retx() &&
+          (best == max_xmit ||
+           xmit_[i + 1].at() - xmit_[i].at() < xmit_[best + 1].at() - xmit_[best].at()))
         best = i;
     if (best == max_xmit) {
       best = 0;
     } else {
       xmit_[best].end = xmit_[best + 1].end;
-      xmit_[best].at = std::max(xmit_[best].at, xmit_[best + 1].at);
+      xmit_[best].stamp = std::max(xmit_[best].stamp, xmit_[best + 1].stamp);
       ++best;
     }
     std::copy(xmit_ + best + 1, xmit_ + xmit_count_, xmit_ + best);
@@ -207,6 +208,7 @@ void connection::rack_on_ack(const segment& s, seq old_una, time::instant now) n
   unsigned kept = 0;
   for (unsigned i = 0; i < xmit_count_; ++i) {
     const xmit_record r = xmit_[i];
+    const time::instant sent = r.at();
     const bool stale = !(old_una < r.end); // acknowledged before (not kept, normally)
     // The highest byte of the record this ACK delivers (r.begin: none), cumulatively or
     // in a SACK block, and what is left of it.
@@ -235,30 +237,30 @@ void connection::rack_on_ack(const segment& s, seq old_una, time::instant now) n
         if (hi < next)
           hi = next;
       } else if (kept < max_xmit) {
-        out[kept++] = {cur, next, r.at, r.retx};
+        out[kept++] = {cur, next, sent, r.retx()};
       }
       cur = next;
     }
     if (stale || !(r.begin < hi))
       continue;
     {
-      const time::duration rtt = now - r.at;
+      const time::duration rtt = now - sent;
       // RFC 8985 6.2 step 2: an ACK for a retransmission that came sooner than the least
       // RTT may be for the original; it says nothing about when the retransmission left.
       const bool ambiguous =
-          r.retx && (rack_min_rtt_ == time::duration::max() || rtt < rack_min_rtt_);
+          r.retx() && (rack_min_rtt_ == time::duration::max() || rtt < rack_min_rtt_);
       if (!ambiguous) {
         if (rtt < rack_min_rtt_) // (a retransmission's, unambiguous, is never below it)
           rack_min_rtt_ = rtt;
         // Step 2: the most recently sent delivered transmission (by time, then sequence).
-        if (r.at > rack_xmit_ts_ || (r.at == rack_xmit_ts_ && rack_end_seq_ < hi)) {
-          rack_xmit_ts_ = r.at;
+        if (sent > rack_xmit_ts_ || (sent == rack_xmit_ts_ && rack_end_seq_ < hi)) {
+          rack_xmit_ts_ = sent;
           rack_end_seq_ = hi;
           rack_rtt_ = rtt;
         }
       }
       // Step 3: delivered below what an earlier ACK delivered, never resent: reordering.
-      if (!r.retx && hi < fack_before)
+      if (!r.retx() && hi < fack_before)
         rack_reordering_ = true;
       if (rack_fack_ < hi)
         rack_fack_ = hi;
@@ -326,8 +328,8 @@ bool connection::rack_lost(seq x, time::instant now) const noexcept {
   // its RTT and the reordering window.
   const xmit_record* r = rack_record(x);
   return r != nullptr &&
-         (r->at < rack_xmit_ts_ || (r->at == rack_xmit_ts_ && r->end < rack_end_seq_)) &&
-         !(now < r->at + rack_rtt_ + rack_reo_wnd());
+         (r->at() < rack_xmit_ts_ || (r->at() == rack_xmit_ts_ && r->end < rack_end_seq_)) &&
+         !(now < r->at() + rack_rtt_ + rack_reo_wnd());
 }
 
 void connection::rack_arm(time::instant now) noexcept {
@@ -340,8 +342,8 @@ void connection::rack_arm(time::instant now) noexcept {
   const time::duration wait = rack_rtt_ + rack_reo_wnd();
   for (unsigned i = 0; i < xmit_count_; ++i) {
     const xmit_record& r = xmit_[i];
-    const bool before = r.at < rack_xmit_ts_ || (r.at == rack_xmit_ts_ && r.end < rack_end_seq_);
-    const time::instant due = r.at + wait;
+    const time::instant sent = r.at(), due = sent + wait;
+    const bool before = sent < rack_xmit_ts_ || (sent == rack_xmit_ts_ && r.end < rack_end_seq_);
     if (before && now < due && due < rack_deadline_)
       rack_deadline_ = due;
   }

@@ -43,7 +43,7 @@ TEST_CASE("netstack-ipv4: checksum offload in both directions") {
   net::stack_config cfg{.secret = random::key{3, 4}};
   cfg.mac = io::mac_address{{0x02, 0, 0, 0, 0, 0x02}};
   cfg.ip = {addr(2), 24, {}};
-  paged_buffer_pool<> tcp_rx(cfg.tcp_rx_buffer), tcp_tx(cfg.tcp_tx_buffer);
+  paged_buffer_pool<> tcp_rx(net::default_tcp_buffer), tcp_tx(cfg.tcp_tx_buffer);
   net::protocol_stack<> st(cfg, {}, time::clock_ref(clock), tx, {tcp_rx, tcp_tx});
   capture_sink out;
   io::packet_capabilities caps;
@@ -103,7 +103,7 @@ TEST_CASE("netstack-ipv4: a fragmented datagram that the device refuses fails wh
   cfg.mac = io::mac_address{{0x02, 0, 0, 0, 0, 0x02}};
   cfg.ip = {addr(2), 24, {}};
   cfg.tos = 0x20;
-  paged_buffer_pool<> tcp_rx(cfg.tcp_rx_buffer), tcp_tx(cfg.tcp_tx_buffer);
+  paged_buffer_pool<> tcp_rx(net::default_tcp_buffer), tcp_tx(cfg.tcp_tx_buffer);
   net::protocol_stack<> st(cfg, {}, time::clock_ref(clock), tx, {tcp_rx, tcp_tx});
   holding_sink out;
   io::packet_capabilities caps;
@@ -1040,7 +1040,7 @@ TEST_CASE("netstack-ipv4: frames waiting on evicted ARP resolutions are released
   net::stack_config cfg{.secret = random::key{5, 6}};
   cfg.mac = io::mac_address{{0x02, 0, 0, 0, 0, 0x02}};
   cfg.ip = {addr(2), 24, {}};
-  paged_buffer_pool<> tcp_rx(cfg.tcp_rx_buffer), tcp_tx(cfg.tcp_tx_buffer);
+  paged_buffer_pool<> tcp_rx(net::default_tcp_buffer), tcp_tx(cfg.tcp_tx_buffer);
   net::protocol_stack<> st(cfg, {}, time::clock_ref(clock), tx, {tcp_rx, tcp_tx});
   capture_sink out;
   st.attach(&capture_sink::transmit, &out, {});

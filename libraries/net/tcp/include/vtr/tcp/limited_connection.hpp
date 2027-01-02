@@ -23,7 +23,7 @@ public:
   using connection::cc_type;
 
   // As connection::reset. No limit is set after it.
-  void reset(std::span<std::byte> rx, std::span<std::byte> tx, const config& cfg,
+  void reset(buffer_pool& rx, std::span<std::byte> tx, const config& cfg,
              challenge_limiter* limiter = nullptr) noexcept {
     connection::reset(rx, tx, cfg, limiter);
     limit_ = time::instant::max();

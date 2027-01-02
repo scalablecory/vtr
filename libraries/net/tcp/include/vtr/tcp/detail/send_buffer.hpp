@@ -1,5 +1,5 @@
-// The connection's byte storage: `byte_ring`, a fixed-capacity ring over caller storage
-// (the receive ring and the copy side of the send buffer), and `send_buffer`, the queue of
+// What a connection has to send: `byte_ring`, a fixed-capacity ring over caller storage
+// (the copy side of the send buffer), and `send_buffer`, the queue of
 // copied and lent ranges a connection sends from. Included by <vtr/tcp/tcp.hpp>, which
 // names the ABI namespace both live in; the bodies are in src/tcp.cpp.
 #pragma once

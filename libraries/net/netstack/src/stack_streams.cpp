@@ -233,7 +233,7 @@ bool tcp_stream::read_awaiter::await_suspend(std::coroutine_handle<> h) noexcept
   auto* c = s_->conn(id_);
   if (!s_->register_waiter(w_, c->reader, h, t_))
     return false;
-  c->c.offer_sink(l_.spare()); // in-order data skips the receive ring
+  c->c.offer_sink(l_.spare()); // in-order data skips the receive pool
   sink_offered_ = true;
   return true;
 }

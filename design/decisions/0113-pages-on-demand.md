@@ -872,6 +872,13 @@ as before: each connection's 8 KiB that stay hold their chunk.
   that made them so cools what is over, neighbors in one call.
 - **By count, with no clock:** a steady load asks the system for nothing, and a quiet
   program needs no timer to give back.
+- **Waves keep their memory** (2027-01-01, with 0297's buffers that come and go): as many
+  runs as lost their memory and are taken again may stay warm beyond the 64, at most 64
+  MiB of a size, and no chunk goes back for a free of that size meanwhile. After twice as
+  many frees as may stay, those that nobody took in that time may stay no longer. Without
+  it 500 connections that are answered together cost three times as much on Linux. It is
+  the heap that keeps them and not each pool: what a pool keeps, no other pool can use,
+  and an image, where nothing is cooled, would end for want of it.
 - No lock is held during the call. The warm stack is taken whole, as by item 4's
   give-back, so no other core can pop a run on its way back; it finds fewer free runs in
   that moment.
@@ -892,6 +899,15 @@ Resident memory on Linux after the pause, 2,000 connections that came at once, K
 each: http 8.2 (11.7 before quiet connections gave anything back), https 20.5 (31.5). The
 alternative was smaller chunks: more system calls for every program, and a header page for
 each.
+
+## Amendment (auto-accepted, 2027-01-01): item 8's buffers come with bytes
+
+Decision 0297 replaces item 8: a slot takes no buffer when it is made. The send buffer
+comes with the first byte that is copied and goes back when all is acknowledged; receive
+buffers come with the bytes that nobody waits for and go back when they are read.
+`tcp_rx_buffer` is gone, and what a stranger can make a connection hold is its window:
+the operator's line at boot counts `io::receive_window::first_window` for each. An empty
+pool ends the program (decision 0295).
 
 ## Consequences
 

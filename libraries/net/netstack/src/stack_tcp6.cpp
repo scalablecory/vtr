@@ -209,8 +209,8 @@ void stack::send_cookie6(const ip::v6::parsed& pk, const tcp::segment& syn) noex
   const tcp::seq cookie = make_cookie6(local, syn.destination_port, remote, syn.source_port,
                                        syn.sequence, tcp::cookie_mss_index(syn), period);
   const std::uint64_t h = isn_hash6(local, syn.destination_port, remote, syn.source_port);
-  tcp::segment r = tcp::cookie_syn_ack(syn, cookie, tc, cfg_.tcp_rx_buffer, clock_.now(),
-                                       static_cast<std::uint32_t>(h >> 32));
+  tcp::segment r =
+      tcp::cookie_syn_ack(syn, cookie, tc, clock_.now(), static_cast<std::uint32_t>(h >> 32));
   r.source_port = syn.destination_port;
   r.destination_port = syn.source_port;
   const auto n = static_cast<std::uint32_t>(tcp::header_length(r));
@@ -354,13 +354,15 @@ void stack::flush_conn6(conn_slot& c) noexcept {
   const auto& a = addrs6(c);
   const std::uint8_t hops = c.ttl ? c.ttl : v6v().s->hop_limit;
   // RFC 4862 5.5.4: nothing goes from an address no longer ours (removed, or expired). The
-  // connection ends; what it would send (a reset among it) is dropped.
+  // connection ends; what it would send (a reset among it) is dropped. Not every caller runs
+  // after_change next (a read and a write don't), so the next poll does, as for a due timer.
   if (const v6::address_slot* own = v6_find_address(a.local); !own || !own->usable()) {
-    if (!c.c.finished())
+    const bool ends = !c.c.finished();
+    if (ends)
       c.c.abort();
     for (int i = 0; i < 8 && c.c.next_output(now, 0); ++i) {
     }
-    schedule(c);
+    set_timer(c, ends ? now : time::instant::max());
     next_deadline_ = std::min(next_deadline_, c.timer_at);
     return;
   }

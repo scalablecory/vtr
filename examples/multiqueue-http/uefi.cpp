@@ -68,7 +68,7 @@ struct per_core {
   paged_buffer_pool<> resp_pool{4096};
   paged_buffer_pool<> misc{2048}; // report_in, the stop socket
   // Its connections' buffers, leased from the system pages as they open (decision 0113).
-  net::tcp_buffer_pools<> tcp{tcp_buffer, tcp_buffer};
+  net::tcp_buffer_pools<> tcp{tcp_buffer};
   alignas(core_stack) std::byte stack_storage[sizeof(core_stack)];
   net::stack_config cfg{.secret = random::key{0, 0}}; // keyed on the boot core
   core_state state;
@@ -246,7 +246,6 @@ int vtr::platform::app_main() noexcept {
     c.cfg = net::stack_config{.secret = random::key{rng.next(), rng.next()}};
     c.cfg.mac = nic.mac();
     c.cfg.ip = {our_address, 24, {}};
-    c.cfg.tcp_rx_buffer = tcp_buffer;
     c.cfg.tcp_tx_buffer = tcp_buffer;
     c.cfg.flow_share = static_cast<std::uint8_t>(i);
     c.cfg.flow_shares = static_cast<std::uint8_t>(want);

@@ -26,6 +26,7 @@
 //   tcp_test_shut_window.cpp  the other direction while one is shut: what number an
 //                             acknowledgment carries past a probe, and which are taken
 //   tcp_test_send_ring.cpp    the send ring's memory, lent for a write and given back
+//   tcp_test_received.cpp     what nobody has read, in buffers from a pool, and the window
 // `tools/check.py list "tcp: <words>"` finds a case by name.
 #pragma once
 
@@ -83,6 +84,18 @@ inline tcp::config test_config() {
   cfg.pacing = false;
 #endif
   return cfg;
+}
+
+// A connection that receives at most `bytes` before they are read.
+[[maybe_unused]] inline tcp::config receiving(std::uint32_t bytes,
+                                              tcp::config cfg = test_config()) {
+  cfg.largest_window = bytes;
+  return cfg;
+}
+// For the connections that a case makes itself.
+[[maybe_unused]] inline buffer_pool& test_buffers() {
+  static paged_buffer_pool<> buffers(4096);
+  return buffers;
 }
 
 // tcp::testing::line, 5 ms long, with both ends by number and a record of what they sent.

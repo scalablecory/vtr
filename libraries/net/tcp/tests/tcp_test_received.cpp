@@ -1,0 +1,313 @@
+// tcp_test: what was received and nobody has read, in buffers from a pool (receive_buffer.hpp),
+// and the window that follows the reader (io::receive_window). The scaffolding and the list of
+// files are in tcp_test.hpp.
+#include "tcp_test.hpp"
+
+#include <vtr/testing/panics.hpp>
+
+namespace {
+
+constexpr std::uint32_t buffer = 256;
+constexpr std::uint32_t in_each = buffer - 4 * sizeof(void*); // the head of each: four words
+
+// The number of buffers that are lent.
+std::size_t held(const buffer_pool& pool) { return pool.in_use(); }
+
+// One end, and a stranger who sends it what a case asks for.
+struct receiver {
+  paged_buffer_pool<> pool{buffer};
+  std::vector<std::byte> sends = std::vector<std::byte>(4096);
+  tcp::connection conn;
+  instant now{};
+  tcp::seq first{};           // the number of the stranger's first byte
+  std::vector<std::byte> all; // what the stranger sends, by its place
+
+  explicit receiver(tcp::config cfg = test_config(), [[maybe_unused]] bool sack = false,
+                    std::uint32_t start = 0xffff'f000u)
+      : first{start + 1}, all(pattern(1 << 20, 3)) {
+    conn.reset(pool, sends, cfg);
+    tcp::segment syn;
+    syn.flags = tcp::flag::syn;
+    syn.sequence = {start};
+    syn.window = 65535;
+    syn.wscale = 0;
+#if VTR_TCP_SACK
+    syn.sack_permitted = sack;
+#endif
+    conn.open_passive(syn, {5000}, now, 0);
+    (void)conn.next_output(now);
+    send(0, 0);
+    VTR_ASSERT(conn.current() == tcp::state::established);
+  }
+  // Bytes `at` to `at + n` come, and the answers leave.
+  void send(std::uint32_t at, std::uint32_t n, std::uint8_t more = 0) {
+    tcp::segment s;
+    s.flags = static_cast<std::uint8_t>(tcp::flag::ack | more);
+    s.sequence = first + at;
+    s.acknowledgment = {5001};
+    s.window = 65535;
+    s.payload = std::span(all).subspan(at, n);
+    conn.on_segment(s, now);
+    answer();
+  }
+  // The last segment that leaves now, and how many do.
+  std::optional<tcp::segment> last;
+  int answer() {
+    int count = 0;
+    while (const auto o = conn.next_output(now)) {
+      last = o->seg;
+      ++count;
+    }
+    return count;
+  }
+  // Reads `n` bytes at most; true when they are the stream's from `at` on.
+  bool reads(std::uint32_t at, std::uint32_t n) {
+    std::vector<std::byte> out(n);
+    return conn.read(out) == n && std::ranges::equal(out, std::span(all).subspan(at, n));
+  }
+};
+
+} // namespace
+
+TEST_CASE("tcp: a quiet connection holds no receive buffer, and one that was read none again") {
+  receiver r;
+  CHECK_EQ(held(r.pool), 0u);
+  r.send(0, 1000);
+  CHECK_EQ(held(r.pool), (1000 + in_each - 1) / in_each);
+  CHECK(r.reads(0, 999));
+  CHECK_EQ(held(r.pool), 1u);
+  CHECK(r.reads(999, 1));
+  CHECK_EQ(held(r.pool), 0u);
+  r.send(1000, in_each); // it begins a buffer of its own, and fills it
+  CHECK_EQ(held(r.pool), 1u);
+  CHECK(r.reads(1000, in_each));
+  CHECK_EQ(held(r.pool), 0u);
+}
+
+TEST_CASE("tcp: bytes for a waiting reader take no buffer, only what it has no room for") {
+  receiver r;
+  std::byte room[100];
+  r.conn.offer_sink(room);
+  r.send(0, 60);
+  CHECK_EQ(held(r.pool), 0u);
+  CHECK_EQ(r.conn.sunk(), 60u);
+  r.send(60, 60);
+  CHECK_EQ(held(r.pool), 1u);
+  CHECK_EQ(r.conn.take_sunk(), 100u);
+  CHECK(r.reads(100, 20));
+  CHECK_EQ(held(r.pool), 0u);
+}
+
+TEST_CASE("tcp: single bytes are packed: a window of them takes a window's buffers") {
+  receiver r(receiving(4000));
+  for (std::uint32_t at = 0; at < 4000; ++at)
+    r.send(at, 1);
+  CHECK_EQ(r.conn.readable_bytes(), 4000u);
+  CHECK_EQ(held(r.pool), (4000 + in_each - 1) / in_each);
+  r.send(4000, 1); // the window is shut
+  CHECK_EQ(r.conn.readable_bytes(), 4000u);
+  CHECK(r.reads(0, 4000));
+  CHECK_EQ(held(r.pool), 0u);
+}
+
+TEST_CASE("tcp: one byte in each buffer's stretch takes a buffer for each range kept") {
+  for (const bool sack : {false, true}) {
+    receiver r(receiving(40 * in_each), sack);
+    // From far to near: without SACK each new range pushes the farthest out.
+    for (std::uint32_t i = 39; i > 0; --i)
+      r.send(i * in_each, 1);
+    CHECK_EQ(held(r.pool), 4u);
+    CHECK_EQ(r.conn.readable_bytes(), 0u);
+    // From near to far the farther ones are not taken at all.
+    for (std::uint32_t i = 1; i < 40; ++i)
+      r.send(i * in_each + 100, 1);
+    CHECK(held(r.pool) <= 4u);
+    r.conn.abort();
+    CHECK_EQ(held(r.pool), 0u);
+  }
+}
+
+TEST_CASE("tcp: every end of a connection gives the receive buffers back at the right time") {
+  const auto with_a_gap = [](receiver& r) {
+    r.send(0, 300);
+    r.send(1000, 300);
+    REQUIRE(held(r.pool) >= 3u);
+  };
+  {
+    receiver r; // the peer ends: what it sent before stays
+    with_a_gap(r);
+    r.send(300, 700);
+    r.send(1300, 0, tcp::flag::fin);
+    CHECK(r.conn.eof());
+    CHECK(r.reads(0, 1300));
+    CHECK_EQ(held(r.pool), 0u);
+  }
+  {
+    receiver r; // the peer resets: the same, until nobody can read it
+    with_a_gap(r);
+    r.send(300, 0, tcp::flag::rst);
+    REQUIRE(r.conn.finished());
+    CHECK(r.reads(0, 100));
+    CHECK(held(r.pool) >= 2u);
+    r.conn.drop_unread();
+    CHECK_EQ(held(r.pool), 0u);
+    CHECK_EQ(r.conn.readable_bytes(), 0u);
+  }
+  {
+    receiver r; // the program closes with unread bytes: a reset, and nothing stays
+    with_a_gap(r);
+    r.conn.orphan(r.now);
+    CHECK_EQ(held(r.pool), 0u);
+  }
+  {
+    receiver r; // the object serves another peer
+    with_a_gap(r);
+    r.conn.reset(r.pool, r.sends, test_config());
+    CHECK_EQ(held(r.pool), 0u);
+  }
+}
+
+TEST_CASE("tcp: whatever order, overlap and reading, the stream is whole and its buffers few") {
+  std::mt19937_64 dice(11);
+  const auto upto = [&](std::uint32_t n) { return static_cast<std::uint32_t>(dice() % (n + 1)); };
+  std::uint64_t gaps = 0, forgotten = 0;
+  for (int run = 0; run < 300; ++run) {
+    const std::uint32_t window = 200 + upto(8000);
+    const bool sack = run % 2 == 0;
+    receiver r(receiving(window), sack, static_cast<std::uint32_t>(0u - upto(20'000)));
+    std::uint32_t read = 0;
+    for (int step = 0; step < 400; ++step) {
+      const std::uint32_t next = read + static_cast<std::uint32_t>(r.conn.readable_bytes());
+      if (upto(3) == 0) {
+        const auto n = std::min(upto(window), next - read);
+        REQUIRE(r.reads(read, n));
+        read += n;
+        r.answer();
+      } else {
+        // Mostly the next bytes, else some within the window or a little beside it.
+        const std::uint32_t at = upto(2) == 0 ? next : next - std::min(next, 50u) + upto(window);
+        r.send(at, upto(upto(3) == 0 ? 1 : 1400));
+      }
+      const auto& pool = r.pool;
+      REQUIRE(held(pool) <= window / in_each + 2);
+      REQUIRE((held(pool) != 0) == r.conn.unread());
+      gaps += r.conn.unread() && r.conn.readable_bytes() == 0;
+    }
+    forgotten += r.conn.stats().ranges_dropped;
+    // The peer sends all again, and the rest of the stream is there.
+    while (read < 30'000) {
+      const std::uint32_t next = read + static_cast<std::uint32_t>(r.conn.readable_bytes());
+      r.send(next, 1000);
+      const auto n = static_cast<std::uint32_t>(r.conn.readable_bytes());
+      REQUIRE(r.reads(read, n));
+      read += n;
+      r.answer();
+    }
+  }
+  CHECK(gaps > 1000u);      // it was behind gaps
+  CHECK(forgotten > 1000u); // and had a range too many
+}
+
+TEST_CASE("tcp: the window grows for a reader that keeps up over a long way, and holds little") {
+  constexpr std::size_t most = std::size_t{1} << 22;
+  harness h(test_config(), test_config(), 65536, most, most);
+  h.w.latency = milliseconds(50);
+  h.connect();
+  const auto data = pattern(16'000'000, 1);
+  std::vector<std::byte> got;
+  REQUIRE(transfer(h, 0, data, got));
+  CHECK(got == data);
+  const std::uint32_t window = std::uint32_t{h.last[1].window} << h.c[1].receive_shift();
+  CHECK(window > 1'000'000u);
+  CHECK(window <= most);
+  CHECK(h.buffers.stats().high_water_live < 65536u);
+}
+
+TEST_CASE("tcp: a reader that stops holds the first window and no more") {
+  harness h(test_config(), test_config(), 65536, io::receive_window::most, 1 << 20);
+  h.connect();
+  const auto data = pattern(1 << 20, 1);
+  CHECK_EQ(h.c[0].write(data), data.size());
+  REQUIRE(h.run_until([&] { return h.c[0].send_window() == 0 && h.w.on_way.empty(); }));
+  CHECK(h.c[1].readable_bytes() > 32'768u);
+  CHECK(h.c[1].readable_bytes() <= 65536u);
+  CHECK(h.buffers.stats().high_water_live <= 65536u + 3 * 4096u);
+}
+
+TEST_CASE("tcp: without a limit the scale is 14, and a shut window opens again by its steps") {
+  tcp::config cfg = test_config();
+  cfg.quickack = true; // each segment is answered, and says the window
+  receiver r(cfg);
+  CHECK_EQ(r.conn.receive_shift(), 14);
+  // 65536 bytes less those unread, in steps of 16 KiB.
+  r.send(0, 1000);
+  REQUIRE(r.last.has_value());
+  CHECK_EQ(r.last->window, 3u);
+  for (std::uint32_t at = 1000; at < 50'000; at += 1000)
+    r.send(at, 1000);
+  CHECK_EQ(r.last->window, 0u);
+  // What was sent before the edge came nearer is still taken.
+  for (std::uint32_t at = 50'000; at < 65'000; at += 1000)
+    r.send(at, 1000);
+  CHECK_EQ(r.conn.readable_bytes(), 65'000u);
+  CHECK(r.reads(0, 10'000));
+  CHECK_EQ(r.answer(), 0); // no step more: nothing to tell
+  CHECK(r.reads(10'000, 10'000));
+  CHECK_EQ(r.answer(), 1);
+  CHECK_EQ(r.last->window, 1u);
+  CHECK(r.reads(20'000, 45'000));
+  CHECK_EQ(r.answer(), 1);
+  CHECK_EQ(r.last->window, 4u);
+}
+
+TEST_CASE("tcp: what is read is told in a segment of its own when it adds one to the window") {
+  for (const std::uint32_t sent : {500u, 1000u}) { // the stranger takes 536 bytes at most
+    tcp::config cfg = receiving(8192);
+    cfg.quickack = true;
+    receiver r(cfg);
+    for (std::uint32_t at = 0; at < sent; at += 500)
+      r.send(at, 500);
+    CHECK_EQ(r.last->window, 8192 - sent);
+    CHECK(r.reads(0, sent));
+    CHECK_EQ(r.answer(), sent == 1000 ? 1 : 0);
+    r.send(sent, 500); // its acknowledgment tells it in any case
+    CHECK_EQ(r.last->window, 7692u);
+  }
+}
+
+TEST_CASE("tcp: an urgent mark counts from the next byte to read, also after a waiting reader") {
+  receiver r;
+  std::byte room[100];
+  r.conn.offer_sink(room);
+  tcp::segment s;
+  s.flags = tcp::flag::ack | tcp::flag::urg;
+  s.sequence = r.first;
+  s.acknowledgment = {5001};
+  s.window = 65535;
+  s.urgent = 150;
+  s.payload = std::span(r.all).first(100);
+  r.conn.on_segment(s, r.now);
+  CHECK_EQ(r.conn.take_sunk(), 100u);
+  REQUIRE(r.conn.urgent_offset().has_value());
+  CHECK_EQ(*r.conn.urgent_offset(), 50u);
+}
+
+TEST_CASE("tcp: a program whose receive pool has no buffer left ends") {
+  CHECK(vtr::testing::panics_saying("out of memory", [] {
+    std::vector<std::byte> memory(buffer_pool::memory_required(buffer, 2)), sends(4096);
+    buffer_pool two(memory, buffer, 2);
+    tcp::connection c;
+    c.reset(two, sends, test_config());
+    tcp::segment s;
+    s.flags = tcp::flag::syn;
+    s.window = 65535;
+    c.open_passive(s, {5000}, {}, 0);
+    (void)c.next_output({});
+    const auto data = pattern(3 * buffer, 1);
+    s.flags = tcp::flag::ack;
+    s.sequence = {1};
+    s.acknowledgment = {5001};
+    s.payload = data;
+    c.on_segment(s, {});
+  }));
+}

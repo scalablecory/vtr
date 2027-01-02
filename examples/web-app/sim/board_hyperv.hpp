@@ -118,7 +118,7 @@ struct app_host {
 
   // The pages every pool takes its slabs from (host.hpp): before the pools.
   host_pages pages;
-  net::tcp_buffer_pools<twin_pages> tcp_buffers{native_tcp_rx, native_tcp_tx, pages};
+  net::tcp_buffer_pools<twin_pages> tcp_buffers{native_tcp_tx, pages};
   composition machine;
   web_app::hyperv::link_watch<shared_pages, web_app::hyperv::tell_machine<composition>> watch{
       net_adapter, {&machine}};

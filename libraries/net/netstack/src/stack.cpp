@@ -38,9 +38,8 @@ stack::stack(const stack_config& cfg, time::clock_ref clock, buffer_pool& tx_poo
   challenge_.per_window = cfg_.challenge_acks_per_window;
   arp_ = ethernet::neighbor_cache<16>(cfg_.neighbors);
   challenge_.window = cfg_.challenge_ack_window;
-  // Connections lease their buffers from the pools, which must hold buffers of the sizes.
+  // Connections lease their buffers from the pools; a send ring is one buffer.
   VTR_ASSERT(conns_.limit() == 0 || (tcp.rx != nullptr && tcp.tx != nullptr &&
-                                     tcp.rx->buffer_size() >= cfg.tcp_rx_buffer &&
                                      tcp.tx->buffer_size() >= cfg.tcp_tx_buffer));
   if (cfg_.tcp.mss > 1460)
     cfg_.tcp.mss = 1460;

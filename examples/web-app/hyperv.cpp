@@ -95,7 +95,7 @@ using composition = app::composition<device_counters>;
 
 // Shared with the hypervisor as long as the image runs.
 hyperv::page hypercall_code, reference_page, message_page, event_page;
-net::tcp_buffer_pools<> tcp_buffers{native_tcp_rx, native_tcp_tx};
+net::tcp_buffer_pools<> tcp_buffers{native_tcp_tx};
 random::generator root_rng(random::key{0, 0});
 
 void to_serial(void*, std::string_view s) noexcept { platform::write(s.data(), s.size()); }

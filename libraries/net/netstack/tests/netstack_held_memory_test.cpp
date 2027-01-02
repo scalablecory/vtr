@@ -16,7 +16,8 @@ struct held_bytes {
 // Two hosts with the default buffers; the second one is the server that is counted.
 struct held_network : sim_network {
   held_network() : sim_network(1, {}, {.connections = quiet_connections}) {
-    tcp_rx_buffer = tcp_tx_buffer = net::default_tcp_buffer;
+    tcp_largest_window = io::receive_window::most;
+    tcp_tx_buffer = net::default_tcp_buffer;
     add_host(1);
     add_host(2);
     ours.resize(quiet_connections);
@@ -55,9 +56,9 @@ TEST_CASE("netstack memory: what 1,000 quiet connections hold, before and after 
   held_bytes established, answered;
   REQUIRE(on.run(opens_and_answers(on, established, answered)));
   CHECK_EQ(on.hosts[1]->net.connections_in_use(), quiet_connections);
-  CHECK_EQ(established.receive, quiet_connections * net::default_tcp_buffer);
+  CHECK_EQ(established.receive, 0u);
   CHECK_EQ(established.send, 0u);
-  CHECK_EQ(answered.receive, quiet_connections * net::default_tcp_buffer);
+  CHECK_EQ(answered.receive, 0u);
   CHECK_EQ(answered.send, 0u);
 }
 
@@ -72,7 +73,7 @@ TEST_CASE("netstack memory: what 1,000 half-open connections hold") {
     advance(on, microseconds(100));
   }
   CHECK_EQ(on.hosts[1]->net.connections_in_use(), quiet_connections);
-  CHECK_EQ(on.held().receive, quiet_connections * net::default_tcp_buffer);
+  CHECK_EQ(on.held().receive, 0u);
   CHECK_EQ(on.held().send, 0u);
 }
 

@@ -161,7 +161,8 @@ TEST_CASE("tcp: a SYN cookie's TSval carries the client's options, never ahead o
 #endif
         const instant now{ms * 1'000'000};
         const std::uint32_t off = 12345;
-        const auto sa = tcp::cookie_syn_ack(syn, tcp::seq{9000}, cfg, 1u << 20, now, off);
+        const auto sa =
+            tcp::cookie_syn_ack(syn, tcp::seq{9000}, receiving(1u << 20, cfg), now, off);
         const auto clock = static_cast<std::uint32_t>(ms) + off;
         REQUIRE(sa.has_ts);
         CHECK(clock - sa.tsval < 128u); // at most 127 ms behind, never ahead
@@ -204,7 +205,7 @@ TEST_CASE("tcp: a connection from a SYN cookie takes the ACK's data and options,
   auto syn = h.c[0].next_output(h.now);
   REQUIRE(syn.has_value());
   h.now = h.now + milliseconds(50);
-  const auto sa = tcp::cookie_syn_ack(syn->seg, tcp::seq{5000}, cfg, 8192, h.now, 0);
+  const auto sa = tcp::cookie_syn_ack(syn->seg, tcp::seq{5000}, receiving(8192, cfg), h.now, 0);
   h.now = h.now + milliseconds(50);
   h.c[0].on_segment(sa, h.now);
   REQUIRE(h.c[0].current() == tcp::state::established);

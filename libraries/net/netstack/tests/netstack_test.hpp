@@ -32,9 +32,9 @@ inline void print(const io::testing::report& r) {
 struct stream_fixture {
   using stream_type = net::tcp_stream;
   explicit stream_fixture(std::uint64_t seed = 1, sim::link_config link = {},
-                          std::uint32_t rx_buffer = 8192, std::uint32_t tx_buffer = 8192)
+                          std::uint32_t largest_window = 8192, std::uint32_t tx_buffer = 8192)
       : n(seed, link) {
-    n.tcp_rx_buffer = rx_buffer;
+    n.tcp_largest_window = largest_window;
     n.tcp_tx_buffer = tx_buffer;
     n.add_host(1);
     n.add_host(2);

@@ -40,11 +40,13 @@ public:
       : consumed_(low(start)), whole_(low(start)), arrived_(low(start)), edge_(low(start) + first),
         window_(first), round_mark_(low(start)), round_time_(ticks(now)), last_(ticks(now)) {}
 
-  // Bytes came; `end` is the position after the last one that the peer has sent, and `whole`
+  // Bytes came; `until` is the position after the last one that the peer has sent, and `whole`
   // the one up to which none is missing, where bytes can come out of order (TCP, QUIC).
-  constexpr void arrived(std::uint64_t end, time::instant now) noexcept { arrived(end, end, now); }
-  constexpr void arrived(std::uint64_t end, std::uint64_t whole, time::instant now) noexcept {
-    const std::uint32_t at = low(end), t = ticks(now);
+  constexpr void arrived(std::uint64_t until, time::instant now) noexcept {
+    arrived(until, until, now);
+  }
+  constexpr void arrived(std::uint64_t until, std::uint64_t whole, time::instant now) noexcept {
+    const std::uint32_t at = low(until), t = ticks(now);
     whole_ = low(whole);
     if (!after(at, arrived_))
       return;
@@ -57,11 +59,11 @@ public:
     last_ = t;
   }
 
-  // The reader is done with everything before `end`. `largest` is the program's own limit for
+  // The reader is done with everything before `until`. `largest` is the program's own limit for
   // the window, if it has one; it can change, but takes nothing back that was offered.
-  constexpr void consumed(std::uint64_t end, time::instant now,
+  constexpr void consumed(std::uint64_t until, time::instant now,
                           std::uint32_t largest = most) noexcept {
-    consumed_ = low(end);
+    consumed_ = low(until);
     last_ = ticks(now);
     end_round(last_);
     window_ = std::min({window_, largest, most});

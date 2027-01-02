@@ -408,7 +408,7 @@ void deliver_until(stream_fixture& f, std::size_t want, Count count) {
   }
   CHECK_EQ(count(), want);
 }
-// A read of `right` given "hello" straight into its lease, then " world" in the receive ring
+// A read of `right` given "hello" straight into its lease, then " world" in a receive buffer
 // before it resumes. `room` is the lease's spare bytes; `end` runs just before the resume.
 template <class End>
 void resume_after_both(stream_fixture& f, net::tcp_stream& left, net::tcp_stream& right,
@@ -436,7 +436,7 @@ void resume_after_both(stream_fixture& f, net::tcp_stream& left, net::tcp_stream
 }
 } // namespace
 
-TEST_CASE("netstack: one read takes the bytes in its lease and those in the receive ring") {
+TEST_CASE("netstack: one read takes the bytes in its lease and those received after them") {
   stream_fixture f;
   net::tcp_stream left, right;
   REQUIRE(f.run(connect_for_close(f, left, right)));

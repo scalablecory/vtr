@@ -109,7 +109,6 @@ const nic_wiring* start_platform() noexcept {
 net::stack_config stack_config(io::mac_address mac) noexcept {
   net::stack_config scfg{.secret = new_key()};
   scfg.mac = mac;
-  scfg.tcp_rx_buffer = tcp_rx;
   scfg.tcp_tx_buffer = tcp_tx;
   scfg.tcp_orphan_drain_limit = time::seconds(2);
   return scfg;

@@ -100,7 +100,7 @@ result transfer(sim_network& n, std::size_t total, bool offload, buffer_pool* la
 }
 
 void big_buffers(sim_network& n) {
-  n.tcp_rx_buffer = 65536;
+  n.tcp_largest_window = 65536;
   n.tcp_tx_buffer = 65536;
   n.add_host(1);
   n.add_host(2);
@@ -227,7 +227,7 @@ TEST_CASE("netstack-tso: a device with segmentation but no checksum offload is n
 TEST_CASE("netstack-tso: frames stay within an IP packet's 65,535 bytes whatever the device "
           "takes") {
   sim_network n(86);
-  n.tcp_rx_buffer = 262144;
+  n.tcp_largest_window = 262144;
   n.tcp_tx_buffer = 262144;
   n.add_host(1);
   n.add_host(2);
