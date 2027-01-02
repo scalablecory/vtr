@@ -110,27 +110,24 @@ public:
   static constexpr std::size_t servers_streams = 8; // its own three, and room for others
 
   quic_memory(std::size_t at_once, std::size_t request)
-      : streams_(places(at_once)), send_ring_(std::max<std::size_t>(request, 256)),
-        sent_(std::clamp<std::size_t>(2 * at_once + 16, 32, 256)),
+      : rings_(places(at_once)), send_ring_(std::max<std::size_t>(request, 256)),
         room_(std::make_unique_for_overwrite<std::byte[]>(
-            streams_.size() * (send_ring_ + receive_ring) + handshake_room)) {}
+            rings_.size() * (send_ring_ + receive_ring) + handshake_room)) {}
 
   [[nodiscard]] vtr::quic::connection_memory layout() noexcept {
     std::byte* at = room_.get();
     const auto take = [&at](std::size_t size) {
       return std::span(std::exchange(at, at + size), size);
     };
-    for (auto& each : streams_) {
-      each.tx.reset(take(send_ring_).data(), static_cast<std::uint32_t>(send_ring_));
-      each.rx.reset(take(receive_ring).data(), receive_ring);
+    for (auto& each : rings_) {
+      each.tx = take(send_ring_);
+      each.rx = take(receive_ring);
     }
     vtr::quic::connection_memory out;
-    out.streams = streams_;
+    out.rings = rings_;
     out.keys = &keys_;
     out.previous_key = &previous_key_;
     for (std::size_t level = 0; level < vtr::quic::level_count; ++level) {
-      out.sent[level] = level == 2 ? std::span(sent_) : std::span(early_[level]);
-      out.ack_only[level] = acks_[level];
       out.crypto_tx[level] = take(crypto_out[level]);
       out.crypto_rx[level] = take(crypto_in[level]);
     }
@@ -158,11 +155,8 @@ private:
   static constexpr std::array<std::size_t, 3> crypto_in{2048, 16'384, 4096};
   static constexpr std::size_t handshake_room = 1024 + 256 + 64 + 2048 + 16'384 + 4096;
 
-  std::vector<vtr::quic::detail::stream_slot> streams_;
+  std::vector<vtr::quic::detail::stream_rings> rings_;
   std::size_t send_ring_;
-  std::array<std::array<vtr::quic::detail::sent_packet, 8>, 2> early_{};
-  std::vector<vtr::quic::detail::sent_packet> sent_;
-  std::array<std::array<vtr::quic::detail::ack_only_packet, 16>, 3> acks_{};
   vtr::quic::detail::early_keys keys_{};
   vtr::quic::packet_key previous_key_{};
   std::unique_ptr<std::byte[]> room_;

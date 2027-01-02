@@ -51,6 +51,8 @@ class larger_datagrams;
 struct connection_memory;
 
 inline constexpr std::size_t max_frames_per_packet = 10; // retransmittable frames recorded
+// The record of a stream that is open, without its rings.
+inline constexpr std::size_t stream_bytes = sizeof(detail::stream_slot);
 
 namespace detail {
 

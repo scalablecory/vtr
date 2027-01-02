@@ -6,26 +6,22 @@
 // announces HTTP/3 by Alt-Svc on TCP (<vtr/web_host/alt_svc.hpp>). Included by
 // <vtr/web/h3.hpp> only: an application without web::h3 links no QUIC, QPACK or HTTP/3.
 //
-// Memory: the endpoint's connection slots (h3_slot: a QUIC connection and the records of its
-// streams and sent packets; `web::h3::connections` of them), with the records of closed
-// connections (h3_closed_per_connection per slot), are one block from the heap of the arena memory
-// serve is given, taken when serve starts and given back when it returns (refused: nothing is
-// served over HTTP/3, counted in slot_refusals). Each connection's HTTP/3 state, request records
-// and arenas come from that memory too, the datagrams from the host's datagram pool, the responses'
-// buffers from its response pool (http3::server, "Memory").
+// Memory: the endpoint's connection slots (h3_slot: a QUIC connection; `web::h3::connections` of
+// them), with the records of closed connections (h3_closed_per_connection per slot), are one block
+// from the heap of the arena memory serve is given, taken when serve starts and given back when it
+// returns (refused: nothing is served over HTTP/3, counted in slot_refusals). Each connection's
+// HTTP/3 state, request records and arenas come from that memory too, the datagrams from the host's
+// datagram pool, the responses' buffers from its response pool (http3::server, "Memory").
 //
-// The rest a connection takes when it needs it, from the service's own pools (h3_buffers), which
-// hold nothing at first and at most `web::h3::buffer_bytes` (quic/connection_memory.hpp): the
-// buffers and the TLS session of a handshake until it is confirmed, a ring of h3_ring for each
-// direction of a stream while bytes lie in it, and one of h3_send_ring for a long answer. An idle
-// connection holds none of them.
+// The rest a connection takes when it needs it, and an idle one holds none of it: the records of
+// its streams and sent packets from the default pool, and from the service's own pools (h3_buffers)
+// a ring of h3_ring for each direction of a stream while bytes lie in it, one of h3_send_ring for a
+// long answer, and the buffers and the TLS session of a handshake until it is confirmed, of all
+// handshakes together at most `web::h3::handshake_bytes`.
 //
-// A dry pool or heap is answered at once (decision 0124): a refused connection state closes it, a
-// refused request is a 503, a handshake without memory is refused (after a Retry, so that invented
-// addresses take none from real clients), and an answer without a ring is reset. A free slot is
-// what admits a QUIC connection; the endpoint refuses one past them (endpoint_stats::refused). A
-// dry datagram pool drops the datagram (quic::driver's reserve buffer) and counts it
-// (`no_datagram_buffer`).
+// A handshake past that limit is refused, after a Retry, so that invented addresses take none from
+// real clients. A free slot is what admits a QUIC connection; the endpoint refuses one past them
+// (endpoint_stats::refused). Memory running out: decision 0295.
 #pragma once
 
 #include <algorithm>
@@ -36,7 +32,6 @@
 #include <optional>
 #include <span>
 #include <string_view>
-#include <tuple>
 #include <vtr/allocators/limited.hpp>
 #include <vtr/allocators/pages.hpp>
 #include <vtr/buffer/lease.hpp>
@@ -65,11 +60,9 @@ struct h3 {
   static constexpr web_host::option_needs needs{.udp_sockets = 1};
   // QUIC connections served at once (the endpoint's slots), 1 or more.
   unsigned connections = 4;
-  // The most bytes that all connections' buffers take together (web_host::h3_buffers, which
-  // has the least that it can be), whatever the clients do. Unset, the memory there is
-  // decides. Past it a new client is refused, a request's answer is reset, and a connection
-  // that holds a buffer for 10 s without progress gives way to one that needs it.
-  std::size_t buffer_bytes = ~std::size_t{0};
+  // The most bytes that the handshakes under way take together (web_host::h3_buffers, which has
+  // the least that it can be); none unless it is set. Past it a new client is refused.
+  std::size_t handshake_bytes = ~std::size_t{0};
 };
 
 } // namespace vtr::web
@@ -82,9 +75,8 @@ inline constexpr std::string_view h3_alpn[] = {"h3"};
 // ones (its control stream and QPACK's two, and one spare).
 inline constexpr std::uint64_t h3_request_streams = 8;
 inline constexpr std::uint64_t h3_unidirectional_streams = 4;
-// What a QUIC connection always holds: records for 16 streams (the peer's 8 + 4 and our 3) and
-// for 64 packets in flight.
-using h3_storage = quic::lean_connection_storage<16, 64>;
+// With our control stream and QPACK's two, all that a connection has open at once.
+inline constexpr std::uint64_t h3_most_streams = h3_request_streams + h3_unidirectional_streams + 3;
 // A stream's ring in each direction, its flow-control window; and the CRYPTO data that a
 // handshake has room for, per level and direction.
 inline constexpr std::uint32_t h3_ring = 8192;
@@ -109,40 +101,36 @@ constexpr std::size_t h3_first_of(std::size_t size) noexcept {
          paged_buffer_pool<>::slab_count(static_cast<std::uint32_t>(size));
 }
 
-// The buffers that the connections share, taken when one needs them, with at most `limit`
-// bytes in all. A quarter of it is for the handshakes: they end by themselves, so new clients
-// get in however long the streams hold the rest. Panics when `limit` is below `least`. The
-// pools' own records (alloc::default_pool, a few dozen bytes for each slab) are not counted.
+// The buffers that the connections share, taken when one needs them, those of the handshakes with
+// at most `limit` bytes in all. Panics when `limit` is below `least`. The pools' own records
+// (alloc::default_pool, a few dozen bytes for each slab) are not counted.
 struct h3_buffers {
   using limited = alloc::limited<alloc::pages>;
   using pool = paged_buffer_pool<alloc::allocator_ref<limited>>;
 
-  // One handshake at a time, and with it a slab of rings and more.
+  // One handshake at a time.
   static constexpr std::size_t least =
-      4 * (h3_first_of(quic::handshake_memory(h3_crypto_ring)) + h3_first_of(sizeof(h3_tls)));
-  static_assert(least - least / 4 >= h3_first_of(h3_ring) + h3_first_of(h3_send_ring));
+      h3_first_of(quic::handshake_memory(h3_crypto_ring)) + h3_first_of(sizeof(h3_tls));
 
-  explicit h3_buffers(std::size_t limit) noexcept
-      : for_streams(limit - limit / 4), for_handshakes(limit / 4) {
+  explicit h3_buffers(std::size_t limit) noexcept : for_handshakes(limit) {
     if (limit < least)
-      vtr::panic("web::h3: buffer_bytes holds not even one handshake");
+      vtr::panic("web::h3: handshake_bytes holds not even one handshake");
   }
 
-  limited for_streams, for_handshakes;
-  pool rings{h3_ring, for_streams};           // the streams'
-  pool send_rings{h3_send_ring, for_streams}; // the long answers'
+  limited for_handshakes;
+  paged_buffer_pool<> rings{h3_ring};           // the streams'
+  paged_buffer_pool<> send_rings{h3_send_ring}; // the long answers'
   pool handshakes{static_cast<std::uint32_t>(quic::handshake_memory(h3_crypto_ring)),
                   for_handshakes};
   pool sessions{sizeof(h3_tls), for_handshakes}; // the handshakes' TLS sessions
   quic::connection_pools shared{rings, handshakes};
 };
 
-// One endpoint slot: a QUIC connection over its storage, and while its handshake lasts the
-// buffer in which its TLS session lies (h3_service's make and done).
+// One endpoint slot: a QUIC connection, and while its handshake lasts the buffer in which its TLS
+// session lies (h3_service's make and done).
 struct h3_slot {
-  explicit h3_slot(quic::connection_pools& pools) noexcept : conn(storage.memory(pools)) {}
+  explicit h3_slot(quic::connection_pools& pools) noexcept : conn(pools.memory()) {}
 
-  h3_storage storage;
   quic::connection conn;
   lease tls;
 };
@@ -159,18 +147,19 @@ public:
   static constexpr std::size_t slot_bytes =
       sizeof(h3_slot) + sizeof(quic::connection*) +
       h3_closed_per_connection * sizeof(quic::closed_connection);
-  // The most a connection can hold with it: a ring in both directions of each stream, one each
-  // for the tickets, the client's CRYPTO data and the read key before a key update, and a long
-  // answer on each request stream. What the boot report counts per connection. (A handshake,
-  // before there are streams, takes less.)
-  static constexpr std::size_t slot_most =
-      slot_bytes + (2 * std::tuple_size_v<decltype(h3_storage::streams)> + 3) * h3_ring +
-      h3_request_streams * h3_send_ring;
+  // The most a connection can hold with it: a record and a ring in both directions of each stream,
+  // a ring each for the tickets, the client's CRYPTO data and the read key before a key update, and
+  // a long answer on each request stream. What the boot report counts per connection, without the
+  // records of its sent packets, which its congestion window bounds. (A handshake, before there are
+  // streams, takes less.)
+  static constexpr std::size_t slot_most = slot_bytes + h3_most_streams * quic::stream_bytes +
+                                           (2 * h3_most_streams + 3) * h3_ring +
+                                           h3_request_streams * h3_send_ring;
 
   // Instantiates the DRBG from `entropy` and builds the signer from `credentials`, which
   // must outlive the service, as must the source behind `entropy` (the DRBG reseeds from it,
   // and QUIC's connection IDs come from it). Panics as https_server's constructor does, when
-  // the option's `connections` is 0 or its `buffer_bytes` below h3_buffers::least, or when the
+  // the option's `connections` is 0 or its `handshake_bytes` below h3_buffers::least, or when the
   // entropy cannot give the static key.
   h3_service(const web::tls_credentials& credentials, random::entropy_ref entropy,
              tls::clock_ref clock, const web::h3& option) noexcept
@@ -180,7 +169,7 @@ public:
                  .certificates = credentials.chain,
                  .key = signer_,
                  .cpu = cpu_crypto_features()},
-        entropy_(entropy), connections_(option.connections), buffer_bytes_(option.buffer_bytes) {
+        entropy_(entropy), connections_(option.connections), buffers_(option.handshake_bytes) {
     tls_cfg_.alpn = h3_alpn;
     if (connections_ == 0)
       vtr::panic("web::h3: no connections");
@@ -290,7 +279,6 @@ public:
                                     {"quic_accepted", ep.accepted},
                                     {"quic_refused", ep.refused},
                                     {"quic_retries", ep.retries},
-                                    {"quic_gave_way", buffers_.shared.gave_way()},
                                     {"datagrams_in", driver_stats_.datagrams_in},
                                     {"datagrams_out", driver_stats_.datagrams_out},
                                     {"no_datagram_buffer", driver_stats_.no_buffer},
@@ -305,12 +293,8 @@ public:
   }
   [[nodiscard]] unsigned connections() const noexcept { return connections_; }
   // The most memory that the connections can hold at once: each slot, and what they use.
-  static constexpr std::uint64_t most_bytes(unsigned connections, std::size_t buffer_bytes) {
-    const std::uint64_t used = std::uint64_t{connections} * (slot_most - slot_bytes);
-    return std::uint64_t{connections} * slot_bytes + std::min<std::uint64_t>(used, buffer_bytes);
-  }
   [[nodiscard]] std::uint64_t most_bytes() const noexcept {
-    return most_bytes(connections_, buffer_bytes_);
+    return std::uint64_t{connections_} * slot_most;
   }
   // Serve runs whose slots the heap refused (reserve).
   [[nodiscard]] std::uint64_t slot_refusals() const noexcept { return slot_refusals_; }
@@ -351,8 +335,7 @@ private:
   random::entropy_ref entropy_;
   std::array<std::byte, 32> static_key_{}; // QUIC's stateless reset and Retry token key
   unsigned connections_;
-  std::size_t buffer_bytes_; // web::h3's
-  h3_buffers buffers_{buffer_bytes_};
+  h3_buffers buffers_;
   h3_slot* slots_ = nullptr;                 // while serve runs
   const quic::endpoint* endpoint_ = nullptr; // while serve runs
   quic::endpoint_stats endpoint_stats_{};    // the endpoint's, when serve returned

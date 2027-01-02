@@ -112,17 +112,17 @@ inline constexpr unsigned no_limit = ~0u;
 // here: then a server that is asked for more than this machine has memory for refuses, or ends.
 // Over HTTP/1.1 a connection has one request at a time, so the two are the levels of one limit,
 // soft and hard: with {.connections = 1200, .requests = 1000} number 1001 is told to come back,
-// and at 1200 nobody is let in. With web::h2 one connection has many, and
-// `requests_per_connection` says how many.
+// and at 1200 nobody is let in. With web::h2 and web::h3 one connection
+// has many, and `requests_per_connection` says how many.
 struct limits {
   using serve_option = void;
   // At the same time. A connection over the limit is answered with 503 and closed.
   unsigned connections = no_limit;
   // At the same time. A request over the limit is answered with 503, and its connection stays.
   unsigned requests = no_limit;
-  // At the same time on one connection, for web::h2 (vtr/web/h2.hpp): over HTTP/1.1 there is one.
-  // The client is told the number, and holds more back. With `no_limit` it is told none, and each
-  // request takes its memory when it comes.
+  // At the same time on one connection, for web::h2 and web::h3: over HTTP/1.1 there is one. The
+  // client is told the number, and holds more back. With `no_limit` there are as many as it asks
+  // for, and each request takes its memory when it comes.
   unsigned requests_per_connection = no_limit;
   // One after the other on one connection over HTTP/1.1: the answer to the last one says that the
   // server closes it, and the client opens another. For who has a reason to, such as clients that

@@ -159,18 +159,20 @@ set. A request that its client takes back counts until its handler has ended.
 `times::head` holds for each head and for the client's first settings, and ends the whole
 connection: nothing behind a head that is not whole can be read.
 
-With `web::h3` each connection has a place of some 110 KiB, taken when clients come, eight
-at a time (by the sizes of its parts). While its handshake lasts it takes 165 KiB
-(measured as resident memory of 1,000 at once, Linux; 168 KiB of 5,000), and what holds
-secrets is wiped at the end of that. Of the free places 32 stay, and a quarter of those in
-use; the others go back when further clients come, four with each, so a server to which
-nobody comes any more keeps them. `limits` count the connections and requests
-of all versions together, but no connection in its closing period, unless there are more
-of those than the limit. Who has not proven that it receives at its address (a round trip)
-gives its place to a client over TCP when the limit is reached, and is told so. With 256
-such connections at once, in their handshakes or closed again, each new client proves its
+With `web::h3` each connection takes some 32 KiB (resident memory of 1,000 that ask every
+two seconds, Linux, GCC 14), of which its place is 15, taken when clients come, eight at a
+time. Each request on it takes some 2.3 KB, its body and its handler's frame, and there
+are as many as its client asks for unless `limits::requests_per_connection` is set. While
+its handshake lasts a connection takes some 66 KiB (by the sizes of its parts), and what
+holds secrets is wiped at the end of that. Of the free places 32 stay, and a quarter of
+those in use; the others go back when further clients come, four with each, so a server to
+which nobody comes any more keeps them. `limits` count the connections and requests of all
+versions together, but no connection in its closing period, unless there are more of those
+than the limit. Who has not proven that it receives at its address (a round trip) gives
+its place to a client over TCP when the limit is reached, and is told so. With 256 such
+connections at once, in their handshakes or closed again, each new client proves its
 address first, which costs it a round trip, so datagrams with forged addresses take the
-memory of 256 handshakes at most, some 42 MiB. The end is the same as over TCP: who has no
+memory of 256 handshakes at most, some 17 MiB. The end is the same as over TCP: who has no
 request is told to go, and one that is running has `times::last_answers`.
 
 A connection of HTTP/1.1 gives its receive buffer back when nobody has asked anything for
@@ -219,8 +221,8 @@ the end each keeps its socket until the last one is done. `limits::connections` 
 number for all cores and versions. Who takes the last place at the same moment as another,
 on another core, is refused after its handshake, and no request of it reaches a handler.
 The 256 handshakes without a proven address are each core's own, so forged datagrams take
-the memory of 256 on each core: 42 MiB with one, 336 MiB with eight (calculated from the
-165 KiB that one handshake was measured to take). When the cores together reach the limit
+the memory of 256 on each core: 17 MiB with one, 132 MiB with eight (calculated from the
+66 KiB of one handshake). When the cores together reach the limit
 while forged ones have places at a core, as many of those as it takes give way to the next
 client there, or none when that would not be enough.
 
@@ -328,8 +330,9 @@ page that asks for the password takes another 5,344 from the pool while it is an
 - **One client can take every place.** There is no limit on connections unless
   `web::limits` sets one; then memory is the limit, or on Linux the program's descriptors
   (the hard limit, which `net-linux` asks for), and a client that says nothing holds a
-  place for 30 s (`times::silence`). With `web::h2` it is the same for the requests of
-  each connection, as many as its client sends, without `limits::requests_per_connection`.
+  place for 30 s (`times::silence`). With `web::h2` and `web::h3` it is the same for the
+  requests of each connection, as many as its client sends, without
+  `limits::requests_per_connection`.
 - **A client that takes its answer slowly is not ended.** `times::sending` ends one that
   takes nothing. One that takes a byte every 29 s keeps the answer in memory for as long
   as it likes, in each version of HTTP.
@@ -456,8 +459,9 @@ page that asks for the password takes another 5,344 from the pool while it is an
   take requests back whose handlers go on; one that takes back 100 requests and asks 100
   others in one write, and one with a slow line, a large answer and half a head, both
   answered; a handler that fails, told.
-- `web_server_h3_test` (14 cases): the same pages over HTTP/3 and the field that tells of
-  it over TCP, with and without `web::h2`; a long page in larger datagrams, and in none
+- `web_server_h3_test` (15 cases): the same pages over HTTP/3 and the field that tells of
+  it over TCP, with and without `web::h2`; 300 requests at once on one connection, and as
+  many as the program lets it have; a long page in larger datagrams, and in none
   where the program or the system says no; refusals, a password, the limits on requests
   and on connections of all versions together, and what is told of them; the end with a
   slow page, one that is too slow, an event stream and a quiet client; a UDP port that is

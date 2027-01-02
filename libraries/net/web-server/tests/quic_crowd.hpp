@@ -42,7 +42,7 @@ class quic_guest_over {
   using session = quic::tls_client_session<tls::default_provider, quic_caller::knows>;
 
 public:
-  explicit quic_guest_over(quic_crowd& in) : in_(&in), conn_(room_.memory(in.pools)) {
+  explicit quic_guest_over(quic_crowd& in) : in_(&in), conn_(in.pools.memory()) {
     app.close_when_done = false;
   }
   quic_guest_over(const quic_guest_over&) = delete;
@@ -99,7 +99,6 @@ public:
 
 private:
   quic_crowd* in_;
-  quic::lean_connection_storage<16, 16> room_;
   std::optional<typename session::config> with_;
   std::unique_ptr<session> tls_;
   std::array<std::byte, 32> key_{}; // read as long as the connection lives

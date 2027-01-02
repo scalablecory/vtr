@@ -220,6 +220,25 @@ TEST_CASE("web server h3: the limit on requests counts them, and each place come
   CHECK_EQ(with_status(second, 200), 5u);
 }
 
+TEST_CASE(
+    "web server h3: one connection has as many requests at once as it asks for, or as many as "
+    "the program lets it") {
+  for (const unsigned most : {web::no_limit, 7u}) {
+    static std::size_t count; // seven at a time have 30 turns in the caller's minute
+    count = most == web::no_limit ? 300 : 70;
+    scene at;
+    play(
+        at,
+        [](scene& on) -> task<void> {
+          first = co_await ask_over_quic(on.net, thoughts(count));
+          on.stop();
+        },
+        kept, web::h3{}, web::limits{.requests_per_connection = most});
+    CHECK_EQ(with_status(first, 200), count);
+    CHECK_EQ(at.home.most_thinking, most == web::no_limit ? 300 : 7);
+  }
+}
+
 TEST_CASE("web server h3: the limit on connections is one for UDP and TCP together") {
   scene at;
   play(
