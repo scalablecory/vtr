@@ -317,10 +317,12 @@ task<void> loses_address(stream6_fixture& f, touch how, io::result<std::size_t>&
   const auto waits = [](stream6_fixture& on, net::tcp6_stream& s, bool writes,
                         io::result<std::size_t>& out) -> task<void> {
     try {
-      while (writes) {
-        lease more = on.buffer();
-        (void)more.append(2000);
-        (void)co_await s.write(std::move(more));
+      if (writes) {
+        for (;;) { // until a write throws
+          lease more = on.buffer();
+          (void)more.append(2000);
+          (void)co_await s.write(std::move(more));
+        }
       }
       (void)co_await s.read(on.buffer());
     } catch (const vtr::failure& ended) {

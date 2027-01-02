@@ -193,8 +193,9 @@ int network_calls() {
   if (!heard)
     return 25;
   static std::array<std::byte, 128> sends;
-  static vtr::fixed_buffer_pool<256, 2> received;
-  static tcp::limited_connection connection;
+  // Not static: both have destructors, and an image has no `atexit`.
+  vtr::fixed_buffer_pool<256, 2> received;
+  tcp::limited_connection connection;
   connection.reset(received, sends, {});
   connection.open_active(random::key{1, 2}, from, to, now); // this key is for a probe alone
   connection.close(now, time::seconds(1));
