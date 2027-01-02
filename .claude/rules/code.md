@@ -128,6 +128,9 @@ Advice, but for the bullets that name their check.
   how many times one packet of the peer's buys it. What a peer has only claimed (a skipped
   number) buys no record and no credit. Grep for the outside tools that read it, too. A
   repair that removes a condition lists every state that passes now.
+- Before a buffer goes or moves to another layer: the list of what it also did. Bytes that
+  stay unread below turn a close into a reset (TCP), so who moves them says what a close
+  does there, and one case of each end runs over a real TCP.
 - Before deleting or refusing a type, check which aliases name it (`std::uint8_t` is
   `unsigned char`).
 - A change to a stream, lease or completion contract that a wrapper observes (how a read
