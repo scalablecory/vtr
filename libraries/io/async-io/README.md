@@ -68,6 +68,8 @@ Every header is in `include/vtr/io/`; the library is header-only.
   to cut a datagram into fragments, for who looks for the largest one that a path takes.
 - `rounds.hpp`: `gives_rounds`, timers that let the tasks that are ready run once, so that
   a server of many streams waits for what they write before it sends a short packet.
+- `receive_window.hpp`: `receive_window`, how much a peer may send ahead of its reader,
+  for a protocol with a window of its own (decision 0297): 44 bytes, no I/O.
 - `gather.hpp`: the `io::gather` table of a gather write.
 - `packet.hpp`: the frame length a packet device sends (`frame_fits`, an 802.1Q or
   802.1ad tag 4 bytes more), a receive's values (`is_packet_outcome`), and
@@ -364,6 +366,10 @@ what the loop does next.
 - `async_io_within_refused_0` to `_3`: what `within` cannot limit does not compile.
 - `async_io_adapter_allocation_test` (1 case): what the adapter takes for its state and
   frames goes back.
+- `async_io_receive_window_test` (25 cases): the window's calculation, also at random beside
+  a plain model.
+- `async_io_receive_window_trial` (5 cases): uploads in virtual time beside fixed windows;
+  its tables are in `tests/README.md`.
 - The contract suites run against every implementation, in its own tests.
 - The guide's examples: `async_io_first_runs`, `async_io_rude_runs`,
   `async_io_alarm_runs`, `async_io_greet_test_runs`.

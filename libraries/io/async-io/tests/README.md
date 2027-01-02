@@ -55,6 +55,99 @@ stable allocation freed after the final native awaiter, plus two shutdown frames
 and freed through `default_pool`. Its replacement global allocation functions affect only
 that executable.
 
+## The receive window
+
+`async_io_receive_window_test.cpp` (25 cases): growth to twice what is consumed in a round
+trip, and none for a sender that isn't held back, a slow reader or a rare one; the steps
+down, the quiet time, a program's largest window; what is worth a packet; the ends of
+TCP's and QUIC's numbers; what counts as a round trip; bytes behind a gap; a peer beyond
+the edge; and 300 random lives, each call compared with the same calculation in numbers
+that never wrap, on a clock that does.
+
+`async_io_receive_window_trial.cpp` (5 cases) prints uploads of 100 MB in virtual time.
+`upload_model.hpp` is a model of a TCP sender, not vtr's TCP: slow start and Reno's
+halving, every segment acknowledged by its number, a queue without a limit at the sender,
+no lost ACKs. "1 %" loses every hundredth segment at random; "goes on" is a sender that
+doesn't slow down for that, as BBR wouldn't. MB/s, and MB for what lay unread; the best
+fixed window is the smallest of 64 KiB, 256 KiB, ... 64 MiB within 1 % of the fastest.
+Seed 1, 2027-01-01, the same on every preset.
+
+A reader that keeps up (what lies unread there waits for a lost segment):
+
+| Line | Round trip | Lost | Fixed 16 KiB | Follows | Best fixed | Unread, follows | Unread, best |
+|---|---|---|---|---|---|---|---|
+| 100 Mbit/s | 1 ms | none | 12.50 | 12.50 | 12.50 (64 KiB) | 0.00 | 0.00 |
+| 100 Mbit/s | 1 ms | 1 % | 9.29 | 11.51 | 11.51 (64 KiB) | 0.04 | 0.04 |
+| 100 Mbit/s | 1 ms | 1 %, goes on | 10.14 | 12.38 | 12.38 (64 KiB) | 0.04 | 0.04 |
+| 100 Mbit/s | 20 ms | none | 0.73 | 12.36 | 12.38 (256 KiB) | 0.00 | 0.00 |
+| 100 Mbit/s | 20 ms | 1 % | 0.62 | 1.06 | 1.06 (64 KiB) | 0.11 | 0.06 |
+| 100 Mbit/s | 20 ms | 1 %, goes on | 0.67 | 12.17 | 12.25 (1 MiB) | 0.51 | 0.51 |
+| 100 Mbit/s | 150 ms | none | 0.10 | 10.57 | 11.14 (4 MiB) | 0.00 | 0.00 |
+| 100 Mbit/s | 150 ms | 1 % | 0.09 | 0.14 | 0.14 (64 KiB) | 0.11 | 0.06 |
+| 100 Mbit/s | 150 ms | 1 %, goes on | 0.10 | 9.77 | 10.86 (16 MiB) | 3.71 | 3.71 |
+| 1 Gbit/s | 1 ms | none | 14.43 | 124.54 | 124.56 (256 KiB) | 0.00 | 0.00 |
+| 1 Gbit/s | 1 ms | 1 % | 10.79 | 21.05 | 20.95 (64 KiB) | 0.11 | 0.06 |
+| 1 Gbit/s | 1 ms | 1 %, goes on | 11.84 | 123.10 | 122.58 (256 KiB) | 0.26 | 0.26 |
+| 1 Gbit/s | 20 ms | none | 0.73 | 98.73 | 106.34 (4 MiB) | 0.00 | 0.00 |
+| 1 Gbit/s | 20 ms | 1 % | 0.63 | 1.07 | 1.07 (64 KiB) | 0.11 | 0.06 |
+| 1 Gbit/s | 20 ms | 1 %, goes on | 0.68 | 88.41 | 103.32 (16 MiB) | 4.95 | 4.95 |
+| 1 Gbit/s | 150 ms | none | 0.10 | 30.75 | 43.74 (64 MiB) | 0.00 | 0.00 |
+| 1 Gbit/s | 150 ms | 1 % | 0.09 | 0.14 | 0.14 (64 KiB) | 0.11 | 0.06 |
+| 1 Gbit/s | 150 ms | 1 %, goes on | 0.10 | 21.77 | 39.44 (64 MiB) | 26.04 | 37.01 |
+
+The other readers. With "1 %" both are as fast as the best fixed window to 0.01 MB/s from
+20 ms on: there the losses are the limit, not the window. The best window for a reader
+that stops takes in all that comes meanwhile; the one that follows loses that second.
+
+| Line | Round trip | Lost | 5 MB/s: follows | Best fixed | Unread, follows | Unread, best | Stops 1 s: follows | Best fixed | Unread, follows | Unread, best |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 100 Mbit/s | 1 ms | none | 5.00 | 5.00 (64 KiB) | 0.07 | 0.07 | 11.12 | 12.50 (16 MiB) | 0.13 | 12.50 |
+| 100 Mbit/s | 20 ms | none | 4.99 | 4.99 (256 KiB) | 0.10 | 0.16 | 11.03 | 12.38 (16 MiB) | 0.50 | 12.50 |
+| 100 Mbit/s | 20 ms | 1 %, goes on | 4.63 | 4.96 (256 KiB) | 0.21 | 0.24 | 10.92 | 12.25 (16 MiB) | 1.04 | 12.39 |
+| 100 Mbit/s | 150 ms | none | 4.71 | 4.81 (1 MiB) | 0.75 | 0.58 | 9.70 | 11.14 (16 MiB) | 3.75 | 12.50 |
+| 100 Mbit/s | 150 ms | 1 %, goes on | 4.21 | 4.78 (4 MiB) | 1.76 | 3.45 | 9.03 | 10.86 (16 MiB) | 5.75 | 14.23 |
+| 1 Gbit/s | 1 ms | none | 5.00 | 5.00 (64 KiB) | 0.07 | 0.07 | 55.50 | 71.28 (64 MiB) | 0.25 | 50.00 |
+| 1 Gbit/s | 20 ms | none | 4.98 | 4.99 (256 KiB) | 0.08 | 0.16 | 50.18 | 64.92 (64 MiB) | 5.00 | 50.00 |
+| 1 Gbit/s | 20 ms | 1 %, goes on | 4.50 | 4.98 (256 KiB) | 0.21 | 0.25 | 47.40 | 63.83 (64 MiB) | 7.59 | 49.74 |
+| 1 Gbit/s | 150 ms | none | 4.66 | 4.81 (1 MiB) | 0.69 | 0.58 | 23.96 | 34.65 (64 MiB) | 26.35 | 50.00 |
+| 1 Gbit/s | 150 ms | 1 %, goes on | 4.01 | 4.78 (4 MiB) | 1.59 | 3.46 | 18.24 | 32.79 (64 MiB) | 25.70 | 49.60 |
+
+A peer on 1 Gbit/s at 1 ms that answers late, and so looks far away:
+
+| Reader | Answers after | MB/s | Largest window, MB | Most unread, MB |
+|---|---|---|---|---|
+| keeps up | at once | 124.54 | 0.25 | 0.00 |
+| keeps up | 100 ms | 44.62 | 25.27 | 0.00 |
+| keeps up | 500 ms | 10.24 | 36.62 | 0.00 |
+| 5 MB/s | at once | 5.00 | 0.07 | 0.07 |
+| 5 MB/s | 100 ms | 4.83 | 0.94 | 0.45 |
+| 5 MB/s | 500 ms | 3.85 | 4.94 | 2.45 |
+| stops 1 s | at once | 55.50 | 0.25 | 0.25 |
+| stops 1 s | 100 ms | 31.85 | 25.27 | 25.27 |
+| stops 1 s | 500 ms | 9.38 | 59.97 | 18.30 |
+
+A sender that pauses by itself: what the window takes for the round trip, over the true
+one (1.00 is right, and it is never less), and the largest window, beside that of a window
+that was told the true one. On 100 Mbit/s at 1 ms, where 64 KiB take 5 ms to come, a
+steady sender too is measured at 5.09, with a window of 127 KB; the other rows there are
+much like these (at most 1.45 from 100 KB on).
+
+| 1 Gbit/s, round trip | Writes | Pauses, on average | Measured / true | Largest window, KB | Told, KB |
+|---|---|---|---|---|---|
+| 1 ms | 10 KB | 1 ms | 5.43 | 155 | 66 |
+| 1 ms | 10 KB | 5 ms | 22.71 | 156 | 66 |
+| 1 ms | 100 KB | 5 ms | 1.70 | 386 | 247 |
+| 1 ms | 1 MB | 5 ms | 1.01 | 253 | 250 |
+| 20 ms | 10 KB | 20 ms | 5.14 | 193 | 66 |
+| 20 ms | 10 KB | 100 ms | 22.30 | 157 | 66 |
+| 20 ms | 100 KB | 100 ms | 1.11 | 294 | 365 |
+| 20 ms | 1 MB | 100 ms | 1.00 | 2654 | 2651 |
+| 150 ms | 10 KB | 150 ms | 4.88 | 145 | 66 |
+| 150 ms | 10 KB | 750 ms | 10.72 | 131 | 66 |
+| 150 ms | 100 KB | 750 ms | 1.00 | 317 | 317 |
+| 150 ms | 1 MB | 750 ms | 1.00 | 3857 | 3857 |
+| 1, 20, 150 ms | without end | none | 1.00 to 1.01 | 253, 5003, 37503 | 250, 5000, 37500 |
+
 The contract suites in `vtr/io/testing/` run against every implementation in the README's
 table, in each implementation's own tests. The block contract writes from a lease whose
 data starts 4 KiB into its storage (`write_offset`), and checks that flushed and FUA writes

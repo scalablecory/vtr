@@ -28,6 +28,11 @@ if(TARGET async_io_test AND VTR_COMPILE_TESTS)
     endif()
   endforeach()
 endif()
+vtr_test(NAME async_io_receive_window_test SOURCES tests/async_io_receive_window_test.cpp
+  DEPS async-io random)
+# Uploads in virtual time beside fixed windows; it prints the tables of tests/README.md.
+vtr_test(NAME async_io_receive_window_trial SOURCES tests/async_io_receive_window_trial.cpp
+  DEPS async-io)
 # It replaces operator new, which ThreadSanitizer's runtime defines too: it does not link there.
 if(NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize=thread")
   vtr_test(NAME async_io_adapter_allocation_test SOURCES tests/async_io_adapter_allocation_test.cpp DEPS async-io pools)
