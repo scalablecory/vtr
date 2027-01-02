@@ -116,6 +116,14 @@ or built; the decision record comes first (the next free number), with an
 - [x] QUIC and HTTP/3: each stream takes its record from a pool when it opens, any number of
       them, as HTTP/2's do (`plan/rules-memory.md`, "Inside a connection too"). The design,
       its table of walks and the numbers: [the streams](phase-16-quic-streams.md).
+  - [ ] `quic_connection_fuzz` tries some 85 inputs a second (5,087 in 60 s). Measured: an
+        input takes 12.7 ms on average, and one with nothing in it 5.8 ms, the handshake;
+        a server with larger datagrams needs 39 ms before its input begins. Under
+        callgrind, where AES runs in its portable form, four fifths of that handshake are
+        AES-GCM and SHA-2; which form the fuzz build runs was not looked at. So fewer
+        records for an input bring twice as many at the most. Ten times as many need a
+        start without the handshake (a connection copied after it) or a cheap cipher in
+        the test double.
   - [ ] QUIC's receive windows, a stream's and the connection's, stay fixed until 0297's
         step 5, which gives them `io::receive_window`.
   - [ ] Bytes that are not read, or wait behind a gap, hold a whole ring of their stream: a
