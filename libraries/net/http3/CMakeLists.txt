@@ -56,7 +56,7 @@ foreach(test http3_server http3_server_many http3_server_stop http3_cut http3_fl
     target_compile_definitions(${test}_together_test PRIVATE SENDS_TOGETHER=1)
   endif()
 endforeach()
-vtr_benchmark(NAME http3_bench SOURCES benchmarks/http3_bench.cpp DEPS http3)
+vtr_benchmark(NAME http3_bench SOURCES benchmarks/http3_bench.cpp DEPS http3 testing)
 # HTTP/3 driven from a loop of one's own over quic's in-memory link: the footprint gate's
 # program.
 vtr_example(NAME http3_connection SOURCES examples/http3_connection.cpp DEPS http3

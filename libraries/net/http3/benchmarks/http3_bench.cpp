@@ -11,6 +11,8 @@
 #include <vtr/bench/bench.hpp>
 #include <vtr/http3/connection.hpp>
 #include <vtr/quic/testing/harness.hpp>
+#include <vtr/quic/testing/pooled_storage.hpp>
+#include <vtr/testing/cpu_aes.hpp>
 
 using namespace vtr;
 
@@ -108,6 +110,63 @@ BENCHMARK("http3: a GET answered and read back over the in-memory QUIC link", n)
     });
     if (!answered)
       failed("a GET was not answered");
+  }
+  bench::do_not_optimize(server.statistics().responses);
+}
+
+BENCHMARK("http3: 100 GETs at once, answered and read back over the in-memory QUIC link", n) {
+  quic::testing::basic_harness<quic::testing::pooled_connection_storage<128, 8192, 4096, 128>> link;
+  link.scfg->max_streams_bidi = 100;
+  // The processor's AES: the portable one is ten times everything else here together.
+  link.ccfg->cpu = link.scfg->cpu = vtr::testing::cpu_aes<crypto::cpu_features>();
+  link.reconfigure_server();
+  alloc::arena_memory memory;
+  http3::server_connection server(link.server, memory);
+  if (!link.handshake())
+    failed("the handshake did not complete");
+  const auto control = link.client.open_stream(quic::stream_kind::uni);
+  (void)link.client.write(*control, client_control, io::flush);
+  constexpr std::string_view body = "hello over HTTP/3\n";
+  const http::field fields[] = {{"content-type", "text/plain"}};
+  for (std::uint64_t i = 0; i < n; ++i) {
+    std::size_t asked = 0, done = 0;
+    std::vector<quic::stream_id> open;
+    const bool answered = link.run_until([&] {
+      while (asked < 100) {
+        const auto id = link.client.open_stream(quic::stream_kind::bidi);
+        if (!id)
+          break;
+        (void)link.client.write(*id, request, io::flush | io::end);
+        ++asked;
+      }
+      quic::event e;
+      while (link.server.poll_event(e))
+        server.on_quic_event(e);
+      http3::event ev;
+      while (server.poll(ev))
+        if (ev.kind == http3::event_kind::request)
+          open.push_back(ev.stream);
+      if (open.size() == 100) // all are open at once
+        while (!open.empty()) {
+          (void)server.respond(open.back(), 200, fields,
+                               {reinterpret_cast<const std::byte*>(body.data()), body.size()});
+          open.pop_back();
+        }
+      while (link.client.poll_event(e)) {
+        if (e.kind != quic::event_kind::readable)
+          continue;
+        std::byte buf[256];
+        bool fin = false;
+        while (const auto r = link.client.read(e.stream, buf, fin)) {
+          done += fin;
+          if (*r == 0)
+            break;
+        }
+      }
+      return done == 100;
+    });
+    if (!answered)
+      failed("100 GETs were not answered");
   }
   bench::do_not_optimize(server.statistics().responses);
 }
