@@ -54,8 +54,8 @@ each with its reason in a list here.
         only a device that throws gets there, and no test does; `no_buffer_space` for an
         empty pool in `spi-nor`, and in `chip.hpp` of `i2c` and `spi`, with their guides;
   - [ ] `neighbors`: a stranger can announce services without end, and its list keeps them
-        "while memory lasts", so it needs a limit by default, answered as `most` is; then
-        `refused()` in `service_group_impl.hpp` goes, with the tests and the fuzz target
+        "while memory lasts". Its README says so beside `most`, which a program sets; no
+        default limit (the owner: no limit that nobody configured). Then `refused()` in `service_group_impl.hpp` goes, with the tests and the fuzz target
         whose own memory refuses (`neighbors_book.cpp`, `neighbors_model.hpp`);
   - [ ] `postgres` (`detail/pool.hpp`, `detail/calls.hpp`, `batch.hpp`, `src/batch.cpp`),
         `memcached` and `passwords`' `keeper.hpp`: what follows a refused frame or block,

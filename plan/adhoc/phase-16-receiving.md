@@ -20,6 +20,9 @@ or built; the decision record comes first (the next free number), with an
 - On memory: buffers "can be returned to the pool when not in use. I wouldn't expect state
   for an idle connection to be too high, then. TCP might keep some buffers around for a bit
   longer for retransmit, but then would return it to the I/O buffer pool".
+- When told that the PostgreSQL client reserves up to 2 GB for one announced message: "we
+  should rarely require a full protocol frame to be resident in memory, and certainly not one
+  of that size." And: "we would open a column as a stream, i think."
 
 ## Claude's reading, told to the owner, not yet confirmed
 
@@ -40,6 +43,12 @@ or built; the decision record comes first (the next free number), with an
    stream's window; else one stream stops all.
 7. **Nothing more to read is the moment to flush** (0293: a layer flushes "when it has no
    more callers waiting with bytes").
+8. **A frame is held whole only where it must be checked before use** (a TLS record, a QUIC
+   packet) **or where the program asks for it whole**, and then the size it allows is the
+   limit.
+9. **A PostgreSQL column is a stream like a request's body.** A small value stays a value.
+   Columns come in their order, and what was not read of one is skipped at the next. An open
+   column keeps its connection, so a slow visitor holds it; who minds loads it first.
 
 ## What stands today
 
@@ -55,6 +64,11 @@ or built; the decision record comes first (the next free number), with an
 - [ ] The design and its decision record, held against every layer (card, TCP, TLS, HTTP/1.1,
       HTTP/2, QUIC, HTTP/3, the program) and every backend (io_uring, IOCP, RIO, the native
       stack, the simulator), with what each costs for a small request and a large upload.
+  - [ ] A table of every protocol here: what it holds whole today, how large a peer can make
+        it, and whether it must.
+  - [ ] `postgres`, after the design: a column as a stream. Today `next()` in its
+        `detail/block.hpp` takes the announced size, up to 2 GiB, before a byte of it has
+        come (bound in `src/line.cpp`), and a refused run ends the program.
   - [ ] A message in several buffers: a list, or a copy where a layer needs it in one piece.
   - [ ] How far windows may grow when strangers reach them: no limit that nobody configured
         is the owner's rule, and a peer that delays its ACKs looks far away. Proposed: one
