@@ -57,6 +57,12 @@ One policy each, so that components do not choose locally.
   time. An idle image holds what it uses, not its peak; the system page heap grows from
   the provider rather than a fixed carve at boot. Pages go back to the provider when a
   pool can return them. The work is 12g's "Pools draw pages on demand".
+  - **Inside a connection too** (the owner, 2027-01-01): "a HTTP/2 connection needs to
+    support a variable number of concurrent requests -- even higher than 100 is to be
+    supported. each request should take its own memory from a pool, though, and not be
+    preallocated. in general things should not be preallocated like this in the repo".
+    Claude's reading: an array or a template number for "the most at once" in a
+    connection's storage is a defect, and a brief that keeps one as "a few at a time" too.
 - **Between embedded and general purpose; machine-dependent sizes at run time** (the
   owner, 2026-12-16): an image discovers the RAM it has and fills it (a Raspberry Pi
   image is the example) as its load asks, so sizes that depend on the machine or the

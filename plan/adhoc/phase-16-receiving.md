@@ -69,6 +69,15 @@ or built; the decision record comes first (the next free number), with an
 - [ ] 0297 step 3: the contract, its suite, and the adapter.
 - [ ] 0297 steps 4 to 6: TLS and HTTP/1.1; HTTP/2, QUIC and HTTP/3; PostgreSQL's column as
       a stream, memcached, DNS and the clients, and the old reads go.
+- [ ] QUIC and HTTP/3: each stream takes its record from a pool when it opens, any number of
+      them, as HTTP/2's do (`plan/rules-memory.md`, "Inside a connection too"; the work on
+      HTTP/2 is in `phase-16-kept-read.md`). Today `lean_connection_storage<Streams, Sent>`
+      reserves the records of the streams and of the sent packets in each connection, and
+      QUIC's `max_streams_bidi` is 8 by default. Before step 5, since that builds on it.
+- [ ] A search of the whole tree for the same: arrays and template numbers that reserve "the
+      most at once" for a connection, a client or a server. Those that the protocol itself
+      bounds (the routes of one DHCP answer) may stay. Seen so far: `http2`'s client
+      (`connection_storage<16>`), `x509`'s `MaxPeerCerts`, `dns`' and `neighbors`' places.
 - [ ] What the design had to decide, held against every layer (card, TCP, TLS, HTTP/1.1,
       HTTP/2, QUIC, HTTP/3, the program) and every backend (io_uring, IOCP, RIO, the native
       stack, the simulator), with what each costs for a small request and a large upload.
