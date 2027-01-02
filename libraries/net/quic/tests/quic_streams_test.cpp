@@ -195,12 +195,18 @@ TEST_CASE("quic streams: a frame for stream N opens the lower-numbered streams o
   e.to_server(stream_frame(12, 0, 1, false)); // the client's fourth bidirectional stream
   e.to_server(stream_frame(10, 0, 1, false)); // its third unidirectional one
   const auto es = events_of(e.h, e.h.server);
-  for (const stream_id id : {4u, 8u, 12u, 2u, 6u, 10u})
-    CHECK(opened(es, id));
-  CHECK(!opened(es, 16));
-  CHECK(!opened(es, 14));
-  // The streams it opened are usable: the server may send on stream 8, which no frame
-  // named, and stream 6 is receive-only for it.
+  CHECK(opened(es, 12));
+  CHECK(opened(es, 10));
+  // The lower ones are open too, but nobody hears of one before a frame names it: any frame.
+  for (const stream_id id : {4u, 8u, 16u, 2u, 6u, 14u})
+    CHECK(!opened(es, id));
+  CHECK(!e.h.server.send_acknowledged(8)); // it is still to come
+  e.to_server(frames([](writer& w) { write_max_stream_data(w, 8, 100'000); }));
+  e.to_server(stream_frame(6, 0, 0, false));
+  const auto later = events_of(e.h, e.h.server);
+  CHECK(opened(later, 8));
+  CHECK(opened(later, 6));
+  CHECK_EQ(later.size(), 2u);
   CHECK(*e.h.server.write(8, hex("aa"), io::flush) == 1u);
   const auto uni = e.h.server.write(6, hex("aa"));
   REQUIRE(!uni);

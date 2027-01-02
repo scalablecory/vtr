@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Fixed: a client that reset its requests at once had any number of handlers running,
+  whatever `quic::config::max_streams_bidi` said: one whose handler still runs counts now.
+  A whole request that was stopped while it waited for QPACK's inserts kept its record
+  until the connection's end, where `stall_timeout` was off.
+  Usage guide unchanged: its limit is the same number.
 - Changed: a connection has any number of requests at once, each found by its stream's ID
   in a tree, and no event, packet or look at the deadlines goes over those that have
   nothing to do with it. `quic::config::max_streams_bidi` is the limit where a program

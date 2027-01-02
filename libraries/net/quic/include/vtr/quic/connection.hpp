@@ -53,7 +53,7 @@ inline constexpr std::size_t received_ranges = 16;     // packet number ranges p
 // limited number of times"): a client that lost it repeats its Initial at each PTO.
 inline constexpr std::uint8_t max_handshake_speedups = 3;
 // config::max_streams_bidi without a limit, and how many streams a peer may open then before it
-// hears of more: so many, or as many as it has open when these are more.
+// hears of more: so many, or as many as it has used and open when these are more.
 inline constexpr std::uint64_t no_stream_limit = ~std::uint64_t{0};
 inline constexpr std::uint64_t streams_ahead = 100;
 
@@ -168,7 +168,7 @@ struct close_info {
 enum class event_kind : std::uint8_t {
   none,
   connected,     // handshake complete
-  stream_opened, // the peer opened `stream`
+  stream_opened, // the peer opened `stream`, and a frame has named it
   readable,      // `stream` has data or its end to read
   writable,      // `stream` has room again, or more credit
   stream_reset,  // the peer reset `stream` (code)
@@ -276,7 +276,8 @@ public:
   // Recvd (the RESET_STREAM acknowledged), or the stream is gone (an id this connection
   // holds no stream for: one freed, only ever from those states, or never opened). False
   // while an octet or the FIN waits to be sent, is in flight or was declared lost, and for
-  // a stream that has no FIN yet. Unlike `send_ended`, true only after acknowledgement.
+  // a stream that has no FIN yet, the peer's that is open for a higher one alone (3.2) too.
+  // Unlike `send_ended`, true only after acknowledgement.
   [[nodiscard]] bool send_acknowledged(stream_id id) const noexcept;
   // Octets written on the stream that the peer has not acknowledged: not sent yet, in
   // flight or declared lost. 0 for a stream that is reset or gone. For a stream that never
@@ -284,6 +285,9 @@ public:
   [[nodiscard]] std::uint64_t unacknowledged(stream_id id) const noexcept;
   // event_kind::acknowledged from here on, for who would else ask that of each stream each time.
   void tell_acknowledged() noexcept { tells_acknowledged_ = true; }
+  // The application works for the peer's stream `id`, from `works` to the same with false: if the
+  // stream ends before that, the peer may still not open another one for it (4.6).
+  void works_for(stream_id id, bool works) noexcept;
   // Those of them that have not been in a packet yet (lost ones, which go again, have been), and
   // one more while the stream's FIN waits to go, a lost one too.
   [[nodiscard]] std::uint64_t unsent(stream_id id) const noexcept;
@@ -686,9 +690,13 @@ private:
   void challenge_again(path& pa, instant now) noexcept;
 
   // Streams.
-  // The stream a peer frame names: opens peer streams up to it; null with `err` set on an
-  // error, null with no error for a stream already closed (the frame is ignored).
+  // The stream a peer frame names, opened by it if it was not; lower ones have a record once a
+  // frame names them too (passed_). Null with `err` set on an error, null with no error for a
+  // stream already closed (the frame is ignored).
   detail::stream_slot* peer_stream(stream_id id, transport_error& err) noexcept;
+  std::uint64_t peer_streams(bool uni) const noexcept; // the peer's that have a record
+  // Those of them that cost the peer nothing any more, which brings it no credit.
+  std::uint64_t idle_streams(bool uni) const noexcept;
   // A record for stream `id`, with rings of the storage where there is one (there are some free).
   detail::stream_slot& new_stream(stream_id id) noexcept;
   void drop_stream(detail::stream_slot& s) noexcept; // and its end, from every list
@@ -727,6 +735,8 @@ private:
   // Whether a packet at level `l` on path `path_index` has anything to carry; with
   // probe_path, only path validation frames count.
   bool wants(level l, std::size_t path_index, bool probe_path) const noexcept;
+  // Whether a PATH_CHALLENGE or PATH_RESPONSE owed on `pa` may go now.
+  bool path_frames_go(const path& pa, bool probe_path) const noexcept;
   // Whether level `l` has ack-eliciting data or frames waiting.
   bool has_eliciting(level l) const noexcept;
   // Whether new ack-eliciting data may go: a probe is owed, or the congestion window has room.
@@ -926,8 +936,10 @@ private:
   std::array<intrusive_list<detail::stream_slot, detail::hold_hook>, detail::holds> held_;
   // Those of each kind (bidi, uni) with something written that is not acknowledged.
   std::array<std::int64_t, 2> unsettled_{};
-  // The peer's bidi streams that we reset, until it acknowledges that.
+  // The peer's bidi streams that we reset, until it acknowledges that, and those (bidi, uni) that
+  // have ended but for works_for.
   std::uint64_t reset_unacknowledged_ = 0;
+  std::array<std::uint64_t, 2> outlived_{};
   std::uint32_t stream_window_ = 0;            // each stream's receive ring
   detail::stream_rings* free_rings_ = nullptr; // of a storage, and how many
   std::size_t free_ring_count_ = 0;
@@ -948,6 +960,9 @@ private:
   std::uint64_t next_local_bidi_ = 0, next_local_uni_ = 0;   // count opened by us
   std::uint64_t next_peer_bidi_ = 0, next_peer_uni_ = 0;     // count opened by the peer
   std::uint64_t peer_closed_bidi_ = 0, peer_closed_uni_ = 0; // peer streams ended (settle)
+  // The peer's (bidi, uni) below next_peer_*_ that no frame has named yet: none of a peer that uses
+  // them in order, and no more than it has credit.
+  std::array<id_tree<detail::passed_stream, stream_id, 2>, 2> passed_;
   // MAX_STREAMS and STREAMS_BLOCKED owed; the latter at the limit in *_at_ (all ones: none
   // sent yet), once per limit.
   bool max_streams_bidi_pending_ = false, max_streams_uni_pending_ = false;

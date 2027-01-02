@@ -167,6 +167,12 @@ struct owed_hook : list_hook {};
 struct data_hook : list_hook {};
 struct hold_hook : list_hook {};
 
+// One of the peer's that is open only because a higher one is (RFC 9000 3.2): nothing came on it.
+struct passed_stream {
+  stream_id id = 0;
+  passed_stream* below[2] = {}; // the connection's id_tree
+};
+
 // The record of one open stream.
 struct stream_slot : event_hook, owed_hook, data_hook, hold_hook {
   stream_id id = 0;
@@ -198,6 +204,8 @@ struct stream_slot : event_hook, owed_hook, data_hook, hold_hook {
   bool cut = false;   // the last write did, and its writer has not heard of room since (tail_waits)
   bool large = false; // `lent` is one of config::send_rings
   bool unsettled = false; // it counts in connection::unsettled_
+  // connection::works_for; and the stream has ended meanwhile, and counts in connection::outlived_.
+  bool worked_for = false, outlived = false;
   // Of the bytes from tx.next on, those up to the end of the last write that was taken whole and
   // is to go (any level but io::more).
   std::uint32_t promised = 0;

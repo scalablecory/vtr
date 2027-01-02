@@ -4,6 +4,17 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: a stream that is open only because the peer used a higher one (RFC 9000 3.2)
+  has no record, no `stream_opened` and no write until a frame names it, and a peer gets
+  credit for the streams that it used alone. Added: `works_for()`, for a server whose work
+  for a stream goes on after the stream's end: the peer gets no other one for it until
+  then. Fixed: a PATH_RESPONSE waits for the congestion window, and a PATH_CHALLENGE past
+  it leaves no record; a peer that sent challenges, or changed between two addresses, and
+  acknowledged nothing was sent 1,200 bytes and cost a record for each of its packets. A
+  stream's record goes back also when a STOP_SENDING or a second RESET_STREAM of it is
+  lost after its end, and a client at its limit hears of more as soon as it has
+  acknowledged our resets.
+  Usage guide unchanged: none of its programs is affected.
 - Added: `tell_acknowledged()`, after which `event_kind::acknowledged` names each stream
   of which more has arrived, and `stats::stream_frames`.
 - Changed: a connection has any number of streams at once, each with its record from a

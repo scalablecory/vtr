@@ -209,3 +209,188 @@ TEST_CASE("quic many streams: a client that opens and resets without end keeps a
     CHECK(most <= 500);
   }
 }
+
+TEST_CASE("quic many streams: a client that only ever uses the highest stream it may open gets one "
+          "more for each, and the ones that it passed over are there when it comes to them") {
+  lean_pair pair;
+  pair.quiet();
+  (void)pair.h.events(pair.h.server);
+  const std::uint64_t before = records();
+  std::uint64_t opened_by_client = 0, used = 0;
+  for (; used < 12; ++used) {
+    stream_id highest = 0;
+    while (const auto id = pair.h.client.open_stream(stream_kind::bidi)) {
+      highest = *id;
+      ++opened_by_client;
+    }
+    REQUIRE(pair.h.client.write(highest, pattern(1, 1), io::flush).has_value());
+    pair.quiet();
+  }
+  CHECK_EQ(opened_by_client, 100u + used - 1);
+  CHECK_EQ(opened(pair), used);
+  CHECK(records() - before - opened_by_client <= 120); // small ones, for those unused
+  // The first that it passed over, from its first byte to its end, and a repeat after that.
+  REQUIRE(pair.h.client.write(4, pattern(9, 1), io::flush | io::end).has_value());
+  pair.quiet();
+  CHECK_EQ(opened(pair), 1u);
+  CHECK_EQ(read_all(pair.h.server, 4), 9u);
+  REQUIRE(pair.h.server.write(4, pattern(3, 1), io::flush | io::end).has_value());
+  pair.quiet();
+  CHECK_EQ(read_all(pair.h.client, 4), 3u);
+  pair.quiet();
+  pair.to_server(stream_frame(4, 0, 9, true));
+  CHECK_EQ(opened(pair), 0u);
+  CHECK_EQ(pair.h.server.state(), conn_state::established);
+}
+
+TEST_CASE("quic many streams: who still works for streams that were reset gets no more than the "
+          "limit, or a hundred, and the client its place when that ends") {
+  for (const std::uint64_t limit : {std::uint64_t{3}, no_stream_limit}) {
+    lean_pair pair({}, [&](lean_harness& h) {
+      h.scfg->max_streams_bidi = limit;
+      h.reconfigure_server();
+    });
+    pair.quiet();
+    const std::uint64_t before = records();
+    connection& client = pair.h.client;
+    connection& server = pair.h.server;
+    std::vector<stream_id> worked;
+    for (int round = 0; round < 300; ++round) {
+      if (const auto id = client.open_stream(stream_kind::bidi))
+        REQUIRE(client.reset_stream(*id, 7).has_value());
+      pair.quiet();
+      for (const event& one : pair.h.events(server))
+        if (one.kind == event_kind::stream_reset) {
+          server.works_for(one.stream, true);
+          worked.push_back(one.stream);
+          CHECK(was_reset(server, one.stream));
+          REQUIRE(server.reset_stream(one.stream, 7).has_value());
+        }
+      pair.quiet();
+      for (const event& one : pair.h.events(client))
+        if (one.kind == event_kind::stream_reset)
+          CHECK(was_reset(client, one.stream));
+    }
+    CHECK(worked.size() >= (limit == 3 ? 2u : 50u)); // the pair's first stream is open
+    CHECK(worked.size() <= (limit == 3 ? 2u : 101u));
+    for (const stream_id id : worked)
+      server.works_for(id, false);
+    pair.quiet();
+    CHECK_EQ(records() - before, 0u);
+    CHECK_EQ(open_all(client, 2), 2u);
+  }
+}
+
+TEST_CASE("quic many streams: with a limit the streams that a client passed over count to it, and "
+          "each finds its rings") {
+  established<> pair({}, [](harness& h) {
+    h.scfg->max_streams_bidi = 4;
+    h.reconfigure_server();
+  });
+  REQUIRE(pair.h.settle(time::milliseconds(300)));
+  pair.to_server(stream_frame(12, 0, 1, false));
+  // Ours may not take what the client still has a claim to.
+  while (pair.h.server.open_stream(stream_kind::bidi))
+    REQUIRE(pair.h.server.state() == conn_state::established);
+  pair.to_server(stream_frame(4, 0, 1, false));
+  pair.to_server(stream_frame(8, 0, 1, false));
+  std::array<std::byte, 8> into{};
+  bool fin = false;
+  for (const stream_id id : {4, 8, 12})
+    CHECK_EQ(pair.h.server.read(id, into, fin).value_or(0), 1u);
+  CHECK_EQ(pair.h.server.state(), conn_state::established);
+  pair.to_server(stream_frame(16, 0, 1, false));
+  CHECK(pair.server_failed(transport_error::stream_limit_error));
+}
+
+TEST_CASE("quic many streams: who sends challenges, or changes between two addresses, and "
+          "acknowledges nothing leaves no more records than the window has packets") {
+  for (const bool moves : {false, true}) {
+    lean_pair pair;
+    pair.quiet();
+    pair.h.client_addr[1] = addr(1, 50001); // another port of the same host
+    pair.deafen_client();
+    const std::uint64_t before = records();
+    std::uint64_t sent = pair.h.server.statistics().bytes_sent;
+    for (std::uint8_t round = 0, times = 0; times < 10; times += ++round == 200, round %= 200) {
+      if (moves)
+        pair.to_server(frames([&](writer& w) { w.u8(0x01); }), 0, round % 2); // PING
+      else
+        pair.to_server(frames([&](writer& w) {
+          write_path_frame(w, frame_type::path_challenge, std::array<std::byte, 8>{});
+        }));
+      REQUIRE(pair.h.server.state() == conn_state::established);
+      (void)pair.h.flush();
+    }
+    sent = pair.h.server.statistics().bytes_sent - sent;
+    // A window of packets with 1,200 bytes each, or with three times what came from the address.
+    CHECK(records() - before <= (moves ? 12'000u / 64 : 11u));
+    CHECK(sent <= (moves ? 100'000u : 12'000u + 2000 * 25)); // and an ACK alone for each of theirs
+  }
+}
+
+TEST_CASE("quic many streams: a STOP_SENDING or a repeated RESET_STREAM that nobody needs any more "
+          "and that is lost does not keep the stream") {
+  for (const bool stops : {false, true}) {
+    lean_pair pair;
+    pair.quiet();
+    connection& server = pair.h.server;
+    std::array<std::byte, 8> into{};
+    bool fin = false;
+    sniffer seen = sniff(pair, dir::to_client);
+    seen.drop = [](const auto&) { return true; };
+    const auto acknowledge = [&](std::uint64_t packet) {
+      const std::uint64_t range[2] = {packet, packet};
+      pair.to_server(frames([&](writer& w) { write_ack(w, 0, range); }));
+    };
+    pair.h.tap = std::ref(seen);
+    const std::uint64_t before = records();
+    if (stops) {
+      REQUIRE(server.write(0, {}, io::flush | io::end).has_value());
+      (void)pair.h.flush();
+      acknowledge(seen.packets.back().pn);
+      REQUIRE(server.stop_sending(0, 1).has_value());
+      pair.to_server(frames([&](writer& w) { write_reset_stream(w, 0, 7, 1); }));
+      CHECK(was_reset(server, 0));
+    } else {
+      pair.to_server(stream_frame(0, 1, 0, true));
+      (void)server.read(0, into, fin);
+      REQUIRE(fin);
+      REQUIRE(server.reset_stream(0, 1).has_value());
+      (void)pair.h.flush();
+      const auto resets = seen.of(frame_type::reset_stream);
+      REQUIRE(resets.size() == 1);
+      pair.h.now = server.next_timeout();
+      server.on_timeout(pair.h.now); // it may repeat it now
+      acknowledge(resets[0].first);
+    }
+    (void)pair.h.flush();
+    REQUIRE(pair.h.settle(time::seconds(3)));
+    const std::uint64_t range[2] = {seen.packets.back().pn, seen.packets.front().pn};
+    pair.to_server(frames([&](writer& w) { write_ack(w, 0, range); }));
+    CHECK_EQ(before - records(), 1u);
+  }
+}
+
+TEST_CASE("quic many streams: a client at its limit whose streams were reset hears of more when it "
+          "acknowledges that, with nothing else to send") {
+  lean_pair pair;
+  pair.quiet();
+  connection& server = pair.h.server;
+  sniffer seen = sniff(pair, dir::to_client);
+  seen.drop = [](const auto&) { return true; };
+  pair.h.tap = std::ref(seen);
+  REQUIRE(server.reset_stream(0, 1).has_value());
+  for (stream_id id = 4; id < 400; id += 4) {
+    pair.to_server(stream_frame(id, 0, 1, false));
+    REQUIRE(server.reset_stream(id, 1).has_value());
+    (void)pair.h.flush();
+  }
+  pair.to_server(frames([&](writer& w) { write_streams_blocked(w, stream_kind::bidi, 100); }));
+  (void)pair.h.flush();
+  CHECK_EQ(seen.of(frame_type::max_streams_bidi).size(), 0u);
+  const std::uint64_t range[2] = {seen.packets.back().pn, seen.packets.front().pn};
+  pair.to_server(frames([&](writer& w) { write_ack(w, 0, range); }));
+  (void)pair.h.flush();
+  CHECK_EQ(seen.of(frame_type::max_streams_bidi).size(), 1u);
+}

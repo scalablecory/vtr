@@ -43,6 +43,11 @@ void connection::drop_records() noexcept {
     forget_sent(s);
   while (detail::stream_slot* const s = streams_.any())
     drop_stream(*s);
+  for (auto& of_kind : passed_)
+    while (detail::passed_stream* const s = of_kind.any()) {
+      of_kind.erase(*s);
+      detail::give_record(s);
+    }
 }
 
 void connection::discard(level which) noexcept {

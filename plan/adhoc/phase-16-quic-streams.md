@@ -34,13 +34,23 @@ AES), a hundred at once 3,980,198 (with the processor's; `http3_bench`).
   out (decision 0295), so `ring_timeout`, `gave_way`, `stream_error::no_memory` and the
   small rings' number go. `connection_storage` stays for who wants all in one object (a
   client, a test, a microcontroller): its number is that program's own choice.
-- **Credit.** Without `max_streams_bidi` a peer may always open 100 more than it has
-  opened, or as many more as it has open; with it, never more than that many at once.
+- **Credit.** Without `max_streams_bidi` a peer may always open 100 more than it has used,
+  or as many more as it has used and open; with it, never more than that many at once. A
+  stream is used once a frame names it. One that is open only because a higher one is
+  (RFC 9000 3.2) has 24 bytes and no more: the connection knows its number, and neither
+  HTTP/3 nor the program hears of it. They brought credit at first, and then 17 packets of
+  a client that only ever names the highest stream it may were 13 million records.
+- **What outlives its stream** keeps its place. HTTP/3 tells QUIC when it works for a
+  stream (`works_for`) and when no more, and the client gets no other one meanwhile. So
+  `max_streams_bidi` bounds the handlers that run, also those of requests that were reset;
+  without it they are taken off the client's credit, as streams are whose reset it has not
+  acknowledged.
 
 ## Who can start a walk, and how often
 
 "Before" is with 107 streams and 64 packets at most; without a number each of these would
-have been a way to make the server work for a few bytes.
+have been a way to make the server work for a few bytes. The question for each row is how
+many times one packet of the peer's buys the work, not only how long it is.
 
 | What starts it | Before | Now |
 |---|---|---|
@@ -54,10 +64,13 @@ have been a way to make the server work for a few bytes.
 | Loss timer | all packets | those that are lost, and those older than the newest acknowledged, at most three |
 | PTO | up to the first live packet | the same, and it doubles its time |
 | A key update | none | none |
-| A larger or smaller datagram (`larger_datagrams`) | none | all streams, once for each change; a peer causes one by losing large datagrams, three times in ten minutes |
+| A larger or smaller datagram (`larger_datagrams`), also by a change of the client's host | none | none: a stream is looked at with the size of that moment when it sends. It was all streams, for each packet of a client that sends from two addresses in turn |
+| PATH_CHALLENGE | one answer of 1,200 bytes for each, and one of 64 records | an answer waits for the congestion window, so who acknowledges nothing gets a window of them (10 packets), then an ACK alone for each of its packets. On a path that isn't the active one each packet from there has one answer, without a record, and three times its bytes until the address is proven |
+| A change between two addresses | one PATH_CHALLENGE of ours for each, and one of 64 records | the challenge, within three times the bytes from there; past the window it leaves no record |
 | The close | all streams, once | the same |
 | `streams_acknowledged`, asked each turn at a stop and when idle | all streams | a count |
-| A stream opened with a high number | all below it, to the credit | the same: each once in the life of a connection |
+| A stream opened with a high number | all below it, to the credit | the same, 24 bytes for each below it, once in its life. They bring no credit: after the first 100 each packet buys one more, unless the client has as many streams in use |
+| A handler that goes on after its stream was reset | a new request for each, without end | it holds its place, see "The design" |
 | Resets without end | the credit was for ended streams alone, and a stream whose reset is not acknowledged has not ended | such streams are taken off the credit, so a client that acknowledges nothing stops at 100 |
 
 HTTP/3's server connection and its server, over the same number of requests:
@@ -74,6 +87,13 @@ HTTP/3's server connection and its server, over the same number of requests:
 | The last answers at a stop | all request IDs since the connection's start, once | the same |
 | The connection's end | all requests | the same |
 
-The flush row is what stays dear: a hundred streams that all wait in a flush are each
-asked at every turn in which one of them sends, as before. Each of them has a handler that
-the client's request pays for, and a turn that sends nothing asks nobody.
+What no case shows: that a stream keeps its place when the size of a datagram changes (the
+walk over them is gone, and nothing counts it).
+
+- [ ] The flush row is the one that a packet still buys again and again: with N streams
+  that all wait in a flush, a MAX_STREAM_DATA for one of them (some 35 bytes) lets one
+  STREAM frame go, and all N are asked and their tasks run once. Where `max_streams_bidi`
+  is set that is N at the most, as before; without it N is what the client has open. Each
+  has a handler waiting, which the client's request paid for, and `write_timeout` ends
+  those that take nothing. What would end it: QUIC names the streams whose last octets
+  have left, as it names those that were acknowledged, and only they are asked.

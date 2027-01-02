@@ -2,6 +2,7 @@
 // reading, the ends of both directions, how many a peer may open, and how long a stream has its
 // record. The frames that the peer sends for them are in connection.cpp.
 #include <algorithm>
+#include <utility>
 #include <vtr/quic/connection.hpp>
 
 namespace vtr::quic {
@@ -64,11 +65,10 @@ std::expected<stream_id, stream_error> connection::open_stream(stream_kind k) no
   }
   if (mem_.pools == nullptr) {
     // The storage's rings that the peer may still claim stay free.
-    const std::uint64_t peer_open_bidi = next_peer_bidi_ - peer_closed_bidi_;
-    const std::uint64_t peer_open_uni = next_peer_uni_ - peer_closed_uni_;
+    const std::uint64_t bidi = peer_streams(false), unis = peer_streams(true);
     const std::uint64_t reserved =
-        (cfg_.max_streams_bidi > peer_open_bidi ? cfg_.max_streams_bidi - peer_open_bidi : 0) +
-        (cfg_.max_streams_uni > peer_open_uni ? cfg_.max_streams_uni - peer_open_uni : 0);
+        (cfg_.max_streams_bidi > bidi ? cfg_.max_streams_bidi - bidi : 0) +
+        (cfg_.max_streams_uni > unis ? cfg_.max_streams_uni - unis : 0);
     if (free_ring_count_ <= reserved)
       return std::unexpected(stream_error::limit);
   }
@@ -100,21 +100,34 @@ detail::stream_slot* connection::peer_stream(stream_id id, transport_error& err)
     err = transport_error::stream_limit_error; // 4.6
     return nullptr;
   }
-  if (index < next)
-    return streams_.find(id); // null: closed, the frame is ignored
-  // Opening a stream opens the lower ones of its type (3.2).
-  detail::stream_slot* s = nullptr;
-  while (next <= index) {
-    s = &new_stream((next << 2) | (id & 3));
-    s->rx_state = detail::recv_state::recv;
-    s->tx_state = uni ? detail::send_state::none : detail::send_state::ready;
-    s->tx_limit = uni ? 0 : peer_tp_.initial_max_stream_data_bidi_local;
-    s->ev_opened = true;
-    touch(*s);
-    ++next;
+  auto& passed = passed_[uni];
+  if (index < next) {
+    if (detail::stream_slot* const s = streams_.find(id); s != nullptr)
+      return s;
+    detail::passed_stream* const p = passed.find(id);
+    if (p == nullptr)
+      return nullptr; // closed, the frame is ignored
+    passed.erase(*p);
+    detail::give_record(p);
   }
+  // Opening a stream opens the lower ones of its type (3.2), each of which the peer's credit has
+  // paid for: no more wait here than it may have streams.
+  for (; next < index; ++next)
+    passed.insert(*detail::take_record<detail::passed_stream>((next << 2) | (id & 3)));
+  next = std::max(next, index + 1);
+  detail::stream_slot& s = new_stream(id);
+  s.rx_state = detail::recv_state::recv;
+  s.tx_state = uni ? detail::send_state::none : detail::send_state::ready;
+  s.tx_limit = uni ? 0 : peer_tp_.initial_max_stream_data_bidi_local;
+  s.ev_opened = true;
+  touch(s);
   owe_streams(uni);
-  return s;
+  return &s;
+}
+
+std::uint64_t connection::peer_streams(bool uni) const noexcept {
+  return (uni ? next_peer_uni_ - peer_closed_uni_ : next_peer_bidi_ - peer_closed_bidi_) -
+         passed_[uni].size();
 }
 
 // How many streams a peer may have open, as far as it has been told or will be next. Without a
@@ -123,9 +136,20 @@ std::uint64_t connection::streams_ahead_of(bool uni) const noexcept {
   const std::uint64_t limit = uni ? cfg_.max_streams_uni : cfg_.max_streams_bidi;
   if (limit != no_stream_limit)
     return limit;
-  const std::uint64_t live =
-      uni ? next_peer_uni_ - peer_closed_uni_ : next_peer_bidi_ - peer_closed_bidi_;
-  return std::max(streams_ahead, live - std::min(live, uni ? 0 : reset_unacknowledged_));
+  const std::uint64_t live = peer_streams(uni);
+  return std::max(streams_ahead, live - std::min(live, idle_streams(uni)));
+}
+
+std::uint64_t connection::idle_streams(bool uni) const noexcept {
+  return outlived_[uni] + (uni ? 0 : reset_unacknowledged_);
+}
+
+void connection::works_for(stream_id id, bool works) noexcept {
+  detail::stream_slot* const s = streams_.find(id);
+  if (s == nullptr || is_local(id, role_))
+    return;
+  s->worked_for = works;
+  settle(*s);
 }
 
 std::uint64_t connection::streams_allowed(bool uni) const noexcept {
@@ -134,9 +158,9 @@ std::uint64_t connection::streams_allowed(bool uni) const noexcept {
   std::uint64_t allowed = 0;
   if ((uni ? cfg_.max_streams_uni : cfg_.max_streams_bidi) != no_stream_limit)
     allowed = (uni ? peer_closed_uni_ : peer_closed_bidi_) + ahead;
-  else // a stream that was reset costs a peer nothing until it has acknowledged that
-    allowed = (uni ? next_peer_uni_ : next_peer_bidi_) + ahead -
-              std::min(ahead, uni ? 0 : reset_unacknowledged_);
+  else // by those that it used: one passed over costs it nothing, nor do the idle ones
+    allowed = (uni ? next_peer_uni_ : next_peer_bidi_) - passed_[uni].size() + ahead -
+              std::min(ahead, idle_streams(uni));
   return std::max(told, std::min(allowed, max_streams_limit));
 }
 
@@ -319,9 +343,14 @@ void connection::settle(detail::stream_slot& s) noexcept {
                        s.tx_state == send_state::reset_recvd;
   const bool rx_done = s.rx_state == recv_state::none || s.rx_state == recv_state::data_read ||
                        s.rx_state == recv_state::reset_read;
-  if (!tx_done || !rx_done || s.reset_pending || s.stop_pending || s.ev_acknowledged)
+  if (!tx_done || !rx_done || s.ev_acknowledged)
+    return touch(s); // a RESET_STREAM or STOP_SENDING still owed then has nothing left to end
+  if (s.worked_for) {
+    outlived_[is_uni(s.id)] += !std::exchange(s.outlived, true);
     return touch(s);
+  }
   const stream_id id = s.id;
+  outlived_[is_uni(id)] -= s.outlived;
   drop_stream(s);
   if (!is_local(id, role_)) {
     const bool uni = is_uni(id);

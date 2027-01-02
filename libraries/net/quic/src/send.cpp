@@ -83,7 +83,7 @@ bool connection::send_ended(stream_id id) const noexcept {
 bool connection::send_acknowledged(stream_id id) const noexcept {
   const auto* s = streams_.find(id);
   if (!s)
-    return true;
+    return passed_[is_uni(id)].find(id) == nullptr; // not for one still to come
   using detail::send_state;
   return s->tx_state == send_state::data_recvd || s->tx_state == send_state::reset_recvd;
 }
@@ -122,14 +122,21 @@ bool connection::may_send_new(const space& s) const noexcept {
   return s.probe || cc_.in_flight() < cc_.window();
 }
 
+// A PATH_RESPONSE waits for the congestion window (9000 8.2.2 permits that), so that a peer which
+// challenges and acknowledges nothing is not answered without end. On another path than the
+// active one, which has no window, each answers a datagram from there.
+bool connection::path_frames_go(const path& pa, bool probe_path) const noexcept {
+  return pa.challenge_pending ||
+         (pa.response_pending && (probe_path || may_send_new(spaces_[lvl(level::application)])));
+}
+
 bool connection::wants(level l, std::size_t p, bool probe_path) const noexcept {
   const auto& s = spaces_[lvl(l)];
   const auto& pa = paths_[p];
-  if (probe_path)
-    return l == level::application && (pa.response_pending || pa.challenge_pending);
+  const bool path_frames = l == level::application && path_frames_go(pa, probe_path);
+  if (path_frames || probe_path)
+    return path_frames;
   if (!s.received.empty() && s.ack_pending)
-    return true;
-  if (l == level::application && (pa.response_pending || pa.challenge_pending))
     return true;
   return may_send_new(s) && has_eliciting(l);
 }
@@ -186,7 +193,7 @@ connection::datagram connection::send(std::span<std::byte> out, instant now) noe
     pad = role_ == role::client || ini.probe || ini.ctx.has_lost() || ini.ctx.next < ini.ctx.end;
   if (has_initial && state_ == conn_state::closing)
     pad = role_ == role::client;
-  if (paths_[p].response_pending || paths_[p].challenge_pending)
+  if (path_frames_go(paths_[p], probe))
     pad = true;
   std::size_t target = pad ? std::min(limit, min_initial_datagram) : 0;
   if (mem_.larger != nullptr && !probe)
@@ -305,8 +312,9 @@ std::size_t connection::build_packet(level l, std::span<std::byte> area, std::si
   ++stats_.packets_sent;
   // A packet that probes the other path has no record: neither its loss nor its bytes say
   // anything of the active path, whose window and timer go on without it (9.4). Its frames
-  // are not sent again; `challenge_next` is the timer of a PATH_CHALLENGE.
-  if (!probe && (rec.in_flight || rec.ack_eliciting))
+  // are not sent again; `challenge_next` is the timer of a PATH_CHALLENGE. So is one that goes
+  // past the window: a peer that changes between two addresses has one sent each time.
+  if (!probe && (b.cwnd_ok || !b.eliciting) && (rec.in_flight || rec.ack_eliciting))
     record(l, *detail::take_record<detail::sent_packet>(rec), now);
   else if (!probe)
     note_ack_only(s, pn, now);
@@ -456,7 +464,8 @@ void connection::add_stream(builder& b, detail::stream_slot& s, bool firsts) noe
   say_blocked();
   if (s.tx_state != send_state::send && s.tx_state != send_state::data_sent)
     return touch(s);
-  const bool ready = shares_ || s.flush || s.fin || s.tx.end - s.tx.next >= worth_a_packet();
+  const bool ready = shares_ || s.flush || s.fin || s.turn == detail::data_turn::ready ||
+                     s.tx.end - s.tx.next >= worth_a_packet();
   while (!b.full()) {
     std::uint64_t limit = std::min(s.tx_limit, s.tx.next + credit());
     if (!ready)
@@ -544,7 +553,7 @@ void connection::add_frames(builder& b, level l, std::size_t p, bool probe) noex
     write_ack_frame(b, l, now_);
   auto& pa = paths_[p];
   if (l == level::application) {
-    if (pa.response_pending &&
+    if (pa.response_pending && (probe || b.cwnd_ok) &&
         b.put([&](writer& w) { write_path_frame(w, frame_type::path_response, pa.response); })) {
       pa.response_pending = false;
       b.eliciting = true;
@@ -662,6 +671,7 @@ void connection::on_packet_acked(level l, detail::sent_packet& p) noexcept {
           s->tx_state == detail::send_state::reset_sent && !is_local(s->id, role_);
       s->tx_state = detail::send_state::reset_recvd;
       settle(*s);
+      owe_streams(false); // it was not counted so far
     } else if (sent.kind == frame_kind::stop_sending) {
       settle(*s);
     }

@@ -121,6 +121,7 @@ server_connection::stream_record* server_connection::add(quic::stream_id id) noe
     s->kind = stream_record::role::uni_untyped;
   } else {
     ++requests_;
+    quic_->works_for(id, true); // a handler may outlive its stream: the record does then
     arrives(*s);
   }
   return s;
@@ -130,7 +131,10 @@ void server_connection::remove(stream_record* s) noexcept {
   if (!closed_)
     refuse_rest(*s, error_code::request_cancelled);
   abandon_reading(*s);
+  const quic::stream_id id = s->id;
   free_record(s);
+  if (!closed_)
+    quic_->works_for(id, false);
 }
 
 void server_connection::refuse_rest(stream_record& s, error_code e) noexcept {
@@ -246,6 +250,7 @@ void server_connection::on_quic_event(const quic::event& happened) noexcept {
         abandon_reading(*s);
         s->at = stream_record::phase::answered;
         moved(*s); // what it waited for does not come any more
+        maybe_retire(*s);
       }
     }
     break;

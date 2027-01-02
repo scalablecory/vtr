@@ -28,11 +28,13 @@ constinit const larger_datagrams::calls larger_datagrams::ours{.begin = &begin,
 
 void larger_datagrams::begin(larger_datagrams& larger) noexcept { larger.now_ = {}; }
 
-// RFC 8899 3: the congestion window stays as many bytes as it was.
+// RFC 8899 3: the congestion window stays as many bytes as it was. Other bytes fill a packet now,
+// but each stream keeps its place (touch) until it is looked at again: who waits to send has its
+// turn with what it has, and io::more may hold a little more than a packet until the next write,
+// flush or release_held.
 void larger_datagrams::use(connection& c, std::size_t octets) noexcept {
   c.cfg_.max_datagram_size = octets;
   c.cc_.set_datagram(octets);
-  c.streams_.for_each([&](detail::stream_slot& s) { c.touch(s); }); // other bytes fill a packet
 }
 
 std::size_t larger_datagrams::next(connection& c, std::size_t room, std::size_t& limit) noexcept {

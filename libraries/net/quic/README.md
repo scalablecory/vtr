@@ -207,14 +207,15 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   key (reset tokens, Retry tokens) come from the config and have no defaults.
 
 ## Limits and frames
-- On x86-64 a `connection` is 14,768 bytes, an open stream's record 760, and that of a
+- On x86-64 a `connection` is 14,848 bytes, an open stream's record 760, and that of a
   packet on its way 296. Rings come from two pools (`connection_pools`), or lie in a
   `connection_storage`: the default (16 streams of 16 KiB each way, 8 KiB TLS flights) is
   573 KiB, `connection_storage<4, 4096>` 93 KiB.
 - A peer may open any number of streams at once, or `config::max_streams_bidi` and
   `max_streams_uni` where a program sets them. Without a limit it may always open 100 more
-  than it has opened, or as many more as it has open. Over a `connection_storage` no limit
-  means as many as half its rings.
+  than it has used, or as many more as it has used and open. A lower one that it passed
+  over takes 24 bytes until a frame names it. Over a `connection_storage` no limit means
+  as many as half its rings.
 - A `tls_client_session` is
   25 KiB and a `tls_server_session` 17 KiB (linux-gcc).
 - The driver's coroutine frames, measured in `quic_first` (`tools/frames/frames.py`):
@@ -390,8 +391,9 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
   burst. `quic_shared_packets_test` (19): small writes of several streams in packets that
   they fill together, and the tail of a full send buffer.
 - `quic_on_demand_test` (22): what a connection with memory on demand holds and until
-  when. `quic_many_streams_test` (5): 10,000 streams at once, an idle connection that
-  holds no record, `acknowledged`, and a client that opens and resets without end. Eight
+  when. `quic_many_streams_test` (11): 10,000 streams at once, an idle connection that
+  holds no record, `acknowledged`, `works_for`, and clients that open and reset without
+  end, pass streams over, send challenges or change between addresses. Eight
   of these suites also run over such connections (`quic_connection_on_demand_test` and the
   like).
 - One behaviour a case: `quic_streams_test` (32, stream and flow-control frames, when

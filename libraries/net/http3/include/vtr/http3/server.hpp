@@ -9,9 +9,11 @@
 //   - buffered and awaited (decision 0102; 0108 item 16): the call returns an awaitable, which a
 //     task of the request's own awaits (a child of the endpoint's serve: the driver goes on
 //     meanwhile), one for each open request stream: as many at once as the client asks, or
-//     quic::config::max_streams_bidi where that is set. Its frame comes from the server's frame
-//     source, `Frames` (the default pool unless named). The request's stop (http::request::stop())
-//     is requested at the server's stop, the connection's end, and the peer's reset of the stream
+//     quic::config::max_streams_bidi where that is set. One whose client reset the stream counts
+//     until it ends: with that limit the client may open no other for it, without one it is taken
+//     off the hundred that a client may open ahead. Its frame comes from the server's frame source,
+//     `Frames` (the default pool unless named). The request's stop (http::request::stop()) is
+//     requested at the server's stop, the connection's end, and the peer's reset of the stream
 //     (whose response is then dropped). A pulling one (http::pulling_handler) is given the body
 //     through request::streamed_body();
 //   - streaming: `vtr::task<void> stream(const http::request_head&, body_reader&,

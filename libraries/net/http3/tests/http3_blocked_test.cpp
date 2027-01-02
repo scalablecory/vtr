@@ -114,6 +114,23 @@ TEST_CASE("http3 server: a request stopped while its trailers wait on QPACK canc
   CHECK(!fx.server->closed());
 }
 
+TEST_CASE("http3 server: a whole request stopped while it waits on QPACK leaves no record") {
+  fixture fx;
+  REQUIRE(fx.start());
+  use_dynamic_table(fx);
+  const stream_id id = fx.open(vtr::quic::stream_kind::bidi);
+  std::vector<std::byte> ins;
+  fx.send(id, post(fx, id, &ins), true);
+  fx.settle();
+  REQUIRE(fx.server->statistics().blocked == 1u);
+  CHECK(!fx.server->idle());
+  REQUIRE(fx.net.client.stop_sending(id, h3::code(h3::error_code::request_cancelled)));
+  fx.settle();
+  CHECK_EQ(cancellations(fx, id), 1u);
+  CHECK(fx.server->idle());
+  CHECK(fx.offered.empty());
+}
+
 TEST_CASE("http3 server: a pulled request reset while its trailers wait on QPACK cancels them "
           "at once, kept for its caller, and once") {
   // The peer's RESET_STREAM, then the caller's own reset(): the record stays the caller's
