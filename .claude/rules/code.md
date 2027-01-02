@@ -193,7 +193,8 @@ Advice.
 - A struct of several numbers is initialized with designated initializers.
 - A limit is a named constant, and a value over it is refused with an error, not
   truncated. Where clamping is intended, the field's comment says so and gives the
-  maximum.
+  maximum. A default that fixes a unit (a scale, a page) is judged by its step as well as
+  by its largest value.
 - A buffer pool or other fixed size comes from a measured peak (the twin's and a real
   peer's), checked in a test, never from a formula with nothing behind it.
 
