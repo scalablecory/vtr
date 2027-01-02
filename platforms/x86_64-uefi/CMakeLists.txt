@@ -190,7 +190,7 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
     DEPS x86_64-uefi)
   vtr_qemu_test(NAME paging_qemu IMAGE paging_demo TIMEOUT 60 EXPECT "paging demo ok")
   # An image without memory ends, and says what had none: the page heap, and a pool.
-  set(no_memory ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/demo/out_of_memory_demo.cpp)
+  set(no_memory ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/tests/out_of_memory_demo.cpp)
   vtr_uefi_image(NAME out_of_pages_demo SOURCES ${no_memory} DEPS x86_64-uefi pools)
   vtr_qemu_test(NAME out_of_pages_qemu IMAGE out_of_pages_demo TIMEOUT 60
     ARGS --expect-status 35 EXPECT "out of memory: page heap, 1048576 bytes")

@@ -117,10 +117,9 @@ Left (the numbers are those of the brief's list, not an order):
    in netstack's README (its receive queues), with an item for `crew_ring`, which has none
    that can be set; rows for the table: drivers' rings, `start_detached` and `spawn`,
    which are always true now, web-host's refusal counters, each `catch` for a `bad_alloc`.
-7. The cost: `insn.py` for the benchmarks of `allocators`, `pools`, `arena`, `coro` and
-   `gheap` against main, and the bytes of the three images. Before the change (text, data,
-   bss): `hello_minimal` 354,003, 5,016, 516,336; `hello_web` 1,832,558, 23,400, 583,520;
-   `shop_uefi` 2,101,783, 33,848, 761,923.
+7. The cost in bytes on kvm-x86_64 against the merge base (`.text`, `.rodata`; `.data` and
+   `.bss` are as they were): `hello_minimal` -240, +336; `hello_web` -3,920, +272;
+   `shop_uefi` -14,080, +240.
 8. Not run so far: clang-tidy and the release step from `uri` on, the twins on linux-clang
    and linux-asan, `uri`, `web` and `web-json` on windows-clang, the users of `coro`, any
    image on QEMU, `ci.sh deps`.

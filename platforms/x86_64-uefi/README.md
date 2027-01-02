@@ -60,7 +60,7 @@ takes about 11 ms.
 - `../uefi-common/demo/paging_demo.cpp`: the memory providers against the shared
   contracts, and `mapped_page_sizes` against the page tables (`paging_qemu`,
   `a64_paging_qemu`, `kernel_paging_*_qemu`).
-- `../uefi-common/demo/out_of_memory_demo.cpp`: an image that takes all pages, or all
+- `../uefi-common/tests/out_of_memory_demo.cpp`: an image that takes all pages, or all
   buffers of a pool, and ends with what had none (`out_of_pages_qemu`,
   `out_of_buffers_qemu`).
 - `../uefi-common/demo/gheap_demo.cpp`: the general heap under churn, and the page tables
