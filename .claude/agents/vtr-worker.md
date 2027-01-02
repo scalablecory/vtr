@@ -935,7 +935,8 @@ Before `check.py done`, for which you fetch and merge `origin/main` directly bef
 gains checks and conventions while you work):
 
 - run the mutation entries that have no verdict yet: a survivor that `done` finds can be a
-  fault, whose repair costs every preset again;
+  fault, whose repair costs every preset again. One that has not run is no evidence, and a
+  report says so;
 - read a decision record's promises against the diff before you write its Evidence;
 - `git status --short --ignored`: no ignored file that the work needs, no stray output;
 - while you develop, not after the merge, the checks that the brief names (its QEMU test,
