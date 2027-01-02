@@ -445,7 +445,7 @@ page that asks for the password takes another 5,344 from the pool while it is an
   page, where it leads, what stays on the stack (16 cases where that cannot be looked at).
 - `web_server_https_test` (29 cases): who believes the certificate; a kept one after a
   restart, with other names, out of its dates, damaged at each byte, locked, open to
-  others, made by two at once; what stays of the key on the stack (27 cases where that
+  others, made by two at once; what stays of the key on the stack (28 cases where that
   cannot be looked at); the end during a handshake; clients that speak no TLS; 3,000
   requests on one connection.
 - `web_server_h2_test` (7 cases): the same answers and refusals in both versions, the
