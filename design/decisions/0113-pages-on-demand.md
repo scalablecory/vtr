@@ -425,13 +425,14 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   qemu-aarch64 (symbols +1,708 and +2,364: the give-back's `chunk_emptied`, `keep`,
   `unlink_within` and `give_back`, 463 and 532 bytes; the carver's allocate +183 and +156
   with the counts and tracked pages; a free site a few bytes more).
-- **11. The simulator injects refusals at the pool**: `sim::faulty_allocator<A>` (an
-  allocator of the family that refuses with a probability or after a count, as
-  `faulty_provider` does for providers) is the `A` of the twin's pools; the twin runs with
-  it refusing and shows back-pressure (dropped SYNs, fewer receive buffers posted,
-  retries), not a failure. `faulty_provider` stays for the provider contract. Built (step
-  (h)): `sim::faulty_allocator<A = alloc::pages>` (simulation's `memory.hpp`) refuses with
-  a seeded probability, after a count of runs, or beyond a number of pages held (which
+- **11. The simulator injects refusals at the pool** (*void since decision 0295*: the
+  twins no longer run without memory): `sim::faulty_allocator<A>` (an allocator of the
+  family that refuses with a probability or after a count, as `faulty_provider` does for
+  providers) is the `A` of the twin's pools; the twin runs with it refusing and shows
+  back-pressure (dropped SYNs, fewer receive buffers posted, retries), not a failure.
+  `faulty_provider` stays for the provider contract. Built (step (h)):
+  `sim::faulty_allocator<A = alloc::pages>` (simulation's `memory.hpp`) refuses with a
+  seeded probability, after a count of runs, or beyond a number of pages held (which
   recovers by itself as runs come back), until `recover()`, and counts its refusals and
   the runs and pages it holds. It is not copied: pools take it as `allocator_ref`. Every
   simulated host (`sim_network.hpp`) has one, the source of its frame and receive pools

@@ -111,8 +111,8 @@ The constructors throw `invalid_argument` with an `mdns::text_error` for a name,
 text that is not allowed, and `io_failure` when the network has no random numbers; nothing
 is made then. `run` throws nothing of what goes wrong with the network: `now()` and
 `trouble()` tell it (`mdns::trouble`), and it is tried again. `find` throws
-`invalid_argument` for what is no name under `.local`, `io_failure` when the system shows
-the program no links, and `out_of_space` without memory for the wait.
+`invalid_argument` for what is no name under `.local`, and `io_failure` when the system
+shows the program no links.
 
 `find_services` throws a `look_error` when it could not ask: `connection_failure`
 (`no_network`), `state_conflict` (`port_taken`), `io_failure` (`not_allowed`,

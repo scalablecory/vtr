@@ -136,9 +136,6 @@ waits for an answer. `releases` counts those that were sent. `parse` returns nul
 what is no DHCP message, and `build` 0 for a buffer that is too short: values, because a
 peer chooses how often they come.
 
-A refused coroutine frame leaves `run` as `out_of_space` (`no_space`), after the host's
-`unbind` if an address was bound. No release is sent then. `run` can be called again.
-
 ## Limits and frames
 - One lease, one gateway (option 121's default route, else the first router offered,
   decision 0022), four static routes, one name server.

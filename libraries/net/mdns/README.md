@@ -275,9 +275,8 @@ back to probing after.
 No message, conflict or lost address ends `run`; `responder_stats` counts them. Values:
 `run()` returns at once for a hostname that `valid_hostname` refuses; a message that did
 not go out is counted in `send_failures`, a failed receive in `receive_errors`, and each
-waits out its interval, so none becomes a loop. A refused coroutine frame leaves `run` as
-`out_of_space` (`no_space`), without goodbyes. So does a socket that refuses the TTL of
-255, at the start, with what it throws, or with its code as an exception if it returns
+waits out its interval, so none becomes a loop. A socket that refuses the TTL of 255 ends
+`run` at the start, with what it throws, or with its code as an exception if it returns
 one. The constructor and `set_services` do not throw.
 
 ## Limits and frames

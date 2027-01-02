@@ -182,8 +182,7 @@ The conventions:
   `vtr::raise<Kind>(e)` (an out-of-line `[[noreturn, gnu::cold]]` function whose
   `static_assert` holds item 9's shape) and rethrows only with `throw;` at a conversion
   boundary (item 17). A bare `throw` is for tests. Besides vtr's kinds, library code
-  lets through only `std::bad_alloc` (13i's `operator new`, and a standard allocator
-  over a per-request arena) and its callees' and callbacks' exceptions. Standard-library
+  lets through only its callees' and callbacks' exceptions. Standard-library
   throws are kept out: no `.value()` on `std::expected` or `std::optional` in library
   code (use `*` after the check; a lint rule in E4, R8).
 - **12. One signature per operation.** Its return type carries only the outcomes that
@@ -313,11 +312,9 @@ The handler boundary, for `http` and 12d's `web`:
   arena's deallocation is `noexcept` and does nothing or moves a bump pointer back. An
   exception object is destroyed at the end of the `catch`, so even an application type
   that refers to arena memory is gone before the arena is reset, and `on_failure`, which
-  runs inside the `catch`, may read it; vtr's kinds hold no such pointer (item 9).
-  Arena exhaustion follows the resource policy: the arena's own `allocate` returns its
-  empty form, which the router answers as a 500 value; a standard allocator over the
-  arena (for a container) must throw, and throws `std::bad_alloc`, which reaches item
-  19's boundary as a 500. No request's exception reaches the next request's arena.
+  runs inside the `catch`, may read it; vtr's kinds hold no such pointer (item 9). An
+  arena that finds no memory ends the program (decision 0295). No request's exception
+  reaches the next request's arena.
 
 The transition:
 

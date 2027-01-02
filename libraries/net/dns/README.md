@@ -363,15 +363,14 @@ where answers came and were ignored, or no query could leave (an interface that 
 The resolver's constructor throws `invalid_argument` with a `dns::config_error`, which
 names the field, for a config outside its ranges.
 
-Both throw `out_of_space` (`no_space`) for a refused coroutine frame, and what the socket,
-timer or stream source throws beyond its `legacy` form. Over dual-stack streams the first
-such exception ends the race, is kept while the other children are
-canceled and end, then rethrown, and later ones are released; the refusal of a lookup's or
-an attempt's frame likewise throws once the others have ended. With throw-trace's capture
-linked, a child's exception from a task it awaits records the task and the child (a child
-has no async frame header and ends the chain: decision 0107 item 1); one thrown in the
-child's own body records no chain at the child and gets the connect's chain at its rethrow
-(`dns_connect_trace_test`).
+Both throw what the socket, timer or stream source throws beyond its `legacy` form. Over
+dual-stack streams the first such exception ends the race, is kept while the other
+children are canceled and end, then rethrown, and later ones are released; the refusal of
+a lookup's or an attempt's frame likewise throws once the others have ended. With
+throw-trace's capture linked, a child's exception from a task it awaits records the task
+and the child (a child has no async frame header and ends the chain: decision 0107 item
+1); one thrown in the child's own body records no chain at the child and gets the
+connect's chain at its rethrow (`dns_connect_trace_test`).
 
 ## Limits and frames
 - Fixed limits: 3 servers (more are dropped), `Slots` cached answers and failures (8 by

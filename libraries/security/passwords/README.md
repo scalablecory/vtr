@@ -48,15 +48,15 @@ wipes its memory at once, 19 MiB in 1 to 3 ms.
 
 - `keeper(...)` throws `invalid_argument` for a cost that is not enough
   (`crypto::error::cost_too_low`), is more than a check takes
-  (`crypto::error::cost_too_high`) or is not valid, `std::bad_alloc` when the page heap
-  has not the memory, and `out_of_space` when the caller's is too small.
+  (`crypto::error::cost_too_high`) or is not valid, and `out_of_space` when the caller's
+  is too small.
 - `keep(...)` throws from the call `invalid_argument` for an empty password
   (`crypto::error::empty_passphrase`), and `io_failure` when the source of chance gives
   nothing.
 - `check(...)` throws from the call `malformed_data` for a kept text that is no such line
   (`crypto::error::not_a_kept_password`) or asks for too much
-  (`crypto::error::kept_too_costly`). The await throws `std::bad_alloc` when the line
-  needs more memory than the keeper has and there is none; the next in the line goes on.
+  (`crypto::error::kept_too_costly`). A line that
+  needs more memory than the keeper has takes it from the page heap.
 
 A wrong password, a name that nobody has and a stop are values. After a throw the keeper
 is as it was. The library catches nothing.

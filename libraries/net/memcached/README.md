@@ -102,7 +102,7 @@ and when the cache goes it ends at once, whatever the server still owes.
 Thrown is `vtr::invalid_argument`, for what the program does wrong: `bad_config` and
 `bad_address` by the constructor, `bad_key` by a call, which has then sent nothing; and
 `vtr::connection_failure` (`not_confirmed`) by `remove_surely` alone, when the server did
-not say that the entry is gone. A call whose frame gets no memory throws `out_of_space`.
+not say that the entry is gone.
 The cache is usable after each.
 
 All else that goes wrong with the server is a value, since a server chooses how often: no

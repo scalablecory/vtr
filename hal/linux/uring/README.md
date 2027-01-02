@@ -294,12 +294,12 @@ back into the kernel's ring while it holds fewer than twice `spare` (and fewer t
 steady load takes nothing from the pool per receive. Its costs are an mmapped ring of 16
 bytes per slot (`entries`, registered with the kernel), a directory of one pointer per 64
 ids (doubled as ids are used), and a block of 64 small records (`new[]`) for each 64
-buffer ids it has used (`ids()`), kept until the ring goes. When the pool gives none (out
-of memory) or `max_ids` buffers are out, a receive that finds the ring empty ends its read
-`no_buffer_space` at once (counted in `exchange_stats::no_buffer` and
-`buffer_ring_stats::refusals`); the data stays in the socket for the next read. A
-`tcp_exchange_stream` allocates its state (`new`) when made; it holds no buffer while no
-data waits for its reader, and a receive or send uses one ring slot while in flight.
+buffer ids it has used (`ids()`), kept until the ring goes. When `max_ids` buffers are
+out, a receive that finds the ring empty ends its read `no_buffer_space` at once (counted
+in `exchange_stats::no_buffer` and `buffer_ring_stats::refusals`); the data stays in the
+socket for the next read. A `tcp_exchange_stream` allocates its state (`new`) when made;
+it holds no buffer while no data waits for its reader, and a receive or send uses one ring
+slot while in flight.
 
 ## Limits and frames
 

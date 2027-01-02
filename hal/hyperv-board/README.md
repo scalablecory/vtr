@@ -117,8 +117,7 @@ the pages of `shutdown_requested`. Sending and receiving allocates nothing.
   `io_failure`). The machine has left the bus then.
 - `make_card`, which `net::machine`'s constructor calls, throws the latter when the
   machine has to join again. Otherwise it does not throw.
-- `off()` throws `out_of_space` without memory for the listener, and may be called again.
-  Without pages to share with the host it does not throw, and tries again every ten
+- Without pages to share with the host `off()` does not throw, and tries again every ten
   seconds.
 - A second `net::machine` while the first lives panics, and so does the end of a board
   that a coroutine still waits on, as a detached one for `shutdown_requested`.

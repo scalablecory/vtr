@@ -429,10 +429,10 @@ the hubs and root ports on it, and has no `reset_port`.
 - A send cut by its deadline after some of its packets moved leaves a partial frame in
   the function, which it ends at the next frame's short packet: one malformed frame it
   may pass on. A function that NAKs a frame part way and then for 2 s is not expected.
-- A device can stay at address 0 behind a hub: a refused coroutine frame ended its
-  enumeration, or the hub did not disable its port. The hub's next `enumerate_port`
-  disables it first; before a root port of the same controller (xHCI) or a port of another
-  hub is reset, call `disable_port`, or put them all on one `shared_bus`.
+- A device can stay at address 0 behind a hub, when the hub did not disable its port. The
+  hub's next `enumerate_port` disables it first; before a root port of the same controller
+  (xHCI) or a port of another hub is reset, call `disable_port`, or put them all on one
+  `shared_bus`.
 - A `shared_bus` knows only what goes through it: a hub, a root port or a class driver
   that is given the controller itself, or a second bus, may reset a port during another's
   turn.

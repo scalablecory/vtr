@@ -248,12 +248,8 @@ allocated.
   stack.
 - `find` throws `invalid_argument` for what is no name under `.local`, and `out_of_space`
   when the stack has no place for its socket. Nobody there is a value, `timed_out`.
-- `run` throws `out_of_space` when there is no memory for a coroutine frame, and nothing
-  for what the network does. The address is given up first, and every wait ends with
-  `canceled`. `run` may be called again.
-- `resolver::resolve` throws `out_of_space` for a coroutine frame. All that the servers do
-  or leave undone is a value, `dns::status`.
-- The waits throw `out_of_space` for their own frame, and leave all as it was.
+- `run` throws nothing for what the network does.
+- `resolver::resolve`: all that the servers do or leave undone is a value, `dns::status`.
 - A silent server, a refusal, a page that the allocator does not give and a send that
   fails are values, `address_trouble`: the client meets them again and again and goes on.
 

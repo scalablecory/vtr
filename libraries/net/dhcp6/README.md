@@ -106,9 +106,6 @@ An address that the host does not take (the stack's table is full, or IPv6 is of
 released and not declined, for no neighbor uses it: `address_refused`. The client then
 waits `failure_wait` and solicits again.
 
-A refused coroutine frame leaves `run` as `out_of_space` (`no_space`), after the host's
-`unbind` if an address was bound. No Release is sent then. `run` can be called again.
-
 ## Limits and frames
 - One address; three DNS servers; Request tried 10 times, Decline and Release 4,
   Confirm for 10 s.
