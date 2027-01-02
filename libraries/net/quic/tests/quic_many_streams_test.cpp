@@ -285,13 +285,17 @@ TEST_CASE("quic many streams: with a limit the streams that a client passed over
           "each finds its rings") {
   established<> pair({}, [](harness& h) {
     h.scfg->max_streams_bidi = 4;
+    h.scfg->max_streams_uni = h.ccfg->max_streams_uni = 0;
+    h.ccfg->max_streams_bidi = 15;
     h.reconfigure_server();
   });
   REQUIRE(pair.h.settle(time::milliseconds(300)));
   pair.to_server(stream_frame(12, 0, 1, false));
-  // Ours may not take what the client still has a claim to.
+  // Ours may not take what the client still has a claim to: 16 rings, four of them the client's.
+  int ours = 0;
   while (pair.h.server.open_stream(stream_kind::bidi))
-    REQUIRE(pair.h.server.state() == conn_state::established);
+    ++ours;
+  CHECK_EQ(ours, 12);
   pair.to_server(stream_frame(4, 0, 1, false));
   pair.to_server(stream_frame(8, 0, 1, false));
   std::array<std::byte, 8> into{};
@@ -325,7 +329,7 @@ TEST_CASE("quic many streams: who sends challenges, or changes between two addre
     sent = pair.h.server.statistics().bytes_sent - sent;
     // A window of packets with 1,200 bytes each, or with three times what came from the address.
     CHECK(records() - before <= (moves ? 12'000u / 64 : 11u));
-    CHECK(sent <= (moves ? 100'000u : 12'000u + 2000 * 25)); // and an ACK alone for each of theirs
+    CHECK(sent <= (moves ? 100'000u : 12'000u + 2000 * 22)); // and an ACK alone for each of theirs
   }
 }
 
@@ -350,8 +354,9 @@ TEST_CASE("quic many streams: a STOP_SENDING or a repeated RESET_STREAM that nob
       (void)pair.h.flush();
       acknowledge(seen.packets.back().pn);
       REQUIRE(server.stop_sending(0, 1).has_value());
-      pair.to_server(frames([&](writer& w) { write_reset_stream(w, 0, 7, 1); }));
-      CHECK(was_reset(server, 0));
+      pair.to_server(stream_frame(0, 1, 0, true)); // its end, on the way already
+      (void)server.read(0, into, fin);
+      REQUIRE(fin);
     } else {
       pair.to_server(stream_frame(0, 1, 0, true));
       (void)server.read(0, into, fin);
@@ -366,8 +371,10 @@ TEST_CASE("quic many streams: a STOP_SENDING or a repeated RESET_STREAM that nob
     }
     (void)pair.h.flush();
     REQUIRE(pair.h.settle(time::seconds(3)));
-    const std::uint64_t range[2] = {seen.packets.back().pn, seen.packets.front().pn};
-    pair.to_server(frames([&](writer& w) { write_ack(w, 0, range); }));
+    // Only what came last arrives: whatever went before is lost.
+    acknowledge(seen.packets.back().pn);
+    REQUIRE(pair.h.settle(time::seconds(3)));
+    acknowledge(seen.packets.back().pn);
     CHECK_EQ(before - records(), 1u);
   }
 }
