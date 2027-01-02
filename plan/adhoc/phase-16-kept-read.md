@@ -252,6 +252,10 @@ that asks, ends its side and reads 150 ms later). The kernel takes 1,792,022 byt
 and keeps them through the close, so only an answer that ends just behind that is hit: of
 300 sizes from 1,780,000 to 1,839,800 nine came short before the repair, none after it.
 
+**What it costs.** A request over a kept https connection, both ends: 324,038 instructions
+for 324,034. `hello_web`: 144 bytes of .text more on kvm-x86_64, none on qemu-aarch64. A
+connection's end makes one write of no bytes where it made a shutdown.
+
 **Not hit:** HTTP/3, where each request ends its stream's side and the connection isn't
 closed by that.
 
