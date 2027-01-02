@@ -92,8 +92,12 @@ bool receive_state::begin(operation how) noexcept {
 bool receive_state::ask() noexcept {
   if (op != nullptr)
     return true; // a wait that was destroyed left it
-  if (!std::exchange(must_stand, false))
-    return begin(more_waits ? operation::looks : operation::waits);
+  if (!std::exchange(must_stand, false)) {
+    if (more_waits)
+      return begin(operation::looks);
+    settle(); // the peer may never say the rest
+    return begin(operation::waits);
+  }
   if (!begin(operation::stands))
     return false;
   buffers->line_.push_back(*this);
@@ -171,9 +175,7 @@ void receive_state::receive(vtr::lease into) noexcept {
     const auto wanted =
         static_cast<std::uint32_t>(std::min<std::size_t>(room, most_unread - pieces.size()));
     std::span<std::byte> behind = pieces.room_behind(wanted);
-    if (behind.empty())
-      behind = pieces.room_in_last(wanted);
-    if (behind.empty()) {
+    if (behind.empty()) { // the last receive filled its buffer, so more may be there
       join(wanted);
       behind = pieces.room_behind(wanted);
     }

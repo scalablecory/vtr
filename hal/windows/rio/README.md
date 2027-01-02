@@ -108,8 +108,8 @@ completion queue or a socket's request queue. `describe()` names it for a log li
   of the write was sent.
 - A `tcp_receive_stream`'s `adopt` also throws `invalid_argument` for a slot of 0 bytes or
   as large as a buffer and for a `most_unread` of 0 or over 1 GiB, and returns
-  `no_buffer_space` while others stand in line for memory. Its `wait` returns and throws
-  what `vtr/io/receive_stream.hpp` says.
+  `no_buffer_space` when `locked_bytes` leaves no slot for it. Its `wait` returns and
+  throws what `vtr/io/receive_stream.hpp` says.
 - `udp_socket::bind` throws what `iocp::udp_socket::bind` does, `invalid_argument` for a
   limit of 0, `out_of_space`, and `std::bad_alloc`.
 - `receive_from`, `send_to` and `send_segments` throw `invalid_argument`
@@ -163,10 +163,16 @@ that came.
 **What a `tcp_receive_stream` holds.** While it waits, one slot of
 `receive_options::slot_bytes` (256 by default, 320 with the piece's head); while it
 doesn't, nothing but what its reader left. A request that fits is read in the slot. After
-a receive that filled the slot the next goes into a buffer. What lies here is at most
-`beyond` bytes and one receive more, and never more than `most_unread` (1 MiB by default).
-Where `locked_bytes` is used up, a wait stands in a line and has the first memory that
-comes back.
+a receive that filled the slot the next goes into a buffer when Windows has more already
+(`SIO_TCP_INFO`, some 4 µs, asked once for what is there at a time), else into a slot. A
+part that waits for its rest lies in a block of pages, 4 KiB for most. What lies here is
+at most `beyond` bytes and one receive more, and never more than `most_unread` (1 MiB by
+default).
+
+**`locked_bytes` with such streams**: 320 bytes for each of `connections`, 64 for the
+engine, and the rest is buffers, for uploads and for what is written. A connection whose
+slot it does not hold is refused. Without a limit of `connections` the slots may take all
+of it, and writes then end `no_buffer_space`.
 
 **Locked memory.** Windows keeps registered memory in RAM: the engine's buffers, the slots,
 64 bytes for an engine with streams, and for each UDP socket
@@ -179,9 +185,10 @@ bytes. `locked_bytes()` says it for all of them.
 - **A completed write is not a delivery** ("Closing").
 - **A reset takes unread bytes with it**: Windows drops what came before a peer's reset
   and lies in no receive yet.
-- **A `tcp_receive_stream` in the line can wait for quiet peers.** With `locked_bytes`
-  used up by slots, memory comes back only when one of the others hears something or
-  closes. Set the limit above one slot for each of `engine_options::connections`.
+- **Leases of `take()` can leave a `tcp_receive_stream` without memory to hear its peer.**
+  Each lease holds its whole slot or buffer. With a limit of `locked_bytes` and all of it
+  in leases, a wait stands in a line until one goes back, and hears neither an end nor a
+  reset. Copy what you keep for long.
 - **A datagram without a posted receive is lost, and nobody counts it.** Windows reports
   no such drop, and `SO_RCVBUF` does not help. `datagram_stats::dry` counts the times that
   every receive was used up, when drops were possible.
@@ -213,9 +220,10 @@ Mutations: `tests/mutations.json`; those of the port's hook are in iocp's.
   over IPv4 and IPv6, unchanged.
 - `rio_stream_test` (21 cases): the closes, a reset that a write hears first, what a
   cancel does, and the limits.
-- `rio_receive_test` (20 cases): the receive contract over IPv4, IPv6 and little memory;
-  which memory lies with Windows and when, a small request by one receive; the line, each
-  way out of it, and random readers who share little; every end against the receive that
+- `rio_receive_test` (23 cases): the receive contract over IPv4, IPv6 and little memory;
+  which memory lies with Windows and when, one slot after any number of bytes, a small
+  request by one receive; the slot that each connection is promised; the line, each way
+  out of it, and random readers who share little; every end against the receive that
   Windows has.
 - `rio_batch_test` (11 cases): a stream's sends go in batches and none is left behind; a
   flush goes before it returns, with its stream's writes before it; one of no bytes sends

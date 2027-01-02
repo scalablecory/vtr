@@ -7,16 +7,17 @@
 // never more than the stream's `most_unread`; everything else stays in the kernel's socket buffer.
 // Its memory follows the bytes, in whatever pieces they come: two buffers at most, or one block
 // of pages with room for as much again as lies in it, or for 64 KiB where a fast sender fills
-// what it is offered (twice that while the bytes move to a larger one).
+// what it is offered (twice that while the bytes move to a larger one). While the peer is silent a
+// part of what a wait wants lies in a block of about its own size, and no buffer is held.
 // The kernel moves the peer's window by what is received out of that buffer, so consume() opens
 // nothing by itself here: it gives the buffer back, and the next wait that needs more makes the
 // room. `full` says that `beyond` is `most_unread` or more.
 //
 // When the buffers are all with readers and the pool gives none (an allocator's limit), a wait
 // that has something to receive stands in line, and each buffer that a reader gives back is the
-// first one's. One that has nothing to receive yet waits for that alone, and an end or a reset
-// is told without a buffer. Without a limit the pool grows, and a system without memory ends the
-// program (decision 0295).
+// first one's. One that has nothing to receive yet waits for that alone, and hears an end or a
+// reset without a buffer; one in the line hears it when it has its buffer. Without a limit the
+// pool grows, and a system without memory ends the program (decision 0295).
 //
 // The writing side is the tcp_stream's (net.hpp). Single-threaded, as the ring. The ring outlives
 // the stream and every lease of take(); the buffers outlive the open stream and the leases, but

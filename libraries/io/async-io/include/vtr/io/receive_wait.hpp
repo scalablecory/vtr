@@ -38,6 +38,8 @@ public:
 
   // All of `pieces` lies together then (received_pieces::join).
   void join(std::size_t room = 0) noexcept { pieces.join(pages_, room); }
+  // A wait goes on and nothing more is there: no pool's buffer stays (received_pieces::settle).
+  void settle() noexcept { pieces.settle(pages_); }
   // Whether a wait is out. Without one the reader may be looking at the bytes, which stay where
   // they are then.
   [[nodiscard]] bool waited_for() const noexcept { return waiter_ != nullptr; }

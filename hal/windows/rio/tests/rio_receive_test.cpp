@@ -110,10 +110,7 @@ struct fixture {
                           std::size_t{with.slots} * slot_of(with.stream.slot_bytes);
     return made;
   }
-  explicit fixture(options with = {}) : set(with), on(events, limits(with)) {
-    if (with.buffers != 0)
-      (void)on.buffers().try_acquire(); // registers them all, before the slots take the limit
-  }
+  explicit fixture(options with = {}) : set(with), on(events, limits(with)) {}
 
   template <class Done>
   bool pump(Done done, time::duration limit = time::seconds(8)) {
@@ -193,7 +190,7 @@ struct fixture {
   lease buffer() { return sends.try_acquire(); }
   std::size_t most_unread() const noexcept { return set.stream.most_unread; }
   std::size_t slots_leased() {
-    return on.slots(slot_of(set.stream.slot_bytes)).stats().live_bytes /
+    return on.slots(slot_of(set.stream.slot_bytes), true).stats().live_bytes /
            slot_of(set.stream.slot_bytes);
   }
   // Without what lies with Windows for a wait: a slot, or a buffer after a flow.
@@ -372,7 +369,76 @@ TEST_CASE("rio receive: a flow comes in buffers, and after the answer a slot lie
   CHECK(is_over(in, got));
 }
 
-TEST_CASE("rio receive: a part is joined by what comes behind it, in its own slot first") {
+TEST_CASE("rio receive: a silent connection holds one slot, whatever it has sent") {
+  for (const std::size_t sent : {5, 271, 272, 273, 544, 272 + 4048, 272 + 2 * 4048, 20'000}) {
+    world in({.socket_buffers = 0});
+    auto end = connected(in);
+    sends(*end, sent);
+    in.passes(time::milliseconds(10));
+    outcome got;
+    begin(end->ours, got, 30'000);
+    in.passes(time::milliseconds(30));
+    std::printf("%zu bytes: %zu slots, %zu buffers\n", sent, in.slots_leased(), leased(in.on));
+    CHECK_EQ(in.slots_leased(), 1u);
+    CHECK_EQ(leased(in.on), 0u);
+    CHECK(shows(end->ours, sent));
+    sends(*end, 30'001 - sent);
+    CHECK(is_over(in, got));
+    CHECK(shows(end->ours, 30'001));
+  }
+}
+
+TEST_CASE("rio receive: where the program keeps every slot, a wait takes a free buffer") {
+  world in({.buffers = 4, .slots = 4});
+  (void)in.on.buffers().try_acquire(); // registers some
+  auto end = connected(in);
+  REQUIRE(end.has_value());
+  std::vector<lease> kept;
+  for (;;) {
+    lease slot = in.on.slots(slot_of(in.set.stream.slot_bytes), true).try_acquire();
+    if (slot.empty())
+      break;
+    kept.push_back(std::move(slot));
+    REQUIRE(kept.size() < 1000);
+  }
+  outcome got;
+  begin(end->ours, got);
+  in.passes(time::milliseconds(10));
+  CHECK(!in.on.has_line());
+  CHECK_EQ(leased(in.on), 1u);
+  sends(*end, 10);
+  CHECK(is_over(in, got));
+  CHECK(shows(end->ours, 10));
+}
+
+TEST_CASE("rio receive: each connection that is taken can wait, and one more is refused") {
+  world in({.slots = 5});
+  std::vector<std::optional<one_end>> ends;
+  for (int i = 0; i < 5; ++i) {
+    ends.push_back(connected(in));
+    REQUIRE(ends.back().has_value());
+  }
+  CHECK_EQ(in.slots_leased(), 0u); // nobody waits, and the slots are promised
+  CHECK(!connected(in).has_value());
+  outcome got[5];
+  for (std::size_t i = 0; i < 5; ++i) {
+    begin(ends[i]->ours, got[i], 300); // no buffer is there: after a filled slot neither
+    sends(*ends[i], 272);
+  }
+  in.passes(time::milliseconds(20));
+  CHECK(!in.on.has_line());
+  CHECK_EQ(in.slots_leased(), 5u);
+  for (std::size_t i = 0; i < 5; ++i) {
+    sends(*ends[i], 29);
+    CHECK(is_over(in, got[i]));
+    CHECK(shows(ends[i]->ours, 301));
+  }
+  ends.pop_back();
+  CHECK(in.pump([&] { return in.on.connections() == 4; }));
+  CHECK(connected(in).has_value());
+}
+
+TEST_CASE("rio receive: a part is joined by what comes behind it, in a block of pages") {
   world in;
   auto end = connected(in);
   outcome got;
@@ -380,8 +446,8 @@ TEST_CASE("rio receive: a part is joined by what comes behind it, in its own slo
   for (int i = 0; i < 2; ++i) {
     sends(*end, 100);
     in.passes(time::milliseconds(10));
-    CHECK_EQ(in.slots_leased(), 2u); // one has the part, one is with Windows
-    CHECK_EQ(in.pages.out, in.pages_before);
+    CHECK_EQ(in.slots_leased(), 1u); // with Windows
+    CHECK_EQ(in.pages.out - in.pages_before, 4096u);
   }
   sends(*end, 800);
   CHECK(is_over(in, got));
@@ -421,9 +487,10 @@ TEST_CASE("rio receive: a reader who always leaves a rest receives an upload in 
   }
   CHECK(right);
   const auto receives = in.on.stats().completions - before;
-  std::printf("4 MB: %llu receives\n", static_cast<unsigned long long>(receives));
+  std::printf("4 MB: %llu receives, %zu bytes of pages\n",
+              static_cast<unsigned long long>(receives), most_pages);
   CHECK(receives < 400);
-  CHECK_EQ(most_pages, 0u); // the rest was moved in front of what came, and no block was made
+  CHECK(most_pages <= 4096); // for the rest alone: it is moved in front of what comes
 }
 
 TEST_CASE("rio receive: what Windows brings while nobody waits moves nothing that lies here") {
@@ -441,12 +508,12 @@ TEST_CASE("rio receive: what Windows brings while nobody waits moves nothing tha
     gone.await_suspend(std::noop_coroutine());
   }
   const auto again = end->ours.data();
-  sends(*end, 300);
+  sends(*end, 250);
   in.passes(time::milliseconds(20));
   CHECK(end->ours.data().data() == again.data() && shows(end->ours, 272));
   begin(end->ours, got, 272);
   CHECK(got.over); // it is here, and lies behind the rest now
-  CHECK(shows(end->ours, 572));
+  CHECK(shows(end->ours, 522));
 }
 
 TEST_CASE("rio receive: every end finds a wait that Windows has a slot of") {
@@ -558,6 +625,23 @@ TEST_CASE("rio receive: the line keeps its order, and who comes later stands beh
   }
 }
 
+TEST_CASE("rio receive: two in the line have memory that came back at once without a sleep") {
+  none_left none;
+  world& in = none.in;
+  outcome got[2];
+  for (std::size_t i = 0; i < 2; ++i) {
+    begin(none.ends[i]->ours, got[i]);
+    in.passes(time::milliseconds(5));
+  }
+  none.held.clear();
+  const auto until = iocp::monotonic_clock{}.now() + time::seconds(1);
+  in.events.wait(until); // nobody sends: only the line can keep it awake
+  CHECK(iocp::monotonic_clock{}.now() < until);
+  in.passes(time::milliseconds(5));
+  CHECK(!in.on.has_line());
+  CHECK_EQ(in.on.outstanding(), 2u);
+}
+
 TEST_CASE("rio receive: who leaves the line takes no memory from the others in it") {
   for (const int how : {0, 1, 2}) {
     none_left none;
@@ -610,19 +694,6 @@ TEST_CASE("rio receive: who each hold a part and want more don't wait for each o
     CHECK(is_over(in, got[i], time::seconds(2)));
     CHECK(shows(ends[i]->ours, 2000));
   }
-}
-
-TEST_CASE("rio receive: a new connection is refused while there is no memory to hear it") {
-  none_left none;
-  CHECK(!connected(none.in).has_value());
-  outcome got;
-  begin(none.ends[0]->ours, got); // stands in the line
-  none.held.pop_back();
-  CHECK(!connected(none.in).has_value() || got.over); // not before who waits
-  sends(*none.ends[0], 1);
-  CHECK(is_over(none.in, got));
-  none.held.clear();
-  CHECK(connected(none.in).has_value());
 }
 
 TEST_CASE("rio receive: what cannot receive is refused, and keeps its socket") {

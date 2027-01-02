@@ -6,8 +6,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - Added: `tcp_receive_stream` and `tcp6_receive_stream` (`receive.hpp`), TCP sockets that
   receive by wait, look and consume (decision 0297). A connection that waits has one slot
-  of 256 bytes, and a request that fits is read where it came. New hazards: "A reset
-  takes unread bytes with it", "A tcp_receive_stream in the line can wait for quiet peers".
+  of 256 bytes, and a request that fits is read where it came. Each is promised its slot,
+  or refused (`promised_slot`). New hazards: "A reset takes unread bytes with it", "Leases
+  of `take()` can leave a `tcp_receive_stream` without memory to hear its peer".
 Usage guide unchanged: programs read as before until the protocols above are converted.
 - A stream's write with `io::flush` goes to Windows before the call returns, with what the
   stream wrote before it, as far as `stream_options::sends` has places (decision 0293).

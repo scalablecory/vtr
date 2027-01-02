@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 #include <vector>
 #include <vtr/pools/buffer_pool.hpp>
 
@@ -88,16 +89,21 @@ public:
 
   // Buffers of `buffer_size` bytes, above 0. A refusal goes to `why`. Both references
   // outlive the pool.
-  registered_pool(std::uint32_t buffer_size, memory_account& account, refusal& why) noexcept
-      : buffer_pool(buffer_size, &grow, &give_back), account_(account), why_(why) {}
+  // `promises`: its buffers are only taken by those who have a promised_slot.
+  registered_pool(std::uint32_t buffer_size, memory_account& account, refusal& why,
+                  bool promises = false) noexcept
+      : buffer_pool(buffer_size, &grow, &give_back), account_(account), why_(why),
+        promises_(promises) {}
   // Panics while a buffer is leased.
   ~registered_pool();
 
   // The region that holds all of `part`, null when none does.
   [[nodiscard]] const registered_memory* region_of(std::span<const std::byte> part) const noexcept;
   [[nodiscard]] std::size_t regions() const noexcept { return regions_.size(); }
+  [[nodiscard]] bool promises() const noexcept { return promises_; }
 
 private:
+  friend class promised_slot;
   struct region; // one registration (src/registered_pool.cpp)
   static bool grow(buffer_pool& base) noexcept;
   static void give_back(void* context, std::byte* storage) noexcept;
@@ -106,6 +112,31 @@ private:
   memory_account& account_;
   refusal& why_;
   std::vector<region*> regions_; // owned, by address
+  std::uint32_t promised_ = 0;   // how many promised_slots there are, at most count()
+  bool promises_;
+};
+
+// One buffer of a pool is its holder's whenever it asks, as long as no holder has two: the pool
+// has as many buffers as there are promises, and keeps what it registered. Empty when the pool
+// could not grow so far.
+class promised_slot {
+public:
+  explicit promised_slot(registered_pool& pool) noexcept
+      : pool_(pool.promised_ < pool.count() || registered_pool::grow(pool) ? &pool : nullptr) {
+    if (pool_ != nullptr)
+      ++pool_->promised_;
+  }
+  promised_slot(promised_slot&& other) noexcept : pool_(std::exchange(other.pool_, nullptr)) {}
+  promised_slot& operator=(promised_slot&&) = delete;
+  ~promised_slot() {
+    if (pool_ != nullptr)
+      --pool_->promised_;
+  }
+  explicit operator bool() const noexcept { return pool_ != nullptr; }
+  [[nodiscard]] registered_pool& pool() const noexcept { return *pool_; }
+
+private:
+  registered_pool* pool_;
 };
 
 } // namespace vtr::rio

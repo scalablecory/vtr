@@ -62,6 +62,11 @@ public:
   // Two pieces need no block when the second was received behind a headroom that the first fits
   // into, beside the head, and `room` is 0.
   [[gnu::noinline]] inline void join(const op_page_source& pages, std::size_t room = 0) noexcept;
+  // For who waits with a part of what it wants, before the system is asked to tell of more: the
+  // part may lie here for as long as the peer is silent. It moves into a block of about its own
+  // size, so that it holds no buffer of a pool, which others may be out of, and no block that a
+  // burst before it made large. Nothing moves when it lies in such a block.
+  [[gnu::noinline]] inline void settle(const op_page_source& pages) noexcept;
 
   // The least that is worth a receive.
   static constexpr std::uint32_t least_room = 512;
@@ -70,9 +75,6 @@ public:
   // what is there, or is far larger than both. Empty when there is none: the system then needs a
   // buffer.
   [[nodiscard]] std::span<std::byte> room_behind(std::size_t room = least_room) noexcept;
-  // Where `room` bytes have place behind all that is there, when that is one piece and its
-  // buffer has so much left. Empty otherwise; moves nothing.
-  [[nodiscard]] std::span<std::byte> room_in_last(std::size_t room) const noexcept;
   // For an operation that writes there: it is a holder from hold_last() until landed(), which
   // says how many bytes came (0 after a clear(), which wants no more). `block` is what
   // hold_last() gave. Nothing is appended or joined in between.
@@ -123,6 +125,11 @@ private:
       drop(used, nullptr);
     }
   }
+  // A block for all that is there and `room` bytes behind it.
+  [[nodiscard]] std::size_t block_for(std::size_t room) const noexcept {
+    return (sizeof(block_head) + size_ + room + page - 1) / page * page;
+  }
+  inline void gather(const op_page_source& pages, std::size_t block_bytes) noexcept;
   [[nodiscard]] bool is_block() const noexcept {
     return first_ != nullptr && first_ == last_ && first_->release == &block_head::give_back;
   }
@@ -177,8 +184,18 @@ void received_pieces::join(const op_page_source& pages, std::size_t room) noexce
       return;
     }
   }
-  const std::size_t bytes =
-      (sizeof(block_head) + size_ + std::max(size_, room) + page - 1) / page * page;
+  // What room_behind(room) asks for is there then.
+  gather(pages, block_for(std::max(size_, size_ / 4 + room)));
+}
+
+void received_pieces::settle(const op_page_source& pages) noexcept {
+  const std::size_t own = block_for(size_ / 4 + least_room);
+  if (size_ != 0 && !(is_block() && first_->capacity <= 2 * own))
+    gather(pages, own);
+}
+
+// All that is there goes into a new block of `bytes`, which has room for it.
+void received_pieces::gather(const op_page_source& pages, std::size_t bytes) noexcept {
   void* const memory = pages.take(pages.ctx, bytes);
   if (memory == nullptr)
     out_of_memory("received bytes that are joined", bytes);
@@ -208,12 +225,6 @@ inline std::span<std::byte> received_pieces::room_behind(std::size_t room) noexc
       first_->capacity > 4 * (size_ + room + page))
     join(static_cast<block_head*>(first_)->pages, room);
   return {first_->at(first_->end), first_->capacity - first_->end};
-}
-
-inline std::span<std::byte> received_pieces::room_in_last(std::size_t room) const noexcept {
-  if (first_ == nullptr || first_ != last_ || last_->capacity - last_->end < room)
-    return {};
-  return {last_->at(last_->end), last_->capacity - last_->end};
 }
 
 inline void* received_pieces::hold_last() noexcept {

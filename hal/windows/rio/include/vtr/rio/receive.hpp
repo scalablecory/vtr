@@ -5,23 +5,25 @@
 // Windows fails a receive of zero bytes here, so a small piece of registered memory lies with it
 // while somebody waits (receive_options::slot_bytes), and nothing while nobody does. What arrives
 // in it is a piece as it lies there, without a copy: a small request needs no more. After a
-// receive that filled it the next one goes into one of the engine's buffers, until the flow ends
-// as stream.hpp says.
+// receive that filled it the next one goes into one of the engine's buffers, if Windows says that
+// more is there already; else into a slot again, since a peer may be silent after just so much.
 //
-// A wait for more than a first piece has takes what comes behind that piece, by a copy: a few
-// bytes into the room that its memory has left, more into a block of pages, which is not
-// registered and has room for as much again. A short rest in front of a full buffer is moved
-// before it. So a stream holds one piece of memory and the one that Windows fills.
+// A wait for more than a first piece has moves that piece into a block of pages, which is not
+// registered, and what comes goes behind it, by a copy. A short rest in front of a full buffer is
+// moved before it. So a stream whose peer is silent holds one slot, whatever came before. (It may
+// hold a buffer when the peer sent bytes twice, which Windows counts twice, or when some were
+// read before adopt().)
 // What lies here is at most the stream's `most_unread`; the rest stays in the socket's buffer,
 // whose window Windows moves by what it gives out. `full` says that `beyond` is as many or more.
 //
 // Windows cannot take a receive back. One whose wait was canceled or destroyed stays, and what it
 // brings is the next wait's.
 //
-// Where engine_options::locked_bytes is used up, a wait stands in line for memory, and has the
-// first that comes back. To hear anything at all it needs some: where every byte of it lies with
-// quiet connections, that lasts until one of them hears something or closes. A new connection is
-// refused then, as is one that comes while others stand in line.
+// Each stream is promised its slot when it is made, and refused when engine_options::locked_bytes
+// leaves none: so quiet connections never keep another from hearing its peer. Leases of take()
+// are beside that promise. Where a program keeps so many that no slot is left, a wait takes one
+// of the engine's buffers, and without one it stands in line for the first memory that comes back.
+// There it has no receive with Windows, so it hears nothing, an end or a reset neither.
 //
 // The engine outlives the stream and every lease of take().
 #pragma once

@@ -30,6 +30,7 @@
 #include <cstdint>
 #include <span>
 #include <vector>
+#include <vtr/core/intrusive.hpp>
 #include <vtr/iocp/port.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/rio/registered_pool.hpp>
@@ -66,6 +67,8 @@ struct engine_stats {
 namespace detail {
 struct socket_state;
 struct receive_state;
+// A receiving stream's place in the line for registered memory.
+struct line_place : list_hook {};
 } // namespace detail
 
 // The registered memory and the completion queue (the header comment).
@@ -123,13 +126,14 @@ public:
   [[nodiscard]] engine_stats& counts() noexcept { return stats_; }
   [[nodiscard]] const registered_pool& regions() const noexcept { return pool_; }
   // The pool of the streams' slots of `size` bytes (stream_options::slot_bytes), made for the
-  // first stream that asks. Throws: std::bad_alloc.
-  [[nodiscard]] registered_pool& slots(std::uint32_t size);
+  // first stream that asks; the receiving streams' (receive.hpp), which have a promised_slot
+  // each, is another one. Throws: std::bad_alloc.
+  [[nodiscard]] registered_pool& slots(std::uint32_t size, bool promised = false);
   // Registered bytes that nobody reads, for the receive that waits for a peer's end.
   [[nodiscard]] const registered_memory& unread() const noexcept { return unread_; }
   static constexpr std::size_t unread_bytes = 64;
   // Whether receiving streams (receive.hpp) stand in line for registered memory.
-  [[nodiscard]] bool has_line() const noexcept { return line_ != 0; }
+  [[nodiscard]] bool has_line() const noexcept { return !line_.empty(); }
   // Requests that Windows has not ended.
   [[nodiscard]] std::uint32_t outstanding() const noexcept { return outstanding_; }
 
@@ -156,10 +160,9 @@ private:
   void* queue_ = nullptr;               // the RIO_CQ, with room for queue_size_ completions
   notice* notice_ = nullptr;            // owned, until its packet if one is due
   bool notified_ = false;               // a packet was asked for and has not arrived
-  // The line of receiving streams that found no memory to wait in (receive.cpp): they are due
-  // in each pass, in their order, and none tries after one that got none in this pass.
-  bool line_tried_ = false;
-  std::uint32_t line_ = 0;        // how many
+  // The receiving streams that found no memory to wait in (receive.cpp): the first is due in each
+  // pass, and the others only once they are first.
+  intrusive_list<detail::line_place> line_;
   std::uint32_t queue_size_ = 0;  // at least reserved_ and draining_ together
   std::uint32_t reserved_ = 0;    // by sockets that are open or closing
   std::uint32_t outstanding_ = 0; // requests Windows has not ended

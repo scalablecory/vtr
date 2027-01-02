@@ -6,15 +6,17 @@
 // What a wait(beyond) leaves with the reader is at most `beyond` bytes and one receive more, and
 // never more than the stream's `most_unread`; everything else stays in the socket's buffer. Its
 // memory is one buffer of the pool, or one block of pages with room for as much again as lies in
-// it, or for 64 KiB where a fast sender fills what it is offered.
+// it, or for 64 KiB where a fast sender fills what it is offered. While the peer is silent a part
+// of what a wait wants lies in a block of about its own size, and no buffer of the pool is held.
 // Windows moves the peer's window by what is received out of the socket's buffer, so consume()
 // opens nothing by itself here: the next wait that needs more makes the room. `full` says that
 // `beyond` is `most_unread` or more.
 //
 // When the pool has reached its allocator's limit, a wait that has something to receive stands in
-// line, and each buffer that comes back to the pool, by whomever, is the first one's. An end or a
-// reset is told without a buffer. Without a limit the pool grows, and a system without memory
-// ends the program (decision 0295).
+// line, and each buffer that comes back to the pool, by whomever, is the first one's. A wait
+// that has nothing to receive hears an end or a reset without a buffer; one in the line hears it
+// when it has its buffer. Without a limit the pool grows, and a system without memory ends the
+// program (decision 0295).
 //
 // The writing side is the tcp_stream's (net.hpp). Single-threaded, as the port. The port and the
 // pool outlive the stream, the pool and the page source every lease of take() too.

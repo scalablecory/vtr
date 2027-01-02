@@ -154,7 +154,13 @@ or built; the decision record comes first (the next free number), with an
           and who holds it, each read says what it waits for, and a change asks whether a
           wait has become too long for the window.
     - [ ] Half a request that waits for its rest holds a whole receive buffer, 16 KiB
-          unless the program says less.
+          unless the program says less. It costs memory and stops nobody, since this pool
+          has no limit. What it needs: a wait that goes on moves the bytes in order to a
+          block from the pages (`make_large`, with its `room` its capacity, so that what
+          comes next is written behind them), once when it begins and again after each
+          segment that doesn't end it; not while a range behind a gap lies in the same
+          buffer, whose numbers would need a second place. Then the count of the kept GET
+          and the image's bytes, for programs that never wait for more.
   - [x] io_uring: `uring::tcp_receive_stream` (and `tcp6_receive_stream`) passes the suite
         over loopback, with plentiful buffers and with four for two streams. 1,000 quiet
         connections hold 1,012 bytes each of the process, where a read that waits with a
@@ -236,8 +242,33 @@ or built; the decision record comes first (the next free number), with an
     - [ ] `uring::tcp_receive_stream` has a wait of its own, which is this one's twin:
           it takes `io::receiving` (`receive_wait.hpp`) when it is next changed.
     - [ ] The shop's `conformance.py` on Windows, which needs the databases' machine.
-    - [ ] RIO's engine has 8 bytes and one store for each pass more, also without such a
-          stream: the count of those that stand in line for memory.
+    - [x] Who waits with a part holds no buffer and no second slot (0297 item 8), on
+          io_uring too: the part moves to a block of about its size when the wait goes on
+          and nothing more is there (`received_pieces::settle`). Before, as many strangers
+          as a pool has buffers, with a byte each, held it for good: the suite's case
+          `parts_stop_nobody`, over four buffers. A large block goes back the same way.
+    - [x] On RIO a silent connection holds one slot, whatever it sent. A filled slot is
+          not reason enough for a buffer: Windows is asked what it has (`SIO_TCP_INFO`; a
+          registered socket refuses `FIONREAD`), some 4 us, and only when all it told of
+          was received.
+    - [x] RIO's slots and buffers share one limit, and a region never goes from one to the
+          other. Each stream is promised a slot when it is made, or is refused, so a wait
+          never lacks one unless the program keeps leases; then a free buffer does. A
+          buffer as the first remedy would have let quiet connections take those that
+          writes need, which fail without one.
+    - [x] A join reserves what the receive behind it asks for. A message of 1 MiB that is
+          there at once was copied 1,801,824 bytes in all, and is 1,015,504 now; one in
+          segments of 16,000 bytes, with a pause after each, 2,112,000 and 2,232,512 (a
+          model of the calls of IOCP's receive, over the same class).
+    - [ ] Only the first in RIO's line tries in each pass; before, each looked. No test
+          shows that the others rest: the tries were as few before.
+    - [ ] The question to Windows costs an upload on RIO some 20 % where both ends share a
+          thread over loopback: 21.3 to 22.3 us for 64 KiB, and 17.6 to 18.0 without it
+          (`rio_bench`, "rio, by wait: TCP bulk", three runs each by turns, no measuring
+          window). Each backlog pays one question and one slot. It comes back with a
+          buffer after a filled slot, which a stranger then holds who sends 272 bytes and
+          is silent.
+    - [ ] RIO's engine has 32 bytes more, 432, also without such a stream: the line.
     - Who holds what, with Windows as a party. IOCP: W has a receive of zero bytes, so no
       buffer of ours; the bytes come by a receive that doesn't wait and ends in its call.
       RIO: W has a receive into a registered slot or buffer and can't give it back.
@@ -258,14 +289,18 @@ or built; the decision record comes first (the next free number), with an
       | the buffers, the engine end first | panic for an open stream; a closed one has forgotten the buffers | panic, as today |
       | the port ends first | its destructor waits for the completions of closed sockets, panics for an open one | the engine went before it |
 
-    - The line, where a pool has a limit. Only who has bytes to take stands in it (IOCP), or
-      who needs memory to hear anything at all (RIO). Each in it wants one buffer and can use
-      it at once. The port's loop asks the pool before each sleep while there is a line, for
-      the first in it, so it doesn't matter who gave the buffer back or how; nothing can come
+    - The line, where a pool has a limit. Who stands in it: on IOCP who has bytes to take
+      and found no buffer; on RIO who needs memory to hear anything at all, and found
+      neither a slot nor a buffer. A wait holds no pool's buffer while its peer is silent,
+      with a part or without, and on RIO it has the slot that it was promised: so quiet
+      peers never make a line. What does: leases that the program keeps, and pieces whose
+      reader is busy elsewhere. Each in it wants one buffer and can use it at once. The
+      port's loop asks the pool before each sleep while there is a line, for the first in
+      it alone, so it doesn't matter who gave the buffer back or how; nothing can come
       back while the loop sleeps, since all of it is one thread's. Who comes later stands
-      behind. Who holds a part moves it to a block of pages before, and gives its buffers
-      back. Silences: a pool whose buffers are all with the program, for as long as it keeps
-      them, as on io_uring.
+      behind. Silences: a pool whose buffers are all with the program, for as long as it
+      keeps them, as on io_uring; an end or a reset in the line is heard with the buffer,
+      not before.
 - [ ] 0297 steps 4 to 6: TLS and HTTP/1.1; HTTP/2, QUIC and HTTP/3; PostgreSQL's column as
       a stream, memcached, DNS and the clients, and the old reads go.
   - [ ] With step 4, on io_uring: a multishot receive with selected buffers, which saves a

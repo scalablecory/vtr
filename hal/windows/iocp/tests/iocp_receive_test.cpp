@@ -156,7 +156,7 @@ TEST_CASE("iocp receive: a sender who is not read leaves nothing with us but wha
   CHECK_EQ(in.held(), 2048u);
 }
 
-TEST_CASE("iocp receive: a part of a message is received behind, in the same buffer") {
+TEST_CASE("iocp receive: a part of a message holds no buffer, and its rest is received behind it") {
   fixture in;
   auto ends = connected(in);
   outcome got;
@@ -164,10 +164,11 @@ TEST_CASE("iocp receive: a part of a message is received behind, in the same buf
   for (std::size_t at = 0; at < 300; at += 100) {
     sends(ends->first, at, at + 100);
     in.passes(time::milliseconds(5));
+    CHECK_EQ(in.receives.in_use(), 0u);
   }
   CHECK(is_over(in, got));
   CHECK(ends->second.data().size() == 300 && cases::is_sent(ends->second.data(), 0));
-  CHECK_EQ(in.held(), 2048u);
+  CHECK_EQ(in.held(), 4096u); // a page
 }
 
 TEST_CASE("iocp receive: who finds no buffer waits without a spin, and has the next one") {
@@ -329,7 +330,7 @@ TEST_CASE("iocp receive: four who each hold a part and want more don't wait for 
     sends(all.back()->first, 0, 500);
     in.passes(time::milliseconds(5));
   }
-  CHECK_EQ(in.receives.in_use(), 4u);
+  CHECK_EQ(in.receives.in_use(), 0u);
   for (std::size_t at = 500; at < 8000; at += 500) {
     for (auto& ends : all)
       sends(ends->first, at, at + 500);

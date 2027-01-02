@@ -127,12 +127,12 @@ engine::~engine() {
   notice_->self = nullptr;
 }
 
-registered_pool& engine::slots(std::uint32_t size) {
+registered_pool& engine::slots(std::uint32_t size, bool promised) {
   for (registered_pool* each : slots_)
-    if (each->buffer_size() == size)
+    if (each->buffer_size() == size && each->promises() == promised)
       return *each;
   slots_.reserve(slots_.size() + 1);
-  slots_.push_back(new registered_pool(size, account_, refused_));
+  slots_.push_back(new registered_pool(size, account_, refused_, promised));
   return *slots_.back();
 }
 
@@ -262,7 +262,6 @@ bool engine::run_due() noexcept {
   // Those listed now: what they start waits for the next pass.
   detail::socket_state* next = std::exchange(due_head_, nullptr);
   due_tail_ = nullptr;
-  line_tried_ = false;
   bool resumed = false;
   while (next != nullptr) {
     detail::socket_state& state = *next;

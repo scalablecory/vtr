@@ -343,14 +343,14 @@ socket for the next read. A `tcp_exchange_stream` allocates its state (`new`) wh
 it holds no buffer while no data waits for its reader, and a receive or send uses one ring
 slot while in flight.
 
-A `tcp_receive_stream` takes its state (184 bytes) from the general heap, and one
-ring slot while somebody waits; who waits for a first byte holds no buffer. 1,000
-connections that had sent five bytes each and then were quiet held 1,012 bytes each of the
-process (clang, x86-64, the coroutine that reads included), where a `tcp_stream`'s read
-into a 4 KiB buffer held 5,026. Bytes that a wait wants together are copied into a block
-from the ring's page source, as soon as they lie in two buffers; what comes next goes
-behind them. An upload of 10 MB over loopback, whose reader always leaves 10 bytes, took
-158 receives.
+A `tcp_receive_stream` takes its state (184 bytes) from the general heap, and one ring
+slot while somebody waits; who waits for a first byte holds no buffer. 1,000 connections
+that had sent five bytes each and then were quiet held 1,012 bytes each of the process
+(clang, x86-64, the coroutine that reads included), where a `tcp_stream`'s read into a 4
+KiB buffer held 5,026. Bytes that a wait wants together are copied into a block from the
+ring's page source, as soon as they lie in two buffers or the rest has not come yet, so
+that a silent peer holds no buffer; what comes next goes behind them. An upload of 10 MB
+over loopback, whose reader always leaves 10 bytes, took 158 receives.
 
 When no buffer is left and the pool's allocator has reached its limit, a wait that has
 something to receive stands in line. Each buffer that a reader gives back is lent to the

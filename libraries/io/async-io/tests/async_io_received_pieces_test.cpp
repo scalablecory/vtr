@@ -168,22 +168,47 @@ TEST_CASE("received pieces: a rest that fits in front of what came next is moved
   CHECK(same(list.first(), some(4, 0)));
 }
 
-TEST_CASE("received pieces: what comes next may lie behind the only piece in its own buffer") {
+TEST_CASE("received pieces: a part that waits for its rest lies in a block of about its size") {
   memory from;
   received_pieces list;
-  CHECK(list.room_in_last(0).empty());
+  list.settle(from.pages()); // nothing is there, and nothing is taken
+  CHECK_EQ(from.buffers + from.blocks, 0);
   list.append(from.filled(some(10, 0), 0, 100));
-  CHECK(list.room_in_last(101).empty());
-  const auto room = list.room_in_last(100);
-  REQUIRE(room.size() == 100);
-  const auto next = some(5, 10);
-  std::copy(next.begin(), next.end(), room.begin());
-  list.landed(list.hold_last(), 5);
-  CHECK(same(list.first(), some(15, 0)));
-  CHECK_EQ(list.room_in_last(1).size(), 95u);
-  CHECK_EQ(from.buffers, 1);
-  list.append(from.filled(some(1, 15), 0, 100));
-  CHECK(list.room_in_last(1).empty()); // it would not lie with the first
+  list.settle(from.pages());
+  CHECK_EQ(from.buffers, 0); // others may have the buffer
+  CHECK_EQ(from.blocks, 1);
+  CHECK(same(list.first(), some(10, 0)));
+  const auto* const there = list.first().data();
+  list.settle(from.pages());
+  CHECK(list.first().data() == there); // it lies in such a block already
+  CHECK(list.room_behind().size() >= received_pieces::least_room);
+  CHECK(list.first().data() == there); // with room for what comes next
+  // A burst made the block large, and a byte of it is left.
+  list.join(from.pages(), 60'000);
+  CHECK(list.room_behind(60'000).size() >= 60'000);
+  list.consume(9);
+  list.settle(from.pages());
+  CHECK_EQ(from.blocks, 1);
+  CHECK(list.room_behind().size() < 4096);
+  CHECK(same(list.first(), some(1, 9)));
+  // Two pieces: both.
+  list.append(from.filled(some(10, 10)));
+  list.settle(from.pages());
+  CHECK_EQ(from.buffers, 0);
+  CHECK(same(list.first(), some(11, 9)));
+}
+
+TEST_CASE("received pieces: one join makes the room that is asked for") {
+  for (const std::uint32_t there : {1u, 600u, 2000u, 30'000u, 60'000u})
+    for (const std::size_t room : {std::size_t{512}, std::size_t{16'384}, std::size_t{65'536}}) {
+      memory from;
+      received_pieces list;
+      list.append(from.filled(some(there, 0)));
+      list.join(from.pages(), room);
+      const auto* const joined = list.first().data();
+      CHECK(list.room_behind(room).size() >= room);
+      CHECK(list.first().data() == joined); // not copied a second time
+    }
 }
 
 TEST_CASE("received pieces: what lands after all before it was used up is a piece again") {

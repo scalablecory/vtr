@@ -141,6 +141,7 @@ A lease goes back to its pool before the throw. A write that threw may have sent
   takes the bytes, and one completion ([what it costs](../rio/README.md#benchmarks)).
   `wait(beyond)` leaves at most `beyond` bytes and one receive more with the stream, in
   one buffer or one block of pages, and never more than `most_unread` (1 MiB by default).
+  A part whose rest has not come lies in a block of about its size (4 KiB for most).
   Where the pool has a limit and is empty, who has something to receive stands in a line,
   and has the first buffer that comes back; who only waits stays out of it.
 - Random UDP ports are not even: Windows gives the port after each range it has reserved
