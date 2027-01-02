@@ -134,15 +134,18 @@ bool receive_state::is_over(receive_wait& wait) noexcept {
 }
 
 bool receive_state::receive() noexcept {
-  // A part whose rest the peer may never send holds no buffer. While more is there already, two
-  // pieces are joined: bytes that come in small segments would hold a buffer for each otherwise.
-  if (!data_waits)
-    pieces.settle(owner->pages());
-  else if (pieces.first().size() != pieces.size())
-    pieces.join(owner->pages());
   // Less lies here than the wait asks for, which is less than most_unread.
   const auto most = static_cast<std::uint32_t>(most_unread - pieces.size());
-  const std::span<std::byte> behind = pieces.room_behind(std::min(room, most));
+  std::span<std::byte> behind;
+  if (pieces.size() != 0) {
+    // A part whose rest the peer may never send holds no buffer. While more is there already, two
+    // pieces are joined: bytes that come in small segments would hold a buffer for each otherwise.
+    if (!data_waits)
+      pieces.settle(owner->pages());
+    else if (pieces.first().size() != pieces.size())
+      pieces.join(owner->pages());
+    behind = pieces.room_behind(std::min(room, most));
+  }
   ::io_uring_sqe* const sqe =
       submit(behind.empty() ? operation::selects : operation::behind, IORING_OP_RECV, fd);
   if (sqe == nullptr)
