@@ -118,21 +118,24 @@ struct output::implementation {
 
   [[nodiscard]] bool drain_until(clock::time_point deadline) noexcept {
     while (clock::now() < deadline) {
-      snd_pcm_sframes_t queued = 0;
-      const int delay = static_cast<int>(snd_pcm_delay(pcm, &queued));
-      if (delay < 0) {
-        if (recover(delay))
-          continue;
-        lost();
-        return false;
-      }
-      if (queued <= 0)
+      // Let ALSA decide when the endpoint has finished playback. Some plugins report a
+      // persistent positive delay after samples have reached the sink, so delay alone is
+      // not a reliable drain completion signal.
+      const int drained = snd_pcm_drain(pcm);
+      if (drained == 0)
         return true;
-      const int ready = wait_one_ms();
-      if (ready < 0 && !recover(ready)) {
-        lost();
-        return false;
+      if (drained == -EAGAIN) {
+        const int ready = wait_one_ms();
+        if (ready < 0 && !recover(ready)) {
+          lost();
+          return false;
+        }
+        continue;
       }
+      if (recover(drained))
+        continue;
+      lost();
+      return false;
     }
     return false;
   }

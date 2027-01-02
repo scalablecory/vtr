@@ -39,8 +39,7 @@ TEST_CASE("audio-linux: ALSA null endpoint negotiates and drains the configured 
   CHECK(state.calls.load(std::memory_order_relaxed) > 0);
 
   const auto stopped = endpoint.stop(audio_output::stop_mode::drain, vtr::time::milliseconds(250));
-  CHECK(stopped == audio_output::stop_result::drained ||
-        stopped == audio_output::stop_result::timed_out);
+  CHECK(stopped == audio_output::stop_result::drained);
   const auto result = endpoint.stats();
   CHECK(result.status == audio_output::state::closed);
   CHECK(result.callback_calls > 0);
