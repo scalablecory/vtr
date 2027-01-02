@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- New: over a transport that gives the receive contract (`vtr/io/receive_stream.hpp`) a
+  TLS stream gives it too: `wait()`, `data()`, `consume()` and `take()`. It needs no `in`
+  then, holds no buffer while it waits, and neither does the transport. `read()` stays, a
+  wait and a copy. Over a transport that only has `read(lease)` nothing changes.
+Usage guide unchanged: its programs run over io_uring's stream with `read(lease)`.
+
 - Documented: `close()` drops what the transport hasn't taken, also right behind a
   `shutdown_write()`; an awaited write with `io::flush` or `io::end` before it loses
   nothing. In the header, the README (the hazard "close() without a shutdown ends like an

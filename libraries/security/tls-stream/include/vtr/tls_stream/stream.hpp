@@ -11,7 +11,8 @@
 //
 // The state (stream_state) owns the transport and refers to the TLS connection (a
 // tls::client or tls::server, sans-I/O) and to three caller buffers:
-//   in     received records; at least max_record (5 + 2^14 + 256) bytes, the largest a
+//   in     received records, of a transport that only has read(lease) ("Receiving" below;
+//          another needs none); at least max_record (5 + 2^14 + 256) bytes, the largest a
 //          record can be. Application data is opened in place and copied out by read().
 //   out    records waiting for the transport; at least min_out (and the largest flight
 //          the connection sends: the server's first holds its certificate chain).
@@ -45,11 +46,21 @@
 // part of a record may have gone, so the stream's output ends (close it). One whose token was
 // requested before it began takes nothing, and the output goes on.
 //
+// Receiving. Over a transport that gives the receive contract (vtr/io/receive_stream.hpp:
+// `receives`) the stream gives it too: wait(), data(), consume() and take(), and read() is a wait
+// and a copy. Records are taken from the transport inside a wait, one at a time, so what nobody
+// asked for stays there and its window bounds it; what has come of one lies in
+// received_records.hpp's block, not in the transport's buffers, and is shown once its tag was
+// checked. A stream that waits for a record of which nothing came holds no buffer, and neither
+// does one whose text was all consumed. `full` is said from most_unread on. What is below about
+// room in `out` holds for a wait as for a read, with the transport's window in the place of `in`;
+// a wait that was destroyed has lost nothing.
+//
 // Reading. read() returns application data from the records received, as much as the lease's spare
 // room takes (the rest stays for the next read). 0 (EOF) means the peer's close_notify arrived. A
 // KeyUpdate or alert the connection answers while reading goes out through the pump. A read
 // canceled by its token returns canceled with its lease and the stream usable; destroying a read's
-// awaiter while it waits on the transport abandons the transport read (the transport may still
+// awaiter while it waits on a read of the transport abandons that (the transport may still
 // write into `in`, which then has to outlive the state: stream_buffers::owner), so later reads
 // throw io_failure. A read may have to wait for room in `out` (the transport has not taken what the
 // connection must send first, such as the answers to a peer's KeyUpdates while that peer does not
@@ -122,6 +133,7 @@
 #include <cstring>
 #include <optional>
 #include <span>
+#include <type_traits>
 #include <utility>
 #include <vtr/allocators/allocator.hpp>
 #include <vtr/allocators/pool.hpp>
@@ -134,10 +146,13 @@
 #include <vtr/io/completion.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/error.hpp>
+#include <vtr/io/receive_stream.hpp>
 #include <vtr/tls/alert.hpp>
 #include <vtr/tls/connection.hpp>
 #include <vtr/tls/record.hpp>
+#include <vtr/tls_stream/detail/receive_op.hpp>
 #include <vtr/tls_stream/input_owner.hpp>
+#include <vtr/tls_stream/received_records.hpp>
 
 namespace vtr::tls {
 
@@ -212,6 +227,7 @@ concept rooms_hook = pump_hook<H> && requires(H& hook, std::size_t size) {
 template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
 class stream_state;
 
+// (Beside those of detail/receive_op.hpp.)
 namespace detail {
 
 // An operation as an awaiter: a task awaited at once (the io concepts take awaiters with
@@ -359,8 +375,29 @@ public:
   }
   ~stream() { close(); }
 
-  op_type read(vtr::lease buffer, io::cancel_token token = {}) {
+  auto read(vtr::lease buffer, io::cancel_token token = {}) {
     return s_->read(std::move(buffer), token);
+  }
+  // The receive contract's (vtr/io/receive_stream.hpp), over a transport that gives it.
+  auto wait(std::size_t beyond = 0, io::cancel_token stop = {}) noexcept
+    requires io::receive_stream<Inner>
+  {
+    return s_->wait(beyond, stop);
+  }
+  [[nodiscard]] std::span<const std::byte> data() const noexcept
+    requires io::receive_stream<Inner>
+  {
+    return s_->data();
+  }
+  void consume(std::size_t count) noexcept
+    requires io::receive_stream<Inner>
+  {
+    s_->consume(count);
+  }
+  [[nodiscard]] vtr::lease take(std::size_t count) noexcept
+    requires io::receive_stream<Inner>
+  {
+    return s_->take(count);
   }
   op_type write(vtr::lease buffer, io::cancel_token token = {}, io::write_mode mode = io::write) {
     return s_->write(std::move(buffer), token, mode);
@@ -422,12 +459,18 @@ public:
   static constexpr std::size_t reserve = 128;
   static constexpr std::size_t min_out = reserve + 2 * (record_header_size + 1 + 16) + 64;
 
+  // Whether the transport gives the receive contract, and so this stream does.
+  static constexpr bool receives = io::receive_stream<Inner>;
+  // wait(beyond) opens one more record while no more than `beyond` lie here, and says `full` from
+  // this on: so a stream holds that much unread text and a record's at the most.
+  static constexpr std::size_t most_unread = 64 * std::size_t{1024};
+
   // `connection`, `buffers` and `frames` must outlive the state.
   stream_state(Conn& connection, Inner inner, stream_buffers buffers,
                Frames& frames = vtr::default_frames) noexcept
       : conn_(&connection), inner_(std::move(inner)), in_(buffers.in), q_(buffers.out),
         plain_(buffers.plain), owner_(buffers.owner), frames_(frames) {
-    VTR_ASSERT(in_.size() >= max_record);
+    VTR_ASSERT((receives && !rooms_hook<Hook>) || in_.size() >= max_record);
     VTR_ASSERT(q_.size() >= min_out);
     VTR_ASSERT(!plain_.empty());
   }
@@ -474,7 +517,40 @@ public:
 
   // The byte_stream's read and write (the file comment).
   // Throws: the file comment's "Errors"; what the transport throws.
-  op_type read(vtr::lease buffer, io::cancel_token token = {});
+  auto read(vtr::lease buffer, io::cancel_token token = {}) {
+    if constexpr (receives)
+      return detail::copying_op<stream_state>(*this, std::move(buffer), token);
+    else
+      return op_type(*this, run_read(std::move(buffer), token), token);
+  }
+  // The receive_stream's operations (the file comment, "Receiving").
+  // Throws: as read().
+  auto wait(std::size_t beyond = 0, io::cancel_token stop = {}) noexcept
+    requires io::receive_stream<Inner>
+  {
+    return detail::receive_op<stream_state>(*this, beyond, stop);
+  }
+  [[nodiscard]] std::span<const std::byte> data() const noexcept
+    requires io::receive_stream<Inner>
+  {
+    return received_.text();
+  }
+  void consume(std::size_t count) noexcept
+    requires io::receive_stream<Inner>
+  {
+    received_.consume(count);
+  }
+  [[nodiscard]] vtr::lease take(std::size_t count) noexcept
+    requires io::receive_stream<Inner>
+  {
+    return received_.take(count);
+  }
+  // The bytes of the block that holds what has come, 0 without one.
+  [[nodiscard]] std::size_t received_block() const noexcept
+    requires io::receive_stream<Inner>
+  {
+    return received_.block_bytes();
+  }
   op_type write(vtr::lease buffer, io::cancel_token token = {}, io::write_mode mode = io::write);
 
   // No more writes: the pump sends what is held, close_notify, then the transport's
@@ -504,6 +580,9 @@ public:
   [[nodiscard]] bool can_rest() const noexcept
     requires rooms_hook<Hook>
   {
+    if constexpr (receives)
+      if (!received_.empty())
+        return false;
     return handshake_done_ && !closed_ && !pump_running_ && !room_wait_ && in_len_ == 0 &&
            q_len_ == 0 && plain_len_ == 0 && !peer_closed_ && !in_ended_ && !in_failed_ &&
            !in_error_ && !out_error_ && !write_shut_ && !conn_->mid_message();
@@ -517,6 +596,8 @@ public:
 private:
   friend class detail::raising_op<stream_state, io::completion<std::size_t>>;
   friend class detail::raising_op<stream_state, io::outcome<void>>;
+  friend class detail::receive_op<stream_state>;
+  friend class detail::copying_op<stream_state>;
   enum class next : std::uint8_t { progressed, data, need_input, need_room, closed, failed };
 
   // The awaiter of wait_for_pump(), registered with the token while it waits.
@@ -544,6 +625,34 @@ private:
   vtr::task<io::completion<std::size_t>> run_read(vtr::lease buffer, io::cancel_token token);
   vtr::task<io::completion<std::size_t>> run_write(vtr::lease buffer, io::cancel_token token,
                                                    io::write_mode mode);
+
+  // What ends every read and wait before it looks at anything; empty while there is none.
+  [[nodiscard]] std::optional<io::error> usable() const noexcept {
+    if (closed_)
+      return io::error::closed;
+    return handshake_done_ ? std::nullopt : std::optional(io::error::not_connected);
+  }
+  // Opens what has come as far as wait(beyond, stop) needs it. True when that wait is over, and
+  // `said` how then.
+  bool is_over(std::size_t beyond, const io::cancel_token& stop,
+               io::outcome<io::arrival>& said) noexcept;
+  // The rest of such a wait, which was not over.
+  vtr::task<void> run_wait(std::size_t beyond, io::cancel_token stop,
+                           io::outcome<io::arrival>& said);
+  // Waits for the transport's next bytes. What is here is made small first (received_records).
+  // `for_room`: beside what lies there already, until the pump makes room in `out`.
+  auto wait_below(io::cancel_token token, bool for_room = false) {
+    return detail::below_wait<decltype(inner_.wait(std::size_t{}, token))>(
+        room_wait_, [&] { return begin_wait(token, for_room); });
+  }
+  auto begin_wait(io::cancel_token token, bool for_room) {
+    received_.settle();
+    if (for_room)
+      return inner_.wait(inner_.data().size(), room_wait_.emplace(token).token());
+    if constexpr (read_wait_hook<Hook>) // decision 0244 amendment A4
+      hook_.reading(read_wait_now());
+    return inner_.wait(std::size_t{}, token);
+  }
 
   // The transport's read and write, through the boundary (detail::transport_op).
   auto transport_read(vtr::lease buffer, io::cancel_token token) {
@@ -618,6 +727,13 @@ private:
   [[no_unique_address]] vtr::alloc::held_allocator<Frames> frames_;
   static constexpr bool hooked = !std::same_as<Hook, no_pump_hook>;
   [[no_unique_address]] Hook hook_{}; // told by fill_queue and the pump (the file comment)
+  // What has come, where the transport gives the receive contract; `in` and the four after it are
+  // of the other transports.
+  struct reads_into_in {};
+  struct received : received_records {
+    bool for_room = false; // is_over() stopped for room in `out`, and not for a record
+  };
+  [[no_unique_address]] std::conditional_t<receives, received, reads_into_in> received_;
   // `in`: bytes held; the application data opened in place (offset, length) and the
   // record's bytes to drop once it has been read.
   std::size_t in_len_ = 0, pend_off_ = 0, pend_len_ = 0, held_ = 0;

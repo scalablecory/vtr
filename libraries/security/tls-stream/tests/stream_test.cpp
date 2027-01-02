@@ -3,6 +3,8 @@
 // (flush, close_notify with the last record and the transport's shutdown), coalescing
 // while the transport is busy, truncation, handshake failures, KeyUpdate, the states
 // before the handshake and after close, and what each failure throws (decision 0096).
+#include "link.hpp"
+#include "pairs.hpp"
 #include "rig.hpp"
 #include <cstring>
 #include <list>
@@ -26,78 +28,29 @@ namespace {
 
 // --- The contract ---------------------------------------------------------------------------
 
-// The contract wants one stream type for both ends: a connection that is a client or a
-// server.
-struct either {
-  rig::client_t* c = nullptr;
-  rig::server_t* s = nullptr;
-  tls::step receive(std::span<std::byte> in, std::span<std::byte> out) noexcept {
-    return c ? c->receive(in, out) : s->receive(in, out);
-  }
-  tls::result<tls::write_step> write(std::span<const std::byte> d,
-                                     std::span<std::byte> o) noexcept {
-    return c ? c->write(d, o) : s->write(d, o);
-  }
-  tls::result<std::size_t> close(std::span<std::byte> o) noexcept {
-    return c ? c->close(o) : s->close(o);
-  }
-  tls::result<std::size_t> start(std::span<std::byte> o) noexcept {
-    return c ? c->start(o) : tls::result<std::size_t>(std::size_t{0});
-  }
-  bool connected() const noexcept { return c ? c->connected() : s->connected(); }
-};
-using contract_stream = tls::stream<either, sim::stream>;
-using contract_state = tls::stream_state<either, sim::stream>;
+using contract_stream = tls::stream<rig::either, rig::link>;
 
 // The stream a caller not yet converted sees (http's server over TLS): the abort reaches
 // it, so a response aborted after its head resets the transport (decision 0096 item 19).
 static_assert(io::abortable_stream<io::legacy_stream<contract_stream>>);
 static_assert(io::converted_stream<contract_stream>);
 
-struct contract_pair {
-  contract_pair(rig::credentials& k, sim::stream a, sim::stream b)
-      : ccfg(k.client_config()), scfg(k.server_config()), client(ccfg, cb.storage),
-        server(scfg, sb.storage), ce{&client, nullptr}, se{nullptr, &server},
-        cs(ce, std::move(a), cb.spans()), ss(se, std::move(b), sb.spans()) {}
-  tls::client_config<rig::provider, rig::auth_t> ccfg;
-  tls::server_config<rig::provider, rig::signer> scfg;
-  rig::buffers cb, sb;
-  rig::client_t client;
-  rig::server_t server;
-  either ce, se;
-  contract_state cs, ss;
-};
-
-task<void> handshake_into(contract_state& s, bool* connected) {
-  *connected = co_await s.handshake();
-}
-
-task<void> quiesce_all(std::list<contract_pair>& pairs) {
-  for (auto& p : pairs) {
-    p.cs.close();
-    p.ss.close();
-    co_await p.cs.quiesce();
-    co_await p.ss.quiesce();
-  }
-}
-
 struct contract_fixture {
   using stream_type = contract_stream;
   explicit contract_fixture(sim::stream_config c = {}) : w(1), b(w), cfg(c) {}
-  ~contract_fixture() { (void)w.run(quiesce_all(pairs)); }
+  ~contract_fixture() { (void)w.run(rig::quiesce_all(pairs)); }
   sim::world w;
   sim::io_backend b;
   fixed_buffer_pool<2048, 512> pool;
   sim::stream_config cfg;
   rig::credentials keys;
-  std::list<contract_pair> pairs;
+  std::list<rig::pair<rig::link>> pairs;
 
   task<std::pair<contract_stream, contract_stream>> connect() {
     auto [x, y] = sim::make_stream_pair(b, cfg);
     auto& p = pairs.emplace_back(keys, std::move(x), std::move(y));
-    bool rc = false, rs = false;
-    co_await when_all(handshake_into(p.cs, &rc), handshake_into(p.ss, &rs));
-    VTR_ASSERT(rc && rs);
+    const bool connected = co_await p.connects();
+    VTR_ASSERT(connected);
     co_return std::pair{p.cs.handle(), p.ss.handle()};
   }
   lease buffer() {
@@ -195,8 +148,8 @@ TEST_CASE("tls stream: the write levels' contract") {
 
 namespace {
 
-using client_side = rig::side<rig::client_t, sim::stream>;
-using server_side = rig::side<rig::server_t, sim::stream>;
+using client_side = rig::side<rig::client_t, rig::link>;
+using server_side = rig::side<rig::server_t, rig::link>;
 
 // What an operation threw: its kind's name, its code and its detail when it has a domain.
 struct thrown {
@@ -375,6 +328,7 @@ struct gate {
   std::uint64_t accepted = 0;                  // bytes the stream under it took
   io::linked_cancel_source* reading = nullptr; // a read's, while it waits
   bool read_fails = false;                     // the read that ends next
+  bool failed = false;                         // every wait, after one failed
   void fail_read() {
     read_fails = true;
     reading->source().request_cancel();
@@ -392,8 +346,32 @@ struct gate_cancel : io::cancel_registration {
 };
 
 struct gated_stream {
-  sim::stream s;
+  rig::link s;
   gate* g = nullptr;
+#ifndef VTR_TLS_READS_LEASES
+  // A failure of one is every later one's too, as the contract has it.
+  static task<io::arrival> gated_wait(gated_stream* self, std::size_t beyond, io::cancel_token t) {
+    gate& g = *self->g;
+    ++g.reads;
+    io::linked_cancel_source cut(t);
+    g.reading = &cut;
+    io::arrival said = io::arrival::data;
+    if (!g.failed)
+      said = co_await self->s.wait(beyond, cut.token());
+    g.reading = nullptr;
+    if (std::exchange(g.read_fails, false))
+      g.failed = true;
+    if (g.failed)
+      vtr::raise<vtr::io_failure>(vtr::errc::io_failure);
+    co_return said;
+  }
+  tls::detail::task_op<io::arrival> wait(std::size_t beyond = 0, io::cancel_token t = {}) {
+    return tls::detail::task_op<io::arrival>(gated_wait(this, beyond, t));
+  }
+  std::span<const std::byte> data() const noexcept { return s.data(); }
+  void consume(std::size_t n) noexcept { s.consume(n); }
+  lease take(std::size_t n) noexcept { return s.take(n); }
+#endif
   static task<io::completion<std::size_t>> gated_read(gated_stream* self, lease room,
                                                       io::cancel_token t) {
     gate& g = *self->g;
@@ -448,6 +426,7 @@ struct gated_stream {
   void close() noexcept { s.close(); }
 };
 static_assert(io::converted_stream<gated_stream>);
+static_assert(io::receive_stream<gated_stream> == rig::link_receives);
 
 // A client over a gated transport, its pump's hook `Hook`, and a server.
 template <class Hook = tls::no_pump_hook>
@@ -461,7 +440,7 @@ struct basic_gated_duo {
     client = std::make_unique<rig::side<rig::client_t, gated_stream, Hook>>(
         keys.client_config(), gated_stream{std::move(x), &g}, client_plain);
     server =
-        std::make_unique<rig::side<rig::server_t, sim::stream>>(keys.server_config(), std::move(y));
+        std::make_unique<rig::side<rig::server_t, rig::link>>(keys.server_config(), std::move(y));
   }
   ~basic_gated_duo() {
     g.release();
@@ -478,7 +457,7 @@ struct basic_gated_duo {
   gate g;
   rig::credentials keys;
   std::unique_ptr<rig::side<rig::client_t, gated_stream, Hook>> client;
-  std::unique_ptr<rig::side<rig::server_t, sim::stream>> server;
+  std::unique_ptr<rig::side<rig::server_t, rig::link>> server;
 };
 using gated_duo = basic_gated_duo<>;
 
@@ -1359,8 +1338,9 @@ TEST_CASE("tls stream: a failure of the transport while a read waits for room in
   CHECK(*r.read.failure == plain("io_failure", io::error::io_failure));
   ending again; // told once, and then the transport is asked again, which has the peer's end
   REQUIRE(d.w.run(read_all(d.client->state, &r.rest, &again)));
-  CHECK(!again.failure.has_value());
-  CHECK(again.status.has_value() && *again.status == 0u);
+  CHECK_EQ(again.failure.has_value(), rig::link_receives); // its failure is for good
+  if (!again.failure)
+    CHECK(again.status.has_value() && *again.status == 0u);
   CHECK_EQ(r.more_reads, 0u); // one that fails at once would be asked without an end
 }
 
@@ -1374,9 +1354,14 @@ TEST_CASE("tls stream: a canceled read that waits for room ends also behind the 
     REQUIRE(
         d.w.run(in_room_case(d, {.peer_ends = ends, .peer_sends = !ends, .cancels = true}, &r)));
     CHECK(r.waited);
-    REQUIRE(!r.probe.status.status.has_value());
-    CHECK(r.probe.status.status.error() == io::error::canceled);
-    CHECK(r.last.failure.has_value()); // no transport read to end, so the output did
+    CHECK(r.early);
+    // (A wait tells what there is, whatever its token says, once the output's end made room.)
+    REQUIRE(r.probe.status.status.has_value() == (ends && rig::link_receives));
+    if (!r.probe.status.status)
+      CHECK(r.probe.status.status.error() == io::error::canceled);
+    // No transport read to end, so the output did. (What is sent and not read stays in the
+    // transport where there is no `in`, and this one has no bound.)
+    CHECK_EQ(r.last.failure.has_value(), ends || !rig::link_receives);
   }
 }
 
@@ -1388,8 +1373,10 @@ TEST_CASE("tls stream: an abandoned read that waited for room in `out` leaves th
   REQUIRE(d.w.run(in_room_case(d, {.abandons = true}, &r)));
   CHECK(r.waited);
   CHECK(r.second.status.status.has_value() && *r.second.status.status == 4u); // from `in`
-  REQUIRE(r.read.failure.has_value()); // the transport read is not ours any more
-  CHECK(*r.read.failure == plain("io_failure", io::error::io_failure));
+  // A transport read is not ours any more; a wait has lent nothing, and the stream goes on.
+  REQUIRE(r.read.failure.has_value() != rig::link_receives);
+  if (r.read.failure)
+    CHECK(*r.read.failure == plain("io_failure", io::error::io_failure));
   CHECK(r.got == whole);
 }
 

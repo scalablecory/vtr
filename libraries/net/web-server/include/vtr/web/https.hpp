@@ -55,6 +55,7 @@
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/legacy.hpp>
+#include <vtr/io/receive_stream.hpp>
 #include <vtr/random/entropy.hpp>
 #include <vtr/tls/connection.hpp>
 #include <vtr/tls/provider.hpp>
@@ -130,15 +131,32 @@ class first_look : public Below {
     auto await_suspend(std::coroutine_handle<> waits) { return read.await_suspend(waits); }
     auto await_resume() {
       auto got = read.await_resume();
-      if (got.status && *got.status != 0 && !std::exchange(of->looked_, true)) {
-        const auto first = std::to_integer<char>(got.buffer.bytes()[0]);
-        of->speaks_plain_ = first >= 'A' && first <= 'Z';
-        if (of->speaks_plain_)
-          got.status = 0;
-      }
+      if (got.status && *got.status != 0 && of->is_plain(got.buffer.bytes()))
+        got.status = 0;
       return got;
     }
   };
+  template <class Wait>
+  struct looked_for {
+    first_look* of;
+    Wait wait;
+    bool await_ready() { return wait.await_ready(); }
+    auto await_suspend(std::coroutine_handle<> waits) { return wait.await_suspend(waits); }
+    io::arrival await_resume() {
+      const io::arrival said = wait.await_resume();
+      return said == io::arrival::data && of->is_plain(of->Below::data()) ? io::arrival::ended
+                                                                          : said;
+    }
+  };
+  // Whether the client's first bytes, which are asked about once, are plain HTTP's.
+  bool is_plain(std::span<const std::byte> bytes) noexcept {
+    if (!std::exchange(looked_, true)) {
+      const auto first = std::to_integer<char>(bytes[0]);
+      speaks_plain_ = first >= 'A' && first <= 'Z';
+      return speaks_plain_;
+    }
+    return false;
+  }
 
 public:
   first_look(Below&& below, std::optional<Below>& plain) noexcept
@@ -147,6 +165,18 @@ public:
   auto read(vtr::lease room, io::cancel_token stop = {}) {
     using read_type = decltype(this->Below::read(std::move(room), stop));
     return looked_at<read_type>{this, this->Below::read(std::move(room), stop)};
+  }
+  // The same for who waits and looks: nothing is shown before a wait had its look.
+  auto wait(std::size_t beyond = 0, io::cancel_token stop = {})
+    requires io::receive_stream<Below>
+  {
+    using wait_type = decltype(this->Below::wait(beyond, stop));
+    return looked_for<wait_type>{this, this->Below::wait(beyond, stop)};
+  }
+  [[nodiscard]] std::span<const std::byte> data() const noexcept
+    requires io::receive_stream<Below>
+  {
+    return looked_ && !speaks_plain_ ? Below::data() : std::span<const std::byte>{};
   }
   void close() noexcept {
     if (std::exchange(speaks_plain_, false))

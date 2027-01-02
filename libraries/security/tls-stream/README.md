@@ -56,6 +56,10 @@ record layer, adapter or X.509 code, so no TLS per-connection state either.
 ## Files
 
 - `include/vtr/tls_stream/stream.hpp`: the stream, its state and the pump's hook.
+- `include/vtr/tls_stream/received_records.hpp`: `received_records`, the unread text and
+  the part of a record that has come, over a transport with the receive contract.
+- `include/vtr/tls_stream/detail/receive_op.hpp`: the awaiters of `wait()` and of the
+  `read()` made of it (part of `stream.hpp`).
 - `include/vtr/tls_stream/input_owner.hpp`: `input_owner`, who owns `in` while the system
   still has a read that nobody waits for.
 - `include/vtr/tls_stream/stream_pages.hpp`: `stream_pages`, a connection in one block of
@@ -72,8 +76,24 @@ outlive the state; the state owns the transport. Stream handles refer to the sta
 handle that goes closes it). One sender, the pump, is a task started when there is
 something to send; it refers to the state until its transport write completes, so after
 `close()` the caller awaits `quiesce()` before the state goes (the destructor panics
-otherwise). Received records are opened in place in `in` and copied into the read's
-lease; nothing is borrowed across a call.
+otherwise).
+
+Over a transport that only has `read(lease)`, received records are opened in place in
+`in` and copied into the read's lease; nothing is borrowed across a call. Over one that
+gives the receive contract (`vtr/io/receive_stream.hpp`: the simulated streams, the native
+TCP, `uring::tcp_receive_stream`, IOCP's and RIO's) the stream gives it too, and `in` may
+be empty:
+
+- A record that lies whole in one piece of the transport's is opened there. It keeps that
+  buffer until its text is consumed, or until a wait asks for more than it has.
+- All else goes into one block of the default pool: the unread text and, behind it, what
+  has come of the next record. It grows with what comes, not with what a record's header
+  promises. A header and one byte take 64 bytes, and half of the largest record 20 KiB.
+- Who waits with nothing holds nothing. So as many peers as the transport has buffers may
+  each be silent in the middle of a record, and the next one is still heard.
+- `take()` gives the text's own memory away: the transport's buffer, or the block, which
+  goes back with the last lease. Text is wiped when its memory goes back.
+- At the most a stream holds `most_unread` (64 KiB) of unread text and one record.
 
 The system may have a read of the transport when the state goes: its reader's task was
 destroyed while it waited. `in` then has to stay until that read has ended, which an
@@ -178,9 +198,9 @@ pool (a borrowed view is not touched after the throw); the values are its outcom
 ## Known hazards
 
 - **A transport read abandoned** (its read's awaiter destroyed while waiting, not
-  canceled) may still write into `in`: later reads throw `io_failure`, and without a
-  `stream_buffers::owner` who holds `in` has to keep it until the transport has ended the
-  read, which nothing tells.
+  canceled; not over a transport with the receive contract) may still write into `in`:
+  later reads throw `io_failure`, and without a `stream_buffers::owner` who holds `in` has
+  to keep it until the transport has ended the read, which nothing tells.
 - **close() without a shutdown ends like an abort**: the peer sees the transport end
   without close_notify. It also drops what the transport hasn't taken yet, which TCP's own
   close would still send: `plain` and `out`, the bytes of a write with `io::write` that
@@ -215,7 +235,10 @@ inside the first read or write (the composition runs `handshake()` and bounds it
   transport's thrown failure, misuse, small leases and KeyUpdate; the pump's hook (each
   seal's place, the bytes each write took, over a busy and a partly accepting transport)
   and its reads' waits (the peer's flight, a record's rest and its length, the next
-  record, over a transport that splits records).
+  record, over a transport that splits records). `tls_stream_leases_test` is the same file
+  over a transport that only has `read(lease)`.
+- `tls_stream_receive_test` (1 case): the receive contract's suite over transports with
+  four sizes of pieces and pipes.
 - `tls_stream_levels_test` (12 cases): what `io::more` holds back from the transport, what
   lets go of it, below TLS too, and what doesn't: a new key, a canceled write.
 - `tls_stream_abandoned_test` (2 cases): a stream that goes while the system has a read of
