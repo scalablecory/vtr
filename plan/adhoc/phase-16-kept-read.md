@@ -81,6 +81,7 @@ then chose the small version that is described here.
         hundred streams at once 2.2 % more with server and client: two blocks taken from
         the pool and given back, and the tree. One stream alone costs 0.9 % less.
   - [ ] HTTP/3 and QUIC still have a number of streams from a template.
+  - [x] On kvm-x86_64 `hello_web` is 672 bytes of .text larger, `shop_uefi` 2,400 smaller.
 - [ ] HTTP/2, only once its three conditions have an answer ("HTTP/2, not with this").
 
 ## What it saves, counted
