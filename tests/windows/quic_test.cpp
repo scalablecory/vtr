@@ -17,7 +17,7 @@ using namespace vtr::quic;
 using namespace vtr::windows_tests;
 
 namespace {
-using storage = connection_storage<16, 8192, 4096, 64>;
+using storage = connection_storage<16, 8192, 4096>;
 using driver_t = driver<socket, exec::executor>;
 
 // Both ends' credentials and random generators, from the TLS library's examples.

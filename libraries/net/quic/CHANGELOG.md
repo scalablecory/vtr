@@ -4,6 +4,17 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: a connection has any number of streams at once, each with its record from a
+  pool while it is open, and a packet's record while it is on its way.
+  `lean_connection_storage` is gone: a composition gives the two pools
+  (`connection_pools::memory()`),
+  `connection_storage<Streams, StreamBuffer, CryptoBuffer>` has no number of packets any
+  more, and `config::max_streams_bidi` is a limit only where a program sets one (it was
+  8). Gone with what they answered: `config::ring_timeout`, `stream_error::no_memory`,
+  `stats::evicted_records`, and the hazards "Dry pools end connections" and "A client that
+  sends a byte in order every few seconds keeps its rings". New hazard: "A byte that
+  nobody reads holds a whole ring". An `event_kind::writable` comes from acknowledgments
+  alone.
 - Changed: without memory the program ends (decision 0295). A client, a spare ID or a
   place for a send that finds none is no longer refused, kept for later or done without. A
   datagram pool that doesn't grow is asked before it is empty, and is waited for as

@@ -66,8 +66,8 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
 - `include/vtr/quic/connection.hpp`: `connection` (sans-I/O, either role), its `config`,
   `stats`, events and close information.
 - `include/vtr/quic/connection_memory.hpp`: what a connection works in:
-  `connection_storage`, all of it from the start, or `lean_connection_storage`, whose
-  rings and handshake memory come from two pools as they are needed.
+  `connection_pools`, two pools from which rings and handshake memory come as they are
+  needed, or `connection_storage`, with rings of its own from the start.
 - `include/vtr/quic/larger_datagrams.hpp`, `src/larger_datagrams.cpp`: `larger_datagrams`,
   a connection's search for datagrams of 1,444 bytes where its path takes them.
 - `include/vtr/quic/connection_user.hpp`: `connection_user`, what a protocol over QUIC
@@ -105,11 +105,12 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   double's keys into an established client or server (key updates included), also into a
   server whose datagrams are larger ones (`larger_datagrams`).
 - `fuzz/on_demand_fuzz.cpp`: `quic_on_demand_fuzz`, the same packets and writes for a
-  connection with 0 to 4 rings and for one with fixed storage, which must stay alike, also
-  with `larger_datagrams`.
+  connection with memory on demand and for one with fixed storage, which must stay alike,
+  also with `larger_datagrams`.
 - `src/connection.cpp`: connection setup, receiving (packets, frames, TLS) and the
   events.
-- `src/streams.cpp`: a stream's slot, opening, writing, reading and ending a stream.
+- `src/streams.cpp`: a stream's record, how many a peer may open, opening, writing,
+  reading and ending a stream.
 - `src/on_demand.cpp`: the rings and the handshake's buffer from pools, and back.
 - `src/connection_ids.cpp`: the IDs issued by both sides, and their retirement.
 - `src/paths.cpp`: the network paths, their validation, and a move to another address.
@@ -117,8 +118,9 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   and the timers.
 - `src/send.cpp`: building datagrams (coalescing, padding, amplification and congestion
   limits), acknowledgements, loss detection, the probe timeout and key updates.
-- `src/shared_packets.cpp`: what `io::more` holds back on several streams, for who sends
-  for all of them (`connection::share_packets`, `holds`, `release_held`).
+- `src/shared_packets.cpp`: where each stream waits for its turn to send; what `io::more`
+  holds back on several streams, for who sends for all of them
+  (`connection::share_packets`, `holds`, `release_held`).
 - `src/records.cpp`: the sent-packet records, the ACK-only packets' send times kept for
   RTT samples, and a lost packet's frames queued again.
 - `src/buffers.cpp`: `send_buffer` and `recv_buffer`, the stream and CRYPTO rings.
@@ -131,9 +133,10 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
 - `src/recovery.cpp`: RTT estimation and NewReno.
 
 ## Ownership, cancellation, allocation
-- No exceptions, no RTTI. A connection's tables are fixed (`connection_storage`, the
-  limits in `connection.hpp`); what does not fit is refused or counted in `stats`, never
-  grown.
+- No exceptions, no RTTI. The record of each open stream and of each packet on its way
+  comes from `alloc::default_pool` and goes back when both halves have ended, or the
+  packet is acknowledged or lost; an idle connection holds none. A connection's other
+  tables are fixed (the limits in `connection.hpp`).
 - A server's endpoint has one block of memory, the index of its connections' IDs, from
   `alloc::default_pool`. It doubles when it is half full and gives memory back as
   connections end.
@@ -204,11 +207,16 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   key (reset tokens, Retry tokens) come from the config and have no defaults.
 
 ## Limits and frames
-- A connection's memory is its `connection_storage`, fixed when it is made: the default
-  (16 streams of 16 KiB each way, 8 KiB TLS flights, 128 sent-packet records of 280 bytes
-  and as many ACK-only send times of 16) is 626 KiB on x86-64,
-  `connection_storage<4, 4096>` 138 KiB; the `connection` itself is 26 KiB,
-  a `tls_client_session` 25 KiB and a `tls_server_session` 17 KiB (linux-gcc).
+- On x86-64 a `connection` is 14,768 bytes, an open stream's record 760, and that of a
+  packet on its way 296. Rings come from two pools (`connection_pools`), or lie in a
+  `connection_storage`: the default (16 streams of 16 KiB each way, 8 KiB TLS flights) is
+  573 KiB, `connection_storage<4, 4096>` 93 KiB.
+- A peer may open any number of streams at once, or `config::max_streams_bidi` and
+  `max_streams_uni` where a program sets them. Without a limit it may always open 100 more
+  than it has opened, or as many more as it has open. Over a `connection_storage` no limit
+  means as many as half its rings.
+- A `tls_client_session` is
+  25 KiB and a `tls_server_session` 17 KiB (linux-gcc).
 - The driver's coroutine frames, measured in `quic_first` (`tools/frames/frames.py`):
   `run` 712 bytes on linux-gcc and 408 on linux-clang, `serve` 4168 and 3336 over
   io_uring, of which the 16 places for sends on their way are 1344 (1472 over IPv6). Each
@@ -246,12 +254,10 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
 - A stream has at most its send ring on its way in a round trip, the peer's delay of its
   ACKs included. The ring is `StreamBuffer`; with `config::send_rings` a stream that has
   had one ring acknowledged and is held back by it borrows a larger one until it ends.
-- When every sent-packet record of a space is live, new data waits as for the congestion
-  window; a PTO probe then evicts the oldest record, whose frames are sent again.
 - The TLS flight of each level must fit `CryptoBuffer` (a certificate chain at the
   Handshake level); a larger one fails the handshake with internal_error.
-- Our stream limits (`max_streams_bidi + max_streams_uni`) must fit the storage's stream
-  slots; `connect` and `accept` refuse a config that does not.
+- Stream limits over a `connection_storage` must fit its rings; `connect` and `accept`
+  refuse a config whose limits do not.
 - When a peer's stream has ended, it may open another once a MAX_STREAMS tells it so. That
   goes at once when the peer has less than half of its streams left to open, by the
   streams that we have seen, or says that it is blocked (STREAMS_BLOCKED). Otherwise it
@@ -280,22 +286,12 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   another connection, or closes it, calls `wake(connection)`: without it the bytes wait
   for that connection's next datagram or timer.
 - **All slots are there from the start.** Their number is a server's limit, and their
-  memory is taken whether they are or not. With `connection_storage` that is all memory;
-  with `lean_connection_storage` the rings and the handshakes' buffers are not in it.
-- **Dry pools end connections.** With `lean_connection_storage` bytes for which there is
-  no ring are left out, and their packet comes again. The connection whose ring has gone
-  longest without progress then gives way: after `config::ring_timeout` (10 s) it is
-  closed with INTERNAL_ERROR, also when it is this side's program that does not read, or a
-  user who paused a long download: the web host's 30 s for that count only while there are
-  rings. A
-  client's one byte on a stream holds a whole ring until it is read, so a program that
-  wants a limit sets one on the pools (`alloc::limited`).
-  The larger rings of `config::send_rings` count too. When their pool and the `rings` pool
-  have one limit together, two of them stay with their own pool, so it can take the end of
-  up to three connections until another one gets a ring.
-- **A client that sends a byte in order every few seconds keeps its rings.** It makes
-  progress. Many such clients can hold every ring of a limited pool, and others wait until
-  their own idle timeout.
+  memory is taken whether they are used or not.
+- **A byte that nobody reads holds a whole ring.** So does a byte behind a gap. A client
+  that opens stream after stream and sends one byte on each makes a server hold a ring and
+  a record for each. What bounds it is the number of connections times `max_streams_bidi`,
+  where a program sets that; without it only memory does, and its end is the program's
+  (decision 0295).
 - **Slots under spoofed Initials.** A handshake holds its slot until `handshake_timeout`
   (10 s by default); when slots run out (`retry_reserve`), or the memory for one more
   handshake or TLS session, first Initials get a Retry and a validated client takes the
@@ -376,7 +372,7 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
   (`quic_codec_test`); RFC 9002's arithmetic (`quic_recovery_test`).
 - `quic_connection_test` (43 cases): handshakes, transfers, twelve lossy and corrupting
   link seeds, flow control, key updates, migration, Retry, closing.
-  `quic_misbehaviour_test` (43): each nameable peer misbehaviour closes with RFC 9000's
+  `quic_misbehaviour_test` (42): each nameable peer misbehaviour closes with RFC 9000's
   error. `quic_endpoint_test` (25): routing, slots, stateless reset, Retry tokens,
   CONNECTION_REFUSED. `quic_endpoint_slots_test` (16): slots added and taken back from
   inside the `tls_factory`, who gives way, closed or not, before its address is proven,
@@ -386,19 +382,17 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
   `quic_turns_test` (27): who has a turn at a server of up to 400
   connections, also when sends or receives fail, and again over a socket whose sends cost
   less together (`quic_turns_together_test`). `quic_together_test` (19): how sends that
-  are on their way at once end. `quic_larger_datagrams_test` (19): the probe, what its
+  are on their way at once end. `quic_larger_datagrams_test` (18): the probe, what its
   loss means, and paths that take less than they did, one way only or some of the time;
   `quic_small_link_test` (2): both sides over io_uring's sockets, whose link takes it or
   not. `quic_rounds_test` (5): connections that wait for a round of the ready tasks beside
   others, over each kind of socket. `quic_backlog_test` (8): what the driver keeps of a
   burst. `quic_shared_packets_test` (19): small writes of several streams in packets that
   they fill together, and the tail of a full send buffer.
-- `quic_on_demand_test` (25): what a connection with memory on demand holds and until
-  when, and its pools without a buffer. `quic_short_of_rings_test` (7): what counts of a
-  packet for whose bytes there is no ring, and that nothing of it counts twice.
-  `quic_shared_rings_test` (20): who gives way, and 20 clients at a few rings. Seven of
-  these suites also run over such connections (`quic_connection_on_demand_test` and the
-  like).
+- `quic_on_demand_test` (22): what a connection with memory on demand holds and until
+  when. `quic_many_streams_test` (4): 10,000 streams at once, an idle connection that
+  holds no record, and a client that opens and resets without end. Eight of these suites
+  also run over such connections (`quic_connection_on_demand_test` and the like).
 - One behaviour a case: `quic_streams_test` (32, stream and flow-control frames, when
   MAX_STREAMS goes, lost control frames, a stream's sending end and every stream's
   acknowledged), `quic_handshake_test` (22, keys per level, Retry, Version Negotiation,

@@ -63,7 +63,7 @@ using client_tls = tls_client_session<provider>;
 constexpr std::size_t flight_bytes = 32768;
 using server_tls = tls_server_session<provider, signer, 4096, flight_bytes>;
 // 16 streams: the default config's 8 bidirectional and 4 unidirectional must fit.
-using storage = connection_storage<16, 65536, flight_bytes, 128>;
+using storage = connection_storage<16, 65536, flight_bytes>;
 using driver_t = driver<uring::legacy::udp_socket, exec::executor>;
 
 constexpr std::string_view alpn_list[] = {"hq-interop"};

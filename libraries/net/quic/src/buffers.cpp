@@ -48,56 +48,29 @@ void send_buffer::move_to(std::byte* m, std::uint32_t c) noexcept {
   cap = c;
 }
 
-void stream_slot::grow(buffer_pool& rings, std::size_t packet) noexcept {
-  if (large || tx.base < tx.cap || tx.end - tx.next >= packet || !rings.can_lend())
+void stream_slot::grow(buffer_pool& from, std::size_t packet) noexcept {
+  if (large || tx.base < tx.cap || tx.end - tx.next >= packet || !from.can_lend())
     return;
-  vtr::lease ring = rings.try_acquire();
+  vtr::lease ring = from.try_acquire();
   if (ring.capacity() <= tx.cap) // none, or none larger
     return;
-  if (lent.empty() && tx.mem != nullptr)
-    own_ring = {tx.mem, tx.cap};
   tx.move_to(ring.storage(), ring.capacity());
   lent = std::move(ring);
   large = true;
-  small = false;
 }
 
-void stream_slot::shrink() noexcept {
-  if (lent.empty())
-    return;
-  if (own_ring.empty())
-    return drop_send_ring();
-  tx.reset(own_ring.data(), static_cast<std::uint32_t>(own_ring.size()));
-  own_ring = {};
-  large = false;
-  lent.reset();
-}
-
-void stream_slot::clear() noexcept {
-  shrink();
-  std::byte* const send = tx.mem;
-  std::byte* const receive = rx_ring.empty() ? rx.mem : nullptr;
-  const std::uint32_t send_cap = tx.cap, receive_cap = rx.cap;
-  *this = stream_slot{};
-  tx.reset(send, send_cap);
-  rx.reset(receive, receive_cap);
-}
-
-bool stream_slot::take_send_ring(vtr::lease ring) noexcept {
-  if (ring.empty())
-    return false;
+void stream_slot::take_send_ring(vtr::lease ring) noexcept {
   lent = std::move(ring);
   tx.mem = lent.storage();
   tx.cap = lent.capacity();
-  return true;
 }
 
 void stream_slot::drop_send_ring() noexcept {
-  if (lent.empty() || !own_ring.empty())
+  if (lent.empty() || rings != nullptr)
     return;
   tx.mem = nullptr;
   tx.cap = rx.cap; // rings on demand: both directions' are of one size
-  large = small = false;
+  large = false;
   lent.reset();
 }
 
@@ -133,10 +106,19 @@ bool send_buffer::next_range(std::uint64_t limit, std::size_t max, std::uint64_t
   return true;
 }
 
+// Nothing of `lost` was acknowledged, unless between bytes that were not: a split may fail.
+void send_buffer::keep_lost() noexcept {
+  if (lost.empty())
+    return;
+  for (const auto& a : acked.ranges())
+    (void)lost.remove(a.lo, a.hi);
+}
+
 void send_buffer::sent(std::uint64_t off, std::size_t len, bool resend) noexcept {
   if (resend) {
     // A failed split leaves the range to be sent once more: harmless.
     (void)lost.remove(off, off + len);
+    keep_lost();
     return;
   }
   if (off + len > next)
@@ -161,6 +143,7 @@ bool send_buffer::on_ack(std::uint64_t lo, std::uint64_t hi) noexcept {
     acked.remove_below(base);
   }
   lost.remove_below(base);
+  keep_lost();
   return ok;
 }
 
@@ -170,6 +153,7 @@ void send_buffer::on_lost(std::uint64_t lo, std::uint64_t hi) noexcept {
   if (lo < base)
     lo = base;
   lost.add_merge(lo, hi);
+  keep_lost();
 }
 
 void send_buffer::copy_out(std::uint64_t off, std::span<std::byte> dst) const noexcept {

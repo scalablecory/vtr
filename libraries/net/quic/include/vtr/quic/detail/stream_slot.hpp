@@ -1,5 +1,5 @@
-// What a QUIC connection keeps for each stream: the bytes to send and those received, each in
-// a ring, the states of both directions (RFC 9000 3) and what is owed to the peer and to the
+// What a QUIC connection keeps for each open stream: the bytes to send and those received, each
+// in a ring, the states of both directions (RFC 9000 3) and what is owed to the peer and to the
 // application. The connection's CRYPTO streams have the two rings alone. Part of
 // connection.hpp; the bodies are in src/buffers.cpp.
 #pragma once
@@ -8,8 +8,13 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <new>
 #include <span>
+#include <utility>
+#include <vtr/allocators/pool.hpp>
 #include <vtr/buffer/lease.hpp>
+#include <vtr/core/intrusive.hpp>
+#include <vtr/core/out_of_memory.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/quic/ranges.hpp>
 #include <vtr/quic/types.hpp>
@@ -20,6 +25,21 @@ inline constexpr std::size_t buffer_ranges = 8; // byte ranges per stream direct
 
 namespace detail {
 
+// A record of a connection's from the core's default pool, and back. Without memory for it the
+// program ends.
+template <class T, class... Args>
+[[nodiscard]] T* take_record(Args&&... args) noexcept {
+  void* const place = alloc::default_pool::allocate<sizeof(T), alignof(T)>();
+  if (place == nullptr)
+    vtr::out_of_memory("quic", sizeof(T));
+  return ::new (place) T(std::forward<Args>(args)...);
+}
+template <class T>
+void give_record(T* record) noexcept {
+  record->~T();
+  alloc::default_pool::deallocate<sizeof(T), alignof(T)>(record);
+}
+
 // Bytes we send on one stream (or one CRYPTO level), kept until acknowledged.
 struct send_buffer {
   std::byte* mem = nullptr;
@@ -28,7 +48,7 @@ struct send_buffer {
   std::uint64_t end = 0;          // written by the application
   std::uint64_t next = 0;         // the first byte never sent
   range_set<buffer_ranges> acked; // above base
-  range_set<buffer_ranges> lost;  // to send again
+  range_set<buffer_ranges> lost;  // to send again; not empty: next_range has something
 
   [[nodiscard]] std::size_t room() const noexcept {
     return cap - static_cast<std::size_t>(end - base);
@@ -47,6 +67,7 @@ struct send_buffer {
     on_lost(base, base + len < next ? base + len : next);
   }
   void copy_out(std::uint64_t off, std::span<std::byte> dst) const noexcept;
+  void keep_lost() noexcept; // after each change of `lost` and `acked`
   [[nodiscard]] bool has_lost() const noexcept { return !lost.empty(); }
   // Goes on in the larger ring `m`; the bytes kept move there.
   void move_to(std::byte* m, std::uint32_t c) noexcept;
@@ -102,34 +123,58 @@ enum class recv_state : std::uint8_t {
   reset_read
 };
 
-// What happened to a stream, after which it may need its rings of a pool no more.
-enum class ring_end : std::uint8_t {
-  acknowledged, // bytes that we sent, perhaps all that there are
-  send_over,    // nothing of what was written is sent again
-  read,         // received bytes, perhaps all that there are
-  stream_over   // both directions
+// The rings of one stream in a storage that has them from the start (connection_storage).
+struct stream_rings {
+  std::span<std::byte> tx, rx;
+  stream_rings* next = nullptr; // the connection's: the next one that no stream has
 };
 
-// A ring of a connection's own for a few bytes to send (connection_memory::small_rings).
+// A ring for a few bytes to send on a one-way stream of ours. It goes with the lease on it.
 struct small_ring {
   static constexpr std::size_t size = 256;
-  std::array<std::byte, size> bytes{};
-  bool taken = false; // a stream's `lent` is this one
+  std::array<std::byte, size> bytes;
 
-  // This ring, which comes back when the lease ends.
-  [[nodiscard]] vtr::lease take() noexcept {
-    taken = true;
-    return vtr::lease::lend(bytes, *this);
+  [[nodiscard]] static vtr::lease take() noexcept {
+    small_ring* const ring = take_record<small_ring>();
+    return vtr::lease::lend(ring->bytes, *ring);
   }
-  void give_back() noexcept { taken = false; }
+  void give_back() noexcept { give_record(this); }
 };
 
-// One stream that is open, or room for one.
-struct stream_slot {
-  bool used = false;
+// Where a stream waits to send bytes that have never gone (connection::touch says which).
+enum class data_turn : std::uint8_t {
+  ready, // they may go: a packet's worth, a flush or the end
+  held,  // less than a packet's worth, written with io::more
+  tail,  // the end of a write that a full ring cut short (connection::tail_waits), not flushed
+  late,  // the same, flushed: it goes along with whatever goes
+  none   // no such bytes, or the stream's window is shut
+};
+inline constexpr std::size_t data_turns = 4; // those with a list
+
+// What connection::release_held has to do for such a stream.
+enum class hold : std::uint8_t {
+  more, // it is to go: written with io::more, and nobody flushed it
+  tail, // its end stays (connection::tail_waits), unless all is to go now
+  late, // the same of a write that was flushed
+  none  // no such bytes, or flushed whole
+};
+inline constexpr std::size_t holds = 3; // those with a list
+
+// The lists of its connection that a stream is in: of those with an event to poll, of those that
+// owe a frame or lost bytes, of its data_turn and of its hold.
+struct event_hook : list_hook {};
+struct owed_hook : list_hook {};
+struct data_hook : list_hook {};
+struct hold_hook : list_hook {};
+
+// The record of one open stream.
+struct stream_slot : event_hook, owed_hook, data_hook, hold_hook {
   stream_id id = 0;
+  stream_slot* below[2] = {}; // the connection's id_tree
   send_state tx_state = send_state::none;
   recv_state rx_state = recv_state::none;
+  data_turn turn = data_turn::none;
+  hold held_as = hold::none;
   send_buffer tx;
   recv_buffer rx;
   std::uint64_t tx_limit = 0;   // the peer's MAX_STREAM_DATA
@@ -149,47 +194,43 @@ struct stream_slot {
   // Events not yet polled.
   bool ev_opened = false, ev_readable = false, ev_writable = false, ev_reset = false,
        ev_stop = false;
-  bool was_blocked = false; // a write found no room or credit: report writable later
+  bool was_blocked = false; // a write found no room: report writable later
   bool cut = false;   // the last write did, and its writer has not heard of room since (tail_waits)
   bool large = false; // `lent` is one of config::send_rings
-  bool small = false; // `lent` is one of connection_memory::small_rings; never both
+  bool unsettled = false; // it counts in connection::unsettled_
   // Of the bytes from tx.next on, those up to the end of the last write that was taken whole and
   // is to go (any level but io::more).
   std::uint32_t promised = 0;
-  // The ring from a pool that `tx` works in, and the storage's, which waits meanwhile. Both
-  // empty while tx has the storage's. A slot without rings of its own (rings on demand,
-  // connection_memory.hpp) never has an own_ring: with nothing lent, tx.mem is null and
-  // tx.cap the size of a ring to come. The same for rx and rx_ring.
-  vtr::lease lent;
-  std::span<std::byte> own_ring;
-  vtr::lease rx_ring;
+  // The storage's rings, which tx and rx work in unless one is lent. Null with rings on demand
+  // (connection_memory::pools): with nothing lent, tx.mem is then null and tx.cap the size of a
+  // ring to come. The same for rx and rx_ring.
+  stream_rings* rings = nullptr;
+  vtr::lease lent, rx_ring;
 
+  [[nodiscard]] bool owes_frame() const noexcept {
+    return max_data_pending || blocked_pending || reset_pending || stop_pending;
+  }
+  [[nodiscard]] bool has_event() const noexcept {
+    return ev_opened || ev_readable || ev_writable || ev_reset || ev_stop;
+  }
   // The octets that wait only because they were written with io::more: neither the stream's window
   // nor the connection's `credit` holds them back.
   [[nodiscard]] std::uint64_t held(std::uint64_t credit) const noexcept {
-    if (!used || tx_state != send_state::send || flush || fin)
+    if (tx_state != send_state::send || flush || fin)
       return 0;
     const std::uint64_t end = std::min(tx.end, tx_limit);
     return tx.next < end ? std::min(end - tx.next, credit) : 0;
   }
-  // The rings that it has of pools that connections share.
-  [[nodiscard]] unsigned shared_rings() const noexcept {
-    return (rx_ring.empty() ? 0u : 1u) + (lent.empty() || small ? 0u : 1u);
-  }
 
-  // Takes a ring of `rings` if this one is what holds the stream back: a ring's worth was
+  // Takes a ring of `from` if this one is what holds the stream back: a ring's worth was
   // acknowledged, and less than `packet` bytes wait to be sent.
-  void grow(buffer_pool& rings, std::size_t packet) noexcept;
-  // Gives a lent ring back. What `tx` held is gone.
-  void shrink() noexcept;
-  // A fresh slot over the storage's rings.
-  void clear() noexcept;
+  void grow(buffer_pool& from, std::size_t packet) noexcept;
 
-  // The rest is for rings on demand, and does nothing in a slot with rings of its own.
-  // A ring for tx, which has none: false when `ring` is empty.
-  bool take_send_ring(vtr::lease ring) noexcept;
+  // The rest is for rings on demand, and does nothing in a stream with rings of a storage.
+  // `ring` is tx's, which has none.
+  void take_send_ring(vtr::lease ring) noexcept;
   // Gives tx's ring back when all of it is acknowledged (drop: whatever it holds). A writer
-  // that waits for room keeps it: it would need one again at once, and might not get it.
+  // that waits for room keeps it: it would need one again at once.
   void give_send_ring() noexcept {
     if (tx.base == tx.end && !was_blocked)
       drop_send_ring();

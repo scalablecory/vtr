@@ -22,12 +22,12 @@
 
 namespace vtr::quic::testing {
 
-// Slots for the default config's 8 + 4 peer streams and a few of our own. With
+// Rings for the default config's 8 + 4 peer streams and a few of our own. With
 // VTR_QUIC_TEST_ON_DEMAND the same with memory on demand: quic's tests run in both.
 #ifdef VTR_QUIC_TEST_ON_DEMAND
-using storage = pooled_connection_storage<16, 8192, 4096, 64>;
+using storage = pooled_connection_storage<8192, 4096>;
 #else
-using storage = connection_storage<16, 8192, 4096, 64>;
+using storage = connection_storage<16, 8192, 4096>;
 #endif
 
 // The IPv4 address 10.0.0.`host` with `port`.
@@ -123,7 +123,7 @@ public:
   bool flush() {
     bool any = false;
     int i = 0;
-    for (; i < 256; ++i) {
+    for (; i < most_at_once; ++i) {
       const auto d = client.send(buf, now);
       if (d.size == 0)
         break;
@@ -131,8 +131,8 @@ public:
       ++client_datagrams;
       emit(dir::to_server, std::span(buf.data(), d.size), client_addr[d.local], d.local);
     }
-    flooded = flooded || i == 256;
-    for (i = 0; i < 256; ++i) {
+    flooded = flooded || i == most_at_once;
+    for (i = 0; i < most_at_once; ++i) {
       const auto d = server.send(std::span(buf).first(server_room), now);
       if (d.size == 0) {
         break;
@@ -143,11 +143,12 @@ public:
       emit(dir::to_client, std::span(buf.data(), d.size), server_addr, local_of(d.to));
       tap_to = server_addr;
     }
-    flooded = flooded || i == 256;
+    flooded = flooded || i == most_at_once;
     return any;
   }
+  int most_at_once = 256;         // more datagrams of one side at one instant are a flood
   std::size_t server_room = 1500; // of the buffers that the server's datagrams are made in
-  bool flooded = false;           // set by flush: a side sent 256 datagrams at one instant
+  bool flooded = false;           // set by flush: a side did that
   bool stalled = false;           // set by run_until: virtual time stopped, or a side flooded
 
   // One step: send, deliver what is due, fire timers; if nothing happened, advance the

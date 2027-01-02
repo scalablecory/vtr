@@ -70,24 +70,8 @@ std::uint64_t connection::amp_budget(std::size_t p) const noexcept {
   return allowed > paths_[p].sent ? allowed - paths_[p].sent : 0;
 }
 
-bool connection::stream_sendable(const detail::stream_slot& s) const noexcept {
-  using detail::send_state;
-  if (s.reset_pending || s.stop_pending || s.max_data_pending || s.blocked_pending)
-    return true;
-  if (s.tx_state != send_state::send && s.tx_state != send_state::data_sent)
-    return false;
-  if (s.tx.has_lost())
-    return true;
-  if (s.fin_pending && s.tx.next == s.fin_at)
-    return true;
-  const bool ready =
-      s.fin || s.tx.end - s.tx.next >= cfg_.max_datagram_size - 64 || (s.flush && !tail_waits(s));
-  const std::uint64_t credit = tx_max_data_ > tx_data_ ? tx_max_data_ - tx_data_ : 0;
-  return ready && s.tx.end > s.tx.next && s.tx.next < s.tx_limit && credit > 0;
-}
-
 bool connection::send_ended(stream_id id) const noexcept {
-  const auto* s = find_stream(id);
+  const auto* s = streams_.find(id);
   if (!s)
     return true;
   using detail::send_state;
@@ -97,7 +81,7 @@ bool connection::send_ended(stream_id id) const noexcept {
 }
 
 bool connection::send_acknowledged(stream_id id) const noexcept {
-  const auto* s = find_stream(id);
+  const auto* s = streams_.find(id);
   if (!s)
     return true;
   using detail::send_state;
@@ -105,7 +89,7 @@ bool connection::send_acknowledged(stream_id id) const noexcept {
 }
 
 std::uint64_t connection::unacknowledged(stream_id id) const noexcept {
-  const auto* s = find_stream(id);
+  const auto* s = streams_.find(id);
   if (!s || s->tx_state == detail::send_state::reset_sent ||
       s->tx_state == detail::send_state::reset_recvd)
     return 0;
@@ -113,13 +97,7 @@ std::uint64_t connection::unacknowledged(stream_id id) const noexcept {
 }
 
 bool connection::streams_acknowledged(stream_kind kind) const noexcept {
-  using detail::send_state;
-  for (const auto& s : mem_.streams)
-    if (s.used && is_uni(s.id) == (kind == stream_kind::uni) &&
-        s.tx_state != send_state::reset_sent && s.tx_state != send_state::reset_recvd &&
-        (s.tx.end != s.tx.base || (s.fin && !s.fin_acked)))
-      return false;
-  return true;
+  return unsettled_[kind == stream_kind::uni] == 0;
 }
 
 bool connection::has_eliciting(level l) const noexcept {
@@ -135,26 +113,13 @@ bool connection::has_eliciting(level l) const noexcept {
   for (const auto& c : local_cids_)
     if (c.live && c.announce)
       return true;
-  for (const auto& st : mem_.streams)
-    if (st.used && stream_sendable(st))
-      return true;
+  if (!owed_.empty() || (!waiting(detail::data_turn::ready).empty() && credit() != 0))
+    return true;
   return shares_ && held_fills_packet();
 }
 
-// Every sent-packet record of the space is live: new ack-eliciting data waits for ACKs as
-// it would for the congestion window (an evicted record is sent again, and sending it
-// would evict the next one, without end). Probes still go, evicting the oldest.
-bool connection::ring_full(const space& s) const noexcept {
-  if (s.count < s.ring.size())
-    return false;
-  for (std::size_t i = 0; i < s.count; ++i)
-    if (!s.ring[(s.head + i) % s.ring.size()].live)
-      return false;
-  return true;
-}
-
 bool connection::may_send_new(const space& s) const noexcept {
-  return s.probe || (cc_.in_flight() < cc_.window() && !ring_full(s));
+  return s.probe || cc_.in_flight() < cc_.window();
 }
 
 bool connection::wants(level l, std::size_t p, bool probe_path) const noexcept {
@@ -171,8 +136,6 @@ bool connection::wants(level l, std::size_t p, bool probe_path) const noexcept {
 
 connection::datagram connection::send(std::span<std::byte> out, instant now) noexcept {
   now_ = now;
-  if (mem_.holder != nullptr && mem_.holder->untimed)
-    (this->*pooled().time_rings)(now);
   datagram d{};
   if (state_ == conn_state::idle || state_ == conn_state::closed || state_ == conn_state::draining)
     return d;
@@ -344,7 +307,7 @@ std::size_t connection::build_packet(level l, std::span<std::byte> area, std::si
   // anything of the active path, whose window and timer go on without it (9.4). Its frames
   // are not sent again; `challenge_next` is the timer of a PATH_CHALLENGE.
   if (!probe && (rec.in_flight || rec.ack_eliciting))
-    record(l, rec, now);
+    record(l, *detail::take_record<detail::sent_packet>(rec), now);
   else if (!probe)
     note_ack_only(s, pn, now);
   if (b.eliciting) {
@@ -427,123 +390,116 @@ bool connection::add_crypto(builder& b, level l) noexcept {
 }
 
 void connection::add_stream_frames(builder& b) noexcept {
-  using detail::send_state;
-  const std::size_t n = mem_.streams.size();
-  const std::size_t threshold = cfg_.max_datagram_size - 64;
+  using enum detail::data_turn;
   // The packet of a second PTO in a row: a peer takes the first bytes that it misses, but may drop
   // any others for their gap, and then acknowledges nothing of the packet (buffer_ranges).
   const bool firsts = spaces_[lvl(level::application)].probe && pto_count_ > 1;
-  for (std::size_t i = 0; i < n && !b.full(); ++i) {
-    auto& s = mem_.streams[(rr_ + i) % n];
-    if (!s.used)
-      continue;
-    // Stream control frames first.
-    if (s.reset_pending && !b.full() &&
-        b.put([&](writer& w) { write_reset_stream(w, s.id, s.reset_code, s.tx.next); })) {
-      b.note(detail::frame_kind::reset_stream, s.id, s.tx.next);
-      s.reset_pending = false;
-    }
-    if (s.stop_pending && !b.full() &&
-        b.put([&](writer& w) { write_stop_sending(w, s.id, s.stop_code); })) {
-      b.note(detail::frame_kind::stop_sending, s.id);
-      s.stop_pending = false;
-    }
-    if (s.max_data_pending && !b.full() &&
-        b.put([&](writer& w) { write_max_stream_data(w, s.id, s.rx_limit); })) {
-      b.note(detail::frame_kind::max_stream_data, s.id);
-      s.max_data_pending = false;
-    }
-    const auto say_blocked = [&] {
-      if (s.blocked_pending && !b.full() &&
-          b.put([&](writer& w) { write_stream_data_blocked(w, s.id, s.blocked_at); })) {
-        b.note(detail::frame_kind::stream_data_blocked, s.id, s.blocked_at);
-        s.blocked_pending = false;
+  // From the front of `list` on, and who still waits there after its part goes behind the others.
+  // One that puts nothing in found no room: the packet is full. Of an empty packet that is not so,
+  // and a few more are asked.
+  const auto serve = [&](auto& list) {
+    constexpr int most_in_vain = 8;
+    for (int in_vain = 0; !list.empty() && !b.full() && in_vain < most_in_vain;) {
+      detail::stream_slot& s = list.front();
+      const std::size_t before = b.rec.nframes;
+      add_stream(b, s, firsts);
+      if (b.rec.nframes == before) {
+        if (before != 0)
+          return;
+        ++in_vain;
       }
-    };
-    say_blocked();
-    if (s.tx_state != send_state::send && s.tx_state != send_state::data_sent)
-      continue;
-    const bool ready = shares_ || s.flush || s.fin || s.tx.end - s.tx.next >= threshold;
-    while (!b.full()) {
-      const std::uint64_t credit = tx_max_data_ > tx_data_ ? tx_max_data_ - tx_data_ : 0;
-      std::uint64_t limit = std::min(s.tx_limit, s.tx.next + credit);
-      if (!ready)
-        limit = s.tx.next; // hold new bytes until there is a packet's worth (decision 0063)
-      const std::size_t rem = b.w.remaining();
-      const std::size_t overhead = stream_header_size(s.id, s.tx.end, rem);
-      if (rem <= overhead)
-        break;
-      std::uint64_t off = 0;
-      std::size_t len = 0;
-      bool resend = false;
-      if (!s.tx.next_range(limit, rem - overhead, off, len, resend) || (firsts && off != s.tx.base))
-        break;
-      const bool fin = s.fin && s.fin_pending && off + len == s.fin_at;
-      const bool ok = b.put([&](writer& w) {
-        write_stream_header(w, s.id, off, len, fin);
-        if (std::byte* dst = w.reserve(len))
-          s.tx.copy_out(off, std::span(dst, len));
-      });
-      if (!ok)
-        break;
-      b.note(detail::frame_kind::stream, s.id, off, len, fin);
-      s.tx.sent(off, len, resend);
-      if (resend) {
-        stats_.retransmitted_bytes += len;
-      } else {
-        tx_data_ += len;
-        s.promised -= static_cast<std::uint32_t>(std::min<std::size_t>(s.promised, len));
-      }
-      if (fin)
-        s.fin_pending = false;
-    }
-    // FIN on its own once every byte has gone (or was sent before the shutdown).
-    if (s.fin_pending && s.tx.next == s.fin_at && !b.full() &&
-        b.put([&](writer& w) { write_stream_header(w, s.id, s.fin_at, 0, true); })) {
-      b.note(detail::frame_kind::stream, s.id, s.fin_at, 0, true);
-      s.fin_pending = false;
-    }
-    // Blocked by flow control: say so once per limit (4.1).
-    if (ready && s.tx.end > s.tx.next) {
-      if (s.tx.next >= s.tx_limit && s.blocked_at != s.tx_limit) {
-        s.blocked_at = s.tx_limit;
-        s.blocked_pending = true;
-        say_blocked(); // in this packet, behind the window's last bytes, when it has room
-      }
-      if (tx_data_ >= tx_max_data_ && data_blocked_at_ != tx_max_data_) {
-        data_blocked_at_ = tx_max_data_;
-        data_blocked_pending_ = true;
+      if (!list.empty() && &list.front() == &s) {
+        list.erase(s);
+        list.push_back(s);
       }
     }
-    if (s.tx.next == s.tx.end && !s.tx.has_lost() && !s.fin_pending) {
-      s.flush = false;
-      if (s.fin && s.tx_state == send_state::send)
-        s.tx_state = send_state::data_sent;
-    }
+  };
+  serve(owed_);
+  if (credit() != 0)
+    serve(waiting(ready));
+  if (!waiting(ready).empty())
+    note_blocked();
+  if (credit() == 0)
+    return;
+  serve(waiting(late));
+  if (shares_) {
+    serve(waiting(held));
+    serve(waiting(tail));
   }
-  rr_ = (rr_ + 1) % n;
 }
 
-std::uint64_t connection::streams_allowed(bool uni) const noexcept {
-  return uni ? peer_closed_uni_ + cfg_.max_streams_uni : peer_closed_bidi_ + cfg_.max_streams_bidi;
-}
-
-void connection::owe_streams(bool uni) noexcept {
-  const std::uint64_t told = uni ? local_max_uni_ : local_max_bidi_;
-  const std::uint64_t left = told - (uni ? next_peer_uni_ : next_peer_bidi_);
-  if (streams_allowed(uni) > told &&
-      (left < (uni ? cfg_.max_streams_uni : cfg_.max_streams_bidi) - left ||
-       (uni ? peer_blocked_uni_ : peer_blocked_bidi_)))
-    (uni ? max_streams_uni_pending_ : max_streams_bidi_pending_) = true;
-}
-
-// The peer may have opened streams that it has sent nothing on yet, so its word counts.
-void connection::on_streams_blocked(const frame& f) noexcept {
-  const bool uni = f.type == frame_type::streams_blocked_uni;
-  if (f.value < (uni ? local_max_uni_ : local_max_bidi_))
-    return; // it crossed the MAX_STREAMS that ends it
-  (uni ? peer_blocked_uni_ : peer_blocked_bidi_) = true;
-  owe_streams(uni);
+void connection::add_stream(builder& b, detail::stream_slot& s, bool firsts) noexcept {
+  using detail::send_state;
+  // Stream control frames first.
+  if (s.reset_pending && !b.full() &&
+      b.put([&](writer& w) { write_reset_stream(w, s.id, s.reset_code, s.tx.next); })) {
+    b.note(detail::frame_kind::reset_stream, s.id, s.tx.next);
+    s.reset_pending = false;
+  }
+  if (s.stop_pending && !b.full() &&
+      b.put([&](writer& w) { write_stop_sending(w, s.id, s.stop_code); })) {
+    b.note(detail::frame_kind::stop_sending, s.id);
+    s.stop_pending = false;
+  }
+  if (s.max_data_pending && !b.full() &&
+      b.put([&](writer& w) { write_max_stream_data(w, s.id, s.rx_limit); })) {
+    b.note(detail::frame_kind::max_stream_data, s.id);
+    s.max_data_pending = false;
+  }
+  const auto say_blocked = [&] {
+    if (s.blocked_pending && !b.full() &&
+        b.put([&](writer& w) { write_stream_data_blocked(w, s.id, s.blocked_at); })) {
+      b.note(detail::frame_kind::stream_data_blocked, s.id, s.blocked_at);
+      s.blocked_pending = false;
+    }
+  };
+  say_blocked();
+  if (s.tx_state != send_state::send && s.tx_state != send_state::data_sent)
+    return touch(s);
+  const bool ready = shares_ || s.flush || s.fin || s.tx.end - s.tx.next >= worth_a_packet();
+  while (!b.full()) {
+    std::uint64_t limit = std::min(s.tx_limit, s.tx.next + credit());
+    if (!ready)
+      limit = s.tx.next; // hold new bytes until there is a packet's worth (decision 0063)
+    const std::size_t rem = b.w.remaining();
+    const std::size_t overhead = stream_header_size(s.id, s.tx.end, rem);
+    if (rem <= overhead)
+      break;
+    std::uint64_t off = 0;
+    std::size_t len = 0;
+    bool resend = false;
+    if (!s.tx.next_range(limit, rem - overhead, off, len, resend) || (firsts && off != s.tx.base))
+      break;
+    const bool fin = s.fin && s.fin_pending && off + len == s.fin_at;
+    const bool ok = b.put([&](writer& w) {
+      write_stream_header(w, s.id, off, len, fin);
+      if (std::byte* dst = w.reserve(len))
+        s.tx.copy_out(off, std::span(dst, len));
+    });
+    if (!ok)
+      break;
+    b.note(detail::frame_kind::stream, s.id, off, len, fin);
+    s.tx.sent(off, len, resend);
+    if (resend) {
+      stats_.retransmitted_bytes += len;
+    } else {
+      tx_data_ += len;
+      s.promised -= static_cast<std::uint32_t>(std::min<std::size_t>(s.promised, len));
+    }
+    if (fin)
+      s.fin_pending = false;
+  }
+  // FIN on its own once every byte has gone (or was sent before the shutdown).
+  if (s.fin_pending && s.tx.next == s.fin_at && !b.full() &&
+      b.put([&](writer& w) { write_stream_header(w, s.id, s.fin_at, 0, true); })) {
+    b.note(detail::frame_kind::stream, s.id, s.fin_at, 0, true);
+    s.fin_pending = false;
+  }
+  touch(s);
+  if (s.blocked_pending) { // in this packet, behind the window's last bytes, when it has room
+    say_blocked();
+    touch(s);
+  }
 }
 
 void connection::add_max_streams(builder& b, bool uni) noexcept {
@@ -683,28 +639,27 @@ void connection::on_packet_acked(level l, detail::sent_packet& p) noexcept {
       on_retire_acked(f.id);
       continue;
     }
-    auto* s = find_stream(f.id);
+    auto* s = streams_.find(f.id);
     if (!s)
       continue;
     if (f.kind == frame_kind::stream) {
       if (f.len && !s->tx.on_ack(f.offset, f.offset + f.len))
         ++stats_.range_overflows;
       s->fin_acked |= f.fin;
-      ring_moved(s, now_);
-      give(*s, detail::ring_end::acknowledged);
+      s->give_send_ring();
       if (s->was_blocked && s->tx.room() > 0)
         s->ev_writable = true;
       if (s->fin && s->fin_acked && s->tx.base >= s->fin_at &&
-          (s->tx_state == detail::send_state::send ||
-           s->tx_state == detail::send_state::data_sent)) {
+          (s->tx_state == detail::send_state::send || s->tx_state == detail::send_state::data_sent))
         s->tx_state = detail::send_state::data_recvd;
-        maybe_free(*s);
-      }
+      settle(*s);
     } else if (f.kind == frame_kind::reset_stream) {
+      reset_unacknowledged_ -=
+          s->tx_state == detail::send_state::reset_sent && !is_local(s->id, role_);
       s->tx_state = detail::send_state::reset_recvd;
-      maybe_free(*s);
+      settle(*s);
     } else if (f.kind == frame_kind::stop_sending) {
-      maybe_free(*s);
+      settle(*s);
     }
   }
   if (p.ack_largest != none) {
@@ -715,20 +670,16 @@ void connection::on_packet_acked(level l, detail::sent_packet& p) noexcept {
   }
   if (new_reno* const window = window_of(p); window != nullptr && p.in_flight)
     window->on_acked(p.size, p.time, acked_app_limited_);
-  if (p.ack_eliciting && sp.ack_eliciting_in_flight)
-    --sp.ack_eliciting_in_flight;
-  p.live = false;
+  (p.newer != nullptr ? p.newer->after_acked : sp.newest_acked) = true;
+  forget(sp, p);
 }
 
 void connection::on_packet_lost(level l, detail::sent_packet& p) noexcept {
-  auto& sp = spaces_[lvl(l)];
   ++stats_.lost_packets;
   if (new_reno* const window = window_of(p); window != nullptr && p.in_flight)
     window->on_lost(p.size);
-  if (p.ack_eliciting && sp.ack_eliciting_in_flight)
-    --sp.ack_eliciting_in_flight;
-  p.live = false;
   requeue(l, p);
+  forget(spaces_[lvl(l)], p);
 }
 
 bool connection::on_ack(level l, const frame& f, instant now) noexcept {
@@ -743,38 +694,35 @@ bool connection::on_ack(level l, const frame& f, instant now) noexcept {
   if (largest_new)
     s.largest_acked = largest;
   acked_app_limited_ = !cwnd_limited_ && cc_.in_flight() < cc_.window() / 2;
-  const std::size_t size = s.ring.size();
-  std::size_t i = s.count;
+  // What an earlier ACK left up to its largest are three packets at most (detect_lost), so from the
+  // oldest on these are they, and those that this one acknowledges or shows to be lost.
+  detail::sent_packet* at = nullptr;
+  for (auto* next = s.oldest; next != nullptr && next->pn <= largest; next = next->newer)
+    at = next;
   bool newest_found = false, eliciting = false, current_phase = false;
   std::uint64_t newest_pn = 0;
   instant newest_time{};
   f.acks.for_each([&](std::uint64_t lo, std::uint64_t hi) {
-    while (i > 0) {
-      auto& rec = s.ring[(s.head + i - 1) % size];
-      if (rec.pn > hi) {
-        --i;
+    while (at != nullptr && at->pn >= lo) {
+      detail::sent_packet& rec = *at;
+      at = rec.older;
+      if (rec.pn > hi)
         continue;
+      if (!newest_found) {
+        newest_found = true;
+        newest_pn = rec.pn;
+        newest_time = rec.time;
       }
-      if (rec.pn < lo)
-        break;
-      if (rec.live) {
-        if (!newest_found) {
-          newest_found = true;
-          newest_pn = rec.pn;
-          newest_time = rec.time;
-        }
-        eliciting |= rec.ack_eliciting;
-        current_phase |= rec.pn >= phase_start_pn_;
-        if (mem_.larger != nullptr)
-          mem_.larger->calls_.acked(*this, rec);
-        on_packet_acked(l, rec);
-      }
-      --i;
+      eliciting |= rec.ack_eliciting;
+      current_phase |= rec.pn >= phase_start_pn_;
+      if (mem_.larger != nullptr)
+        mem_.larger->calls_.acked(*this, rec);
+      on_packet_acked(l, rec);
     }
-    return i > 0;
+    return at != nullptr;
   });
   // RFC 9002 5.1: the largest newly acknowledged, and something ack-eliciting with it. An
-  // ACK-only largest is timed from the ack_only ring.
+  // ACK-only largest is timed from ack_only_times.
   bool sample = newest_found && newest_pn == largest;
   if (largest_new) {
     instant sent{};
@@ -809,7 +757,8 @@ bool connection::on_ack(level l, const frame& f, instant now) noexcept {
   if (peer_completed_address_validation())
     pto_count_ = 0;
   cwnd_limited_ = false;
-  compact(s);
+  if (s.ack_eliciting_in_flight == 0) // no later ACK of them gives a sample (note_ack_only)
+    forget_ack_only(s);
   set_loss_timer(now);
   return true;
 }
@@ -821,27 +770,21 @@ void connection::detect_lost(level l, instant now) noexcept {
     return;
   const duration delay = rtt_.loss_delay();
   const instant lost_before = now - delay;
-  const std::size_t size = s.ring.size();
   bool any_lost = false;
   instant last_lost{};
   // Persistent congestion (RFC 9002 7.6.2): two lost ack-eliciting packets, sent after
   // the first RTT sample, more than the period apart, with nothing between them
-  // acknowledged. Packets we keep no record of (ACK-only ones) do not break the run; a
-  // record no longer live between them (acknowledged, or settled earlier) does.
+  // acknowledged. Packets we keep no record of (ACK-only ones) do not break the run.
   const duration max_delay = time::milliseconds(
       static_cast<std::int64_t>(peer_tp_applied_ ? peer_tp_.max_ack_delay_ms : 0));
   const duration pc = (rtt_.smoothed() + std::max(rtt_.variance() * 4, granularity) + max_delay) *
                       persistent_congestion_threshold;
   bool persistent = false, run = false;
   instant run_start{};
-  for (std::size_t i = 0; i < s.count; ++i) {
-    auto& rec = s.ring[(s.head + i) % size];
-    if (!rec.live) {
-      run = false;
-      continue;
-    }
-    if (rec.pn > s.largest_acked)
-      break;
+  for (auto* next = s.oldest; next != nullptr && next->pn <= s.largest_acked;) {
+    detail::sent_packet& rec = *next;
+    next = rec.newer;
+    run = run && !rec.after_acked;
     if (rec.time <= lost_before || s.largest_acked >= rec.pn + packet_threshold) {
       if (mem_.larger != nullptr && mem_.larger->calls_.lost(*this, rec)) {
         on_packet_lost(l, rec); // and nothing of the path's load (9000 14.4)
@@ -875,7 +818,6 @@ void connection::detect_lost(level l, instant now) noexcept {
     cc_.on_persistent_congestion();
     ++stats_.persistent_congestions;
   }
-  compact(s);
 }
 
 duration connection::pto() const noexcept {
@@ -964,12 +906,10 @@ void connection::on_loss_timer(instant now) noexcept {
     if (ps == level_count)
       ps = spaces_[0].ack_eliciting_in_flight && !spaces_[0].discarded ? 0 : 1;
     auto& s = spaces_[ps];
-    for (std::size_t i = 0; i < s.count; ++i) {
-      const auto& rec = s.ring[(s.head + i) % s.ring.size()];
-      if (rec.live && rec.ack_eliciting &&
-          (mem_.larger == nullptr || !mem_.larger->is_probe(rec))) {
+    for (const auto* rec = s.oldest; rec != nullptr; rec = rec->newer) {
+      if (rec->ack_eliciting && (mem_.larger == nullptr || !mem_.larger->is_probe(*rec))) {
         // Unanswered, it may lie behind more gaps than the peer remembers (buffer_ranges).
-        requeue(static_cast<level>(ps), rec, pto_count_ != 0);
+        requeue(static_cast<level>(ps), *rec, pto_count_ != 0);
         break;
       }
     }

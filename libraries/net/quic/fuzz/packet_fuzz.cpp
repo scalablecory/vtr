@@ -43,7 +43,7 @@ public:
   bool complete() const noexcept override { return false; }
 };
 
-using small_storage = connection_storage<4, 1024, 2048, 16>;
+using small_storage = connection_storage<4, 1024, 2048>;
 
 void fuzz_header(std::span<const std::byte> d) {
   for (std::size_t len : {std::size_t{0}, std::size_t{8}, std::size_t{20}}) {
