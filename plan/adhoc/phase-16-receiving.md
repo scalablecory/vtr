@@ -85,7 +85,11 @@ or built; the decision record comes first (the next free number), with an
           (the pool's take and give): 17,554.4 became 17,838.9 for a request of 120 bytes
           and an answer of 300 at both ends with the simulated wire, +1.6 %. To be counted
           again over HTTP in an image, when the receiving half is there.
-    - [ ] Its nine mutation entries are written and have not run: after the review.
+    - [x] Its nine mutation entries ran, all killed. Of the reader's remarks: waves of
+          buffers keep their memory in the page heap (0113, 1.85 us for a request and its
+          answer with 500 connections in step, where it was 5.6); who waits on a connection
+          whose IPv6 address is gone is woken; no card delivers a frame before its transmit
+          returns, and `transmit_fn` says that none may.
   - [ ] Receiving: each connection still holds its receive ring for life (16,384,000 bytes
         in the same test; in hello_web 128 KiB each, `web_host::tcp_rx`).
 - [ ] 0297 step 3: the contract, its suite, and the adapter.
