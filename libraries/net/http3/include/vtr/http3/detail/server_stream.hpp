@@ -300,7 +300,9 @@ public:
         r_->flushed = false;
         if (!r_->linked())
           s.flushes.waiting.push_back(*r_);
-        s.flushes.begun = true;
+        // What is still owed goes in a STREAM frame, or is acknowledged: no other turn wakes it.
+        s.flushes.ends_turn |= left == 0;
+        s.flushes.missed |= r_->missed;
         co_await io::pause_until(*self_->timers_, until, turned.token());
         r_->flushing = false;
         r_->waiting = nullptr;
@@ -508,13 +510,12 @@ void server<Socket, Timers, Handler, Frames>::packets_sent(quic::connection& c) 
   s->in_turn = false;
   auto& flushes = s->flushes;
   const std::uint64_t frames = c.statistics().stream_frames;
-  if (!flushes.begun && !flushes.missed && frames == flushes.frames)
+  if (!flushes.ends_turn && !flushes.missed && frames == flushes.frames)
     return;
   flushes.frames = frames;
-  flushes.begun = flushes.missed = false;
+  flushes.ends_turn = flushes.missed = false;
   for (run& r : flushes.waiting) {
     r.flushed = owed(r) == 0;
-    flushes.missed |= r.missed; // it waits for an acknowledgment, which no frame of ours tells
     r.waiting->request_cancel();
   }
 }

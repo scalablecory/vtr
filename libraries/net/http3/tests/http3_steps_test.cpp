@@ -277,3 +277,25 @@ TEST_CASE("http3 steps: respond and respond_head panic on a status outside 200 t
   CHECK(refuses(600, false));
   CHECK(refuses(1200, false));
 }
+
+TEST_CASE(
+    "http3 steps: a response that was on its way before the first look at the stall deadlines "
+    "has one from that look") {
+  fixture fx;
+  REQUIRE(fx.start());
+  bool answered = false;
+  fx.handler = [&](stream_id id) {
+    // Not released: the record stays.
+    (void)fx.server->respond_head(id, 200, {}, h3::server_connection::unknown_length, true);
+    answered = true;
+  };
+  const stream_id id = fx.get("/");
+  REQUIRE(fx.run([&] { return answered; }));
+  const auto looked = fx.net.now;
+  CHECK(fx.server->expire_stalled(looked, vtr::time::seconds(1)).next ==
+        looked + vtr::time::seconds(1));
+  // The client never hears of it: nobody runs the link.
+  CHECK_EQ(fx.server->expire_stalled(looked + vtr::time::seconds(1), vtr::time::seconds(1)).expired,
+           1u);
+  CHECK(!fx.fin[id]);
+}

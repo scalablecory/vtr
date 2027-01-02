@@ -70,13 +70,14 @@ struct server<Socket, Timers, Handler, Frames>::session final : quic::connection
   };
   struct no_rounds {};
   [[no_unique_address]] std::conditional_t<takes_rounds, round_part, no_rounds> round{};
-  // The responses whose handlers wait in flush(). packets_sent looks at them when one has begun
-  // (`begun`), a packet was refused (`missed`) or a stream's octets have gone (`frames`: QUIC's
-  // count at the last look).
+  // The responses whose handlers wait in flush(). packets_sent looks at them when one has nothing
+  // left but waits for the turn's end (`ends_turn`), a packet was refused and one waits for an
+  // acknowledgment (`missed`), or a stream's octets have gone (`frames`: QUIC's count at the last
+  // look).
   struct flush_part {
     intrusive_list<run, auto_unlink_hook> waiting;
     std::uint64_t frames = 0;
-    bool begun = false, missed = false;
+    bool ends_turn = false, missed = false;
   };
   struct no_flushes {};
   [[no_unique_address]] std::conditional_t<streamed, flush_part, no_flushes> flushes{};

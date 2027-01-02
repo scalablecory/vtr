@@ -82,7 +82,7 @@ HTTP/3's server connection and its server, over the same number of requests:
 | An insert of QPACK's encoder stream | all requests | the blocked ones, `qpack_blocked_streams` at most |
 | A look at the deadlines (`stall_timeout`, `request_times`) | all requests | those that moved since the last look, and those that are late; each deadline of a kind is as long as the others, so a list is in order |
 | The first look at the stall deadlines | all requests | all, once in a connection's life |
-| A turn's packets have gone, with flushes waiting | all requests | all that wait in a flush, and only when a STREAM frame went, a flush began, or one waits for an acknowledgment |
+| A turn's packets have gone, with flushes waiting | all requests | all that wait in a flush, and only when a STREAM frame went, one waits for nothing but the turn's end, or one waits for an acknowledgment after the socket refused a packet. Each packet of the client's did it until two mutants that lived showed that a flush that was woken had the next turn look again |
 | The socket refused a datagram | all requests | the same. A client cannot make the socket refuse |
 | The last answers at a stop | all request IDs since the connection's start, once | the same |
 | The connection's end | all requests | the same |
