@@ -103,12 +103,13 @@ straight there (one copy instead of two, and no buffer taken;
 send buffer (`send_buffer`) keeps copied and lent bytes in write order as a queue of at
 most eight ranges, frames are built from the lent memory (retransmissions too), and the
 token comes back from `take_released` once the peer acknowledged the span, or at once on
-abort or reset. `owned_room(n)` is the admission a caller holding a buffer for each write
-uses (decision 0117 amendment A1): a write of at most a segment that the ring can hold is
-copied (`copies_owned`), so its buffer goes back at once; a larger one is lent only when
-what waits unsent is less than a segment and part of the newest range (`lend_room`), so
-one writer holds one buffer unsent plus what the peer's window has in flight, whatever the
-reader's pace.
+abort or reset. `move_external(move)` gives the lent memory back sooner: `move` copies
+each span and says where it is now. `owned_room(n)` is the admission a caller holding a
+buffer for each write uses (decision 0117 amendment A1): a write of at most a segment that
+the ring can hold is copied (`copies_owned`), so its buffer goes back at once; a larger
+one is lent only when what waits unsent is less than a segment and part of the newest
+range (`lend_room`), so one writer holds one buffer unsent plus what the peer's window has
+in flight, whatever the reader's pace.
 
 Nothing waits, so there is nothing to cancel; `abort()` ends a connection at once, with a
 reset if the peer knows of it.

@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- **Fixed: a closed TCP stream kept the buffers of `write_owned` until its peer had
+  acknowledged them**, so a program that ended their pool after the close, as `web::serve`
+  does when it returns, ended with a panic. A close gives them back at once.
+  Usage guide unchanged: its programs lend no buffers.
 - **Changed (decision 0297): a TCP connection holds receive memory only for bytes that
   nobody has read**, and not for its whole life. `stack_config::tcp_rx_buffer` is gone:
   the window begins at 64 KiB and follows the program's reading. Who wants a bound sets

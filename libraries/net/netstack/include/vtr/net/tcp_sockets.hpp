@@ -64,6 +64,7 @@ public:
   // bytes already delivered into a read's lease retain their successful completion.
   // abort() (io::abortable_stream): a reset whatever was read (RFC 9293
   // 3.10.5), unsent data dropped; counted in stack_stats::tcp_aborted.
+  // After either, the stack holds none of the leases that write_owned took: their pool may end.
   void close() noexcept;
   void abort() noexcept;
   [[nodiscard]] endpoint_type peer_endpoint() const noexcept;

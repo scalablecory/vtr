@@ -7,6 +7,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Changed: a connection of HTTP/3 takes some 32 KiB where it was 125, and has as many
   requests at once as its client asks for, each with its own memory, where it was 100 at
   most: set `limits::requests_per_connection` for a bound.
+- **Fixed: on a `net::machine` the program ended with a panic when `web::serve` returned
+  while a client had not acknowledged its answer yet** (netstack gives the answers'
+  buffers back at the close now). Linux and Windows were not affected.
 - Changed: a connection of HTTP/2 holds some 5 KB more than one of HTTP/1.1 where it was
   131 KB, and has as many requests at once as its client asks for, each with its own
   memory, where it was told 100: set `limits::requests_per_connection` for a bound.
