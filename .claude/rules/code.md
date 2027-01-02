@@ -95,7 +95,10 @@ Advice, but for the bullets that name their check.
   order is not fixed.
 - What owns coroutines, operations or callbacks gets a table of its end before its code:
   who can still wait (a task, a detached coroutine), on what (a closed stream, an open
-  one, a time), and what ends each. For each call of the user's code: what runs already
+  one, a time), and what ends each. The callers of each function that frees are in it, found
+  by grep: what the library does by itself is forgotten first. An answer that is a promise
+  about later ("no more can come") gets a seeded search that holds it to that, and wakes who
+  waits on it when it changes. For each call of the user's code: what runs already
   when it throws? For each member destroyed: who can still be woken, and what do they
   need? For each loop in a destructor: what ends it if a resumed coroutine starts anew?
   Each wait of a loop is a row too, with its own bound: a timer that a loop sets at the end
@@ -197,7 +200,8 @@ Advice.
   maximum. A default that fixes a unit (a scale, a page) is judged by its step as well as
   by its largest value.
 - A buffer pool or other fixed size comes from a measured peak (the twin's and a real
-  peer's), checked in a test, never from a formula with nothing behind it.
+  peer's), checked in a test, never from a formula with nothing behind it. A test or fuzz
+  target whose bound holds a struct's size takes it from the struct.
 
 ## File and function size
 
