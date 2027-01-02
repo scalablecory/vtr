@@ -4,7 +4,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 set(netstack_sources src/stack.cpp src/stack_frames.cpp src/stack_input.cpp
   src/stack_protocols.cpp src/stack_igmp.cpp src/stack_tcp.cpp src/stack_streams.cpp src/stack_udp.cpp
-  src/stack_ipv6.cpp src/stack_nd6.cpp src/stack_mld6.cpp src/stack_output6.cpp
+  src/stack_receive.cpp src/stack_ipv6.cpp src/stack_nd6.cpp src/stack_mld6.cpp src/stack_output6.cpp
   src/stack_udp6.cpp src/stack_tcp6.cpp src/stack_reasm6.cpp src/stack_echo.cpp
   src/stack_readdress.cpp src/stack_readdress6.cpp src/stack_end_connections.cpp
   src/stack_ask_routers.cpp src/stack_changes.cpp src/known_frame.cpp
@@ -14,6 +14,8 @@ vtr_library(NAME netstack KIND portable DEPS core random coro time buffer pools 
 vtr_test(NAME netstack_test SOURCES tests/netstack_test.cpp tests/netstack_owned_test.cpp
   tests/netstack_watch_test.cpp tests/netstack_changed_test.cpp tests/netstack_shut_window_test.cpp
   DEPS netstack executor simulation TIMEOUT 300)
+vtr_test(NAME netstack_receive_test SOURCES tests/netstack_receive_test.cpp
+  DEPS netstack executor simulation)
 vtr_test(NAME netstack_orphan_test SOURCES tests/netstack_orphan_test.cpp
   DEPS netstack executor simulation)
 vtr_test(NAME netstack_levels_test SOURCES tests/netstack_levels_test.cpp

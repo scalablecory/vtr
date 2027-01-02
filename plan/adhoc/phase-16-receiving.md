@@ -111,6 +111,52 @@ or built; the decision record comes first (the next free number), with an
           it, and the window never rests meanwhile. Such data is dropped after a while,
           which RFC 2018 8 allows, or moved to a room of its size.
 - [ ] 0297 step 3: the contract, its suite, and the adapter.
+  - Who holds what arrived, and what ends that (the native TCP; the simulator does the
+    same):
+
+    | State | Holds the bytes | Ends with |
+    |---|---|---|
+    | waiting, nothing there | nobody; the wait is a node in the stack | data, the end, a failure, `close()`, a cancel, the wait's destruction |
+    | data there, looked at | the connection's list of pool buffers; new ones go behind | `consume`, `take`, a `wait` that joins, `close()` |
+    | half consumed | the first buffer, whole | its last byte consumed |
+    | `wait(beyond)` over two buffers | one more in front, with copies of up to twice as many bytes as were asked for and room for twice as many again, from the pages when that is over a receive buffer; those wholly copied go back. `take(1)` of it holds all of it. `full` joins nothing | as data there |
+    | taken | the buffer, which counts the list and each lease | the last of them; on the connection's core |
+    | reset or ended by the peer | the list, as before; a reset after the end stays the end | as data there |
+    | ended by the stack: `end_connections()` | the list, as before; then `ended` if the FIN had come, else the failure | as data there |
+    | ended by the stack: its IPv4 address is lost to somebody else | the same | as data there |
+    | ended by the stack: its IPv6 address is removed | the same | as data there |
+    | ended by the stack: its IPv6 address has run out (`flush_conn6`) | the same | as data there |
+    | closed with a piece held | nobody: `close()` ends the piece | - |
+    | stream or stack gone, a lease out | the lease; the pool outlives it | the lease's end |
+
+  - [x] `io::receive_stream`, `io::arrival`, the suite (`receive_contract.hpp`, 19 cases),
+        the simulator's stream, and `io::read_by_lease`, with the old stream suite over it
+        (`simulation_receive_test`).
+  - [x] The native TCP's streams, over IPv4 and IPv6 (`netstack_receive_test`,
+        `netstack_ipv6_test`, `tcp_test`); `read` keeps its way into the reader's lease.
+    - [x] After its reader: what was received outlives a connection that the stack ends
+          (the table's four rows). A wait that nothing could end had two causes, and each
+          has its repair: `consume` settles the window at once, so that `most_unread`
+          promises only what will be told; and a window that shrinks before it could be
+          told (the card is full, another connection is first in its queue, a second is
+          quiet) ends the wait with `full`. The same settling lets a window start again
+          after a quiet time for who consumes, as for who reads. A fixed look ahead just
+          under a buffer's size is copied once for each time it was used up, not each
+          time.
+    - [ ] While the card is full its retry asks the connections in an order that stays, so
+          only the first of them is ever tried (`stack::retry_blocked_output`).
+    - [ ] Over the adapter the server's read costs 162 instructions more for the kept GET
+          above, 22,462.5 (+0.7 %), since its bytes lie in a buffer before they are copied
+          into the reader's lease. Plain `read` still puts them there at once: 22,296.5,
+          where it was 22,300.5. That way goes with the old reads in step 6.
+    - [ ] hello_web, which does not use the contract, grew by 240 bytes of code on x86-64
+          (+0 on Arm, whose padding takes it): a receive buffer says how much room it has
+          and who holds it, each read says what it waits for, and a change asks whether a
+          wait has become too long for the window.
+    - [ ] Half a request that waits for its rest holds a whole receive buffer, 16 KiB
+          unless the program says less.
+  - [ ] io_uring, and what its choice of a buffer at arrival costs a small request.
+  - [ ] IOCP and RIO.
 - [ ] 0297 steps 4 to 6: TLS and HTTP/1.1; HTTP/2, QUIC and HTTP/3; PostgreSQL's column as
       a stream, memcached, DNS and the clients, and the old reads go.
 - [x] QUIC and HTTP/3: each stream takes its record from a pool when it opens, any number of

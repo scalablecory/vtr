@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `tcp_stream` and `tcp6_stream` are `io::receive_stream`s: `wait`, `data`,
+  `consume` and `take` (decision 0297). A reader that waits so holds no buffer, and looks
+  at the bytes in the stack's receive buffers.
+  Usage guide unchanged: servers read as before until HTTP is converted.
+- Changed: what was received stays for its reader when the stack ends a connection itself
+  (`end_connections()`, an address that is lost, removed or has run out); then comes the
+  peer's end, if it had come, else the failure. Before, the bytes were gone and a read
+  could say a clean end.
+  Usage guide unchanged: a read says the same for a connection without unread bytes.
 - **Fixed: a closed TCP stream kept the buffers of `write_owned` until its peer had
   acknowledged them**, so a program that ended their pool after the close, as `web::serve`
   does when it returns, ended with a panic. A close gives them back at once.

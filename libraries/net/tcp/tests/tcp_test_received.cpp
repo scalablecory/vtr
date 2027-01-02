@@ -8,7 +8,7 @@
 namespace {
 
 constexpr std::uint32_t buffer = 256;
-constexpr std::uint32_t in_each = buffer - 4 * sizeof(void*); // the head of each: four words
+constexpr std::uint32_t in_each = buffer - 3 * sizeof(void*) - 16; // the head of each
 
 // The number of buffers that are lent.
 std::size_t held(const buffer_pool& pool) { return pool.in_use(); }
@@ -53,13 +53,23 @@ struct receiver {
   }
   // The last segment that leaves now, and how many do.
   std::optional<tcp::segment> last;
+  std::uint32_t edge = 1000; // the stranger may send as many of `all`
   int answer() {
     int count = 0;
     while (const auto o = conn.next_output(now)) {
       last = o->seg;
+      edge = std::max(edge, static_cast<std::uint32_t>(last->acknowledgment - first) +
+                                (std::uint32_t{last->window} << conn.receive_shift()));
       ++count;
     }
     return count;
+  }
+  // Time goes by, and what is due leaves.
+  void pass(duration time) {
+    now = now + time;
+    if (conn.next_deadline() <= now)
+      conn.on_timer(now);
+    answer();
   }
   // Reads `n` bytes at most; true when they are the stream's from `at` on.
   bool reads(std::uint32_t at, std::uint32_t n) {
@@ -129,6 +139,7 @@ TEST_CASE("tcp: one byte in each buffer's stretch takes a buffer for each range 
       CHECK_EQ(r.conn.readable_bytes(), 2 * in_each + 101);
     }
     r.conn.abort();
+    r.conn.drop_unread();
     CHECK_EQ(held(r.pool), 0u);
   }
 }
@@ -223,6 +234,282 @@ TEST_CASE("tcp: whatever order, overlap and reading, the stream is whole and its
   }
   CHECK(gaps > 1000u);      // it was behind gaps
   CHECK(forgotten > 1000u); // and had a range too many
+}
+
+TEST_CASE("tcp: what is looked at stays, and is right, whatever comes, is gathered or is taken") {
+  std::mt19937_64 dice(12);
+  const auto upto = [&](std::uint32_t n) { return static_cast<std::uint32_t>(dice() % (n + 1)); };
+  std::uint64_t large = 0, in_front = 0, over_gaps = 0;
+  for (int run = 0; run < 300; ++run) {
+    const std::uint32_t window = 200 + upto(8000);
+    receiver r(receiving(window), run % 2 == 0, static_cast<std::uint32_t>(0u - upto(20'000)));
+    const auto is_stream = [&](std::span<const std::byte> piece, std::uint32_t at) {
+      return std::ranges::equal(piece, std::span(r.all).subspan(at, piece.size()));
+    };
+    struct taken {
+      lease bytes;
+      std::uint32_t at;
+    };
+    std::vector<taken> kept;
+    std::uint32_t read = 0;
+    std::span<const std::byte> looked_at;
+    for (int step = 0; step < 400; ++step) {
+      const auto there = static_cast<std::uint32_t>(r.conn.readable_bytes());
+      const std::uint32_t next = read + there;
+      REQUIRE(is_stream(looked_at, read)); // whatever came since
+      switch (upto(6)) {
+      case 0: {
+        const std::uint32_t beyond = upto(1) == 0 ? upto(there + 10) : upto(40);
+        const auto before = r.conn.first_readable();
+        r.conn.gather(beyond);
+        looked_at = r.conn.first_readable();
+        REQUIRE(is_stream(looked_at, read));
+        REQUIRE(looked_at.size() == there || looked_at.size() > beyond);
+        REQUIRE((before.size() != there && before.size() <= beyond) ||
+                looked_at.data() == before.data()); // nothing moves that lies together
+        large += looked_at.size() > in_each;
+        in_front += looked_at.size() > before.size() && looked_at.size() < there;
+        over_gaps += looked_at.size() > before.size() && r.conn.unread();
+        break;
+      }
+      case 1:
+      case 2: {
+        const std::size_t first = r.conn.first_readable().size();
+        const std::uint32_t n = upto(2) == 0 ? static_cast<std::uint32_t>(first)
+                                             : upto(static_cast<std::uint32_t>(first));
+        if (upto(3) == 0 && n != 0) {
+          kept.push_back({r.conn.take(n, r.now), read});
+          if (kept.size() > 5)
+            kept.erase(kept.begin() + upto(4));
+        } else {
+          r.conn.consume(n, r.now);
+        }
+        read += n;
+        looked_at = r.conn.first_readable();
+        REQUIRE(is_stream(looked_at, read));
+        r.answer();
+        break;
+      }
+      case 3: {
+        const std::uint32_t n = upto(there);
+        REQUIRE(r.reads(read, n));
+        read += n;
+        looked_at = {};
+        r.answer();
+        break;
+      }
+      default: {
+        const std::uint32_t at = upto(2) == 0 ? next : next - std::min(next, 50u) + upto(window);
+        r.send(at, upto(upto(3) == 0 ? 1 : 1400));
+      }
+      }
+      for (const taken& lent : kept)
+        REQUIRE(is_stream(lent.bytes.bytes(), lent.at));
+      // The gathered buffer, those that it lies over, and the leases'.
+      REQUIRE(held(r.pool) <= window / in_each + 4 + kept.size());
+      REQUIRE(!(kept.empty() && !r.conn.unread() && held(r.pool) != 0));
+    }
+    looked_at = r.conn.first_readable();
+    r.conn.abort();
+    REQUIRE(r.conn.first_readable().data() == looked_at.data());
+    REQUIRE(is_stream(looked_at, read)); // an end from our side leaves it, too
+    r.conn.drop_unread();
+    REQUIRE(held(r.pool) <= kept.size());
+    for (const taken& lent : kept)
+      REQUIRE(is_stream(lent.bytes.bytes(), lent.at));
+    kept.clear();
+    REQUIRE(held(r.pool) == 0u);
+  }
+  CHECK(large > 1000u);   // in a buffer from the pages
+  CHECK(in_front > 300u); // a part of what there was
+  CHECK(over_gaps > 1000u);
+}
+
+TEST_CASE("tcp: a message that is looked at after each segment is not copied from its start") {
+  receiver r(receiving(60'000));
+  const std::byte* lay = nullptr;
+  int moves = 0;
+  for (std::uint32_t at = 0; at < 50'000; at += 500) {
+    r.send(at, 500);
+    r.conn.gather(at);
+    const auto all = r.conn.first_readable();
+    REQUIRE(all.size() == (at == 0 ? in_each : at + 500)); // more than `at`
+    moves += all.data() != lay;
+    lay = all.data();
+  }
+  CHECK(moves <= 12); // it moves when its room has to double
+  CHECK(std::ranges::equal(r.conn.first_readable(), std::span(r.all).first(50'000)));
+}
+
+TEST_CASE("tcp: who looks a fixed way ahead and consumes little does not copy it each time") {
+  for (const std::uint32_t ahead : {in_each - 10, in_each + 10, 5 * in_each}) {
+    receiver r(receiving(60'000));
+    const std::byte* lay = nullptr;
+    int moves = 0;
+    std::uint32_t sent = ahead + 5, read = 0; // all of it still fits into one buffer, just
+    r.send(0, sent);
+    for (; read < 50 * ahead; read += 10, sent += 10) {
+      r.conn.gather(ahead);
+      const auto all = r.conn.first_readable();
+      REQUIRE(all.size() > ahead);
+      REQUIRE(std::ranges::equal(all.first(ahead), std::span(r.all).subspan(read, ahead)));
+      moves += all.data() != lay;
+      lay = all.data() + 10;
+      r.conn.consume(10, r.now);
+      r.send(sent, 10);
+    }
+    CHECK(moves <= 60); // once for as many bytes as it looks ahead
+  }
+}
+
+TEST_CASE(
+    "tcp: the window is the same for who reads and for who consumes, after a quiet time too") {
+  std::mt19937_64 dice(14);
+  const auto upto = [&](std::uint32_t n) { return static_cast<std::uint32_t>(dice() % (n + 1)); };
+  std::size_t largest = 0;
+  int shrank = 0;
+  for (int run = 0; run < 4; ++run) {
+    receiver reads(receiving(1u << 20), false, 7, milliseconds(20));
+    receiver looks(receiving(1u << 20), false, 7, milliseconds(20));
+    std::uint32_t at = 0, read = 0;
+    for (int step = 0; step < 2000; ++step) {
+      const bool keeps_up = step / 200 % 2 == 0;
+      const auto to_the_end = static_cast<std::uint32_t>(reads.all.size()) - at % (1u << 20);
+      const std::uint32_t room = std::min(reads.edge, looks.edge) - at;
+      const std::uint32_t n = std::min(keeps_up ? room : (room + 1) / 2, to_the_end);
+      const std::size_t was = looks.conn.most_unread();
+      reads.now = looks.now = reads.now + milliseconds(20); // what was told goes there and back
+      reads.send(at, n);
+      looks.send(at, n);
+      at += n;
+      if (keeps_up)
+        looks.conn.gather(at - read); // used up at once: that is a round
+      const auto there = static_cast<std::uint32_t>(looks.conn.first_readable().size());
+      for (std::uint32_t left = keeps_up ? at - read : std::min(there, upto(20'000)); left != 0;) {
+        const auto piece =
+            std::min({left, static_cast<std::uint32_t>(looks.conn.first_readable().size()),
+                      (1u << 20) - read % (1u << 20)});
+        REQUIRE(piece != 0);
+        REQUIRE(reads.reads(read % (1u << 20), piece));
+        looks.conn.consume(piece, looks.now);
+        reads.answer();
+        if (looks.conn.opens_window())
+          looks.answer();
+        read += piece;
+        left -= piece;
+      }
+      const bool quiet = upto(40) == 0;
+      const duration passes = milliseconds(quiet ? 3000 : keeps_up ? 0 : upto(20));
+      reads.pass(passes);
+      looks.pass(passes);
+      if (quiet) { // all has been told
+        REQUIRE(reads.last->window == looks.last->window);
+        REQUIRE(reads.last->acknowledgment == looks.last->acknowledgment);
+        REQUIRE(reads.conn.most_unread() == looks.conn.most_unread());
+      }
+      largest = std::max(largest, was);
+      shrank += looks.conn.most_unread() < was;
+    }
+  }
+  CHECK(largest > 200'000u);
+  CHECK(shrank > 20);
+}
+
+TEST_CASE("tcp: as much as may lie unread does come, however it is sent and consumed before") {
+  std::mt19937_64 dice(13);
+  const auto upto = [&](std::uint32_t n) { return static_cast<std::uint32_t>(dice() % (n + 1)); };
+  std::uint64_t checked = 0;
+  std::uint32_t largest = 0;
+  for (int run = 0; run < 40; ++run) {
+    receiver r(receiving(65'536u << upto(3)), false, upto(1) == 0 ? 7 : 0xffff'0000u,
+               milliseconds(20));
+    std::uint32_t sent = 0, consumed = 0;
+    std::uint32_t known = r.edge;
+    const auto sends = [&](std::uint32_t most) { // within the window
+      if (std::exchange(known, r.edge) != r.edge)
+        r.now = r.now + milliseconds(20); // what was told goes there and back
+      const auto to_the_end = static_cast<std::uint32_t>(r.all.size()) - sent % (1u << 20);
+      const std::uint32_t n = std::min({most, r.edge - sent, to_the_end});
+      if (n != 0)
+        r.send(sent, n);
+      sent += n;
+      return n;
+    };
+    for (int step = 0; step < 60; ++step) {
+      const bool keeps_up = step % 30 < 15; // the window grows
+      if (keeps_up) {
+        (void)sends(r.edge - sent);
+        r.conn.gather(r.conn.readable_bytes()); // used up at once: that is a round
+      }
+      for (std::uint32_t i = keeps_up ? 0 : upto(40); i != 0; --i)
+        (void)sends(1 + upto(upto(2) == 0 ? 300 : 1459));
+      r.pass(milliseconds(keeps_up ? 0 : upto(9) == 0 ? 1500 : upto(20)));
+      for (std::uint32_t i = keeps_up ? 1 : upto(12); i != 0; --i) {
+        const auto n = std::min(static_cast<std::uint32_t>(r.conn.first_readable().size()),
+                                keeps_up || upto(3) == 0 ? 1u << 30 : upto(3000));
+        r.conn.consume(n, r.now);
+        consumed += n;
+        if (r.conn.opens_window())
+          r.answer(); // as the stack does; else nobody asks what is due before the wait begins
+      }
+      const auto promised = static_cast<std::uint32_t>(r.conn.most_unread());
+      if (upto(3) != 0)
+        continue;
+      if (upto(3) == 0)
+        r.pass(milliseconds(1500));
+      for (int quiet = 0; quiet < 3;) { // the stranger fills what it is told
+        quiet = sends(1 + upto(1459)) != 0 ? 0 : quiet + 1;
+        r.pass(milliseconds(quiet != 0 ? 300 : 0));
+      }
+      REQUIRE(sent - consumed >= promised);
+      ++checked;
+      largest = std::max(largest, promised);
+    }
+  }
+  CHECK(checked > 400u);
+  CHECK(largest > 200'000u);
+}
+
+TEST_CASE("tcp: what may lie unread is the window, less than a step of its scale short") {
+  for (const std::uint32_t largest : {8192u, 1u << 26, 1u << 30}) {
+    tcp::config cfg = receiving(largest);
+    cfg.quickack = true;
+    receiver r(cfg);
+    const std::uint32_t step = 1u << r.conn.receive_shift();
+    std::uint32_t at = 500;
+    r.send(0, at);
+    for (;;) { // the stranger fills what it is told
+      const std::uint32_t told = std::uint32_t{r.last->window} << r.conn.receive_shift();
+      const std::uint32_t n = std::min(told, 500u);
+      if (n == 0)
+        break;
+      const std::size_t most = r.conn.most_unread();
+      CHECK(most + step > at + told); // no wait ends with "full" while much can come
+      r.send(at, n);
+      at += n;
+      CHECK(r.conn.most_unread() >= most); // what was promised stays so
+      REQUIRE(at < (2u << 20));
+    }
+    CHECK_EQ(r.conn.readable_bytes(), at);
+    CHECK_EQ(r.conn.most_unread(), at);
+  }
+}
+
+TEST_CASE("tcp: consuming or taking more than lies together stops the program") {
+  for (const bool takes : {false, true}) {
+    const auto [died, said] = testing::panics_with([&] {
+      receiver r;
+      r.send(0, 1000); // in several buffers
+      const std::size_t more = r.conn.first_readable().size() + 1;
+      if (takes)
+        (void)r.conn.take(more, r.now);
+      else
+        r.conn.consume(more, r.now);
+    });
+    CHECK(died);
+    CHECK(said.find(takes ? "bytes <= piece.size()" : "bytes <= first().size()") !=
+          std::string::npos);
+  }
 }
 
 TEST_CASE("tcp: the window grows for a reader that keeps up over a long way, and holds little") {

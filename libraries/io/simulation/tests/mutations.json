@@ -7,7 +7,7 @@
  {"file": "libraries/io/simulation/include/vtr/net/testing/stop_sweep.hpp", "from": "  network.w.at(until, [] {}); // or", "to": "  // or", "test": "simulation_stop_sweep_test", "filter": "a lease left at the peer is found", "why": "a stop comes at its moment and not at the next event"},
  {
   "file": "libraries/io/simulation/src/devices.cpp",
-  "from": "    p->reset = true;\n    serve_readers(*p);",
+  "from": "    p->reset = !p->eof;\n    serve_readers(*p);",
   "to": "    serve_readers(*p);",
   "test": "simulation_contracts_test",
   "filter": "an abort gives the peer a reset",
@@ -47,8 +47,8 @@
  },
  {
   "file": "libraries/io/simulation/src/devices.cpp",
-  "from": "    b->complete_later(id, encode(io::error::closed));\n  e = nullptr;\n}\n\n} // namespace detail",
-  "to": "    b->complete_later(id, encode(io::error::canceled));\n  e = nullptr;\n}\n\n} // namespace detail",
+  "from": "    b->complete_later(id, encode(io::error::closed));\n  for (const io::op_id id : std::exchange(e->waiter, {}))",
+  "to": "    b->complete_later(id, encode(io::error::canceled));\n  for (const io::op_id id : std::exchange(e->waiter, {}))",
   "test": "simulation_contracts_test",
   "filter": "a closed end's reads",
   "why": "a read pending at close() throws state_conflict (closed)"
@@ -265,5 +265,13 @@
  {"file": "libraries/io/simulation/src/exchange_stream.cpp", "from": "  if (op.token().requested()) { // canceled before the call", "to": "  if (false) { // canceled before the call", "test": "simulation_exchange_test", "filter": "contract holds", "why": "a write canceled before the call doesn't end the output, though its mode asks for it"},
  {"file": "libraries/io/simulation/src/devices.cpp", "from": "  if (why == io::error::connection_reset)\n    e.stopped = true;", "to": "  if (why == io::error::connection_reset)\n    e.stopped = e.stopped || false;", "test": "simulation_pipe_test", "filter": "the peer has gone ends the promise", "why": "a write under way that learns of the peer's end owes nothing"},
  {"file": "libraries/io/simulation/src/devices.cpp", "from": "    self->stopped = true;", "to": "    self->stopped = self->stopped || false;", "test": "simulation_pipe_test", "filter": "the peer has gone ends the promise", "why": "a write refused at once since the peer has gone owes nothing either"},
- {"file": "libraries/io/simulation/src/devices.cpp", "from": "p_->in_flight + frames <= p_->seg->cfg.tx_queue;", "to": "p_->in_flight + frames <= p_->seg->cfg.tx_queue + 1;", "test": "simulation_contracts_test", "filter": "a port takes as many frames", "why": "a card says that it has one place more than it has"}
+ {"file": "libraries/io/simulation/src/devices.cpp", "from": "p_->in_flight + frames <= p_->seg->cfg.tx_queue;", "to": "p_->in_flight + frames <= p_->seg->cfg.tx_queue + 1;", "test": "simulation_contracts_test", "filter": "a port takes as many frames", "why": "a card says that it has one place more than it has"},
+ {"file": "libraries/io/simulation/src/devices.cpp", "from": "  if (e->rx.first().size() <= beyond)\n    e->rx.join();", "to": "  if (false)\n    e->rx.join();", "test": "simulation_receive_test", "filter": "every rule of the receive contract", "why": "wait(beyond) joins what lies in several pieces"},
+ {"file": "libraries/io/simulation/src/devices.cpp", "from": "  return e == nullptr || e->closed || e->rx.size() > beyond || e->eof", "to": "  return e == nullptr || e->closed || !e->rx.empty() || e->eof", "test": "simulation_receive_test", "filter": "every rule of the receive contract", "why": "a wait waits for more than `beyond`, not for anything"},
+ {"file": "libraries/io/simulation/src/devices.cpp", "from": "         (e->cfg.capacity != 0 && e->cfg.capacity <= beyond);", "to": "         (e->cfg.capacity != 0 && e->cfg.capacity < beyond);", "test": "simulation_receive_test", "filter": "every rule of the receive contract", "why": "a wait for more than the pipe holds says full, at the limit itself too"},
+ {"file": "libraries/io/simulation/src/devices.cpp", "from": "  e->rx.consume(count);\n  e->has_read(count);", "to": "  e->rx.consume(count);", "test": "simulation_receive_test", "filter": "every rule of the receive contract", "why": "consume opens the pipe"},
+ {"file": "libraries/io/simulation/src/devices.cpp", "from": "  vtr::lease given = e->rx.take(count);\n  e->has_read(count);", "to": "  vtr::lease given = e->rx.take(count);", "test": "simulation_receive_test", "filter": "every rule of the receive contract", "why": "take opens the pipe as consume does"},
+ {"file": "libraries/io/simulation/include/vtr/sim/detail/arrived.hpp", "from": "    std::memset(pieces_.front()->bytes.data() + used_, 0xdd, count);", "to": "    (void)0;", "test": "simulation_receive_test", "filter": "what was consumed is overwritten", "why": "a reader who looks at consumed bytes meets nonsense"},
+ {"file": "libraries/io/simulation/src/devices.cpp", "from": "    p->reset = !p->eof;", "to": "    p->reset = true;", "test": "simulation_receive_test", "filter": "every rule of the receive contract", "why": "a reset after the end takes away what had arrived"},
+ {"file": "libraries/io/simulation/src/devices.cpp", "from": "  if (!enough && !e->eof && !e->reset)\n    return io::arrival::full;\n  if (e->rx.first().size() <= beyond)\n    e->rx.join();", "to": "  if (e->rx.first().size() <= beyond)\n    e->rx.join();\n  if (!enough && !e->eof && !e->reset)\n    return io::arrival::full;", "test": "simulation_receive_test", "filter": "every rule of the receive contract", "why": "a wait that says full joins the pieces"}
 ]

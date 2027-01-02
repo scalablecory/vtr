@@ -9,18 +9,29 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <utility>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/completion.hpp>
 #include <vtr/io/concepts.hpp>
+#include <vtr/io/receive_stream.hpp>
 #include <vtr/net/detail/stack_waits.hpp>
 #include <vtr/net/tcp_waits.hpp>
+#include <vtr/tcp/tcp.hpp>
 
 namespace vtr::net {
 
 class stack;
+
+namespace detail {
+// A tcp_stream::wait for more than a byte also hears when its connection never holds so many.
+// Called through a pointer: a program without such waits links nothing of it.
+struct look_wait_node : read_wait_node {
+  bool (*too_many)(const tcp::connection& on, std::uint32_t beyond) noexcept = nullptr;
+};
+} // namespace detail
 
 // A connection with IPv4 endpoints.
 class tcp_stream {
@@ -35,6 +46,18 @@ public:
   class read_awaiter;
   class write_awaiter;
   read_awaiter read(vtr::lease l, io::cancel_token t = {}) noexcept;
+  // io::receive_stream: the bytes are looked at in the stack's receive buffers. A wait for more
+  // than lies together has them joined in a buffer with room for twice as many, so that few
+  // are copied again when more come; one with more room than a receive buffer has is from the page
+  // heap. A lease of take() holds its buffer whole, also for one byte; it may outlive the stream
+  // and the stack, not the pool of receive buffers, and ends on the stack's core. `full`: `beyond`
+  // is the connection's window, or less than a segment and a step of its scale short of it. A wait
+  // and a read are one reader: one at a time.
+  class wait_awaiter;
+  wait_awaiter wait(std::size_t beyond = 0, io::cancel_token stop = {}) noexcept;
+  [[nodiscard]] std::span<const std::byte> data() const noexcept;
+  void consume(std::size_t bytes) noexcept;
+  [[nodiscard]] vtr::lease take(std::size_t bytes) noexcept;
   // Full segments go at once, whatever the mode. A shorter tail waits: with io::write for the end
   // of the stack's turn, with the other writes of that turn (the stack's next poll(), or the end of
   // the one that runs); with io::more for a write or an end that follows, with no limit in time;
@@ -137,6 +160,30 @@ private:
   bool sink_offered_ = false; // the connection may write into l_'s spare region
 };
 
+// What tcp_stream::wait gives to `co_await`. It holds the connection's number, not the stream.
+class tcp_stream::wait_awaiter {
+public:
+  wait_awaiter(stack* owner, detail::handle_id id, std::size_t beyond,
+               io::cancel_token stop) noexcept
+      : s_(owner), id_(id), stop_(stop), beyond_(beyond) {}
+  wait_awaiter(const wait_awaiter&) = delete;
+  ~wait_awaiter();
+  bool await_ready() noexcept;
+  bool await_suspend(std::coroutine_handle<> reader) noexcept;
+  io::arrival await_resume();
+
+private:
+  stack* s_;
+  detail::handle_id id_;
+  io::cancel_token stop_;
+  std::size_t beyond_;
+  detail::look_wait_node w_{};
+};
+inline tcp_stream::wait_awaiter tcp_stream::wait(std::size_t beyond,
+                                                 io::cancel_token stop) noexcept {
+  return {s_, id_, beyond, stop};
+}
+
 class tcp_stream::write_awaiter {
 public:
   write_awaiter(stack* s, detail::handle_id id, vtr::lease l, io::cancel_token t, bool owned,
@@ -191,6 +238,7 @@ inline tcp_stream::change_awaiter tcp_stream::changed(io::cancel_token token) co
 
 static_assert(io::owned_write_stream<tcp_stream>);
 static_assert(io::gather_write_stream<tcp_stream> && io::abortable_stream<tcp_stream>);
+static_assert(io::receive_stream<tcp_stream>);
 
 // Accepts the connections to one port of the stack's IPv4 address.
 class tcp_listener {
@@ -252,6 +300,13 @@ public:
   read_awaiter read(vtr::lease l, io::cancel_token t = {}) noexcept {
     return s_.read(std::move(l), t);
   }
+  // As tcp_stream's.
+  tcp_stream::wait_awaiter wait(std::size_t beyond = 0, io::cancel_token stop = {}) noexcept {
+    return s_.wait(beyond, stop);
+  }
+  [[nodiscard]] std::span<const std::byte> data() const noexcept { return s_.data(); }
+  void consume(std::size_t bytes) noexcept { s_.consume(bytes); }
+  [[nodiscard]] vtr::lease take(std::size_t bytes) noexcept { return s_.take(bytes); }
   write_awaiter write(vtr::lease l, io::cancel_token t = {},
                       io::write_mode o = io::write) noexcept {
     return s_.write(std::move(l), t, o);
@@ -302,6 +357,7 @@ private:
 };
 static_assert(io::owned_write_stream<tcp6_stream>);
 static_assert(io::gather_write_stream<tcp6_stream> && io::abortable_stream<tcp6_stream>);
+static_assert(io::receive_stream<tcp6_stream>);
 
 // A dual-stack listener (`stack::tcp6_listen`): IPv6 connections and IPv4 ones on its port
 // (the latter seen with mapped addresses). The port is taken from both families.

@@ -11,6 +11,7 @@
 #include <utility>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/legacy.hpp>
+#include <vtr/io/receive_stream.hpp>
 #include <vtr/io/slot_awaiter.hpp>
 #include <vtr/sim/backend.hpp>
 
@@ -102,6 +103,52 @@ struct stream_owned_write_ops : stream_write_ops {
   static result_type finish(io_backend& b, table_type::slot& s);
 };
 
+// A wait() that has to wait: its slot holds no buffer, and its result says whether it was
+// canceled.
+struct stream_wait_ops {
+  using backend_type = io_backend;
+  using table_type = io_backend::table_type;
+  struct params_type {
+    stream_end* end;
+    std::size_t beyond;
+  };
+  using result_type = bool;
+  static table_type& table(io_backend& b) noexcept { return b.table(); }
+  static io::result<bool> submit(io_backend& b, table_type::slot& s, const params_type& p);
+  static void cancel(io_backend& b, table_type::slot& s);
+  static bool finish(io_backend&, table_type::slot& s) noexcept { return s.result != 0; }
+  static bool fail(io::error, vtr::lease&&) noexcept { return true; }
+};
+// Whether a wait for more than `beyond` bytes is over, other than by being canceled.
+bool settled(const stream_end* e, std::size_t beyond) noexcept;
+// What it says then, with what arrived joined as far as it asks; `canceled` when it isn't over.
+// Throws: as io::receive_stream's wait.
+io::arrival wait_says(stream_end* e, std::size_t beyond);
+// The stream's data(), consume() and take().
+std::span<const std::byte> first_arrived(const stream_end* e) noexcept;
+void consume_arrived(stream_end* e, std::size_t count) noexcept;
+vtr::lease take_arrived(stream_end* e, std::size_t count) noexcept;
+
+// What stream::wait() gives. It looks again when its coroutine goes on, so what came in the
+// moment of a cancel is told.
+class wait_awaiter : io::slot_awaiter<stream_wait_ops> {
+  using base = io::slot_awaiter<stream_wait_ops>;
+
+public:
+  wait_awaiter(io_backend* b, stream_end* e, std::size_t beyond, io::cancel_token stop) noexcept
+      : base(*b, {}, {e, beyond}, stop), end_(e), beyond_(beyond) {}
+  bool await_ready() noexcept { return settled(end_, beyond_) || base::await_ready(); }
+  using base::await_suspend;
+  io::arrival await_resume() {
+    (void)base::await_resume();
+    return wait_says(end_, beyond_);
+  }
+
+private:
+  stream_end* end_;
+  std::size_t beyond_;
+};
+
 // The stream's bodies, in devices.cpp.
 std::pair<stream_end*, stream_end*> make_stream_ends(io_backend& b, stream_config cfg);
 // Shuts writes down (EOF after the data written); false when `e` is closed.
@@ -155,6 +202,18 @@ public:
 
   io::slot_awaiter<read_ops> read(vtr::lease buffer, io::cancel_token token = {}) {
     return {*b_, std::move(buffer), e_, token};
+  }
+  // io::receive_stream, over the same bytes as read(). Every delivery is a piece of its own, and
+  // what was consumed is overwritten. A lease of take() goes back before the backend does.
+  detail::wait_awaiter wait(std::size_t beyond = 0, io::cancel_token stop = {}) noexcept {
+    return {b_, e_, beyond, stop};
+  }
+  [[nodiscard]] std::span<const std::byte> data() const noexcept {
+    return detail::first_arrived(e_);
+  }
+  void consume(std::size_t count) noexcept { detail::consume_arrived(e_, count); }
+  [[nodiscard]] vtr::lease take(std::size_t count) noexcept {
+    return detail::take_arrived(e_, count);
   }
   // The mode applies when the whole region is accepted. io::flush and io::write do the same;
   // io::more too, but with stream_config::holds_more. io::end delivers EOF after the data.
@@ -227,6 +286,7 @@ static_assert(io::converted_stream<stream>);
 static_assert(io::owned_write_stream<stream>);
 static_assert(io::gather_write_stream<stream>);
 static_assert(io::abortable_stream<stream>);
+static_assert(io::receive_stream<stream>);
 static_assert(io::abortable_stream<legacy::stream> && !io::converted_stream<legacy::stream>);
 static_assert(io::gather_write_stream<legacy::stream>);
 

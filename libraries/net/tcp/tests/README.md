@@ -50,7 +50,7 @@ with it; it goes back with the last acknowledgment, other memory serves the next
 lent write doesn't hold it, a reset connection gives it back; and a write without it
 panics.
 
-`tcp_test_received.cpp` (15 cases) holds the buffers of what nobody has read, and the
+`tcp_test_received.cpp` (19 cases) holds the buffers of what nobody has read, and the
 window. 300 random runs of segments in any order, overlapping, beside and behind each
 other, with reads in between, give the stream that was sent, never more buffers than the
 window and two more hold, and none when nothing is unread. Single bytes are packed, one
@@ -61,7 +61,10 @@ What is read is told in a segment of its own only when it adds one to the window
 at all while more lies unread than the window aimed at: after a quiet time, and for a slow
 reader. A shut window opens by a segment or half of it, also when a probe asks. Windows
 are told in steps of 1 KiB, and of 16 KiB for the largest window, and the edge never goes
-back by a whole step. A pool without memory ends the program.
+back by a whole step. A pool without memory ends the program. 300 more random runs look,
+gather, consume, take and read: a piece stays unchanged whatever comes, leases keep their
+bytes, and every buffer goes back. A message of 50,000 bytes that is looked at after each
+segment moves twelve times at most. What `most_unread` promises does come.
 
 `tcp_test_packets.cpp` holds the cases of `packet.hpp`, `make_first_numbers` and
 `limited_connection` (decision 0240): two connections that talk through whole packets of

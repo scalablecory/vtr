@@ -610,6 +610,23 @@ std::size_t connection::read(std::span<std::byte> out) noexcept {
   return n;
 }
 
+// The window is settled here and not with the next segment: what most_unread() says rests on it,
+// and a wait that was told so must not see it shrink. A quiet peer is known by it, too.
+void connection::consume(std::size_t bytes, time::instant now) noexcept {
+  VTR_ASSERT(bytes <= rx_.size()); // more was consumed than data() shows
+  rx_.consume(static_cast<std::uint32_t>(bytes));
+  note_read();
+  open_window(now);
+}
+
+lease connection::take(std::size_t bytes, time::instant now) noexcept {
+  VTR_ASSERT(bytes <= rx_.size()); // more was taken than data() shows
+  lease given = rx_.take(static_cast<std::uint32_t>(bytes));
+  note_read();
+  open_window(now);
+  return given;
+}
+
 void connection::note_read() noexcept {
   was_read_ = true;
   if (rcv_urgent_ && rx_.begin() >= rcv_up_)
@@ -660,6 +677,7 @@ void connection::shutdown_write() noexcept {
 void connection::orphan(time::instant now) noexcept {
   if (unread()) {
     abort(); // unread in-order or out-of-order data is lost at application CLOSE
+    drop_unread();
     return;
   }
   orphaned_ = true;
@@ -678,7 +696,6 @@ void connection::abort() noexcept {
   enter_closed(io::error::connection_aborted);
   if (synchronized) // else a reset already owed (a timeout's, an earlier abort's) still goes
     rst_now_ = true;
-  rx_.clear();
   tx_.clear();
   sink_ = {};
   sunk_ = 0;

@@ -1,6 +1,9 @@
 // netstack_ipv6_test: TCP over IPv6; SYN cookies and the connection index (see
 // ipv6_test.hpp).
 #include "ipv6_test.hpp"
+#include "receive_fixture.hpp"
+
+#include <memory>
 
 // --- TCP over IPv6 ---------------------------------------------------------------------------
 
@@ -124,6 +127,48 @@ task<void> connect4(net::stack& st, io::ipv4_endpoint to, io::result<net::tcp_st
   }
 }
 } // namespace
+
+namespace {
+// Streams between addresses that can go: fd00::1 and fd00::2.
+struct unique_local_fixture : stream6_fixture {
+  static io::ipv6_address own(std::uint16_t number) {
+    return io::ipv6_address::from_groups(0xfd00, 0, 0, 0, 0, 0, 0, number);
+  }
+  unique_local_fixture() : stream6_fixture(23) {
+    for (std::uint16_t i = 0; i < 2; ++i) {
+      net::stack& on = n.hosts[i]->net;
+      const io::ipv6_address a = own(static_cast<std::uint16_t>(i + 1));
+      VTR_ASSERT(on.add_ipv6_address(a, 64));
+      VTR_ASSERT(n.run_until([&] { return on.find_ipv6_address(a)->usable(); }, seconds(5)));
+    }
+  }
+  task<std::pair<net::tcp6_stream, net::tcp6_stream>> connect() {
+    auto listener = n.hosts[1]->net.tcp6_listen(++port);
+    net::tcp6_stream a, b;
+    co_await when_all(do_accept(listener, &b), do_connect(n.hosts[0]->net, {own(2), port}, &a));
+    co_return std::pair{std::move(a), std::move(b)};
+  }
+};
+} // namespace
+
+TEST_CASE("netstack-ipv6: TCP over IPv6 passes the receive contract") {
+  CHECK(passes_receive_contract(
+      [] { return std::make_unique<receive_fixture<stream6_fixture>>(23); }));
+}
+
+TEST_CASE("netstack-ipv6: what was received stays for its reader when the connection's address is "
+          "removed, or runs out") {
+  using looking = receive_fixture<unique_local_fixture>;
+  const auto make = [] { return std::make_unique<looking>(); };
+  CHECK(stack_end_loses_nothing(make, [](looking& on) {
+    CHECK(on.n.hosts[1]->net.remove_ipv6_address(unique_local_fixture::own(2)));
+  }));
+  // Nobody tells the connection: it ends at its next use, which is the reader's own.
+  CHECK(stack_end_loses_nothing(make, [](looking& on) {
+    const instant now = on.n.w.now();
+    CHECK(on.n.hosts[1]->net.set_ipv6_address(unique_local_fixture::own(2), 64, now, now));
+  }));
+}
 
 TEST_CASE("netstack-ipv6: TCP over IPv6 passes the stream contract") {
   stream6_fixture f(21);

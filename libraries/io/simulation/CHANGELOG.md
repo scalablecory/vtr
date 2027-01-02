@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `sim::stream` is an `io::receive_stream` (`wait`, `data`, `consume`, `take`). Each
+  delivery is a piece of its own, and what was consumed is overwritten.
+  `io_backend::received_held()` says how many bytes of buffers hold what arrived.
+  Usage guide unchanged: its examples read by lease.
+- Changed: a reset that comes after the peer's end leaves the reader that end, as over
+  TCP; the next write fails as before.
+  Usage guide unchanged: no example resets after an end.
 - Changed: `tcp_rx_buffer` of `net::testing::sim_network` is `tcp_largest_window`: a
   simulated host holds received bytes in buffers of a pool (decision 0297).
   Usage guide unchanged: no example sets it.

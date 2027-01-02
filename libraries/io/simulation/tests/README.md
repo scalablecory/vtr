@@ -48,6 +48,10 @@ is tested by sync's `sync_machines_test`, and its mutations are in
   that end arrived among them; writes that wait for room, are stopped
   there, or fail when an end closes; a cable that is pulled out, plugged in in the moment
   that something arrives, and pulled out again before anything passed.
+- `simulation_receive_test.cpp` (`simulation_receive_test`, 4 cases): the receive contract
+  with whole and cut deliveries, in a pipe without a bound, a small and a large one; the
+  stream contract over it by `io::read_by_lease`; what was consumed overwritten; and the
+  panics.
 - `lifetime_test.cpp` (`simulation_lifetime_test`): completion inline and during
   suspension, abandonment, late completions; the same seed
   gives the same trace and another seed differs, and a stream's trace does not depend on

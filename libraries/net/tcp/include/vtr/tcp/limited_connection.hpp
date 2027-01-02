@@ -66,6 +66,7 @@ public:
   // The rest is `connection`'s, unchanged.
   using connection::abort;
   using connection::can_write;
+  using connection::consume;
   using connection::copy_payload;
   using connection::current;
   using connection::ecn_on;
@@ -73,7 +74,10 @@ public:
   using connection::error;
   using connection::established_once;
   using connection::finished;
+  using connection::first_readable;
+  using connection::gather;
   using connection::mark_urgent;
+  using connection::most_unread;
   using connection::next_output;
   using connection::not_sent;
   using connection::offer_sink;
@@ -81,6 +85,7 @@ public:
   using connection::open_active;
   using connection::open_from_cookie;
   using connection::open_passive;
+  using connection::opens_window;
   using connection::push;
   using connection::read;
   using connection::readable_bytes;
@@ -94,6 +99,7 @@ public:
   using connection::shutdown_write;
   using connection::stats;
   using connection::sunk;
+  using connection::take;
   using connection::take_mss_reduction;
   using connection::take_released;
   using connection::take_sunk;

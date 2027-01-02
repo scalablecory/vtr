@@ -10,6 +10,7 @@ vtr_library(NAME simulation KIND portable DEPS async-io allocators pools random 
 vtr_test(NAME simulation_contracts_test SOURCES tests/contracts_test.cpp DEPS simulation pools)
 vtr_test(NAME simulation_exchange_test SOURCES tests/simulation_exchange_test.cpp DEPS simulation pools)
 vtr_test(NAME simulation_pipe_test SOURCES tests/simulation_pipe_test.cpp DEPS simulation pools)
+vtr_test(NAME simulation_receive_test SOURCES tests/simulation_receive_test.cpp DEPS simulation pools)
 vtr_test(NAME simulation_lifetime_test SOURCES tests/lifetime_test.cpp DEPS simulation pools)
 vtr_test(NAME simulation_stop_sweep_test SOURCES tests/simulation_stop_sweep_test.cpp DEPS simulation executor netstack)
 vtr_test(NAME simulation_stall_test SOURCES tests/simulation_stall_test.cpp

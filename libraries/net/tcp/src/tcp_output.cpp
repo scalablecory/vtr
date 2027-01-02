@@ -32,8 +32,23 @@ void connection::open_window(time::instant now) noexcept {
   window_.consumed(rx_.begin().v, now, largest_window());
   if (state_ != state::established && state_ != state::fin_wait_1 && state_ != state::fin_wait_2)
     return;
-  if (next_window() >= static_cast<std::int32_t>(rcv_wnd_advertised_) + least_opening())
+  if (opens_window())
     ack_now_ = true;
+}
+
+bool connection::opens_window() const noexcept {
+  return next_window() >= static_cast<std::int32_t>(rcv_wnd_advertised_) + least_opening();
+}
+
+// Up to the edge that was told, or the one that a segment of its own will tell, which goes only
+// for a large enough opening. The window is told in steps of the scale, rounded down, so the
+// last step is told in part or not at all.
+std::size_t connection::most_unread() const noexcept {
+  const std::uint32_t told = rx_.size() + receive_window();
+  const std::uint32_t opens = window_.window() - static_cast<std::uint32_t>(least_opening());
+  const std::uint32_t edge = std::max(told, opens);
+  const std::uint32_t step = 1u << rcv_shift_;
+  return std::max(rx_.size(), edge >= step ? edge - step + 1 : 0);
 }
 
 std::uint16_t connection::window_field() const noexcept {
