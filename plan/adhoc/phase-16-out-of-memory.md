@@ -96,9 +96,10 @@ come before an answer, in both clients and in `web-client`. Of the six servers' 
 
 Left (the numbers are those of the brief's list, not an order):
 
-2. Image programs that die with the message, one for each source: a demo in
-   `platforms/uefi-common/demo/` built once for each (as `guides_panic_demo.cpp` is), on
-   kvm-x86_64 and aarch64. Boot `gheap_qemu` too, whose demo has changed.
+2. Done on kvm-x86_64 for the page heap and a buffer pool (`out_of_pages_qemu`,
+   `out_of_buffers_qemu`; `gheap_qemu` passes). Left: the same on aarch64, and the other
+   sources (the general heap, an arena, `fixed_frames`, the cores' stacks), which have
+   hosted tests, but for the stacks.
 3. Done: every test that was red. For step 3: the branches for an empty pool in `dns`,
    `dhcp`, `dhcp6`, `ntp`, `mdns` and `net-config` (its frames that wait for a buffer
    between cores too; their counters `no_buffer`, `send_no_buffer` and
@@ -112,7 +113,7 @@ Left (the numbers are those of the brief's list, not an order):
      `crypto_passphrase_memory_test`, `audio`, `audio-effect`, `dns-windows`' hosts file,
      `hello-web`'s pool registry. They pass today. (`refuse_nth.hpp`,
      `refused_frames.hpp`, `refusing_pages.hpp` and `REFUSES_NTH` are gone.)
-6. Texts: decisions 0113 (item 11), 0205, 0096 and 0251 as far as `core` goes; the limits
+6. Texts, with step 4: decisions 0096 (its list), 0100, 0102 and 0124, and the limits
    in netstack's README (its receive queues), with an item for `crew_ring`, which has none
    that can be set; rows for the table: drivers' rings, `start_detached` and `spawn`,
    which are always true now, web-host's refusal counters, each `catch` for a `bad_alloc`.
