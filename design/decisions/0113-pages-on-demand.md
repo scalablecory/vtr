@@ -872,6 +872,13 @@ as before: each connection's 8 KiB that stay hold their chunk.
   that made them so cools what is over, neighbors in one call.
 - **By count, with no clock:** a steady load asks the system for nothing, and a quiet
   program needs no timer to give back.
+- **Waves keep their memory** (2027-01-01, with 0297's buffers that come and go): as many
+  runs as lost their memory and are taken again may stay warm beyond the 64, at most 64
+  MiB of a size, and no chunk goes back for a free of that size meanwhile. After twice as
+  many frees as may stay, those that nobody took in that time may stay no longer. Without
+  it 500 connections that are answered together cost three times as much on Linux. It is
+  the heap that keeps them and not each pool: what a pool keeps, no other pool can use,
+  and an image, where nothing is cooled, would end for want of it.
 - No lock is held during the call. The warm stack is taken whole, as by item 4's
   give-back, so no other core can pop a run on its way back; it finds fewer free runs in
   that moment.

@@ -31,6 +31,13 @@ struct piece {
 
 // The chunks live as long as this, so that one given back stays readable.
 struct machine {
+  // `chunks` from one piece: the heap serves chunks within 8 TiB of its first, and malloc takes
+  // them one by one from two places that are farther apart.
+  explicit machine(std::size_t chunks = 256)
+      : region(static_cast<std::byte*>(::operator new(chunks* chunk, std::align_val_t{chunk}))),
+        region_left(chunks) {
+    all.push_back(region);
+  }
   ~machine() {
     for (void* p : all)
       ::operator delete(p, std::align_val_t{chunk});
@@ -38,6 +45,8 @@ struct machine {
   std::mutex lists;
   std::vector<void*> all, back;
   std::vector<piece> cooled;
+  std::byte* region = nullptr;
+  std::size_t region_left = 0; // its chunks that are not taken yet
   void (*while_cooling)(piece) = nullptr;
 };
 
@@ -49,6 +58,10 @@ struct source {
       void* const p = of->back.back();
       of->back.pop_back();
       return p;
+    }
+    if (bytes == chunk && of->region_left != 0) {
+      --of->region_left;
+      return of->region + of->region_left * chunk;
     }
     void* const p = ::operator new(bytes, std::align_val_t{align});
     of->all.push_back(p);
@@ -176,6 +189,53 @@ TEST_CASE("cold runs: a load that rises and falls by less than the limit cools n
   CHECK_EQ(h.stats().given_back, 0u);
 }
 
+// 500 answers that go out together, again and again; with others beside them in the chunks, and
+// alone, where whole chunks could go back.
+TEST_CASE("cold runs: waves over the limit keep their memory from the second one on") {
+  for (const bool beside : {true, false}) {
+    machine m;
+    heap_type h(source{&m});
+    constexpr std::size_t wave = 500;
+    std::vector<std::byte*> mine = take(h, beside ? 2 * wave : 0);
+    for (std::size_t i = 0; i < mine.size(); i += 2)
+      h.deallocate(mine[i], run);
+    const auto once = [&] {
+      for (std::byte* p : take(h, wave))
+        h.deallocate(p, run);
+    };
+    once();
+    CHECK(m.cooled.size() + h.stats().given_back > 0); // a single burst goes back at once
+    once();
+    const std::size_t cooled = bytes_of(m.cooled), given = h.stats().given_back;
+    for (int i = 0; i < 50; ++i)
+      once();
+    CHECK_EQ(bytes_of(m.cooled), cooled);
+    CHECK_EQ(h.stats().given_back, given);
+    // Then one client alone, for as long as some waves: all but what always stays goes back.
+    for (std::size_t i = 0; i < 10 * wave; ++i)
+      h.deallocate(h.allocate(run), run);
+    if (beside)
+      CHECK(bytes_of(m.cooled) >= cooled + (wave - warm - batch) * run);
+    else
+      CHECK(h.stats().chunks <= 2 + (warm + batch) / 15 + 1); // 15 runs in a chunk
+  }
+}
+
+TEST_CASE("cold runs: waves keep no more than their own limit") {
+  constexpr std::size_t most = warm + heap_type::most_waves / run;
+  machine m(4 * most / 15 + 1); // 15 runs in a chunk
+  heap_type h(source{&m});
+  auto mine = take(h, 4 * most); // every second one stays: no chunk goes back
+  for (std::size_t i = 0; i < mine.size(); i += 2)
+    h.deallocate(mine[i], run);
+  for (int i = 0; i < 3; ++i) {
+    m.cooled.clear();
+    for (std::byte* p : take(h, 2 * most))
+      h.deallocate(p, run);
+    CHECK(bytes_of(m.cooled) >= (2 * most - most - most / 4) * run);
+  }
+}
+
 TEST_CASE("cold runs: what nobody has used yet is cold") {
   machine m;
   heap_type h(source{&m});
@@ -297,11 +357,8 @@ TEST_CASE("cold runs: emptying the spare or the current chunk again walks no sta
 }
 
 TEST_CASE("cold runs: a free looks at the other free runs only when it cools some") {
-  machine memory;
-  chunk_page_heap<counted, source, chunk> h(source{&memory});
-  void* const held = h.allocate(run);
-  void* const mine = h.allocate(run);
-  const auto pairs = [&](void* p) { // (`held` keeps its chunk in use)
+  using counted_heap = chunk_page_heap<counted, source, chunk>;
+  const auto pairs = [](counted_heap& h, void* p) { // (another one keeps its chunk in use)
     counted::swaps = 0;
     for (int i = 0; i < 20; ++i) {
       h.deallocate(p, run);
@@ -309,19 +366,26 @@ TEST_CASE("cold runs: a free looks at the other free runs only when it cools som
     }
     CHECK_EQ(counted::swaps, 40u);
   };
-  // Chunks that go back take their runs along.
-  for (int round = 0; round < 4; ++round) {
+  { // Chunks that go back take their runs along.
+    machine memory;
+    counted_heap h(source{&memory});
+    (void)h.allocate(run);
+    void* const mine = h.allocate(run);
     std::vector<void*> burst;
-    for (int i = 0; i < 60; ++i)
+    for (int i = 0; i < 120; ++i)
       burst.push_back(h.allocate(run));
     for (void* p : burst)
       h.deallocate(p, run);
+    CHECK(h.stats().given_back >= 6); // 90 runs, more than stay warm
+    CHECK(memory.cooled.empty());
+    pairs(h, mine);
   }
-  CHECK(h.stats().given_back >= 6); // 90 runs, more than stay warm
-  CHECK(memory.cooled.empty());
-  pairs(mine);
   // And so do those that were cooled. The free that cools takes the stack and puts back what stays;
   // beside a free chunk too, since those whose runs it cools are in use.
+  machine memory;
+  counted_heap h(source{&memory});
+  (void)h.allocate(run);
+  void* const mine = h.allocate(run);
   std::vector<void*> many;
   for (std::size_t i = 0; i < 4 * warm; ++i)
     many.push_back(h.allocate(run));
@@ -340,8 +404,7 @@ TEST_CASE("cold runs: a free looks at the other free runs only when it cools som
   }
   CHECK(!memory.cooled.empty());
   CHECK_EQ(most, 1 + 2 + batch);
-  pairs(mine);
-  h.deallocate(held, run);
+  pairs(h, mine);
 }
 
 // Two clients by turns, each alone in a chunk of its own, neither the current one: whoever goes
@@ -426,7 +489,10 @@ TEST_CASE("cold runs: random loads keep what is held and lose no page") {
     CHECK_EQ(g.taken, g.held + g.free + h.stats().chunks);
     for (std::byte* p : order)
       h.deallocate(p, held.at(p).bytes);
-    CHECK(h.stats().chunks <= 2u); // the current one and a spare
+    // (Chunks may stay for the next wave.)
+    const page_gauge empty = h.gauge();
+    CHECK_EQ(empty.held, 0u);
+    CHECK_EQ(empty.taken, empty.free + h.stats().chunks);
     cooled += memory.cooled.size();
     given_back += h.stats().given_back;
   }

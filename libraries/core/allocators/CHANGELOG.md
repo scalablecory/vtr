@@ -24,11 +24,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Changed: in a hosted program free page runs of 16 KiB and more give their memory back to
   the system when more than 64 of a size are free (fewer above 64 KiB), also while other
   runs hold their chunk. An image has no code for it. A program with a page source of its
-  own defines a third function, `cool_system_pages`, which may do nothing.
+  own defines a third function, `cool_system_pages`, which may do nothing. Runs that lost
+  their memory and are taken again may stay from then on (at most 64 MiB of a size) until
+  a while of other frees shows that no such wave comes.
 - Changed: freeing the last run of a chunk walks the free runs only when a chunk goes
   back, not when it is or becomes the spare: 0.01 us beside 10,000 free runs of 64 KiB,
   where it was 194 us.
-Usage guide unchanged: nothing that a program calls has changed.
+Usage guide unchanged: nothing that a program calls has changed, and none sets how long
+runs stay warm.
 
 - New: AddressSanitizer reports a use of a block that went back to `default_pool`, a
   coroutine's frame above all, and a block freed twice. The pool takes its memory in large

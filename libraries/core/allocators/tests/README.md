@@ -61,6 +61,9 @@ linux-tsan.
 - What is cooled: the runs over the limit that were freed first, neighbors in one call;
   none below 16 KiB, none for a load that stays within the limit. A warm run is taken
   before a cold one, and a cold one before a new chunk. What nobody has used yet is cold.
+- Waves of 500 runs cool nothing and give no chunk back from the third on, and a light
+  load afterwards lets all go but what always stays; waves over their own limit are cut to
+  it.
 - A free that cools nothing looks at no other free run, and one that cools looks at a
   batch.
 - Another core that takes all it can while runs are being cooled gets none of them, and
