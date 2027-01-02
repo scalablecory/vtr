@@ -109,7 +109,9 @@ Advice, but for the bullets that name their check.
   library's that lies in a place borrowed from the caller (a task's own handle) has a row
   for each public call of that place's type, not only for its destruction. Beside it stands
   a table of silences: each way in which the program can stand still, for how long, and
-  what says so.
+  what says so. A line for something scarce has a row for what the others in it want: one
+  that can't use it yet takes the wake of one that can. A bound on what a peer makes us hold
+  counts memory (whole buffers), not bytes.
 - What a library changes for the whole process (a signal mask, a handler, the standard
   streams, `exit()`, `fork()`) has an answer to who inherits it: blocked signals made a
   job's child process deaf to Ctrl-C.
