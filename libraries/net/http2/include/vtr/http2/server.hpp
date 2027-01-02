@@ -134,7 +134,6 @@
 #include <vtr/http/room.hpp>
 #include <vtr/http/server.hpp>
 #include <vtr/http2/connection.hpp>
-#include <vtr/http2/detail/stream_tree.hpp>
 #include <vtr/http2/detail/supply.hpp>
 #include <vtr/http2/detail/told_later.hpp>
 #include <vtr/http2/prepared.hpp>
@@ -840,7 +839,7 @@ private:
   connection* c_ = nullptr;
   vtr::lease in_, out_; // out_ is empty while a read waits
   // Every stream whose request has come and whose record is still held.
-  detail::stream_tree<stream_ctx> streams_;
+  id_tree<stream_ctx> streams_;
   // Those with a request_until, and those with a window_until, each in its order.
   list_of<arriving_hook> arriving_;
   list_of<window_hook> windows_;

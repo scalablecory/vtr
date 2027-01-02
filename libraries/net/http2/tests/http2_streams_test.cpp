@@ -11,7 +11,7 @@
 #include <vector>
 #include <vtr/arena/arena.hpp>
 #include <vtr/arena/testing/memory.hpp>
-#include <vtr/http2/detail/stream_tree.hpp>
+#include <vtr/core/id_tree.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -322,7 +322,7 @@ TEST_CASE("h2 streams: a stream is found in a few steps, of ten thousand in a ro
           "their numbers") {
   std::vector<leaf> leaves(many);
   for (const std::uint32_t apart : {2u, 128u, 1u << 17}) {
-    http2::detail::stream_tree<leaf> tree;
+    id_tree<leaf> tree;
     for (std::uint32_t k = 0; k < many; ++k) {
       leaves[k].id = 1 + k * apart;
       tree.insert(leaves[k]);
