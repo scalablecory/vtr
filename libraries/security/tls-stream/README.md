@@ -182,7 +182,12 @@ pool (a borrowed view is not touched after the throw); the values are its outcom
   `stream_buffers::owner` who holds `in` has to keep it until the transport has ended the
   read, which nothing tells.
 - **close() without a shutdown ends like an abort**: the peer sees the transport end
-  without close_notify. The HTTP server shuts down first unless it aborts.
+  without close_notify. It also drops what the transport hasn't taken yet, which TCP's own
+  close would still send: `plain` and `out`, the bytes of a write with `io::write` that
+  has returned among them, and the close_notify of a `shutdown_write()` just before. So
+  the last thing before `close()` is an awaited write with `io::flush` or `io::end` (of no
+  bytes will do): when it returns, nothing is left here. That wait is as long as the peer
+  makes it, so give it a token with a limit, as the HTTP servers do.
 - **A promise that nobody keeps stands for good.** What was written with `io::more` waits
   without a limit, and the peer with it, until a write without it (of no bytes will do),
   an `io::end` or `shutdown_write()`; `close()` drops it. `held_plaintext()` counts it.

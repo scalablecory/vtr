@@ -218,7 +218,9 @@ finish; one opened after the stop is refused (REFUSED_STREAM, counted in
 `refused_stopping`), so the client may send it again; the connection closes when none is
 left. A connection closed at once (`idle_timeout`, a broken peer) sends the final GOAWAY
 alone, and one whose send failed or ran out of time sends nothing more: it would stand in
-the middle of a frame.
+the middle of a frame. Any other connection closes once the stream has sent all that it
+holds (`io::flush | io::end`; TLS's close drops the rest), within `write_timeout`: a
+client that has ended its side and reads slowly still gets its answers.
 
 `server_connection::run(stop)` requests every handler's stop with that.
 `run(ending, stop)` gives the open requests time: at `ending` GOAWAY goes and only the
@@ -433,7 +435,7 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   (`http2_rooms_linux_test`); http's suite of how the last bytes get out
   (`http2_rooms_ends_test`, 33 cases), and random writers, of text too, over several
   streams, lines and stops (`http2_rooms_random_test`).
-- Text written with a level, and who lets it go: 24 cases of `http2_held_test`, over a
+- Text written with a level, and who lets it go: 25 cases of `http2_held_test`, over a
   layer that holds what it may; what a stopped server still sends, and until when: 12
   cases of `http2_last_words_test`; what is on the wire after a flush that said true, and
   what arrives after a stop that cut the request's body: 12 cases of `http2_flushed_test`.

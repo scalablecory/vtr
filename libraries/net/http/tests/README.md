@@ -122,11 +122,14 @@ What each test covers, the evidence behind the README's Verification.
   beside a handler and is the next request's, over the same stream: what it saves, when it
   is not kept, what comes or ends while the answer is on its way, that a client which
   leaves then touches no frame that has ended, and random connections.
-- `tests/http_kept_read_streams_test.cpp` (`http_kept_read_streams_test`, 5 cases): the
+- `tests/http_kept_read_streams_test.cpp` (`http_kept_read_streams_test`, 7 cases): the
   same over an exchange stream that is quiet between its requests,
   and over TLS: the count of reads, and a stop while a large answer is written and the
   read waits for room behind it; TLS whose large buffers go back in each pause, and a
   quiet time that passes while the read waits behind an answer of 44,000 to 62,000 bytes.
+  And a client that ends its side early: one that reads slowly has the whole of an answer
+  of 24,000 to 62,000 bytes, and one that never reads holds its connection for
+  `write_timeout`, or until the cut.
 - `tests/http_quiet_test.cpp` (`http_quiet_test`, 14 cases): the connection that gives its
   buffer back while nobody asks anything, over the same stream: when it does and when it
   never does, each way in which the wait ends, the next request whole whatever its pieces,

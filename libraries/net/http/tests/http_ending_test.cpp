@@ -32,7 +32,7 @@ TEST_CASE("http ending: what the close does, for every combination that there ca
                                           : sent == last::flush ? io::write_mode(io::flush)
                                           : sent == last::end   ? io::write | io::end
                                                                 : io::flush | io::end;
-              (void)e.begins(mode, at(0), timeout, false);
+              (void)e.begins(mode, at(0), timeout, stopped);
               e.sending(true);
               e.sending(false);
             }
@@ -42,10 +42,10 @@ TEST_CASE("http ending: what the close does, for every combination that there ca
               e.without_request(true);
             if (cut)
               e.cut_short();
-            const how does = e.how(stopped);
-            CHECK(does == (cut                ? (answered ? how::late_reset : how::reset)
-                           : keeps && stopped ? how::flush_first
-                                              : how::orderly));
+            const how does = e.how();
+            CHECK(does == (cut     ? (answered ? how::late_reset : how::reset)
+                           : keeps ? how::flush_first
+                                   : how::orderly));
             CHECK_EQ(e.ends_with_stop(), waited);
             ++(does == how::reset         ? reset
                : does == how::late_reset  ? late
@@ -57,8 +57,8 @@ TEST_CASE("http ending: what the close does, for every combination that there ca
   walk(true);
   CHECK_EQ(reset, 12);
   CHECK_EQ(late, 12);
-  CHECK_EQ(flushed, 8);
-  CHECK_EQ(orderly, 40);
+  CHECK_EQ(flushed, 16);
+  CHECK_EQ(orderly, 32);
 }
 
 TEST_CASE("http ending: a send before the stop has its own time") {

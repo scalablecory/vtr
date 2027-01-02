@@ -73,11 +73,12 @@ public:
   void answered() noexcept { answered_ = true; }
 
   // The close drops what the stream still has of an answer that was to keep the connection (TLS
-  // has a part until TCP takes it), and the stop chooses no good moment.
-  [[nodiscard]] close how(bool stopped) const noexcept {
+  // has a part until TCP takes it). Neither the server's stop nor a client that has ended its
+  // side and still reads waits for that.
+  [[nodiscard]] close how() const noexcept {
     if (cut_)
       return answered_ ? close::late_reset : close::reset;
-    return kept_ && stopped ? close::flush_first : close::orderly;
+    return kept_ ? close::flush_first : close::orderly;
   }
   // Whether the stop ends the reading behind the close too: no request is unanswered, and no
   // answer could be lost.

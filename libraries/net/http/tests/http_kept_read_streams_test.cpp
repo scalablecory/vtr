@@ -245,6 +245,67 @@ TEST_CASE("http kept read: over TLS each request is one read, and none is cancel
   tls.end(at);
 }
 
+namespace {
+// A client over TLS that asks, reads three records of the answer and ends its side.
+struct ended_early : server_twin {
+  secure_below tls;
+  std::optional<secure_below::client> client;
+  std::optional<task<void>> serving;
+  std::size_t body = 0;
+  bool broken = false;
+
+  explicit ended_early(std::size_t size) : ended_early(size, [](http::server_config&) {}) {}
+  ended_early(std::size_t size, auto set) {
+    set(cfg);
+    handler.size = size;
+    auto [near, far] = tls.pair(*this, {.capacity = 1000});
+    client.emplace(std::move(near));
+    serving.emplace(serves(std::move(far)));
+    serving->handle().resume();
+    lease ask = client_pool.try_acquire();
+    REQUIRE(run(send_text(*client, std::move(ask), "GET / HTTP/1.1\r\nHost: a\r\n\r\n")));
+    for (int records = 0; records < 3; ++records)
+      REQUIRE(run(reads_one(*client, client_pool, &body, &broken)));
+    (void)client->shutdown_write();
+  }
+  void passes(duration time) {
+    (void)run_until([] { return false; }, time);
+  }
+  [[nodiscard]] bool served() const { return serving->handle().done(); }
+};
+} // namespace
+
+TEST_CASE("http kept read: over TLS a client that has ended its side and reads slowly gets the "
+          "whole answer") {
+  for (std::size_t size = 24'000; size <= 62'000; size += 1000) {
+    ended_early at(size);
+    at.passes(milliseconds(20));
+    REQUIRE(at.run(reads_all(*at.client, at.client_pool, &at.body, &at.broken)));
+    CHECK_EQ(at.body, size);
+    CHECK(!at.broken); // close_notify came too
+    REQUIRE(at.run_until([&] { return at.served(); }, seconds(60)));
+    at.tls.end(at);
+  }
+}
+
+// 30,000 bytes: the handler has returned, and a part of its answer is still TLS's.
+TEST_CASE("http kept read: over TLS a client that has ended its side and never reads holds its "
+          "connection for write_timeout, and not past the cut") {
+  for (const bool cut : {false, true}) {
+    io::cancel_source now; // before the connection, which goes first
+    ended_early at(30'000, [&](http::server_config& cfg) { cfg.cut = now.token(); });
+    at.passes(milliseconds(20));
+    CHECK(!at.served());
+    if (cut)
+      now.request_cancel();
+    const auto from = at.ex.now();
+    CHECK(at.run_until([&] { return at.served(); }, seconds(60)));
+    const duration took = at.ex.now() - from;
+    CHECK(cut ? took < milliseconds(1) : took > seconds(29) && took <= seconds(30));
+    at.tls.end(at);
+  }
+}
+
 TEST_CASE("http kept read: over TLS the server's stop leaves an answer whole beside a read that "
           "waits for room behind it") {
   // The client reads a part, asks for a new key many times and ends its side. So the read has

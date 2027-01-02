@@ -36,6 +36,9 @@ struct layer_log {
   vtr::exec::executor* slow = nullptr;
   bool slow_more = false; // one with io::more too, once it has the bytes
   bool writing = false;   // such a write is under way
+  // Set by a test: one with io::write is kept as well, until the next flush or end, and a close
+  // drops it. That is TLS above a TCP that takes nothing, whose client reads once it has ended.
+  bool keeps_writes = false;
   std::vector<one_write> writes;
   std::vector<std::byte> held; // written with io::more, and not passed on yet
   bool owed = false;           // the last write was io::more
@@ -112,8 +115,10 @@ private:
     }
     if (log_->fails_late && mode.level() == vtr::io::flush)
       co_return done{std::unexpected(vtr::io::error::connection_reset), std::move(buffer)};
-    if (log_->owed)
+    if (log_->owed || (log_->keeps_writes && mode.level() != vtr::io::flush && !mode.ends()))
       co_return done{size, std::move(buffer)};
+    if (mode.ends() && log_->held.empty()) // (write_all writes nothing for no bytes)
+      (void)below_.shutdown_write();
     std::vector<std::byte> all = std::exchange(log_->held, {});
     vtr::lease together = vtr::lease::borrow(all);
     together.commit(static_cast<std::uint32_t>(all.size()));

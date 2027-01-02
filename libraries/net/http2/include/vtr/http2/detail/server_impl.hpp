@@ -333,12 +333,13 @@ bool server_connection<Stream, Timers, Handler, Storage>::amid_head() const noex
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-vtr::task<bool> server_connection<Stream, Timers, Handler, Storage>::flush(io::write_level level) {
-  if (!must_write())
+vtr::task<bool> server_connection<Stream, Timers, Handler, Storage>::flush(io::write_level level,
+                                                                           bool ends) {
+  if (!ends && !must_write())
     co_return true;
   std::uint32_t left = out_.size();
   left_ = false;
-  if (left == 0)
+  if (left == 0 && !ends)
     level = io::write; // no bytes of its own: it is for those that went before
   if constexpr (streamed) {
     told_.below = told_slots::place::kept;
@@ -355,7 +356,8 @@ vtr::task<bool> server_connection<Stream, Timers, Handler, Storage>::flush(io::w
   typename Timers::deadline dl(*t_, src.source(), t_->now() + cfg_->write_timeout);
   bool sent = true;
   do { // io::write_all writes nothing for no bytes
-    auto c = co_await s_->write(std::move(out_), src.token(), level);
+    const io::write_mode mode = ends ? level | io::end : io::write_mode(level);
+    auto c = co_await s_->write(std::move(out_), src.token(), mode);
     out_ = std::move(c.buffer);
     sent = c.status && (left == 0 || *c.status != 0);
     if (!sent)
@@ -453,7 +455,9 @@ auto server_connection<Stream, Timers, Handler, Storage>::read_more(io::cancel_t
 }
 
 // GOAWAY (when the connection is still sound and has not sent one), then a graceful close:
-// shut down writing, drain input briefly, close. Without `writes`, nothing more is sent.
+// shut down writing once the stream has sent all that it holds (TLS keeps a part of the last
+// answers until TCP takes it, and its close drops that; write_timeout at most), drain input
+// briefly, close. Without `writes`, nothing more is sent.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 vtr::task<void> server_connection<Stream, Timers, Handler, Storage>::finish(bool goaway,
                                                                             bool writes) {
@@ -461,11 +465,13 @@ vtr::task<void> server_connection<Stream, Timers, Handler, Storage>::finish(bool
     c_->shutdown(); // closing now: the final GOAWAY at once, not the first of a server's two
   if (out_.empty())
     out_ = conn_pool_->try_acquire(); // given back while it read; without one, no GOAWAY
-  if (writes && !out_.empty()) {
-    out_.commit(static_cast<std::uint32_t>(c_->write_control(out_.spare())));
-    (void)co_await flush(io::write);
+  bool ended = false;
+  if (writes) {
+    if (!out_.empty())
+      out_.commit(static_cast<std::uint32_t>(c_->write_control(out_.spare())));
+    ended = co_await flush(io::flush, true);
   }
-  if (s_->shutdown_write() && !in_.empty()) {
+  if ((ended || s_->shutdown_write()) && !in_.empty()) {
     io::linked_cancel_source src(cfg_->cut);
     typename Timers::deadline dl(*t_, src.source(), t_->now() + cfg_->linger);
     while (!src.token().requested()) {
