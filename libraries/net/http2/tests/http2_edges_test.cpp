@@ -468,12 +468,12 @@ bool is_forgotten(ready& r, std::uint32_t stream) {
 }
 } // namespace
 
-TEST_CASE("h2 streams: past resets_before_ping streams that we reset the peer is asked, and at its "
-          "answer all but the newest resets_kept are forgotten") {
+TEST_CASE("h2 streams: past resets_kept + resets_before_ping streams that we reset the peer is "
+          "asked, and at its answer all but the newest resets_kept are forgotten") {
   for (const bool newest_gone : {false, true}) {
     ready r;
     std::uint32_t next = 1;
-    CHECK(resets(r, next, resets_before_ping).empty());
+    CHECK(resets(r, next, resets_kept + resets_before_ping).empty());
     const std::vector<frame> asked = resets(r, next, 1);
     REQUIRE(asked.size() == 1u);
     CHECK(asked[0].h.type == frame_type::ping);
@@ -485,25 +485,26 @@ TEST_CASE("h2 streams: past resets_before_ping streams that we reset the peer is
     CHECK(!is_forgotten(r, 1));
     r.from.frame_of(frame_type::ping, flags::ack, 0, asked[0].payload);
     (void)r.srv.feed(r.from);
-    // The 101 that it was asked about, but for what resets_kept keeps with the 7 after them.
-    const std::uint32_t kept = resets_before_ping + 1 + 7 - resets_kept;
-    CHECK_EQ(is_forgotten(r, 1 + 2 * (newest_gone ? kept - 1 : kept)), newest_gone);
+    CHECK(r.srv.out().empty()); // and isn't asked again for those that stay
+    // Those that it was asked about, but for what resets_kept keeps with the 7 after them.
+    const std::uint32_t gone = resets_before_ping + 1 + 7;
+    CHECK_EQ(is_forgotten(r, 1 + 2 * (newest_gone ? gone - 1 : gone)), newest_gone);
   }
   // More than resets_kept after the question: the answer says nothing of them.
   ready r;
   std::uint32_t next = 1;
-  const std::vector<frame> asked = resets(r, next, resets_before_ping + 1);
+  const std::vector<frame> asked = resets(r, next, resets_kept + resets_before_ping + 1);
   REQUIRE(asked.size() == 1u);
   const std::uint32_t after = next;
-  CHECK(resets(r, next, 2 * resets_kept).empty());
+  CHECK(resets(r, next, resets_kept + 1).empty());
   r.from.frame_of(frame_type::ping, flags::ack, 0, asked[0].payload);
   (void)r.srv.feed(r.from);
   CHECK(!is_forgotten(r, after));
 }
 
 TEST_CASE("h2 streams: of a peer that does not answer that question, a reset stream is remembered "
-          "for max_concurrent_streams + resets_before_ping later ones") {
-  constexpr std::uint32_t most = 8 + resets_before_ping;
+          "for max_concurrent_streams + resets_kept + resets_before_ping later ones") {
+  constexpr std::uint32_t most = 8 + resets_kept + resets_before_ping;
   for (const std::uint32_t later : {most - 1, most}) {
     ready r;
     std::uint32_t next = 1;

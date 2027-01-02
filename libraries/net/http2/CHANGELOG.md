@@ -15,6 +15,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   its arguments. Fields of a list are bounded by `max_header_list_size` alone, which
   counts 32 octets for each. Who reads an event's fields calls `release_fields()` after
   them. A client opens a hundred streams at most before the server's SETTINGS have come.
+  A peer that has us go over all of more than a hundred open streams again and again (a
+  new initial window, GOAWAYs) is ended with ENHANCE_YOUR_CALM: `stats::walk_floods`.
   New hazard: "Without a limit on streams one client decides how much memory its requests
   take".
 

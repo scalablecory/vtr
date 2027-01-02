@@ -152,6 +152,102 @@ TEST_CASE(
   }
 }
 
+namespace {
+// Changes the initial window from 0 to 1 and back, `most` times or until it is refused, with a
+// request before each, which is progress. Says how many changes went through.
+std::uint32_t window_changes(unlimited& u, std::uint32_t& next, std::uint32_t most,
+                             bool requests = true) {
+  for (std::uint32_t k = 0; k < most; ++k) {
+    if (requests)
+      u.client.get(id_of(next++), "/", false);
+    u.client.settings({{http2::setting_id::initial_window_size, k % 2}});
+    u.srv.feed(u.client);
+    u.srv.c.release_fields();
+    if (u.srv.c.failed())
+      return k;
+    u.srv.out();
+  }
+  return most;
+}
+// Opens `count` requests, each with a body still to come.
+void open_more(unlimited& u, std::uint32_t& next, std::uint32_t count) {
+  for (std::uint32_t k = 0; k < count; ++k)
+    u.client.get(id_of(next++), "/", false);
+  u.srv.feed(u.client);
+  u.srv.c.release_fields();
+}
+// Answers the requests from `first` on, which end.
+void answer(unlimited& u, std::uint32_t first, std::uint32_t count) {
+  std::vector<std::byte> out(64);
+  const http::field status[] = {{":status", "204"}};
+  for (std::uint32_t k = first; k < first + count; ++k) {
+    u.client.data(id_of(k), "", true);
+    REQUIRE(u.srv.c.write_headers(id_of(k), {status, {}, {}}, true, out).has_value());
+  }
+  u.srv.feed(u.client);
+}
+} // namespace
+
+TEST_CASE("h2 streams: a client that changes its initial window again and again with many streams "
+          "open is ended after walks_free of these walks, whatever it asks between") {
+  unlimited u;
+  std::uint32_t next = 0;
+  open_more(u, next, many);
+  CHECK_EQ(window_changes(u, next, 10 * http2::walks_free), http2::walks_free);
+  CHECK_EQ(u.srv.counts.walk_floods, 1u);
+  const std::vector<h2t::frame> out = u.srv.out();
+  const h2t::frame* const goaway = h2t::find(out, http2::frame_type::goaway);
+  REQUIRE(goaway != nullptr);
+  CHECK_EQ(http2::read_u32(goaway->payload.data() + 4),
+           static_cast<std::uint32_t>(http2::error_code::enhance_your_calm));
+}
+
+TEST_CASE("h2 streams: a client pays for a change of its initial window with as many answered "
+          "requests as it has open, and with walk_unpaid of them it pays nothing") {
+  for (const bool enough : {false, true}) {
+    unlimited u;
+    std::uint32_t next = 0;
+    open_more(u, next, 1000);
+    CHECK_EQ(window_changes(u, next, http2::walks_free, false), http2::walks_free);
+    open_more(u, next, 1000);
+    answer(u, 0, enough ? 1000 : 999);
+    REQUIRE(!u.srv.c.failed());
+    REQUIRE(u.srv.c.active_streams() == (enough ? 1000u : 1001u));
+    CHECK_EQ(window_changes(u, next, 2, false), enough ? 1u : 0u);
+  }
+  unlimited few;
+  std::uint32_t next = 0;
+  open_more(few, next, http2::walk_unpaid);
+  CHECK_EQ(window_changes(few, next, 20 * http2::walks_free, false), 20 * http2::walks_free);
+  open_more(few, next, 1);
+  CHECK_EQ(window_changes(few, next, 20 * http2::walks_free, false), http2::walks_free);
+}
+
+TEST_CASE("h2 streams: a server whose GOAWAYs name one stream fewer each time, with many of the "
+          "client's open, is ended after walks_free of them") {
+  http2::config cfg;
+  cfg.side = http2::role::client;
+  h2t::endpoint cl(cfg);
+  std::vector<std::byte> b(65536);
+  cl.c.write_control(b);
+  h2t::peer server;
+  server.settings();
+  cl.feed(server);
+  const http::field pseudo[] = {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}};
+  std::uint32_t id = 0;
+  for (std::uint32_t k = 0; k < 1000; ++k)
+    REQUIRE(cl.c.write_request({pseudo, {}, {}}, false, b, id).has_value());
+  std::uint32_t walks = 0;
+  for (; walks < 10 * http2::walks_free; ++walks) {
+    server.goaway(http2::max_window - 1 - walks, http2::error_code::no_error);
+    cl.feed(server);
+    if (cl.c.failed())
+      break;
+  }
+  CHECK_EQ(walks, http2::walks_free);
+  CHECK_EQ(cl.counts.walk_floods, 1u);
+}
+
 TEST_CASE("h2 streams: a field block in pieces has a block of memory until its end, and one in a "
           "single frame has none") {
   unlimited u;

@@ -49,7 +49,7 @@
 // reported (`too_large`); resets of unfinished streams past reset_budget, the peer's and
 // those its frames make a server send (CVE-2025-8671); owed PING and SETTINGS answers and
 // RST_STREAM frames past their bounds; control frames past control_frame_budget without
-// progress.
+// progress; walks over all open streams that the peer has not paid for (walks_free).
 //
 // Work: for a frame its length, and of the open streams those on the way to the one it names
 // (stream_tree.hpp: at most 31, mostly the logarithm of their number), also for next_stream()
@@ -128,6 +128,7 @@ struct stats {
       continuation_floods = 0,       // more than max_continuations in a block
       rapid_resets = 0,              // reset_budget exhausted
       control_floods = 0,            // control_frame_budget exhausted
+      walk_floods = 0,               // walks_free exhausted, and too few streams ended
       ping_floods = 0, settings_floods = 0, reset_floods = 0, // owed answers past bounds
       ignored_frames = 0, // on streams we reset, or above our GOAWAY
       table_refusals = 0; // the decoder's table refused storage (COMPRESSION_ERROR)
@@ -170,11 +171,19 @@ inline constexpr std::uint32_t resets_owed_bound = 16;
 // that (a PING, whose answer comes after what it had sent before). Few clients get there. So many
 // RST_STREAM frames owed, when the peer's frame asks for one more, end the connection.
 inline constexpr std::uint32_t resets_before_ping = 100;
-// The newest stay remembered also after the answer, which may overtake frames that wait.
-inline constexpr std::uint32_t resets_kept = 16;
-// For a peer that does not answer the PING: with so many more than it may have streams, or than
-// this when that is without a limit, the oldest is forgotten.
+// The newest stay remembered also after the answer: a client of several threads may send a frame
+// on one of them after the thread that answered. They don't count for the question.
+inline constexpr std::uint32_t resets_kept = 116;
+// For a peer that does not answer the PING: with resets_kept + resets_before_ping more than it may
+// have streams, or than this when that is without a limit, the oldest is forgotten.
 inline constexpr std::uint32_t resets_most = 65536;
+
+// What the peer can have us do to every open stream (the header comment, "Work"): so often for
+// nothing, and then only for as many streams that have ended as the walk goes over. One over no
+// more than walk_unpaid streams is a frame like any other.
+inline constexpr std::uint32_t walks_free = 16;
+inline constexpr std::uint32_t walk_unpaid = 100;
+
 // The streams that have only a priority yet. Of more nothing is kept (RFC 9218 2: it is a hint).
 inline constexpr std::uint32_t only_prioritized_most = 1000;
 
@@ -398,6 +407,8 @@ private:
   // The peer has answered our PING behind the resets: it has read those before it.
   void resets_were_read() noexcept;
   bool spend_control() noexcept;
+  // Whether the peer may have us go over every open stream once more; pays for it.
+  bool may_walk() noexcept;
   void progress() noexcept { control_left_ = cfg_->control_frame_budget; }
 
   // Whether `h` may come now: the peer's first frame is its SETTINGS (3.4), and only
@@ -491,6 +502,9 @@ private:
   std::uint32_t peer_max_streams_ = streams_before_settings;
   std::uint32_t settings_unacked_ = 0; // our SETTINGS frames not yet acknowledged
   std::uint32_t reset_left_, control_left_;
+  // may_walk's: the walks for nothing that are left, and the streams that have ended and paid for
+  // none yet (at most no_limit).
+  std::uint32_t walks_left_ = walks_free, streams_ended_ = 0;
   std::uint64_t served_counter_ = 0;
   std::uint8_t prefer_incremental_ = 0; // per urgency, alternation (bit per level)
   // Four lines of streams that can send, and that of those that have only a priority yet, by
