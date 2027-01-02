@@ -487,6 +487,8 @@ page that asks for the password takes another 5,344 from the pool while it is an
 - `web_server_quiet_test` (4 cases): the pages that 40 connections give back after
   `times::quiet`, over http and https, behind a password and on every core, and that each
   is answered when it asks again; no page before, or with a time that means never.
+- `web_server_h2_rest_test` (3 cases): what a thousand quiet connections of HTTP/2 hold
+  each, beside what HTTP/1.1 holds, in the clear, over TLS and after many requests at once.
 - `web_server_name_test` (20 cases): a neighbor who opens the server by its name and finds
   it in the list, the names of websites that only point here and where their page leads,
   the line that says how to allow one, a name that is taken, once or again and again, the
