@@ -26,10 +26,10 @@ struct receive_fixture : Hosts {
     return std::min<std::size_t>(this->n.tcp_largest_window, 65536);
   }
   std::size_t held() const noexcept {
-    std::size_t buffers = 0;
+    std::size_t bytes = 0;
     for (const auto& host : this->n.hosts)
-      buffers += host->tcp.rx.in_use();
-    return buffers;
+      bytes += host->tcp.rx.in_use() * host->tcp.rx.buffer_size();
+    return bytes;
   }
 };
 

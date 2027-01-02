@@ -186,6 +186,32 @@ TEST_CASE("uring exchange: the peer's close ends reads and refuses writes") {
 TEST_CASE("uring exchange: an abort reaches the peer as a reset after its data") {
   CHECK(exchange_case("abort_resets_peer"));
 }
+namespace {
+// Writes until the reset is heard, then reads: `failed` when that fails too.
+task<void> writes_then_reads(uring::tcp_exchange_stream& s, bool& heard, bool& failed) {
+  try {
+    (void)co_await s.write(text("late"), io::flush);
+  } catch (const vtr::connection_failure&) {
+    heard = true;
+  }
+  try {
+    (void)co_await s.read();
+  } catch (const vtr::connection_failure& failure) {
+    failed = failure.is(vtr::errc::connection_reset);
+  }
+}
+} // namespace
+
+TEST_CASE("uring exchange: a reset that a write heard of first is no end for who reads") {
+  exchange_fixture f;
+  std::optional<std::pair<uring::tcp_exchange_stream, uring::tcp_exchange_stream>> pair;
+  REQUIRE(f.run(make_pair(f, pair)));
+  pair->first.abort();
+  bool heard = false, failed = false;
+  REQUIRE(f.run(writes_then_reads(pair->second, heard, failed)));
+  CHECK(heard);
+  CHECK(failed);
+}
 TEST_CASE("uring exchange: an abandoned write, an abandoned read and a second read panic") {
   CHECK(panic_case("abandoned_write"));
   CHECK(panic_case("abandoned_read"));

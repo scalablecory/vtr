@@ -1,21 +1,26 @@
 // A connected TCP socket that receives by wait, look and consume (io::receive_stream, decision
-// 0297), into buffers that the kernel picks from a buffer_ring when data is there. Nothing is
-// received ahead: a receive is in the kernel only while somebody waits, and who waits holds no
-// buffer.
+// 0297), into buffers that the kernel picks from receive_buffers when data is there. Nothing is
+// received ahead: a receive is in the kernel only while somebody waits, and who waits for a first
+// byte holds no buffer.
 //
-// What a wait(beyond) leaves with the reader is at most `beyond` bytes and one buffer more, and
+// What a wait(beyond) leaves with the reader is at most `beyond` bytes and one receive more, and
 // never more than the stream's `most_unread`; everything else stays in the kernel's socket buffer.
+// Its memory follows the bytes, in whatever pieces they come: two buffers at most, or one block
+// of pages with room for as much again as lies in it, or for 64 KiB where a fast sender fills
+// what it is offered (twice that while the bytes move to a larger one).
 // The kernel moves the peer's window by what is received out of that buffer, so consume() opens
 // nothing by itself here: it gives the buffer back, and the next wait that needs more makes the
 // room. `full` says that `beyond` is `most_unread` or more.
 //
-// When the buffer ring has none left and its pool gives none (an allocator's limit), a wait
-// stands in line until a reader gives one back. Without a limit the pool grows, and a system
-// without memory ends the program (decision 0295).
+// When the buffers are all with readers and the pool gives none (an allocator's limit), a wait
+// that has something to receive stands in line, and each buffer that a reader gives back is the
+// first one's. One that has nothing to receive yet waits for that alone, and an end or a reset
+// is told without a buffer. Without a limit the pool grows, and a system without memory ends the
+// program (decision 0295).
 //
 // The writing side is the tcp_stream's (net.hpp). Single-threaded, as the ring. The ring outlives
-// the stream and every lease of take(); the buffer ring outlives the open stream and the leases,
-// but not the kernel's last operation on a closed one.
+// the stream and every lease of take(); the buffers outlive the open stream and the leases, but
+// not the kernel's last operation on a closed one.
 #pragma once
 
 #include <coroutine>
@@ -24,8 +29,8 @@
 #include <span>
 #include <utility>
 #include <vtr/io/receive_stream.hpp>
-#include <vtr/uring/buffer_ring.hpp>
 #include <vtr/uring/net.hpp>
+#include <vtr/uring/receive_buffers.hpp>
 
 namespace vtr::uring {
 
@@ -33,7 +38,8 @@ class receive_wait;
 
 namespace detail {
 struct receive_state; // src/receive.cpp
-[[nodiscard]] receive_state* open_receive(int fd, buffer_ring& buffers, std::uint32_t most_unread);
+[[nodiscard]] receive_state* open_receive(int fd, receive_buffers& buffers,
+                                          std::uint32_t most_unread);
 void close_receive(receive_state* state) noexcept;
 void release_receive(receive_state* state) noexcept;
 std::span<const std::byte> received(const receive_state* state) noexcept;
@@ -84,7 +90,7 @@ public:
   // Throws: state_conflict (closed) when `from` is closed; invalid_argument when `buffers` leaves
   // less than io::received_pieces::head_size free in front (buffer_ring_config::headroom), or
   // `most_unread` is 0 or more than io::received_pieces::largest. `from` keeps its socket then.
-  basic_receive_stream(Socket&& from, buffer_ring& buffers,
+  basic_receive_stream(Socket&& from, receive_buffers& buffers,
                        std::uint32_t most_unread = default_most_unread)
       : state_(detail::open_receive(from.fd(), buffers, most_unread)) {
     socket_ = std::move(from);

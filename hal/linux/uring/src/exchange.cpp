@@ -197,7 +197,8 @@ void on_recv(void* ctx, std::int64_t res) noexcept {
         st.queued = std::move(got); // else it goes back to the ring here
     }
     if (res == 0) {
-      st.eof = true;
+      st.read_failure = st.closed ? io::error{} : st.owner->lost(st.fd);
+      st.eof = st.read_failure == io::error{};
     } else if (res == -ENOBUFS) {
       // The ring was empty: submitted again when it may hold a buffer now, else the read
       // ends with no_buffer_space at once (decision 0124), and the next read tries again.

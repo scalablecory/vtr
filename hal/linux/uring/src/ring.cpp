@@ -431,7 +431,17 @@ void ring::end_on_fd(table_type::slot& s) noexcept {
   }
 }
 
+void ring::note_lost(const table_type::slot& s, std::int32_t res) noexcept {
+  if (!s.payload.on_fd || s.payload.fd_closed)
+    return;
+  // Not EPIPE: it comes after one of these, or after the peer's end, when nothing was lost.
+  if (res == -ECONNRESET || res == -ETIMEDOUT || res == -EHOSTUNREACH || res == -ENETUNREACH)
+    fds_[s.payload.fd].lost = from_errno(-res);
+}
+
 void ring::close_now(int fd) noexcept {
+  if (static_cast<std::uint32_t>(fd) < fds_size_)
+    fds_[fd].lost = {}; // the number's next socket is another connection
   ::close(fd);
   freed_.request_cancel(); // wakes each wait registered for a free descriptor, once
   freed_.reset();
@@ -453,6 +463,8 @@ bool ring::reap() noexcept {
     }
     io::op_id id = io::op_id::unpack(c.user_data);
     auto* op = table_.lookup(id);
+    if (c.res < 0 && op) // also of a write that nobody awaits any more
+      note_lost(*op, c.res);
     if (op && op->payload.link_cqes > 0) { // the head of a linked pair: not terminal yet
       --op->payload.link_cqes;
       op->payload.link_res = c.res;
@@ -595,6 +607,13 @@ io::result<bool> recv_ops::submit(ring& r, table_type::slot& s, const int& fd) n
   s.payload.on_terminal = &commit_on_terminal;
   s.payload.ctx = &s.buffer;
   return false;
+}
+
+recv_ops::result_type recv_ops::finish(ring& owner, table_type::slot& slot) noexcept {
+  if (slot.result == 0)
+    if (const io::error lost = owner.lost(slot.payload.fd); lost != io::error{})
+      return {std::unexpected(lost), std::move(slot.buffer)};
+  return transfer_ops::finish(owner, slot);
 }
 
 io::result<bool> read_ops::submit(ring& r, table_type::slot& s, const int& fd) noexcept {

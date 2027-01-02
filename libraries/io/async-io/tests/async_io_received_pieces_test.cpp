@@ -119,6 +119,23 @@ TEST_CASE("received pieces: a joined block takes what comes next behind its byte
   CHECK_EQ(from.blocks, 0);
 }
 
+TEST_CASE("received pieces: a block has the room that is asked for, and no more for a small rest") {
+  memory from;
+  received_pieces list;
+  list.append(from.filled(some(10, 0)));
+  list.join(from.pages());
+  CHECK(list.room_behind().size() < 4096);
+  CHECK(list.room_behind(60'000).size() >= 60'000);
+  CHECK(same(list.first(), some(10, 0)));
+  CHECK_EQ(from.blocks, 1);
+  // Nobody asks for so much any more: a small block takes its place, once.
+  const auto small = list.room_behind();
+  CHECK(small.size() >= 512 && small.size() < 4096);
+  CHECK(list.room_behind().data() == small.data());
+  CHECK(same(list.first(), some(10, 0)));
+  CHECK_EQ(from.blocks, 1);
+}
+
 TEST_CASE("received pieces: what lands after all before it was used up is a piece again") {
   for (const bool lent : {false, true}) {
     memory from;

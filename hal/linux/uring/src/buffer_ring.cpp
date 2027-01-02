@@ -42,10 +42,6 @@ buffer_ring::buffer_ring(ring& owner, vtr::buffer_pool& source, buffer_ring_conf
 buffer_ring::~buffer_ring() {
   if (stats_.out != 0)
     vtr::panic("uring::buffer_ring: destroyed while a reader holds one of its buffers");
-  while (detail::buffer_ring_user* const user = users_.pop_front()) {
-    leave_line(*user);
-    user->ring_ends(*user);
-  }
   unwind();
 }
 
@@ -90,10 +86,18 @@ void buffer_ring::grow_directory() noexcept {
 bool buffer_ring::grow() noexcept {
   if (stats_.ready >= cfg_.entries)
     return false; // the kernel's ring is full: a receive finds a buffer there
+  const std::uint32_t id = acquire();
+  if (id == no_id)
+    return false;
+  publish(static_cast<std::uint16_t>(id));
+  return true;
+}
+
+std::uint32_t buffer_ring::acquire() noexcept {
   std::uint32_t id = free_ids_;
   if (id == no_id) {
     if (minted_ == max_ids)
-      return false; // every id the kernel can name holds a buffer
+      return no_id; // every id the kernel can name holds a buffer
     if (minted_ / chunk_entries == directory_)
       grow_directory();
     if (minted_ % chunk_entries == 0) {
@@ -112,7 +116,7 @@ bool buffer_ring::grow() noexcept {
   if (buffer.empty()) { // the id goes back on the free list
     e.next_free = free_ids_;
     free_ids_ = static_cast<std::uint16_t>(id);
-    return false;
+    return no_id;
   }
   const auto raw = buffer.detach();
   e.storage = raw.storage;
@@ -120,8 +124,7 @@ bool buffer_ring::grow() noexcept {
   e.ctx = raw.ctx;
   e.capacity = raw.capacity;
   ++stats_.acquired;
-  publish(static_cast<std::uint16_t>(id));
-  return true;
+  return id;
 }
 
 void buffer_ring::publish(std::uint16_t id) noexcept {
@@ -138,13 +141,18 @@ void buffer_ring::publish(std::uint16_t id) noexcept {
 }
 
 vtr::lease buffer_ring::take(std::uint16_t id, std::uint32_t size) noexcept {
+  return take_for(&recycle, id, size);
+}
+
+vtr::lease buffer_ring::take_for(vtr::release_fn returns, std::uint16_t id,
+                                 std::uint32_t size) noexcept {
   VTR_ASSERT(id < minted_);
   entry& e = at(id);
   VTR_ASSERT(e.storage != nullptr);
   ++stats_.taken;
   ++stats_.out;
   --stats_.ready;
-  vtr::lease buffer(e.storage, e.capacity, &recycle, &e);
+  vtr::lease buffer(e.storage, e.capacity, returns, &e);
   buffer.clear(cfg_.headroom);
   buffer.commit(size);
   if (stats_.ready < cfg_.spare)
@@ -162,11 +170,10 @@ void buffer_ring::recycle(void* ctx, std::byte*) noexcept {
     e->next_free = self.free_ids_;
     self.free_ids_ = e->id;
     ++self.stats_.returned;
-  } else {
-    ++self.stats_.recycled;
-    self.publish(e->id);
+    return;
   }
-  self.wake_next();
+  ++self.stats_.recycled;
+  self.publish(e->id);
 }
 
 bool buffer_ring::refill(std::uint64_t seen) noexcept {

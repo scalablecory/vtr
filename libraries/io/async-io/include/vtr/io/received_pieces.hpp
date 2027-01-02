@@ -8,8 +8,10 @@
 // them gives the buffer back. So nothing is allocated for a piece; whoever lends the buffers
 // leaves that room in front (lease::headroom).
 //
-// A join copies all that is there into one block of pages with room for as much again. What the
-// system receives next goes behind it, without a copy (room_behind). Single-threaded.
+// A join copies all that is there into one block of pages with room for as much again, or for
+// what the caller asks. What the system receives next goes behind it, without a copy
+// (room_behind). Who joins as soon as there are two pieces holds memory for the bytes, and not a
+// buffer for each time that some came. Single-threaded.
 #pragma once
 
 #include <algorithm>
@@ -55,14 +57,17 @@ public:
   void consume(std::size_t count) noexcept;
   // Gives bytes of the first piece away. Panics when it has fewer, and for none.
   [[nodiscard]] vtr::lease take(std::size_t count) noexcept;
-  // All that is there lies together then; memory from `pages`, which outlives every lease.
-  // Out of line: most readers never have two pieces.
-  [[gnu::noinline]] inline void join(const op_page_source& pages) noexcept;
+  // All that is there lies together then, with room for `room` bytes behind it at least; memory
+  // from `pages`, which outlives every lease. Out of line: most readers never have two pieces.
+  [[gnu::noinline]] inline void join(const op_page_source& pages, std::size_t room = 0) noexcept;
 
+  // The least that is worth a receive.
+  static constexpr std::uint32_t least_room = 512;
   // Where the system may write what comes next: behind the bytes of a joined block that is all
-  // there is, which gets a larger one first when little is left. Empty when there is none: the
-  // system then needs a buffer.
-  [[nodiscard]] std::span<std::byte> room_behind() noexcept;
+  // there is. That block is replaced first when it has room for less than `room` and a quarter of
+  // what is there, or is far larger than both. Empty when there is none: the system then needs a
+  // buffer.
+  [[nodiscard]] std::span<std::byte> room_behind(std::size_t room = least_room) noexcept;
   // For an operation that writes there: it is a holder from hold_last() until landed(), which
   // says how many bytes came (0 after a clear(), which wants no more). `block` is what
   // hold_last() gave. Nothing is appended or joined in between.
@@ -96,6 +101,7 @@ private:
     }
   };
   static_assert(sizeof(head) <= head_size);
+  static constexpr std::size_t page = 4096; // what a block is a multiple of
 
   static void drop(void* piece, std::byte*) noexcept {
     auto* const p = static_cast<head*>(piece);
@@ -153,9 +159,9 @@ inline vtr::lease received_pieces::take(std::size_t count) noexcept {
   return given;
 }
 
-void received_pieces::join(const op_page_source& pages) noexcept {
-  constexpr std::size_t page = 4096;
-  const std::size_t bytes = (sizeof(block_head) + 2 * size_ + page - 1) / page * page;
+void received_pieces::join(const op_page_source& pages, std::size_t room) noexcept {
+  const std::size_t bytes =
+      (sizeof(block_head) + size_ + std::max(size_, room) + page - 1) / page * page;
   void* const memory = pages.take(pages.ctx, bytes);
   if (memory == nullptr)
     out_of_memory("received bytes that are joined", bytes);
@@ -178,12 +184,12 @@ void received_pieces::join(const op_page_source& pages) noexcept {
   size_ = all;
 }
 
-inline std::span<std::byte> received_pieces::room_behind() noexcept {
+inline std::span<std::byte> received_pieces::room_behind(std::size_t room) noexcept {
   if (!is_block())
     return {};
-  constexpr std::size_t worth_a_receive = 512;
-  if (first_->capacity - first_->end < size_ / 4 + worth_a_receive)
-    join(static_cast<block_head*>(first_)->pages);
+  if (first_->capacity - first_->end < size_ / 4 + room ||
+      first_->capacity > 4 * (size_ + room + page))
+    join(static_cast<block_head*>(first_)->pages, room);
   return {first_->at(first_->end), first_->capacity - first_->end};
 }
 

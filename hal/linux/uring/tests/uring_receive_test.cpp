@@ -52,6 +52,8 @@ task<void> waits(stream& on, std::size_t beyond, io::cancel_token stop, outcome&
     out.said = co_await on.wait(beyond, stop);
   } catch (const state_conflict& failure) {
     out.failed = failure.is(io::error::closed) ? io::error::closed : io::error::io_failure;
+  } catch (const connection_failure& failure) {
+    out.failed = static_cast<io::error>(failure.code());
   }
   out.over = true;
 }
@@ -186,6 +188,173 @@ TEST_CASE("uring receive: of three who find no buffer each has one as they come 
   }
 }
 
+TEST_CASE("uring receive: who has nothing to receive asks for no buffer") {
+  none_left world;
+  receive_fixture& in = world.in;
+  std::vector<std::optional<both_ends>> idle;
+  outcome none[3], got;
+  for (outcome& one : none) { // before the one with data
+    idle.push_back(connected(in));
+    begin(idle.back()->second, one);
+  }
+  passes_time(in, time::milliseconds(50));
+  const auto before = in.ring.stats().sqes;
+  passes_time(in, time::milliseconds(1200));
+  CHECK_EQ(in.ring.stats().sqes, before); // nor does it look again
+  auto ends = connected(in);
+  sends(ends->first, 0, 100);
+  begin(ends->second, got);
+  passes_time(in, time::milliseconds(50));
+  CHECK(!got.over);
+  world.held.pop_back();
+  CHECK(in.pump([&] { return got.over; }, time::milliseconds(400)));
+  CHECK(cases::is_sent(ends->second.data(), 0) && ends->second.data().size() == 100);
+  for (const outcome& one : none)
+    CHECK(!one.over);
+  idle.clear(); // their waits end before the outcomes go
+  CHECK(in.pump([&] { return none[0].over && none[1].over && none[2].over; }));
+}
+
+TEST_CASE("uring receive: an end and a reset are told while no buffer is left") {
+  for (const bool reset : {false, true}) {
+    for (const bool first : {false, true}) { // it came before the wait
+      none_left world;
+      receive_fixture& in = world.in;
+      auto ends = connected(in);
+      outcome got;
+      if (!first)
+        begin(ends->second, got);
+      passes_time(in, time::milliseconds(20));
+      if (reset)
+        ends->first.abort();
+      else
+        ends->first.shutdown_write();
+      passes_time(in, time::milliseconds(20));
+      if (first)
+        begin(ends->second, got);
+      CHECK(in.pump([&] { return got.over; }, time::milliseconds(400)));
+      CHECK(reset ? got.failed == io::error::connection_reset : got.said == arrival::ended);
+      CHECK_EQ(world.held.size(), 4u);
+    }
+  }
+}
+
+TEST_CASE("uring receive: a newcomer takes no buffer from one who stands in the line") {
+  none_left world;
+  receive_fixture& in = world.in;
+  auto first = connected(in), late = connected(in);
+  outcome one, two;
+  sends(first->first, 0, 100);
+  sends(late->first, 0, 100);
+  begin(first->second, one);
+  passes_time(in, time::milliseconds(50));
+  world.held.pop_back();
+  begin(late->second, two);
+  CHECK(in.pump([&] { return one.over || two.over; }, time::milliseconds(400)));
+  passes_time(in, time::milliseconds(20));
+  CHECK(one.over && !two.over);
+  first->second.consume(100);
+  CHECK(in.pump([&] { return two.over; }, time::milliseconds(400)));
+}
+
+TEST_CASE(
+    "uring receive: a buffer that goes back to the pool by another way is found in a second") {
+  none_left world;
+  receive_fixture& in = world.in;
+  world.held.pop_back();
+  lease other = in.buffers->source().try_acquire(); // somebody's who writes
+  REQUIRE(!other.empty());
+  std::vector<std::optional<both_ends>> all;
+  outcome got[2];
+  for (outcome& one : got) {
+    all.push_back(connected(in));
+    sends(all.back()->first, 0, 100);
+    begin(all.back()->second, one);
+    passes_time(in, time::milliseconds(50));
+    other.reset(); // once the first stands in the line; the second comes later
+  }
+  CHECK(in.pump([&] { return got[0].over; }, time::milliseconds(1500)));
+  CHECK(!got[1].over);
+  all.clear(); // the second's wait ends before its outcome goes
+  CHECK(in.pump([&] { return got[1].over; }));
+}
+
+TEST_CASE("uring receive: who takes a buffer sees that the pool has one for the line too") {
+  none_left world;
+  receive_fixture& in = world.in;
+  world.held.pop_back();
+  world.held.pop_back();
+  lease one = in.receives.try_acquire(), two = in.receives.try_acquire();
+  REQUIRE(!one.empty() && !two.empty());
+  auto waiting = connected(in), other = connected(in);
+  outcome first, late;
+  sends(waiting->first, 0, 100);
+  begin(waiting->second, first);
+  passes_time(in, time::milliseconds(50));
+  one.reset(); // into the kernel's ring, as a tcp_exchange_stream on the same ring has it
+  CHECK(in.buffers->refill(in.buffers->stats().published));
+  two.reset();
+  sends(other->first, 0, 100);
+  begin(other->second, late);
+  CHECK(in.pump([&] { return first.over && late.over; }, time::milliseconds(400)));
+}
+
+TEST_CASE("uring receive: who stands in the line finds a buffer in the kernel's ring in a second") {
+  none_left world;
+  receive_fixture& in = world.in;
+  world.held.pop_back();
+  lease one = in.receives.try_acquire();
+  REQUIRE(!one.empty());
+  auto ends = connected(in);
+  outcome got;
+  sends(ends->first, 0, 100);
+  begin(ends->second, got);
+  passes_time(in, time::milliseconds(50));
+  one.reset();
+  CHECK(in.buffers->refill(in.buffers->stats().published));
+  CHECK(in.pump([&] { return got.over; }, time::milliseconds(1500)));
+}
+
+TEST_CASE("uring receive: a reader who always leaves a rest receives an upload in large pieces") {
+  constexpr std::size_t total = 10'000'000;
+  receive_fixture in({.buffer = 16384, .most_unread = 1024 * 1024, .socket_buffers = 0});
+  auto ends = connected(in);
+  std::vector<std::byte> all(total);
+  for (std::size_t at = 0; at < total; ++at)
+    all[at] = cases::sent_byte(at);
+  const auto before = in.ring.stats().sqes;
+  std::size_t sent = 0, at = 0;
+  std::uint32_t waits = 0;
+  bool right = true;
+  while (right && at + 10 < total) {
+    while (sent < total) {
+      const auto n = ::send(ends->first.fd(), all.data() + sent, total - sent, MSG_DONTWAIT);
+      if (n <= 0)
+        break;
+      sent += static_cast<std::size_t>(n);
+    }
+    outcome got;
+    begin(ends->second, got, ends->second.data().size());
+    right = in.pump([&] { return got.over; }) && cases::is_sent(ends->second.data(), at);
+    ++waits;
+    const std::size_t used = ends->second.data().size() - 10;
+    ends->second.consume(used);
+    at += used;
+  }
+  CHECK(right);
+  const auto receives = in.ring.stats().sqes - before;
+  std::printf("10 MB: %llu receives, %u waits\n", static_cast<unsigned long long>(receives), waits);
+  CHECK(receives < 400);
+  // The room that the upload had goes back once little comes, with a rest still there.
+  for (int i = 0; i < 3; ++i) {
+    outcome got;
+    begin(ends->second, got, ends->second.data().size());
+    sends(ends->first, total, total + 10);
+    CHECK(in.pump([&] { return got.over; }));
+  }
+  CHECK(ends->second.data().size() != 0 && in.held() <= 16384);
+}
+
 TEST_CASE("uring receive: one who leaves the line hands the buffer that came for it on") {
   for (const bool closes : {false, true}) {
     none_left world;
@@ -238,21 +407,27 @@ TEST_CASE("uring receive: a wait in the line ends with its stream or its token a
   }
 }
 
-TEST_CASE("uring receive: two who each hold a part and want more don't wait for each other") {
+TEST_CASE("uring receive: four who each hold a part and want more don't wait for each other") {
   receive_fixture in(few_buffers);
-  auto first = connected(in), second = connected(in);
-  outcome one, two;
-  begin(first->second, one, 7999);
-  begin(second->second, two, 7999);
-  for (std::size_t at = 0; at < 8000; at += 1000) {
-    sends(first->first, at, at + 1000);
-    sends(second->first, at, at + 1000);
+  std::vector<std::optional<both_ends>> all; // as many as there are buffers
+  outcome got[4];
+  for (outcome& one : got) {
+    all.push_back(connected(in));
+    begin(all.back()->second, one, 7999);
+    sends(all.back()->first, 0, 500);
     passes_time(in, time::milliseconds(2));
   }
-  CHECK(in.pump([&] { return one.over && two.over; }, time::milliseconds(800)));
-  for (auto* const ends : {&first, &second}) {
-    CHECK_EQ((*ends)->second.data().size(), 8000u);
-    CHECK(cases::is_sent((*ends)->second.data(), 0));
+  CHECK_EQ(in.buffers->stats().out, 4u);
+  for (std::size_t at = 500; at < 8000; at += 500) {
+    for (auto& ends : all)
+      sends(ends->first, at, at + 500);
+    passes_time(in, time::milliseconds(2));
+  }
+  CHECK(in.pump([&] { return got[0].over && got[1].over && got[2].over && got[3].over; },
+                time::milliseconds(800)));
+  for (auto& ends : all) {
+    CHECK_EQ(ends->second.data().size(), 8000u);
+    CHECK(cases::is_sent(ends->second.data(), 0));
   }
 }
 
@@ -439,12 +614,12 @@ TEST_CASE("uring receive: what comes for a wait that was destroyed is the next o
 
 TEST_CASE("uring receive: what cannot receive is refused, and keeps its socket") {
   receive_fixture in;
-  auto pool_ring = uring::buffer_ring(in.ring, in.sends, {.group = 7, .headroom = 40});
+  auto pool_ring = uring::receive_buffers(in.ring, in.sends, {.group = 7, .headroom = 40});
   std::optional<std::pair<uring::tcp_stream, uring::tcp_stream>> plain;
   CHECK(in.run([](receive_fixture& f, auto& out) -> task<void> {
     out.emplace(co_await f.sockets());
   }(in, plain)));
-  const auto refuses = [&](uring::buffer_ring& buffers, std::uint32_t most) {
+  const auto refuses = [&](uring::receive_buffers& buffers, std::uint32_t most) {
     try {
       const tcp_receive_stream made(std::move(plain->first), buffers, most);
     } catch (const invalid_argument&) {

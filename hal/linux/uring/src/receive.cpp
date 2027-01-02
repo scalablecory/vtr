@@ -5,6 +5,7 @@
 #include <linux/io_uring.h>
 #include <linux/time_types.h>
 #include <new>
+#include <sys/socket.h>
 #include <vtr/core/out_of_memory.hpp>
 #include <vtr/io/received_pieces.hpp>
 
@@ -14,28 +15,32 @@ namespace detail {
 
 // A stream's receiving half. It lives until the handle has gone and the kernel has ended its
 // last operation: at most one, which every wait that goes on has.
-struct receive_state : buffer_ring_user {
+struct receive_state : receive_user {
   // What the operation in the kernel does.
   enum class operation : std::uint8_t {
     none,
     selects, // a receive that picks a buffer when data is there
     behind,  // a receive behind the bytes of a joined block
-    pauses,  // no buffer was left: a time-out, canceled when one is given back
+    pauses,  // in the line for a buffer: a time-out, canceled when one is lent
   };
 
   ring* owner = nullptr;
-  buffer_ring* buffers = nullptr; // null once it has gone, which only a closed stream survives
+  receive_buffers* buffers = nullptr; // null once it has gone, which only a closed stream survives
   int fd = -1;
   std::uint32_t most_unread = 0;
   io::received_pieces pieces;
   receive_wait* waiter = nullptr;
   ring::table_type::slot* slot = nullptr; // the operation's
   void* block = nullptr;                  // `behind`: the block that it holds
+  vtr::lease lent;                        // `pauses`: the buffer that ends it, until it has ended
   std::uint64_t published_seen = 0;       // `selects`: the buffer ring's count when it began
-  io::error failure{};                    // the connection's: waits for more throw it
+  std::uint32_t offered = 0;              // `behind`: the room that it was given
+  // The least that the next one is given: more while the kernel has filled it each time.
+  std::uint32_t room = io::received_pieces::least_room;
+  io::error failure{}; // the connection's: waits for more throw it
   operation does = operation::none;
-  bool woken = false; // `pauses`: a buffer came back for this stream
-  bool ended = false; // the peer's output
+  bool data_waits = false; // the last receive left some in the kernel
+  bool ended = false;      // the peer's output
   bool closed = false;
   bool handle_gone = false;
   bool in_event = false; // on_end runs: it frees the state itself
@@ -58,23 +63,31 @@ private:
   [[nodiscard]] ::io_uring_sqe* submit(operation what, unsigned op, int on) noexcept;
   static void on_end(void* ctx, std::int64_t result) noexcept;
   void end(std::int64_t result) noexcept;
+  // What a receive gave that gave no bytes: 0, or a negated errno.
+  void heard(std::int64_t result) noexcept;
+  void land(std::int64_t came) noexcept;
+  [[gnu::cold, gnu::noinline]] void end_pause() noexcept;
+  [[gnu::cold, gnu::noinline]] void find_no_buffer() noexcept;
 };
 
 namespace {
 
-// A stream in the line looks again after it also when nobody woke it.
+// Who stands in the line looks again after it also when nobody lent a buffer.
 constexpr ::__kernel_timespec looks_again{.tv_sec = 1, .tv_nsec = 0};
+// The most that a receive behind a block is offered for its speed alone.
+constexpr std::uint32_t most_room = 64 * 1024;
 
-void came_back(buffer_ring_user& user) noexcept {
+void take_lent(receive_user& user, vtr::lease buffer) noexcept {
   auto& state = static_cast<receive_state&>(user);
-  state.woken = true;
-  state.cancel();
+  state.lent = std::move(buffer);
+  if (state.slot != nullptr) // else it has just asked for it itself
+    state.cancel();
 }
 
-void buffer_ring_ends(buffer_ring_user& user) noexcept {
+void buffers_end(receive_user& user) noexcept {
   auto& state = static_cast<receive_state&>(user);
   if (!state.closed)
-    vtr::panic("uring::buffer_ring: destroyed before a tcp_receive_stream over it was closed");
+    vtr::panic("uring::receive_buffers: destroyed before a tcp_receive_stream over it was closed");
   state.buffers = nullptr;
 }
 
@@ -121,9 +134,12 @@ bool receive_state::is_over(receive_wait& wait) noexcept {
 }
 
 bool receive_state::receive() noexcept {
+  // Bytes that come in small segments would hold a buffer for each otherwise.
+  if (pieces.first().size() != pieces.size())
+    pieces.join(owner->pages());
   // Less lies here than the wait asks for, which is less than most_unread.
-  const auto room = static_cast<std::uint32_t>(most_unread - pieces.size());
-  const std::span<std::byte> behind = pieces.room_behind();
+  const auto most = static_cast<std::uint32_t>(most_unread - pieces.size());
+  const std::span<std::byte> behind = pieces.room_behind(std::min(room, most));
   ::io_uring_sqe* const sqe =
       submit(behind.empty() ? operation::selects : operation::behind, IORING_OP_RECV, fd);
   if (sqe == nullptr)
@@ -131,11 +147,16 @@ bool receive_state::receive() noexcept {
   if (behind.empty()) {
     sqe->flags = IOSQE_BUFFER_SELECT;
     sqe->buf_group = buffers->group();
-    sqe->len = room; // the kernel takes the buffer's length when that is less
+    sqe->len = most; // the kernel takes the buffer's length when that is less
+    // The kernel picks the buffer before it looks at the socket, unless it polls first. A
+    // stream without data would find out that there is none, and stand in line for one.
+    if (!data_waits)
+      sqe->ioprio = IORING_RECVSEND_POLL_FIRST;
     published_seen = buffers->stats().published;
   } else {
+    offered = static_cast<std::uint32_t>(std::min<std::size_t>(behind.size(), most));
     sqe->addr = reinterpret_cast<std::uint64_t>(behind.data());
-    sqe->len = static_cast<std::uint32_t>(std::min<std::size_t>(behind.size(), room));
+    sqe->len = offered;
     block = pieces.hold_last();
   }
   return true;
@@ -147,8 +168,6 @@ bool receive_state::pause() noexcept {
     return false;
   sqe->addr = reinterpret_cast<std::uint64_t>(&looks_again);
   sqe->len = 1;
-  woken = false;
-  buffers->stand_in_line(*this);
   return true;
 }
 
@@ -160,43 +179,104 @@ void receive_state::on_end(void* ctx, std::int64_t result) noexcept {
   state->finish();
 }
 
+void receive_state::heard(std::int64_t result) noexcept {
+  if (closed)
+    return;
+  if (result == 0) {
+    // A write may have heard of the connection's failure before.
+    failure = owner->lost(fd);
+    ended = failure == io::error{};
+  } else if (result != -ECANCELED && result != -EAGAIN) {
+    failure = from_errno(static_cast<int>(-result));
+  }
+}
+
+void receive_state::land(std::int64_t came) noexcept {
+  const auto bytes = static_cast<std::uint32_t>(came > 0 ? came : 0);
+  pieces.landed(std::exchange(block, nullptr), closed ? 0 : bytes);
+  if (bytes == offered)
+    room = std::min(std::max(room, offered) * 2, most_room);
+  else if (bytes < offered / 4)
+    room = io::received_pieces::least_room;
+}
+
+// The pause is over: with a buffer, for which the data lies there, or without, or nobody waits.
+void receive_state::end_pause() noexcept {
+  if (closed || waiter == nullptr || waiter->canceled_) {
+    lent.reset(); // to the next in the line
+    return;
+  }
+  if (lent.empty())
+    buffers->serve_line(); // which may lend to this one
+  if (lent.empty()) {
+    if (buffers->stats().ready != 0)
+      buffers->leave_line(*this); // one lies in the kernel's ring, which nobody lent
+    return;
+  }
+  vtr::lease into = std::move(lent);
+  const std::span<std::byte> spare = into.spare();
+  const ::ssize_t came =
+      ::recv(fd, spare.data(), std::min<std::size_t>(spare.size(), most_unread), MSG_DONTWAIT);
+  if (came > 0) {
+    into.commit(static_cast<std::size_t>(came));
+    pieces.append(std::move(into));
+  } else {
+    heard(came == 0 ? 0 : -errno);
+  }
+}
+
+// The kernel had no buffer for a wait that goes on, and the pool may have none either.
+void receive_state::find_no_buffer() noexcept {
+  data_waits = false;
+  if (!buffers->has_line() && buffers->refill(published_seen))
+    return;
+  if (pieces.size() != 0) {
+    // Who holds some while it waits for more could wait for others that do the same: it gives
+    // them back, and goes on in a block of its own.
+    pieces.join(owner->pages());
+    return;
+  }
+  // An end needs no buffer, and who has nothing to receive none yet.
+  std::byte first;
+  const ::ssize_t there = ::recv(fd, &first, 1, MSG_PEEK | MSG_DONTWAIT);
+  if (there > 0)
+    buffers->stand_in_line(*this);
+  else
+    heard(there == 0 ? 0 : -errno);
+}
+
 void receive_state::end(std::int64_t result) noexcept {
   const operation did = std::exchange(does, operation::none);
   const std::uint32_t flags = std::exchange(slot, nullptr)->flags;
-  const bool was_woken = std::exchange(woken, false);
-  const auto came = static_cast<std::uint32_t>(result > 0 ? result : 0);
 
   if (did == operation::behind)
-    pieces.landed(std::exchange(block, nullptr), closed ? 0 : came);
+    land(result);
   if ((flags & IORING_CQE_F_BUFFER) && buffers != nullptr) {
+    const auto came = static_cast<std::uint32_t>(result > 0 ? result : 0);
     vtr::lease filled =
         buffers->take(static_cast<std::uint16_t>(flags >> IORING_CQE_BUFFER_SHIFT), came);
     if (came != 0 && !closed)
       pieces.append(std::move(filled)); // else it goes back here
   }
   if (did == operation::pauses) {
-    if (buffers != nullptr)
-      buffers->leave_line(*this);
-  } else if (result == 0) {
-    ended = true;
-  } else if (result < 0 && result != -ECANCELED && result != -ENOBUFS) {
-    failure = from_errno(static_cast<int>(-result));
+    end_pause();
+  } else {
+    data_waits = (flags & IORING_CQE_F_SOCK_NONEMPTY) != 0;
+    if (result <= 0 && result != -ENOBUFS)
+      heard(result);
   }
 
   if (waiter != nullptr && !is_over(*waiter)) {
-    bool none_left = result == -ENOBUFS && !buffers->refill(published_seen);
-    if (none_left && pieces.size() != 0) {
-      // Who holds some while it waits for more could wait for others that do the same: it gives
-      // them back, and goes on in a block of its own.
-      pieces.join(owner->pages());
-      none_left = false;
+    if (result == -ENOBUFS)
+      find_no_buffer();
+    if (!is_over(*waiter)) {
+      if (in_line() ? pause() : receive())
+        return;
+      waiter->failure_ = io::error::no_buffer_space;
     }
-    if (none_left ? pause() : receive())
-      return;
-    waiter->failure_ = io::error::no_buffer_space;
   }
-  if (was_woken && buffers != nullptr)
-    buffers->wake_next(); // this stream has no use for the buffer that it was woken for
+  if (in_line())
+    buffers->leave_line(*this);
   if (waiter != nullptr) {
     receive_wait& done = *std::exchange(waiter, nullptr);
     done.waits_ = false;
@@ -209,6 +289,9 @@ void close_receive(receive_state* state) noexcept {
   if (state == nullptr || state->closed)
     return;
   state->closed = true;
+  if (state->in_line())
+    state->buffers->leave_line(*state); // before its own buffers go back to the line
+  state->lent.reset();
   state->pieces.clear();
   // A receive is ended by the ring with its descriptor; a pause has none.
   if (state->does == receive_state::operation::pauses)
@@ -282,7 +365,7 @@ io::arrival receive_wait::await_resume() const {
   return said_;
 }
 
-detail::receive_state* detail::open_receive(int fd, buffer_ring& buffers,
+detail::receive_state* detail::open_receive(int fd, receive_buffers& buffers,
                                             std::uint32_t most_unread) {
   if (fd < 0)
     io::raise_failure(io::error::closed);
@@ -292,8 +375,8 @@ detail::receive_state* detail::open_receive(int fd, buffer_ring& buffers,
   auto* const state = new (std::nothrow) receive_state;
   if (state == nullptr)
     vtr::out_of_memory("a receiving stream", sizeof(receive_state));
-  state->buffer_came_back = &came_back;
-  state->ring_ends = &buffer_ring_ends;
+  state->lend = &take_lent;
+  state->buffers_end = &buffers_end;
   state->owner = &buffers.owner();
   state->buffers = &buffers;
   state->fd = fd;

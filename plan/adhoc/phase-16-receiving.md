@@ -129,7 +129,7 @@ or built; the decision record comes first (the next free number), with an
     | closed with a piece held | nobody: `close()` ends the piece | - |
     | stream or stack gone, a lease out | the lease; the pool outlives it | the lease's end |
 
-  - [x] `io::receive_stream`, `io::arrival`, the suite (`receive_contract.hpp`, 19 cases),
+  - [x] `io::receive_stream`, `io::arrival`, the suite (`receive_contract.hpp`, 21 cases),
         the simulator's stream, and `io::read_by_lease`, with the old stream suite over it
         (`simulation_receive_test`).
   - [x] The native TCP's streams, over IPv4 and IPv6 (`netstack_receive_test`,
@@ -157,29 +157,49 @@ or built; the decision record comes first (the next free number), with an
           unless the program says less.
   - [x] io_uring: `uring::tcp_receive_stream` (and `tcp6_receive_stream`) passes the suite
         over loopback, with plentiful buffers and with four for two streams. 1,000 quiet
-        connections hold 963 bytes each of the process, where a read that waits with a
+        connections hold 1,012 bytes each of the process, where a read that waits with a
         4 KiB buffer holds 5,026.
-    - [ ] The choice of a buffer at arrival costs a small kept request 137 instructions of
-          user space more than today's read, 1.9 % of a GET over HTTP/1.1 (7,385, server
-          and client), at the same two system calls. With the bytes received into memory
-          that lies there it would be 22. To keep a busy connection's buffer is not built:
-          who waits would hold one, and something must take it back when the connection
-          falls quiet, a timer for each ring at least.
-    - [ ] The kernel's own instructions for it are not counted: this system gives an
-          ordinary user no kernel counter (`perf_event_paranoid` is 2).
-    - [ ] A program that receives through a `buffer_ring` today (`tcp_exchange_stream`)
-          has 448 bytes more code for the line and the list of streams; one without a
-          buffer ring has +0.
+    - [x] Memory follows the bytes: single bytes under one wait for many held a buffer
+          each, 2 MiB for 1,000 bytes and no end before the buffer ids. Two pieces are
+          joined before the next receive now. The native TCP's buffers are packed, and the
+          suite's case `single_bytes_hold_little` holds it to the same bound.
+    - [x] Who has nothing to receive asks for no buffer (the kernel polls the socket
+          first, `IORING_RECVSEND_POLL_FIRST`), hears an end or a reset without one, and a
+          buffer that is given back goes to the first in the line past all who come later.
+    - [x] A reset or a time-out that a write hears first is no end for who reads
+          (`ring::lost`; the suite's case `reset_that_a_write_hears`). Today's reads
+          (`tcp_stream`, `tcp_exchange_stream`) had the fault too, so an HTTP client could
+          take a cut body that ends with the connection for a whole one.
+    - [x] A reader who always leaves a rest had receives of 4 KiB, 2,539 for 10 MB. What
+          it is offered doubles while the kernel fills it, up to 64 KiB: 158.
+    - [x] The line costs who has none nothing but a split function: `http_uring_bench` has
+          480 bytes more than before part B, about 330 of them for the lost connection, as
+          `hello_web` has 400 and `uring_udp` 224 (linux-clang).
+    - [x] The kernel polls first only when the last receive left nothing: with a poll
+          before each, 1 GB took 0.19 to 0.23 s of processor time instead of 0.16 (three
+          runs each, not by turns).
+    - [x] Closed without the change: a busy connection that keeps its buffer. It would
+          save 132 instructions of user space for a small request, and hold a buffer that
+          nobody uses, with a timer for each ring to take it back. The choice at arrival
+          costs 191 more than today's read (1,939 and 1,748 for the server's two
+          operations), at the same two system calls; a GET over HTTP/1.1 is 7,385, server
+          and client. The kernel's own instructions are not counted (`perf_event_paranoid`
+          is 2).
+    - [ ] What goes back to the pool past the line (a writer's buffer, an exchange
+          stream's on the same ring) is found by a look each second. Only a pool with a
+          limit that is out has a line.
     - Who holds what, with the kernel as a party. A stream receives for a wait alone, one
-      receive at a time (no multishot: it would take bytes that nobody asked for). K: the
+      receive at a time. K: the
       receive is in the kernel. What frees is one function, a piece's last holder; it is
       called by `consume`, a lease's end, a join and `close()` (from `abort()`, the
       destructor and the move assignment too). A descriptor closes in `ring::close_fd`
-      alone, a buffer goes back in `buffer_ring::recycle` and, at the end, `unwind`.
+      alone, a buffer goes back in `receive_buffers::recycle` (to the line, else to
+      `buffer_ring::recycle`) and, at the end, `unwind`.
 
       | Event | K selects a buffer | K writes behind a joined block | No operation |
       |---|---|---|---|
-      | data | the buffer becomes a piece, the wait ends if it is enough | the block is longer | - |
+      | data | the buffer becomes a piece, the wait ends if it is enough; else two pieces are joined into a block, and the next receive goes behind it | the block is longer | - |
+      | the peer's end, a reset, a time-out | the receive gives 0 or the error; 0 after an error that a write heard (`ring::lost`) is that error | the same | the next wait asks the kernel |
       | the wait is canceled | the kernel is asked; its completion ends the wait, and bytes that came stay | the same | no wait is out |
       | the wait is destroyed | the operation goes on, and the next wait takes it over | canceled: nobody would want the block | - |
       | `close()`, `abort()` | pieces go back; the completion ends the wait with closed; a buffer chosen by then goes back unread | the operation is a holder of the block, so it stays until the completion | pieces go back |
@@ -187,16 +207,20 @@ or built; the decision record comes first (the next free number), with an
       | the buffer ring ends | closed streams are told, and their completions touch it no more; it gives back what the kernel chose. An open stream: panic | the block is not its memory | an open stream: panic |
       | the ring ends | the buffer ring went before it, so the stream is closed: its destructor waits for the completion, and nothing begins anew | the same | - |
       | a lease of `take()` outlives the stream | it is a holder of its piece, until the buffer ring's end: panic there | it is a holder; the ring's page source outlives it | the same |
-      | the group is empty (ENOBUFS) | asked again if a buffer came meanwhile or the pool gives one; else it stands in line with a time-out of 1 s in the kernel, which is canceled when a buffer is given back. So cancel, `close()` and the ring's end find an operation there too. A pool with no memory left: out of memory (0295) | - | - |
+      | the group is empty (ENOBUFS): only who has data, an end or an error learns it, since the kernel polls the socket before it picks | asked again if a buffer came meanwhile or the pool gives one; else a look at the socket (`MSG_PEEK`) tells an end or an error at once, and who has data stands in line with a time-out of 1 s in the kernel, which is canceled when a buffer is lent. So cancel, `close()` and the ring's end find an operation there too. A pool with no memory left: out of memory (0295) | - | - |
+      | a buffer is given back while there is a line | the first has it at once, before it runs; it receives into it by a plain `recv` when its time-out has ended. Who comes later finds the group empty | - | - |
 
       Who has no operation has no wait: each wait that goes on has exactly one, and every way
-      to end it is that operation's completion. A stream that was woken for a buffer and has
-      no use for it (canceled, closed) wakes the next in line. One that holds a part of what
+      to end it is that operation's completion. A stream that was lent a buffer and has
+      no use for it (canceled, closed) gives it back, so to the next in line. One that holds a part of what
       it waits for never stands there: it copies its part into a block, gives the buffers
       back, and receives behind the block. Else two could wait for each other.
   - [ ] IOCP and RIO.
 - [ ] 0297 steps 4 to 6: TLS and HTTP/1.1; HTTP/2, QUIC and HTTP/3; PostgreSQL's column as
       a stream, memcached, DNS and the clients, and the old reads go.
+  - [ ] With step 4, on io_uring: a multishot receive with selected buffers, which saves a
+        submission for each request. Counted with HTTP/1.1 on top, and with the bytes that
+        it takes before anybody asked for them.
 - [x] QUIC and HTTP/3: each stream takes its record from a pool when it opens, any number of
       them, as HTTP/2's do (`plan/rules-memory.md`, "Inside a connection too"). The design,
       its table of walks and the numbers: [the streams](phase-16-quic-streams.md).

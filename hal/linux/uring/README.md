@@ -72,8 +72,10 @@ selects it (the M1 TAP image keeps `tap_device`).
 - `include/vtr/uring/exchange.hpp`: `tcp_exchange_stream`, a TCP socket under the
   `io::stream` contract, and its operation policies.
 - `include/vtr/uring/receive.hpp`, `src/receive.cpp`: `tcp_receive_stream` and
-  `tcp6_receive_stream`, a TCP socket as an `io::receive_stream` over a `buffer_ring`, and
-  its wait.
+  `tcp6_receive_stream`, a TCP socket as an `io::receive_stream` over `receive_buffers`,
+  and its wait.
+- `include/vtr/uring/receive_buffers.hpp`, `src/receive_buffers.cpp`: `receive_buffers`,
+  the `buffer_ring` of those streams, which keeps the line of who found no buffer.
 - `include/vtr/uring/tap.hpp`: `tap_device` and `segmenting_tap_device`, a TAP as a
   packet device.
 - `include/vtr/uring/block.hpp`: `block_file`, a file or block device as an
@@ -142,16 +144,19 @@ and its leases (destroying it with a lease out panics), and the ring the buffer 
 A `tcp_receive_stream` keeps what it received until the reader consumes it, each buffer
 with a count of its holders: the stream, the leases of `take()`, an operation that writes
 behind its bytes. The last one gives it back. Its state lives until the kernel's last
-operation has ended. The `buffer_ring` outlives the open stream and every lease (else it
-panics); a closed stream's last operation may end after it.
+operation has ended. The `receive_buffers` outlive the open stream and every lease (else
+they panic); a closed stream's last operation may end after them.
 
 ### What lies where when a reader is slow
 
 A `tcp_receive_stream` has a receive in the kernel only while somebody waits, so what
 nobody asked for stays in the kernel's socket buffer, and a slow reader bounds what we
-hold: `wait(beyond)` leaves at most `beyond` bytes and one buffer more with the stream,
+hold: `wait(beyond)` leaves at most `beyond` bytes and one receive more with the stream,
 and never more than its `most_unread` (1 MiB unless the program says otherwise). `full`
-says that `beyond` is as large as that. With the kernel's buffer (`net.ipv4.tcp_rmem`,
+says that `beyond` is as large as that. The memory follows the bytes and not the segments
+in which they came: two buffers at most, or one block with room for as much again as lies
+in it, or for 64 KiB where a fast sender fills what it is offered; twice that for the
+moment in which a block is replaced. With the kernel's buffer (`net.ipv4.tcp_rmem`,
 often up to 6 MiB, which Linux sizes itself) that is all that a peer can have sent and
 nobody read.
 
@@ -273,6 +278,11 @@ closed `tcp_stream`. `buffer_ring`'s constructor throws `invalid_argument` (a ba
 `spare` buffers), `state_conflict` (`exists`, the group id taken) or `io_failure`,
 everything it took given back first.
 
+The kernel tells a reset or a time-out to one operation only; when that was a write, a
+receive after it would look like the peer's end. The ring keeps it (`ring::lost`), so
+every stream's read or wait fails with it, as often as it is asked. A peer that had ended
+its output and then timed out a write is called lost too.
+
 `tcp_receive_stream`'s `wait` throws and says what `vtr/io/receive_stream.hpp` has, and
 `out_of_space` (`no_buffer_space`) when the kernel takes no operation now; nothing that
 came is lost by a throw. Making one throws `state_conflict` (`closed`) or
@@ -333,14 +343,21 @@ socket for the next read. A `tcp_exchange_stream` allocates its state (`new`) wh
 it holds no buffer while no data waits for its reader, and a receive or send uses one ring
 slot while in flight.
 
-A `tcp_receive_stream` takes its state (136 bytes) from the general heap, and one
-ring slot while somebody waits; who waits holds no buffer. 1,000 connections that had sent
-five bytes each and then were quiet held 963 bytes each of the process (clang, x86-64, the
-coroutine that reads included), where a `tcp_stream`'s read into a 4 KiB buffer held
-5,026. Bytes that a wait wants together are copied into a block from the ring's page
-source, with room for as much again behind them. When no buffer is left and the pool's
-allocator has reached its limit, a wait stands in line: the next buffer that comes back is
-the first one's, and each looks again after a second.
+A `tcp_receive_stream` takes its state (184 bytes) from the general heap, and one
+ring slot while somebody waits; who waits for a first byte holds no buffer. 1,000
+connections that had sent five bytes each and then were quiet held 1,012 bytes each of the
+process (clang, x86-64, the coroutine that reads included), where a `tcp_stream`'s read
+into a 4 KiB buffer held 5,026. Bytes that a wait wants together are copied into a block
+from the ring's page source, as soon as they lie in two buffers; what comes next goes
+behind them. An upload of 10 MB over loopback, whose reader always leaves 10 bytes, took
+158 receives.
+
+When no buffer is left and the pool's allocator has reached its limit, a wait that has
+something to receive stands in line. Each buffer that a reader gives back is lent to the
+first, so nobody who comes later overtakes it. A wait with nothing to receive stays out of
+the line, and an end or a reset is told without a buffer. What goes back to the pool by
+another way (a writer's buffer from `source()`, a `tcp_exchange_stream`'s on the same
+ring) tells nobody: each in the line looks for that once a second.
 
 ## Limits and frames
 
@@ -447,8 +464,7 @@ the first one's, and each looks again after a second.
 - Zero copy over a real NIC and registered buffers (which mainly serve zero-copy sends)
   are measured on phase 14's cloud hosts: this machine has no NIC to measure them on
   (loopback says nothing about either).
-- On `tcp_receive_stream`: multishot receives, which would take bytes that nobody asked
-  for.
+- On `tcp_receive_stream`: multishot receives.
 - On `tcp_exchange_stream`: multishot and incremental receives (`IOU_PBUF_RING_INC`,
   the "adjacent" refill: the installed kernel header lacks the flag), several sends in
   flight (one at a time keeps their order), `MSG_MORE` for writes issued with `none`,

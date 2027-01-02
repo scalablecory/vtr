@@ -7,6 +7,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <optional>
 #include <sys/socket.h>
 #include <utility>
@@ -42,7 +44,7 @@ struct options {
   std::size_t buffer_bytes = SIZE_MAX; // what the receive buffers' pool may take
   std::uint32_t spare = 2;
   std::uint32_t most_unread = 64 * 1024;
-  int socket_buffers = 32 * 1024; // the kernel's: a sender stands soon
+  int socket_buffers = 32 * 1024; // the kernel's: a sender stands soon; 0: as it makes them
 };
 
 struct receive_fixture {
@@ -64,7 +66,7 @@ struct receive_fixture {
   memory room{set.buffer_bytes};
   vtr::paged_buffer_pool<vtr::alloc::allocator_ref<memory>> receives{set.buffer, room};
   vtr::paged_buffer_pool<> sends{4096};
-  std::optional<vtr::uring::buffer_ring> buffers;
+  std::optional<vtr::uring::receive_buffers> buffers;
   std::vector<sleeper> sleepers;
   std::size_t pages_before = 0; // the ring's own
 
@@ -136,10 +138,14 @@ struct receive_fixture {
     auto listener = vtr::uring::tcp_listener::listen(ring, {loopback, 0});
     vtr::uring::tcp_stream a, b;
     co_await vtr::when_all(accepts(listener, b), connects(listener.local_endpoint(), a));
-    for (const int fd : {a.fd(), b.fd()})
+    constexpr int on = 1;
+    for (const int fd : {a.fd(), b.fd()}) {
+      VTR_ASSERT(::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on) == 0);
       for (const int which : {SO_SNDBUF, SO_RCVBUF})
-        VTR_ASSERT(::setsockopt(fd, SOL_SOCKET, which, &set.socket_buffers,
+        VTR_ASSERT(set.socket_buffers == 0 ||
+                   ::setsockopt(fd, SOL_SOCKET, which, &set.socket_buffers,
                                 sizeof set.socket_buffers) == 0);
+    }
     co_return std::pair{std::move(a), std::move(b)};
   }
   Stream receiving(vtr::uring::tcp_stream socket) {

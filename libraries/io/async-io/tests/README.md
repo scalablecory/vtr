@@ -55,7 +55,7 @@ stable allocation freed after the final native awaiter, plus two shutdown frames
 and freed through `default_pool`. Its replacement global allocation functions affect only
 that executable.
 
-`async_io_received_pieces_test.cpp` (7 cases): who gives a filled buffer back and when,
+`async_io_received_pieces_test.cpp` (8 cases): who gives a filled buffer back and when,
 with parts taken and blocks that an operation still writes to; and 300 random orders of
 calls beside a plain string.
 
