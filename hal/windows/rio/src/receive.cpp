@@ -149,19 +149,20 @@ void receive_state::completed(std::uint64_t id, std::int32_t status, std::uint32
     return;
   }
   receive_posted = false;
-  vtr::lease came = std::move(stream_state::receiving);
-  if (status == 0 && bytes == 0) {
-    ended_by_peer = true;
-  } else if (status != 0) {
-    if (read_failure == io::error{})
-      read_failure = iocp::from_win32(static_cast<std::uint32_t>(status));
-  } else if (!stream_state::closed) {
-    flowing = bytes >= came.tailroom() || bytes >= slots.buffer_size() - head;
-    paused = bytes < came.tailroom();
-    came.commit(bytes);
-    land(std::move(came));
+  {
+    vtr::lease came = std::move(stream_state::receiving); // goes back here when nothing is in it
+    if (status == 0 && bytes == 0) {
+      ended_by_peer = true;
+    } else if (status != 0) {
+      if (read_failure == io::error{})
+        read_failure = iocp::from_win32(static_cast<std::uint32_t>(status));
+    } else if (!stream_state::closed) {
+      flowing = bytes >= came.tailroom() || bytes >= slots.buffer_size() - head;
+      paused = bytes < came.tailroom();
+      came.commit(bytes);
+      land(std::move(came));
+    }
   }
-  came.reset();
   close_when_answered();
   go_on();
 }

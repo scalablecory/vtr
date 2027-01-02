@@ -202,12 +202,13 @@ std::int64_t receive_state::on_end(op_slot& s, std::int64_t result) noexcept {
 
 void receive_state::end(std::int64_t result) noexcept {
   op = nullptr;
-  vtr::lease into = std::move(lent);
   if (result < 0 && !closed && result != failed(ERROR_OPERATION_ABORTED))
     failure = from_win32(static_cast<std::uint32_t>(-result));
-  if (result >= 0 && wants_more())
-    receive(std::move(into));
-  into.reset(); // nobody wants it: the line's next
+  {
+    vtr::lease into = std::move(lent); // one that nobody wants is the line's next
+    if (result >= 0 && wants_more())
+      receive(std::move(into));
+  }
   if (wants_more()) {
     if (!ask())
       refuse();
