@@ -333,7 +333,7 @@ socket for the next read. A `tcp_exchange_stream` allocates its state (`new`) wh
 it holds no buffer while no data waits for its reader, and a receive or send uses one ring
 slot while in flight.
 
-A `tcp_receive_stream` takes its state (about 200 bytes) from the general heap, and one
+A `tcp_receive_stream` takes its state (136 bytes) from the general heap, and one
 ring slot while somebody waits; who waits holds no buffer. 1,000 connections that had sent
 five bytes each and then were quiet held 963 bytes each of the process (clang, x86-64, the
 coroutine that reads included), where a `tcp_stream`'s read into a 4 KiB buffer held

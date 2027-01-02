@@ -200,7 +200,6 @@ inline void received_pieces::landed(void* block, std::size_t count) noexcept {
   } else if (count != 0) {
     // All before it was consumed meanwhile: what came makes it a piece again, also when a
     // lease still holds bytes before these.
-    piece->begin = piece->end;
     piece->end += static_cast<std::uint32_t>(count);
     piece->next = nullptr;
     (last_ == nullptr ? first_ : last_->next) = piece;

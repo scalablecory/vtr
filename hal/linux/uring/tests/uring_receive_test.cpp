@@ -69,6 +69,13 @@ std::optional<both_ends> connected(receive_fixture& in) {
   VTR_ASSERT(in.run(connects(in, out)));
   return out;
 }
+// Waits on `first`, and calls `then` from inside its completion: others that the kernel posted
+// with it are still unread then.
+template <class Then>
+task<void> waits_and(stream& first, Then then) {
+  (void)co_await first.wait();
+  then();
+}
 // The pattern's bytes [from, to), straight into the peer's socket.
 void sends(stream& peer, std::size_t from, std::size_t to) {
   std::vector<std::byte> bytes;
@@ -252,19 +259,24 @@ TEST_CASE("uring receive: two who each hold a part and want more don't wait for 
 TEST_CASE("uring receive: closed when the kernel has written and nobody has heard") {
   for (const bool behind : {false, true}) {
     receive_fixture in;
-    auto ends = connected(in);
+    auto ends = connected(in), before = connected(in);
     outcome got;
     if (behind) { // it writes behind a joined block, not into a buffer that it picks
       sends(ends->first, 0, 3000);
       begin(ends->second, got, 2999);
       CHECK(in.pump([&] { return got.over; }));
     }
+    start_detached(waits_and(before->second, [&] {
+      before->second.consume(100);
+      ends->second.close();
+    }));
     begin(ends->second, got, behind ? 3000 : 0);
     in.ring.flush();
+    const auto taken = in.buffers->stats().taken;
+    sends(before->first, 0, 100);
     sends(ends->first, 0, 100);
-    ::usleep(20'000); // the ring isn't read
-    ends->second.close();
     CHECK(in.pump([&] { return got.over; }, time::milliseconds(400)));
+    CHECK_EQ(in.buffers->stats().taken - taken, behind ? 1u : 2u); // both had been written
     CHECK(got.failed == io::error::closed);
     CHECK(ends->second.data().empty());
     CHECK_EQ(in.held(), 0u);
@@ -320,17 +332,27 @@ TEST_CASE("uring receive: a stream that is destroyed while it waits ends the wai
 TEST_CASE("uring receive: the buffer ring may go before the last operation of a closed stream") {
   for (const bool chosen : {false, true}) {
     receive_fixture in;
-    auto ends = connected(in);
+    auto ends = connected(in), before = connected(in);
     outcome got;
+    const auto all_go = [&] {
+      before->second.consume(before->second.data().size());
+      before->second.close();
+      ends.reset();
+      in.buffers.reset();
+    };
+    if (chosen)
+      start_detached(waits_and(before->second, all_go));
     begin(ends->second, got);
     in.ring.flush();
     if (chosen) {
+      sends(before->first, 0, 100);
       sends(ends->first, 0, 100);
-      ::usleep(20'000);
+      before->first.close();
+    } else {
+      before->first.close();
+      all_go();
     }
-    ends->second.close();
-    ends.reset();
-    in.buffers.reset();
+    CHECK(in.pump([&] { return !in.buffers.has_value(); }));
     CHECK_EQ(in.receives.in_use(), 0u);
     CHECK(in.pump([&] { return got.over; }, time::milliseconds(400)));
     CHECK(got.failed == io::error::closed);
@@ -341,18 +363,22 @@ TEST_CASE("uring receive: the buffer ring may go before the last operation of a 
 TEST_CASE("uring receive: the buffer ring may go before a closed stream has left the line") {
   none_left world;
   receive_fixture& in = world.in;
-  auto ends = connected(in);
-  sends(ends->first, 0, 100);
-  outcome got;
-  begin(ends->second, got);
+  std::vector<std::optional<both_ends>> all;
+  outcome got[6]; // more than there are buffers, each of which wakes one
+  for (outcome& one : got) {
+    all.push_back(connected(in));
+    sends(all.back()->first, 0, 100);
+    begin(all.back()->second, one);
+  }
   passes_time(in, time::milliseconds(50));
-  ends->second.close();
-  ends.reset();
+  all.clear();
   world.holder.reset();
   world.held.clear();
   in.buffers.reset();
-  CHECK(in.pump([&] { return got.over; }, time::milliseconds(400)));
-  CHECK(got.failed == io::error::closed);
+  for (const outcome& one : got) {
+    CHECK(in.pump([&] { return one.over; }, time::milliseconds(400)));
+    CHECK(one.failed == io::error::closed);
+  }
 }
 
 TEST_CASE("uring receive: the buffer ring may not go before an open stream") {
