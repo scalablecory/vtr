@@ -773,8 +773,9 @@ private:
   vtr::task<void> serve_until(io::cancel_token stop);
   // Writes out_ to the stream: with io::more when the loop comes at once with more, which the
   // stream may hold until then. What it was promised is redeemed by the next io::write, which goes
-  // also when out_ is empty.
-  vtr::task<bool> flush(io::write_level level);
+  // also when out_ is empty. With `ends` nothing follows, and the stream has sent all that it held
+  // when this says true.
+  vtr::task<bool> flush(io::write_level level, bool ends = false);
   static constexpr bool takes_rounds = streamed && gives_rounds<Timers>; // else another_round: no
   static constexpr std::uint8_t most_rounds = 16; // in which 80 bytes each fill a packet
   static constexpr std::size_t passed_on = 4096;  // two full packets, which go with io::more

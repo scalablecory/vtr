@@ -170,9 +170,10 @@ What each test checks; the README's Verification is the summary.
 - `http2_unread_body_test` (2 cases): a handler that never reads its body (1 octet to
   100,000) and answers, aborts or throws, at once or later, or whose client sends a
   RST_STREAM: 120 requests on one connection end, and then 200,000 octets still arrive.
-- `http2_held_test` (24 cases): text written with `io::more` leaves when its handler
+- `http2_held_test` (25 cases): text written with `io::more` leaves when its handler
   waits; one frame and a length for a handler that doesn't wait; a write with `io::write`
-  or `io::flush`; trailers; a graceful stop and a last word; HEAD, 204 and 304 of a page
+  or `io::flush`; trailers; a graceful stop and a last word; an answer that the layer
+  below still has when the client has ended its side; HEAD, 204 and 304 of a page
   without an end; a refused head; a write after `finish()`; a throw before and after the
   head; two writers, and one that is destroyed in line, in each place; 100 streams at
   once; handlers that are ready again at once, and what does not wait for them (an end, a

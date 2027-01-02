@@ -530,6 +530,11 @@ compile-time choice: a server whose handler has none carries no code for it.
   `write_timeout` together, from the stop, or from the first of them when none was under
   way. Then the connection lingers for `linger`. A program that doesn't wait so long
   requests `server_config::cut` some time after the stop.
+- **A client that ends its side and doesn't read holds its connection.** The close waits
+  until the stream has sent the last answer (`io::flush | io::end`), for `write_timeout`
+  at most; then it lingers, and closes. Over TLS, whose close drops what TCP hasn't taken,
+  a client that reads within that time gets all of it. An idle connection ends the same
+  way. `server_config::cut` ends the wait.
 - **A reset can take the answer before it along, from a client slower than `linger`.** An
   answer that only the close ends (HTTP/1.0 without a length) is cut by a reset, which
   waits `linger` for the whole answers before it on that connection. A pipelining client
@@ -574,7 +579,7 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   (2 cases of `http_rooms_streams_test`, 1 of `http_rooms_linux_test`), a cut answer
   behind a whole one (7 cases of `http_late_reset_test`, over TLS and native TCP), a
   connection destroyed while it reads (8 cases of `http_abandoned_read_test`), the read
-  that outlives its request (23 cases of `http_kept_read_test`, two random; 5 of
+  that outlives its request (24 cases of `http_kept_read_test`, two random; 7 of
   `http_kept_read_streams_test`, over TLS and an exchange stream, and 3 of
   `http_kept_read_linux_test`), a quiet connection without its buffer (14 cases of
   `http_quiet_test`), arenas and budgets, and handler failures.

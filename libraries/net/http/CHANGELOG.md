@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: over TLS a client that asked, ended its side and then read slowly lost the end of
+  its answer, up to what TLS still held at the close. Every close of a connection now
+  waits until the stream has sent all, for `write_timeout` at most, where only the
+  server's stop did; `server_config::cut` ends the wait. New hazard: "A client that ends
+  its side and doesn't read holds its connection". A stream sees a write of no bytes with
+  `io::flush | io::end` in place of `shutdown_write()` at the end of a kept connection.
+  Usage guide unchanged: a program sees none of it.
 - Changed behaviour: without memory the program ends (decision 0295), in a handler too: a
   `std::bad_alloc` that it throws is no 500. A request that finds a pool without a buffer
   that can't grow gets no 503. `server_stats::no_buffer`, `arena_refusals`,

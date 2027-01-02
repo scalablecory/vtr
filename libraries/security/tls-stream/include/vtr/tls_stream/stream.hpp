@@ -85,8 +85,10 @@
 //
 // close() closes the transport at once: operations in flight throw state_conflict
 // (closed), and without a prior shutdown the peer sees the transport end without
-// close_notify (which it detects as a truncation). A graceful end is shutdown_write() or a
-// write with io::end first. abort(), when the transport has one
+// close_notify (which it detects as a truncation). What `plain` and `out` hold is dropped, so
+// a graceful end is an awaited write with io::end first (of no bytes will do), under a token
+// with a limit: a peer that doesn't read makes it wait. shutdown_write() doesn't wait, and a
+// close() right behind it drops what it was to send. abort(), when the transport has one
 // (io::abortable_stream), does the same through the transport's abort() (TCP: a reset):
 // no close_notify and no alert are sent, what `plain` and `out` hold is dropped, and the
 // peer's reads fail rather than end. The state must outlive every operation and the pump:

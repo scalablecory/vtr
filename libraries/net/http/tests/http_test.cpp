@@ -1013,6 +1013,12 @@ task<void> exchange_counting(F& f, std::string text, std::string* reply,
 std::uint32_t total(const sim::legacy::stream::mode_counts& w) {
   return w.more + w.write + w.flush + w.ended;
 }
+// The sends of a connection that was to go on when its client ended: the last write has no bytes,
+// and ends the output behind what the stream still has.
+std::uint32_t before_the_end(const sim::legacy::stream::mode_counts& w) {
+  CHECK_EQ(w.ended, 1u);
+  return total(w) - w.ended;
+}
 } // namespace
 
 TEST_CASE("http: a response that closes the connection is one send, shutting down with it") {
@@ -1026,7 +1032,7 @@ TEST_CASE("http: a response that closes the connection is one send, shutting dow
   // Kept alive, the response is a plain send; the close comes later with the client's EOF.
   REQUIRE(f.run(exchange_counting(f, "GET / HTTP/1.1\r\nHost: a\r\n\r\n", &keep, &wk)));
   CHECK_EQ(wk.write, 1u);
-  CHECK_EQ(total(wk), 1u);
+  CHECK_EQ(before_the_end(wk), 1u);
   // An error response closes too.
   std::string bad;
   sim::legacy::stream::mode_counts wb{};
@@ -1049,7 +1055,7 @@ TEST_CASE("http: pipelined responses leave together when the next request is alr
     CHECK_EQ(count(reply, "HTTP/1.1 200 OK\r\n"), 3u);
     CHECK(reply.find("GET /a 0 ") < reply.find("POST /b 2 hi"));
     CHECK(reply.find("POST /b 2 hi") < reply.find("GET /c 0 "));
-    CHECK_EQ(total(w), 1u); // it was three before
+    CHECK_EQ(before_the_end(w), 1u);
     CHECK_EQ(f.stats.batched, 2u);
   }
   { // 2 KiB response buffers, 1 KiB echoes: the second has no room behind the first
@@ -1065,7 +1071,7 @@ TEST_CASE("http: pipelined responses leave together when the next request is alr
     CHECK(reply.find("GET /z 0 ") > reply.rfind(query)); // in request order
     // The first held; the second, with no room behind it, sent after it in a send of its
     // own (and held no more); the third alone.
-    CHECK_EQ(total(w), 3u);
+    CHECK_EQ(before_the_end(w), 3u);
     CHECK_EQ(f.stats.batched, 1u);
   }
   // Not held: the next request's head is cut short, or its body is not all here (the
@@ -1108,7 +1114,7 @@ TEST_CASE("http: a forwarded body leaves with its head in one send when they fit
     REQUIRE(f.run(exchange_counting(f, c.request, &reply, &w)));
     const std::string body = c.request.substr(c.request.find("\r\n\r\n") + 4);
     CHECK(reply.ends_with("\r\n\r\n" + body)); // the head, then the body, intact
-    CHECK_EQ(total(w), c.sends);
+    CHECK_EQ(before_the_end(w), c.sends);
   }
   CHECK_EQ(budget.used, 0u);
   CHECK_EQ(f.conn_pool.available(), 8u);
@@ -1155,7 +1161,7 @@ TEST_CASE("http: borrowed content is sent from the handler's memory, chunked or 
   sim::legacy::stream::mode_counts w{};
   REQUIRE(f.run(exchange_counting(f, "GET /borrowed HTTP/1.1\r\nHost: a\r\n\r\n", &again, &w)));
   CHECK_EQ(again, chunked);
-  CHECK_EQ(w.more + w.write + w.flush + w.ended, 3u);
+  CHECK_EQ(before_the_end(w), 3u);
   CHECK_EQ(f.resp_pool.available(), 8u);
 }
 

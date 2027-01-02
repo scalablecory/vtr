@@ -24,23 +24,15 @@ then chose the small version that is described here.
         write. A read would return at once where the input has ended, and where `in` is
         full there is no room for one. It would need a new ability of every stream, to
         wake its caller from its own loop.
-  - [ ] **Over https a client that asks, ends its side and then reads slowly loses the end
-        of its answer**, without a stop and without any KeyUpdate: up to what TLS holds
-        (`plain` and `out`), once `http` has handed all of it over. Seen in the simulator
-        over ordinary TLS: 12 KB of 44,000 to 47,000 bytes came. `connection::finish`
-        (`http/detail/server_response.hpp`) waits for the client's end, which is there
-        already, and then closes the stream; TCP's close sends what it has, TLS's drops
-        it. These lines are older than the quiet connection. A client that sends its
-        request from a file and then ends its side does this. **The case:** the twin of
-        `http_kept_read_streams_test`, "over TLS the server's stop leaves an answer whole",
-        with four changes: no `update_key`, no `request_cancel`, sizes from 24,000 to
-        62,000 (those up to what `plain`, `out` and the pipe hold fail, larger ones are
-        still being written when the end comes), a pipe of 1,000 bytes as there. The
-        client reads three records, ends its side, waits 20 ms, then reads all. In a
-        test of slow clients that isn't about this, the client keeps its side open. Not
-        looked at: HTTP/2, HTTP/3, a real socket, and a client over plain TCP whose
-        transport isn't the system's. A repair to consider: `finish` waits until the
-        stream has sent all, `write_timeout` at most, with a stop's `cut` ending it.
+  - [x] Over https a client that asks, ends its side and then reads slowly gets its whole
+        answer, over HTTP/1.1 and HTTP/2 ("The close waits for the stream";
+        `http_kept_read_streams_test`, `http2_held_test`, and both over native TCP in
+        `web_server_last_word_test`).
+  - [ ] HTTP/2's server finishes no answer whose handler still runs when the client ends
+        its side: it takes that for the client's leaving, as it always did. In the test
+        the text of 50,000 bytes and more came, and its END_STREAM didn't. HTTP/1.1
+        finishes it. A hazard in `http2`'s README; no browser ends its side so. To do it,
+        the loop would go on without a read until no stream is open.
 - [x] The stream contract has a read that waits through many writes, on every stream
       (`read_through_writes`, in both suites): the simulated streams, native TCP,
       `uring::tcp_stream` and `tcp_exchange_stream`, IOCP, RIO, TLS and the two UARTs. None
@@ -226,6 +218,46 @@ answer, which arrives whole, then an end and no reset.
 **Pipelining.** A canceled read can still hand over bytes that have come, and then a
 complete next request lets this answer be held for one send with its own. A kept read
 isn't asked, so that answer goes alone: one send more, and no harm.
+
+## The close waits for the stream
+
+**What was lost.** An answer that `http` has handed over whole may still lie in TLS
+(`plain` and `out`, some 20 KB), because TCP takes nothing. A client that has ended its
+side leaves the server nothing to read, so the linger ended at once and the close came.
+TCP's close goes on sending, for a time of its own; TLS's drops what it holds.
+
+**Who repairs it: who has the clock.** TLS's `close()` can't: it may not suspend, and a
+pump that went on after it would hold `quiesce()`, and so the connection's memory, for as
+long as the client likes, since TLS has no time limit anywhere. So `http` and `http2` end
+their output with an empty write of `io::flush | io::end`, which TLS completes when TCP
+has all. `http` did that after the server's stop already; now it does so at every close
+behind an answer that wasn't flushed. What a program on plain `tls-stream` can rest on is
+written in its README: an awaited write with `io::flush` or `io::end` leaves nothing
+behind; `shutdown_write()` or `io::more` and then `close()` promises nothing (decision
+0293).
+
+| The wait, in `finish()` | For whom | How long at most |
+|---|---|---|
+| A client that reads slowly | TCP's room | `write_timeout` from the close, for all of it |
+| One that never reads, its side ended or idle | the same | `write_timeout` (after `idle_timeout`, if idle); the linger finds the end there and closes |
+| The server's stop comes meanwhile | the same | unchanged: a send under way keeps its time |
+| The stop came before | the same | the one end of all sends after the stop |
+| `cut` | nobody | ends the wait at once |
+| The client resets, or the stream is broken | nobody | the write fails at once |
+| A send failed before, or ran out of its time | nobody | no wait: nothing is written behind it |
+| A busy connection | | never comes here |
+
+**On Linux too** (`web::serve` with `web::https`, a client with a receive buffer of 4 KiB
+that asks, ends its side and reads 150 ms later). The kernel takes 1,792,022 bytes there
+and keeps them through the close, so only an answer that ends just behind that is hit: of
+300 sizes from 1,780,000 to 1,839,800 nine came short before the repair, none after it.
+
+**What it costs.** A request over a kept https connection, both ends: 324,038 instructions
+for 324,034. `hello_web`: 144 bytes of .text more on kvm-x86_64, none on qemu-aarch64. A
+connection's end makes one write of no bytes where it made a shutdown.
+
+**Not hit:** HTTP/3, where each request ends its stream's side and the connection isn't
+closed by that.
 
 ## Tens of thousands of quiet connections
 

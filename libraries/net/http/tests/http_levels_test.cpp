@@ -117,7 +117,7 @@ TEST_CASE("http: a write waits for more of its response unless it names io::writ
   CHECK_EQ(writes.flush, 1u); // "d"
   CHECK_EQ(writes.write, 2u); // the head with "abc", and "e" at the end
   CHECK_EQ(writes.more, 0u);
-  CHECK_EQ(writes.ended, 0u);
+  CHECK_EQ(writes.ended, 1u); // without a byte, when the client has ended its side
 }
 
 TEST_CASE("http: a flush with nothing to send makes an empty one behind a write, and none behind a "
@@ -166,6 +166,12 @@ TEST_CASE("http: an answer leaves with its turn, not by a flush, also when it cl
     CHECK(stream.pending_mode() == (closes ? io::write | io::end : io::write_mode(io::write)));
     stream.complete_write();
     stream.feed_eof();
+    if (!closes) { // the end, behind what the stream may still keep of the answer
+      REQUIRE(until([&] { return stream.pending_writes() == 1; }));
+      CHECK(stream.pending_bytes().empty());
+      CHECK(stream.pending_mode() == (io::flush | io::end));
+      stream.complete_write();
+    }
     CHECK(until([&] { return f.ex.stats().live_tasks == 0; }));
   }
 }
@@ -187,8 +193,8 @@ TEST_CASE("http: a long head without a body behind it is not held back as if mor
     };
     REQUIRE(f.run_until(quiet, seconds(1)));
     CHECK(stream.wire().size() > http::response::header_room);
+    CHECK(last == io::write_mode(io::write));
     f.ex.spawn(ends_after_a_pause(f, stream));
     CHECK(f.run_until([&] { return quiet() && f.ex.stats().live_tasks == 0; }, seconds(5)));
-    CHECK(last == io::write_mode(io::write));
   }
 }

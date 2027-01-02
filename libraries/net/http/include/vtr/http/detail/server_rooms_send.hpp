@@ -236,7 +236,7 @@ connection<Stream, Timers, Handler, Frames>::room_response::send_all(vtr::task<v
       }
       if (refused)
         head_sent_ = false; // nothing of the answer went
-      if (!went)
+      if (!c_->ending_.sent(went))
         fail_all(refused ? trouble::memory : trouble::lost);
     }
     sending_ = false;

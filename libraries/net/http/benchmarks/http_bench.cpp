@@ -201,12 +201,13 @@ struct mem_stream {
     l.commit(static_cast<std::uint32_t>(n));
     return {{n, std::move(l)}};
   }
-  std::uint64_t* sends = nullptr; // writes made, when counted
+  // Writes made, when counted, but for the empty one that ends the connection.
+  std::uint64_t* sends = nullptr;
   ready<io::completion<std::size_t>> write(lease l, io::cancel_token = {},
-                                           io::write_mode = io::write) noexcept {
+                                           io::write_mode mode = io::write) noexcept {
     const std::size_t n = l.size();
     *written += n;
-    if (sends)
+    if (sends && (n != 0 || !mode.ends()))
       ++*sends;
     return {{n, std::move(l)}};
   }

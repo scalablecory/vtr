@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Documented: `close()` drops what the transport hasn't taken, also right behind a
+  `shutdown_write()`; an awaited write with `io::flush` or `io::end` before it loses
+  nothing. In the header, the README (the hazard "close() without a shutdown ends like an
+  abort") and the guide.
 - Changed: without memory for a frame the program ends (decision 0295); no operation
   throws `out_of_space` for it.
 Usage guide unchanged: it says nothing of memory that runs out.

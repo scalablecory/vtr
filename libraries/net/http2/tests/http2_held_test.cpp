@@ -308,6 +308,21 @@ TEST_CASE("h2 held: the last word of a handler that is stopped arrives, behind w
   CHECK_EQ(s.got, std::string(3000, 'x') + "bye");
 }
 
+TEST_CASE("h2 held: a client that has ended its side gets what the layer below still has of its "
+          "answer") {
+  held_twin f;
+  f.layer.keeps_writes = true;
+  peer_stream& s = open(f.st, "GET", "/at-once", 0);
+  f.pass(milliseconds(5));
+  CHECK(!s.ended);
+  CHECK(!f.layer.on_the_wire());
+  (void)f.client->shutdown_write();
+  REQUIRE(f.until([&] { return f.st.closed; }));
+  CHECK(s.ended);
+  CHECK_EQ(s.got, "at once");
+  CHECK(f.layer.on_the_wire());
+}
+
 TEST_CASE("h2 held: a page without an end stops when nobody reads its body") {
   struct page {
     const char *method, *path;
