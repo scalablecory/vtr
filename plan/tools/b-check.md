@@ -8,6 +8,8 @@
   - [ ] A C++ twin that counts them in one of several tests of one program is not found by
     this: only the test with the shortest name of that program is picked. (Tools batch 26,
     2026-12-28.)
+- [ ] **B106.** `check.py test` prints a panic's message as the first line of a failed
+  test. (QUIC's streams from a pool, self-review, 2027-01-02.)
 - [ ] **B105.** `precheck` of a library that gained a destructor or a static links the
   32-bit probe first (`freestanding_link_probe` on qemu-cortex-m and qemu-riscv32). (TCP's
   buffers from the pool, self-review, 2027-01-02.)

@@ -115,9 +115,10 @@ Advice, but for the bullets that name their check.
   about the same state. Every exception to a refusal is a line of its own. A fresh reader
   gets that list before the code.
 - A diff that moves, restarts or removes a limit says what the old one also ended, and
-  which work it bounded: who can start each walk over the things it counted, and how often.
-  Grep for the outside tools that read it, too. A repair that removes a condition lists
-  every state that passes now.
+  which work it bounded: who can start each walk over the things it counted, how often, and
+  how many times one packet of the peer's buys it. What a peer has only claimed (a skipped
+  number) buys no record and no credit. Grep for the outside tools that read it, too. A
+  repair that removes a condition lists every state that passes now.
 - Before deleting or refusing a type, check which aliases name it (`std::uint8_t` is
   `unsigned char`).
 - A change to a stream, lease or completion contract that a wrapper observes (how a read
