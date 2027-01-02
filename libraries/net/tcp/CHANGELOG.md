@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `connection::settle`, by which a small part of a message that waits for its rest
+  lies in a page or two and holds no receive buffer.
+  Usage guide unchanged: it is for a stack that lets its reader wait for more.
 - Added: a reader can look at what came where it lies (decision 0297):
   `connection::first_readable`, `gather`, `consume` and `take`, with `opens_window` and
   `most_unread` for the one who waits. The head of a receive buffer is 40 bytes where it

@@ -205,6 +205,42 @@ TEST_CASE("netstack: a wait ends when the window shrinks before it was told of")
 }
 
 namespace {
+task<void> waits_past(net::tcp_stream& on, std::size_t beyond, bool& right) {
+  const io::arrival said = co_await on.wait(beyond);
+  right = said == io::arrival::data && io::testing::receive_cases::is_sent(on.data(), 0);
+}
+// Half a message, of which `early` bytes came before the wait and the others while it waits.
+task<void> sends_halves(looking& on, net::tcp_stream& to, std::size_t early, std::size_t& first,
+                        std::size_t& second) {
+  co_await on.pause(milliseconds(10));
+  first = on.held();
+  co_await io::testing::receive_cases::sends(on, to, early, 1000);
+  co_await on.pause(milliseconds(10));
+  second = on.held();
+  co_await io::testing::receive_cases::sends(on, to, 1000, 20'000);
+}
+task<void> half_a_message(looking& on, std::size_t early, std::size_t& first, std::size_t& second,
+                          bool& right) {
+  auto [a, b] = co_await on.connect();
+  co_await io::testing::receive_cases::sends(on, a, 0, early);
+  co_await on.pause(milliseconds(10));
+  co_await when_all(waits_past(b, 19'999, right), sends_halves(on, a, early, first, second));
+}
+} // namespace
+
+TEST_CASE("netstack: who waits with half a message holds no receive buffer") {
+  for (const std::size_t early : {0u, 100u}) {
+    looking on(1, sim::link_config{}, 1u << 20, 1u << 16);
+    std::size_t first = 1, second = 1;
+    bool right = false;
+    CHECK(on.n.run(half_a_message(on, early, first, second, right), seconds(60)));
+    CHECK_EQ(first, 0u);
+    CHECK_EQ(second, 0u);
+    CHECK(right);
+  }
+}
+
+namespace {
 // The sender has more than a window and waits; what opens the window brings the rest at once, and
 // not with the next probe.
 task<void> opens_at_once(looking& on, bool taking, bool& came) {

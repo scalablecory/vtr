@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: who waits for more than came (`tcp_stream::wait(beyond)`) holds a page or
+  two for a part of up to 4,076 bytes, where it held a receive buffer of 16 KiB.
+  Usage guide unchanged: servers read as before until HTTP is converted.
 - Added: `tcp_stream` and `tcp6_stream` are `io::receive_stream`s: `wait`, `data`,
   `consume` and `take` (decision 0297). A reader that waits so holds no buffer, and looks
   at the bytes in the stack's receive buffers.

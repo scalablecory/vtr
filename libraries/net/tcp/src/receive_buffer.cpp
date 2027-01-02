@@ -48,11 +48,16 @@ receive_buffer::block* receive_buffer::make(seq start, block* next) noexcept {
   return new (parts.storage) block{next, parts.release, parts.ctx, start, room, each};
 }
 
-// A buffer for more than the pool's hold, from the pages.
+// The pages that a buffer with room for `bytes` takes.
+std::size_t receive_buffer::in_pages(std::uint32_t bytes) noexcept {
+  constexpr std::size_t page = 4096;
+  return (sizeof(block) + bytes + page - 1) / page * page;
+}
+
+// A buffer from the pages: for more than the pool's hold, or for less.
 receive_buffer::block* receive_buffer::make_large(seq start, block* next,
                                                   std::uint32_t bytes) noexcept {
-  constexpr std::size_t page = 4096;
-  const std::size_t size = (sizeof(block) + bytes + page - 1) / page * page;
+  const std::size_t size = in_pages(bytes);
   const auto give = [](void* how_many, std::byte* memory) noexcept {
     alloc::pages::deallocate(memory, reinterpret_cast<std::uintptr_t>(how_many));
   };
@@ -285,6 +290,22 @@ void receive_buffer::gather(std::uint32_t beyond) noexcept {
       tail_ = into;
     give_back(from);
   }
+}
+
+void receive_buffer::settle() noexcept {
+  // A range may lie in the same buffer, whose place is by its numbers. What lies in pages already
+  // has room behind it, and goes on to larger ones only once it has filled them.
+  if (size_ == 0 || range_count_ != 0 || tail_->capacity != stretch())
+    return;
+  const std::uint32_t bytes = size_;
+  if (bytes >= stretch() / 2 || in_pages(2 * bytes) > pool_->buffer_size() / 2)
+    return;
+  block* const into = make_large(begin_, nullptr, 2 * bytes);
+  into->room = into->capacity;
+  (void)read({into->bytes(), bytes}); // all there is, so every buffer goes back
+  begin_ = into->start;
+  size_ = bytes;
+  head_ = tail_ = into;
 }
 
 void receive_buffer::clear() noexcept {

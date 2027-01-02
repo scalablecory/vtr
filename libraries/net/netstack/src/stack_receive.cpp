@@ -19,10 +19,16 @@ bool tcp_stream::wait_awaiter::await_suspend(std::coroutine_handle<> reader) noe
   w_.beyond = static_cast<std::uint32_t>(beyond_); // less than the window
   // The window can still shrink while it waits: after a quiet second in which an opening was not
   // told, since the card was full and another connection's output is first there.
-  w_.too_many = [](const tcp::connection& k, std::uint32_t beyond) noexcept {
-    return beyond >= k.most_unread();
+  w_.goes_on = [](tcp::connection& k, std::uint32_t beyond) noexcept {
+    if (beyond >= k.most_unread())
+      return false;
+    k.settle(); // the peer may never send the rest
+    return true;
   };
-  return s_->register_waiter(w_, s_->conn(id_)->reader, reader, stop_);
+  auto& c = *s_->conn(id_);
+  if (c.c.readable_bytes() != 0)
+    c.c.settle();
+  return s_->register_waiter(w_, c.reader, reader, stop_);
 }
 
 io::arrival tcp_stream::wait_awaiter::await_resume() {

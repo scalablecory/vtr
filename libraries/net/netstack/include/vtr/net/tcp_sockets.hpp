@@ -26,10 +26,11 @@ namespace vtr::net {
 class stack;
 
 namespace detail {
-// A tcp_stream::wait for more than a byte also hears when its connection never holds so many.
+// A tcp_stream::wait for more than a byte also hears when its connection never holds so many:
+// `goes_on` is false then. Else the part that came moves out of the receive buffers.
 // Called through a pointer: a program without such waits links nothing of it.
 struct look_wait_node : read_wait_node {
-  bool (*too_many)(const tcp::connection& on, std::uint32_t beyond) noexcept = nullptr;
+  bool (*goes_on)(tcp::connection& on, std::uint32_t beyond) noexcept = nullptr;
 };
 } // namespace detail
 
@@ -47,12 +48,14 @@ public:
   class write_awaiter;
   read_awaiter read(vtr::lease l, io::cancel_token t = {}) noexcept;
   // io::receive_stream: the bytes are looked at in the stack's receive buffers. A wait for more
-  // than lies together has them joined in a buffer with room for twice as many, so that few
-  // are copied again when more come; one with more room than a receive buffer has is from the page
-  // heap. A lease of take() holds its buffer whole, also for one byte; it may outlive the stream
-  // and the stack, not the pool of receive buffers, and ends on the stack's core. `full`: `beyond`
-  // is the connection's window, or less than a segment and a step of its scale short of it. A wait
-  // and a read are one reader: one at a time.
+  // than lies together has them joined in a buffer with room for twice as many, so that few are
+  // copied again when more come; one with more room than a receive buffer has is from the page
+  // heap. So is a small part of what a wait wants while its rest hasn't come: it moves there, out
+  // of the receive buffers, when the wait begins or the part comes. A lease of take() holds its
+  // buffer whole, also for one byte; it may outlive the stream and the stack, not the pool of
+  // receive buffers, and ends on the stack's core. `full`: `beyond` is the connection's window, or
+  // less than a segment and a step of its scale short of it. A wait and a read are one reader: one
+  // at a time.
   class wait_awaiter;
   wait_awaiter wait(std::size_t beyond = 0, io::cancel_token stop = {}) noexcept;
   [[nodiscard]] std::span<const std::byte> data() const noexcept;

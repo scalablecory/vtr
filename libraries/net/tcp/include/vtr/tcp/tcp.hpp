@@ -458,6 +458,8 @@ public:
   void gather(std::size_t beyond) noexcept {
     rx_.gather(static_cast<std::uint32_t>(std::min<std::size_t>(beyond, rx_.size())));
   }
+  // One of these calls too: a part of a message waits for its rest, and holds no buffer then.
+  void settle() noexcept { rx_.settle(); }
   void consume(std::size_t bytes, time::instant now) noexcept;
   [[nodiscard]] lease take(std::size_t bytes, time::instant now) noexcept;
   // Whether what was consumed since our last segment opens the window by enough for a segment of

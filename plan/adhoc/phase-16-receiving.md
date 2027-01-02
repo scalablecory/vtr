@@ -153,14 +153,11 @@ or built; the decision record comes first (the next free number), with an
           (+0 on Arm, whose padding takes it): a receive buffer says how much room it has
           and who holds it, each read says what it waits for, and a change asks whether a
           wait has become too long for the window.
-    - [ ] Half a request that waits for its rest holds a whole receive buffer, 16 KiB
-          unless the program says less. It costs memory and stops nobody, since this pool
-          has no limit. What it needs: a wait that goes on moves the bytes in order to a
-          block from the pages (`make_large`, with its `room` its capacity, so that what
-          comes next is written behind them), once when it begins and again after each
-          segment that doesn't end it; not while a range behind a gap lies in the same
-          buffer, whose numbers would need a second place. Then the count of the kept GET
-          and the image's bytes, for programs that never wait for more.
+    - [x] Half a request that waits for its rest holds a page or two and no receive buffer
+          of 16 KiB (`receive_buffer::settle`): a wait that goes on moves the bytes in
+          order to a block from the pages, when it begins and after a segment that doesn't
+          end it. Not while a range behind a gap lies here, whose place is by its number,
+          nor past 4 KiB, nor where the pool's buffers are smaller than two pages.
   - [x] io_uring: `uring::tcp_receive_stream` (and `tcp6_receive_stream`) passes the suite
         over loopback, with plentiful buffers and with four for two streams. 1,000 quiet
         connections hold 1,012 bytes each of the process, where a read that waits with a
