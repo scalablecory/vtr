@@ -101,8 +101,8 @@ bool receive_state::is_over(receive_wait& wait) noexcept {
       pieces.join(owner->pages());
     wait.said_ = io::arrival::data;
   } else if (ended) {
-    if (pieces.first().size() != pieces.size())
-      pieces.join(owner->pages());
+    // What is left lies together: the receive that heard the end began with one piece at most.
+    VTR_ASSERT(pieces.first().size() == pieces.size());
     wait.said_ = io::arrival::ended;
   } else if (failure != io::error{}) {
     wait.failure_ = failure;
