@@ -36,6 +36,10 @@ namespace vtr::iocp {
 static_assert(sizeof(SOCKET) == sizeof(native_socket) && INVALID_SOCKET == no_socket);
 static_assert(sizeof(::sockaddr_in6) == sizeof(socket_address::bytes));
 
+namespace detail {
+struct receive_state;
+}
+
 // What one operation gives Windows. The OVERLAPPED comes first: a completion packet names
 // the operation by its address, and `id` then says which slot it is.
 struct native_operation {
@@ -53,6 +57,7 @@ struct native_operation {
   union {
     message datagram{};
     std::array<char, std::size_t{2} * accept_address> accepted;
+    detail::receive_state* receiver; // receive.cpp: whose wait for bytes it is
   };
 };
 static_assert(sizeof(native_operation) <= sizeof(op_payload::native));

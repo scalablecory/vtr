@@ -65,7 +65,8 @@ struct engine_stats {
 
 namespace detail {
 struct socket_state;
-}
+struct receive_state;
+} // namespace detail
 
 // The registered memory and the completion queue (the header comment).
 class engine {
@@ -127,10 +128,15 @@ public:
   // Registered bytes that nobody reads, for the receive that waits for a peer's end.
   [[nodiscard]] const registered_memory& unread() const noexcept { return unread_; }
   static constexpr std::size_t unread_bytes = 64;
+  // Whether receiving streams (receive.hpp) stand in line for registered memory.
+  [[nodiscard]] bool has_line() const noexcept { return line_ != 0; }
+  // Requests that Windows has not ended.
+  [[nodiscard]] std::uint32_t outstanding() const noexcept { return outstanding_; }
 
 private:
   // The port's packet_source. It outlives the engine when its packet is still to come.
   struct notice;
+  friend struct detail::receive_state; // the line
 
   bool make_room(std::uint32_t requests) noexcept;
   bool evict() noexcept;
@@ -150,11 +156,15 @@ private:
   void* queue_ = nullptr;               // the RIO_CQ, with room for queue_size_ completions
   notice* notice_ = nullptr;            // owned, until its packet if one is due
   bool notified_ = false;               // a packet was asked for and has not arrived
-  std::uint32_t queue_size_ = 0;        // at least reserved_ and draining_ together
-  std::uint32_t reserved_ = 0;          // by sockets that are open or closing
-  std::uint32_t outstanding_ = 0;       // requests Windows has not ended
-  std::uint32_t draining_ = 0;          // those of them whose socket is closed
-  std::uint32_t handles_ = 0;           // stream and socket objects over the engine
+  // The line of receiving streams that found no memory to wait in (receive.cpp): they are due
+  // in each pass, in their order, and none tries after one that got none in this pass.
+  bool line_tried_ = false;
+  std::uint32_t line_ = 0;        // how many
+  std::uint32_t queue_size_ = 0;  // at least reserved_ and draining_ together
+  std::uint32_t reserved_ = 0;    // by sockets that are open or closing
+  std::uint32_t outstanding_ = 0; // requests Windows has not ended
+  std::uint32_t draining_ = 0;    // those of them whose socket is closed
+  std::uint32_t handles_ = 0;     // stream and socket objects over the engine
   std::uint32_t connections_ = 0;
   std::uint32_t closing_ = 0;
   detail::socket_state* due_head_ = nullptr;

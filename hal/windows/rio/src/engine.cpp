@@ -262,6 +262,7 @@ bool engine::run_due() noexcept {
   // Those listed now: what they start waits for the next pass.
   detail::socket_state* next = std::exchange(due_head_, nullptr);
   due_tail_ = nullptr;
+  line_tried_ = false;
   bool resumed = false;
   while (next != nullptr) {
     detail::socket_state& state = *next;

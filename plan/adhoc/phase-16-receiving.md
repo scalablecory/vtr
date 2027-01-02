@@ -216,6 +216,34 @@ or built; the decision record comes first (the next free number), with an
       it waits for never stands there: it copies its part into a block, gives the buffers
       back, and receives behind the block. Else two could wait for each other.
   - [ ] IOCP and RIO.
+    - Who holds what, with Windows as a party. IOCP: W has a receive of zero bytes, so no
+      buffer of ours; the bytes come by a receive that doesn't wait and ends in its call.
+      RIO: W has a receive into a registered slot or buffer and can't give it back.
+      Sockets close in `socket_handle::close` alone (from the stream, `cut`,
+      `close_when_answered`); a registration ends in `~registered_memory` alone, with the
+      engine; a slot of the port's table in `deliver`; a buffer with its last holder.
+
+      | Event | IOCP, W has the zero-byte receive | RIO, W has the receive |
+      |---|---|---|
+      | data | nothing is taken until a wait is there: one receive into a pool's buffer, or behind what lies there | the memory becomes a piece, or a few bytes go behind what lies there and it goes back |
+      | the peer's end, a reset | the zero-byte receive ends; the receive that doesn't wait says which | 0 bytes, or the status |
+      | the wait is canceled | `CancelIoEx`; the completion ends the wait, what came stays in the socket | the wait ends in the port's next pass; the receive stays, and what it brings is the next wait's |
+      | the wait is destroyed | the receive goes on, and the next wait takes it over | the same |
+      | `close()`, `abort()` | pieces and buffers go back in the call; the completion ends the wait with closed | pieces go back; the memory in W's hands at the completion; the wait ends in the next pass |
+      | the stream is destroyed | its state stays until the completion, and holds no buffer | the same, with that memory |
+      | a completion not read yet | the port's table holds the operation; the state is told when it is read | the engine's queue; the same |
+      | a lease of `take()` outlives the stream | it is a holder; the pool outlives it, the pages do | the same; the engine outlives it |
+      | the buffers, the engine end first | panic for an open stream; a closed one has forgotten the buffers | panic, as today |
+      | the port ends first | its destructor waits for the completions of closed sockets, panics for an open one | the engine went before it |
+
+    - The line, where a pool has a limit. Only who has bytes to take stands in it (IOCP), or
+      who needs memory to hear anything at all (RIO). Each in it wants one buffer and can use
+      it at once. The port's loop asks the pool before each sleep while there is a line, for
+      the first in it, so it doesn't matter who gave the buffer back or how; nothing can come
+      back while the loop sleeps, since all of it is one thread's. Who comes later stands
+      behind. Who holds a part moves it to a block of pages before, and gives its buffers
+      back. Silences: a pool whose buffers are all with the program, for as long as it keeps
+      them, as on io_uring.
 - [ ] 0297 steps 4 to 6: TLS and HTTP/1.1; HTTP/2, QUIC and HTTP/3; PostgreSQL's column as
       a stream, memcached, DNS and the clients, and the old reads go.
   - [ ] With step 4, on io_uring: a multishot receive with selected buffers, which saves a

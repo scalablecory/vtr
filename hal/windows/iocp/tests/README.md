@@ -21,8 +21,12 @@ clients and server are two programs has to see to it alone.
   stream, datagram, listener, socket source, stream source and clock contracts of
   `vtr/io/testing/`, over IPv4 and IPv6, and streams with 4 KiB socket buffers; the write
   levels' contract, less the two cases that ask what Windows was given.
-- `iocp_ownership_test` (21 cases): the promises of decision 0211, and a server destroyed
-  with an accept in flight.
+- `iocp_receive_test` (29 cases): the receive contract over IPv4, IPv6, one small buffer
+  and a small bound, and today's `read` made of it; that a wait holds no buffer; the line
+  for the pool's buffers, each way out of it, and random readers who share few; every end
+  against a receive that Windows has; and what a reset drops.
+- `iocp_ownership_test` (22 cases): the promises of decision 0211, a server destroyed with
+  an accept in flight, and a reset that a write hears before the reads.
 - `iocp_port_test` (41 cases): Windows' own number in a refused bind; the clock against
   Windows' counter, and its scale at seven frequencies over 292 years; deadlines, slots, a
   refused connect with a deadline, a cancel and an abandoned coroutine; a port destroyed

@@ -13,11 +13,13 @@ use it for a busy server with many small exchanges, or for UDP at a high rate
 - `engine`: the registered memory and the completion queue. Both grow with use.
 - `tcp_stream`, `tcp6_stream` (`io::stream`, `io::abortable`): made from a connected
   `iocp::tcp_stream` whose socket was opened with `registered_io`.
+- `tcp_receive_stream`, `tcp6_receive_stream` (`io::receive_stream`, decision 0297): the
+  same, received by wait, look and consume. One that waits has 256 bytes with Windows.
 - `udp_socket`, `udp6_socket` (`io::datagram_socket`): receives kept posted, requests
   handed over in batches, and `send_segments`, one send that arrives as many datagrams.
 
-API: `vtr/rio/engine.hpp`, `vtr/rio/stream.hpp`, `vtr/rio/datagram.hpp`. Example:
-`examples/rio_echo.cpp`.
+API: `vtr/rio/engine.hpp`, `vtr/rio/stream.hpp`, `vtr/rio/receive.hpp`,
+`vtr/rio/datagram.hpp`. Example: `examples/rio_echo.cpp`.
 
 **Tested over loopback only**, on one machine (Windows 11 build 26300). What it does on a
 real network, the close below included, is assumed.
@@ -31,6 +33,9 @@ Footprint gate: none (a Windows program has no symbol table to check; decision 0
 - `include/vtr/rio/registered_pool.hpp`: `registered_memory`, the pool that grows over it,
   and `refusal`: what ran out.
 - `include/vtr/rio/stream.hpp`: the TCP streams.
+- `include/vtr/rio/receive.hpp`, `src/receive.cpp`: the TCP streams that receive by wait,
+  look and consume, linked only where used.
+- `src/stream_state.hpp`: what both kinds of stream keep, and the writing half they share.
 - `include/vtr/rio/datagram.hpp`: the UDP sockets, their limits and counters.
 - `src/native.hpp`: Windows' functions, found when the first engine is made, and what the
   engine knows of a socket.
@@ -50,6 +55,11 @@ the next read. A canceled write that was copied goes on without its caller: it s
 when all of it had been handed over, else it ends `canceled` and later writes end
 `connection_aborted`. One sent from the engine's own buffers is ended by a reset. A
 canceled UDP send still goes out. Decision 0213 lists each promise with its test.
+
+A `tcp_receive_stream` keeps each slot and buffer that it received into until the last
+byte is consumed and the last lease of `take()` is gone; the engine outlives these leases.
+It has memory with Windows only while somebody waits, or where such a wait was canceled:
+what then comes is the next wait's.
 
 Each socket takes a state from the heap when it is made, and a UDP socket its registered
 memory, which goes back when the socket is closed and Windows has ended its requests. The
@@ -96,6 +106,10 @@ completion queue or a socket's request queue. `describe()` names it for a log li
 - A stream's `read` and `write` throw and return what `vtr/io/stream.hpp` says;
   `no_buffer_space` is a value of both, and after it the stream is usable, unless a part
   of the write was sent.
+- A `tcp_receive_stream`'s `adopt` also throws `invalid_argument` for a slot of 0 bytes or
+  as large as a buffer and for a `most_unread` of 0 or over 1 GiB, and returns
+  `no_buffer_space` while others stand in line for memory. Its `wait` returns and throws
+  what `vtr/io/receive_stream.hpp` says.
 - `udp_socket::bind` throws what `iocp::udp_socket::bind` does, `invalid_argument` for a
   limit of 0, `out_of_space`, and `std::bad_alloc`.
 - `receive_from`, `send_to` and `send_segments` throw `invalid_argument`
@@ -146,6 +160,14 @@ into buffers. The stream goes back to its slot after a receive that the slot wou
 held, and at a write that follows a receive which did not fill its buffer: an answer to all
 that came.
 
+**What a `tcp_receive_stream` holds.** While it waits, one slot of
+`receive_options::slot_bytes` (256 by default, 320 with the piece's head); while it
+doesn't, nothing but what its reader left. A request that fits is read in the slot. After
+a receive that filled the slot the next goes into a buffer. What lies here is at most
+`beyond` bytes and one receive more, and never more than `most_unread` (1 MiB by default).
+Where `locked_bytes` is used up, a wait stands in a line and has the first memory that
+comes back.
+
 **Locked memory.** Windows keeps registered memory in RAM: the engine's buffers, the slots,
 64 bytes for an engine with streams, and for each UDP socket
 `receives * (receive_size + 64) + sends * (send_size + 128)`, each size rounded up to 64
@@ -155,6 +177,11 @@ bytes. `locked_bytes()` says it for all of them.
 
 - **A closed connection holds its place until the peer closes**, for `close_wait` at most.
 - **A completed write is not a delivery** ("Closing").
+- **A reset takes unread bytes with it**: Windows drops what came before a peer's reset
+  and lies in no receive yet.
+- **A `tcp_receive_stream` in the line can wait for quiet peers.** With `locked_bytes`
+  used up by slots, memory comes back only when one of the others hears something or
+  closes. Set the limit above one slot for each of `engine_options::connections`.
 - **A datagram without a posted receive is lost, and nobody counts it.** Windows reports
   no such drop, and `SO_RCVBUF` does not help. `datagram_stats::dry` counts the times that
   every receive was used up, when drops were possible.
@@ -184,7 +211,12 @@ Mutations: `tests/mutations.json`; those of the port's hook are in iocp's.
 
 - `rio_contract_test` (21 cases): the stream and datagram contracts of `vtr/io/testing/`,
   over IPv4 and IPv6, unchanged.
-- `rio_stream_test` (20 cases): the closes, what a cancel does, and the limits.
+- `rio_stream_test` (21 cases): the closes, a reset that a write hears first, what a
+  cancel does, and the limits.
+- `rio_receive_test` (20 cases): the receive contract over IPv4, IPv6 and little memory;
+  which memory lies with Windows and when, a small request by one receive; the line, each
+  way out of it, and random readers who share little; every end against the receive that
+  Windows has.
 - `rio_batch_test` (11 cases): a stream's sends go in batches and none is left behind; a
   flush goes before it returns, with its stream's writes before it; one of no bytes sends
   nothing itself and ends, behind what waits before it; a commit that Windows refuses

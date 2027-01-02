@@ -25,6 +25,14 @@ inline bool is_sent(std::span<const std::byte> piece, std::size_t at) noexcept {
   return true;
 }
 
+// The fixture's drops_at_a_reset (receive_contract.hpp), false unless it says so.
+template <class F>
+inline constexpr bool drops_at_a_reset = [] {
+  if constexpr (requires { F::drops_at_a_reset; })
+    return F::drops_at_a_reset;
+  return false;
+}();
+
 // Writes the bytes [from, to) of the pattern; `written` counts them as the stream takes them. It
 // ends when the stream does.
 template <class F, class S>
@@ -440,6 +448,8 @@ vtr::task<void> reset_after_the_end(F& fixture, report& rep) {
     co_await sends(fixture, a, 0, 600);
     a.shutdown_write();
     co_await fixture.pause(F::settles);
+    if constexpr (drops_at_a_reset<F>)
+      (void)co_await b.wait(600);
     a.abort();
     co_await fixture.pause(F::settles);
     const arrival first = co_await b.wait(599);
@@ -452,10 +462,27 @@ vtr::task<void> reset_after_the_end(F& fixture, report& rep) {
     b.consume(600);
     const arrival none = co_await b.wait();
     VTR_CONTRACT(rep, none == arrival::ended);
-    vtr::lease answer = fixture.buffer();
-    (void)answer.append(10);
-    VTR_CONTRACT_THROWS(rep, co_await write_all(b, std::move(answer)), vtr::connection_failure,
-                        error::connection_reset);
+    if constexpr (drops_at_a_reset<F>) { // it may have sent none: the first write asks for it
+      bool heard = false;
+      for (int i = 0; i < 2 && !heard; ++i) {
+        vtr::lease asks = fixture.buffer();
+        (void)asks.append(10);
+        try {
+          (void)co_await write_all(b, std::move(asks));
+        } catch (const vtr::connection_failure&) {
+          heard = true;
+        }
+        co_await fixture.pause(F::settles);
+      }
+      VTR_CONTRACT(rep, heard);
+    } else {
+      vtr::lease answer = fixture.buffer();
+      (void)answer.append(10);
+      VTR_CONTRACT_THROWS(rep, co_await write_all(b, std::move(answer)), vtr::connection_failure,
+                          error::connection_reset);
+    }
+    const arrival after = co_await b.wait();
+    VTR_CONTRACT(rep, after == arrival::ended);
     b.close();
   }
 }
@@ -468,6 +495,8 @@ vtr::task<void> reset_that_a_write_hears(F& fixture, report& rep) {
     auto [a, b] = co_await fixture.connect();
     co_await sends(fixture, a, 0, 100);
     co_await fixture.pause(F::settles);
+    if constexpr (drops_at_a_reset<F>)
+      (void)co_await b.wait(99);
     a.abort();
     co_await fixture.pause(F::settles);
     vtr::lease answer = fixture.buffer();

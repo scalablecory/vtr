@@ -54,7 +54,8 @@ enum class arrival : std::uint8_t {
 //    Throws: connection_failure when the connection failed, or this side's stack ended it, and no
 //    more than `beyond` are left, which stay in data() until they are consumed or the stream is
 //    closed; state_conflict (closed) on a closed stream, and when it is closed meanwhile, also
-//    after the wait was over and before its coroutine ran.
+//    after the wait was over and before its coroutine ran. What had come before a reset and no
+//    wait had asked for may be lost with it: Windows drops it.
 //    To read on, wait with data().size(). One who waits with a fixed number and consumes less
 //    makes the layer join again and again.
 //  data(): the first unconsumed bytes that lie together; none when there are none. What lies in

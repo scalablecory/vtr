@@ -59,6 +59,8 @@ public:
   [[nodiscard]] vtr::lease take(std::size_t count) noexcept;
   // All that is there lies together then, with room for `room` bytes behind it at least; memory
   // from `pages`, which outlives every lease. Out of line: most readers never have two pieces.
+  // Two pieces need no block when the second was received behind a headroom that the first fits
+  // into, beside the head, and `room` is 0.
   [[gnu::noinline]] inline void join(const op_page_source& pages, std::size_t room = 0) noexcept;
 
   // The least that is worth a receive.
@@ -68,6 +70,9 @@ public:
   // what is there, or is far larger than both. Empty when there is none: the system then needs a
   // buffer.
   [[nodiscard]] std::span<std::byte> room_behind(std::size_t room = least_room) noexcept;
+  // Where `room` bytes have place behind all that is there, when that is one piece and its
+  // buffer has so much left. Empty otherwise; moves nothing.
+  [[nodiscard]] std::span<std::byte> room_in_last(std::size_t room) const noexcept;
   // For an operation that writes there: it is a holder from hold_last() until landed(), which
   // says how many bytes came (0 after a clear(), which wants no more). `block` is what
   // hold_last() gave. Nothing is appended or joined in between.
@@ -160,6 +165,18 @@ inline vtr::lease received_pieces::take(std::size_t count) noexcept {
 }
 
 void received_pieces::join(const op_page_source& pages, std::size_t room) noexcept {
+  if (room == 0 && first_ != nullptr && first_->next == last_ && first_ != last_) {
+    const auto front = first();
+    if (last_->begin - head_size >= front.size()) { // nobody has a lease there yet
+      head* const into = last_;
+      const auto moved = static_cast<std::uint32_t>(front.size());
+      std::memcpy(into->at(into->begin - moved), front.data(), moved);
+      pass(moved);
+      into->begin -= moved;
+      size_ += moved;
+      return;
+    }
+  }
   const std::size_t bytes =
       (sizeof(block_head) + size_ + std::max(size_, room) + page - 1) / page * page;
   void* const memory = pages.take(pages.ctx, bytes);
@@ -191,6 +208,12 @@ inline std::span<std::byte> received_pieces::room_behind(std::size_t room) noexc
       first_->capacity > 4 * (size_ + room + page))
     join(static_cast<block_head*>(first_)->pages, room);
   return {first_->at(first_->end), first_->capacity - first_->end};
+}
+
+inline std::span<std::byte> received_pieces::room_in_last(std::size_t room) const noexcept {
+  if (first_ == nullptr || first_ != last_ || last_->capacity - last_->end < room)
+    return {};
+  return {last_->at(last_->end), last_->capacity - last_->end};
 }
 
 inline void* received_pieces::hold_last() noexcept {

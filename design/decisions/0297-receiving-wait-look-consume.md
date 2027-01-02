@@ -6,7 +6,8 @@
 - Governs: `libraries/io/async-io/`, `libraries/net/tcp/`, `libraries/net/netstack/`,
   `libraries/security/tls-stream/`, `libraries/net/http/`, `libraries/net/http2/`,
   `libraries/net/quic/`, `libraries/net/http3/`, `libraries/net/postgres/`,
-  `platforms/web-host/`, `libraries/io/simulation/`, `hal/linux/uring/`
+  `platforms/web-host/`, `libraries/io/simulation/`, `hal/linux/uring/`,
+  `hal/windows/iocp/`, `hal/windows/rio/`
 
 Every layer, from TCP to the program, receives with the same three operations: wait until
 something is there, look at it where it lies, consume it. Consuming opens the protocol's
