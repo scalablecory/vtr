@@ -240,6 +240,11 @@ behind; `shutdown_write()` or `io::more` and then `close()` promises nothing (de
 | The client resets, or the stream is broken | nobody | the write fails at once |
 | A busy connection | | never comes here |
 
+**On Linux too** (`web::serve` with `web::https`, a client with a receive buffer of 4 KiB
+that asks, ends its side and reads 150 ms later). The kernel takes 1,792,022 bytes there
+and keeps them through the close, so only an answer that ends just behind that is hit: of
+300 sizes from 1,780,000 to 1,839,800 nine came short before the repair, none after it.
+
 **Not hit:** HTTP/3, where each request ends its stream's side and the connection isn't
 closed by that.
 
