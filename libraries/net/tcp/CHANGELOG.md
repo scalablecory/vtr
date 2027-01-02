@@ -4,6 +4,23 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- **Changed (decision 0297): a connection's receive memory comes from a pool.** `reset`
+  takes a `buffer_pool` where it took a span. A buffer is taken when bytes come that no
+  reader waits for, and goes back as they are read: a quiet connection holds none. Without
+  memory the program ends (decision 0295). `drop_unread` gives back what a closed
+  connection still has.
+- Changed: the receive window begins at 64 KiB and follows the reader
+  (`io::receive_window`), so an upload over a long way is no longer held to a size that
+  the program chose. `config::largest_window` bounds it; by default nothing but TCP does,
+  and the window scale that is offered is 14. To convert:
+  `reset(pool, tx, {.largest_window = N})` for a span of N bytes.
+- Changed: `cookie_syn_ack` no longer takes the receive buffer's size, and
+  `window_shift_for` takes the largest window.
+- Changed: a connection is 1448 bytes and not 1488 (944 and not 848 with every feature
+  off).
+- Fixed: after bytes went straight to a waiting reader (`offer_sink`), `urgent_offset`
+  counted them as unread, so the urgent mark seemed to lie further ahead than it did.
+
 - Added (decision 0297): `connection::reset` takes the size of a send ring alone, whose
   memory comes with `lend_send_ring` and goes with `return_send_ring`, so a connection
   that has nothing to send needs none. The form with two spans is as before.

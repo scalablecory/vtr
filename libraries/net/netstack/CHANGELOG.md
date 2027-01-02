@@ -4,6 +4,16 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- **Changed (decision 0297): a TCP connection holds receive memory only for bytes that
+  nobody has read**, and not for its whole life. `stack_config::tcp_rx_buffer` is gone:
+  the window begins at 64 KiB and follows the program's reading. Who wants a bound sets
+  `stack_config::tcp.largest_window`. The receive pool's buffers may have any size, and
+  `tcp_buffer_pools` takes the send buffer's size alone. Without memory the program ends
+  where a byte comes that needs a buffer (decision 0295); no opening or SYN is refused for
+  want of one.
+- Changed: `stack_config::challenge_acks_per_window` stands before the ICMP limits, which
+  matters to designated initializers that name both.
+
 - Changed (decision 0297): a TCP connection holds a send buffer only while something that
   a write copied is unacknowledged, and not for its whole life: 16 KiB less for each
   connection that waits. The pools, their sizes and every call are as before. A send pool

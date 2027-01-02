@@ -85,7 +85,6 @@ void connection::on_segment(const segment& s, time::instant now) noexcept {
       return;
     irs_ = s.sequence;
     rcv_nxt_ = s.sequence + 1;
-    rcv_read_ = rcv_nxt_;
 #if VTR_TCP_TIMESTAMPS
     // Both SYNs carried timestamps: on (RFC 7323 3.2); TS.Recent from the peer's SYN.
     ts_on_ = ts_offered_ && s.has_ts;
@@ -110,11 +109,12 @@ void connection::on_segment(const segment& s, time::instant now) noexcept {
     update_mss();
     if (ws_offered_ && s.wscale >= 0) { // both sides offered: scaling is on (RFC 7323 2.2)
       snd_shift_ = static_cast<std::uint8_t>(s.wscale);
-      rcv_shift_ = wanted_shift();
+      rcv_shift_ = window_shift_for(cfg_.largest_window);
     } else {
       ws_offered_ = false;
       snd_shift_ = rcv_shift_ = 0;
     }
+    start_receiving(rcv_nxt_, now);
     cc_.init(mss_, cfg_.initial_window);
     note_activity(now);
     if (ack_ok) {
@@ -564,51 +564,6 @@ void connection::note_urgent(const segment& s) noexcept {
   }
 }
 
-// Records buffered out-of-order data. Ranges that touch or overlap it are absorbed (all of
-// them: one segment can bridge two). When the set is full the ranges nearest rcv_nxt are
-// kept, since they are delivered first: the farthest gives way, or the new range is not
-// tracked if it is the farthest; with SACK the new range is never tracked (no reported
-// range is forgotten, track_range). Untracked bytes stay in the ring but count for nothing;
-// the peer sends them again and in-order data overwrites them.
-void connection::erase_range(unsigned i) noexcept {
-  for (; i + 1 < range_count_; ++i) // keeps the recency order
-    ranges_[i] = ranges_[i + 1];
-  --range_count_;
-}
-
-// The merged range goes last: the most recently updated, which SACK reports first.
-void connection::track_range(range r) noexcept {
-  for (unsigned i = 0; i < range_count_;) {
-    if (r.begin <= ranges_[i].end && ranges_[i].begin <= r.end) {
-      r.begin = std::min(r.begin, ranges_[i].begin);
-      r.end = std::max(r.end, ranges_[i].end);
-      erase_range(i);
-      continue;
-    }
-    ++i;
-  }
-  if (range_count_ < max_ranges) {
-    ranges_[range_count_++] = r;
-    return;
-  }
-  unsigned far = 0;
-  for (unsigned i = 1; i < range_count_; ++i)
-    if (ranges_[i].begin > ranges_[far].begin)
-      far = i;
-  ++stats_.ranges_dropped; // one range's data forgotten either way
-#if VTR_TCP_SACK
-  // With SACK every range has been reported: forgetting one would be reneging (RFC 2018
-  // 8), and the sender, which keeps SACKed data SACKed, would resend it only after its
-  // RTO. The new data is forgotten instead: never SACKed, it is resent as a hole.
-  if (sack_on_)
-    return;
-#endif
-  if (r.begin < ranges_[far].begin) {
-    erase_range(far);
-    ranges_[range_count_++] = r;
-  }
-}
-
 #if VTR_TCP_SACK
 // RFC 2883 4: the first duplicate since the last ACK is the one reported.
 void connection::note_duplicate(seq begin, seq end) noexcept {
@@ -634,7 +589,7 @@ void connection::process_data(const segment& s, time::instant now) noexcept {
   if (!p.empty()) {
     // Immediate ACK for anything not simply the next in-order data (RFC 5681 4.2: out of
     // order, duplicate, or filling a hole).
-    const bool in_order = sq == rcv_nxt_ && range_count_ == 0;
+    const bool in_order = sq == rcv_nxt_ && rx_.ranges().empty();
     // "Full-sized" is the peer's sending MSS, which is not ours (`mss_`): it is estimated
     // as the largest segment received, up to the MSS we advertised, from 536 bytes.
     rcv_mss_ =
@@ -646,8 +601,8 @@ void connection::process_data(const segment& s, time::instant now) noexcept {
       const seq end = sq + static_cast<std::uint32_t>(p.size());
       if (sq < rcv_nxt_)
         note_duplicate(sq, std::min(end, rcv_nxt_));
-      for (unsigned i = 0; i < range_count_; ++i)
-        note_duplicate(std::max(sq, ranges_[i].begin), std::min(end, ranges_[i].end));
+      for (const receive_buffer::range& r : rx_.ranges())
+        note_duplicate(std::max(sq, r.begin), std::min(end, r.end));
     }
 #endif
     if (sq < rcv_nxt_) {
@@ -656,7 +611,7 @@ void connection::process_data(const segment& s, time::instant now) noexcept {
       sq = rcv_nxt_;
     }
     const auto off = static_cast<std::uint32_t>(sq - rcv_nxt_);
-    const std::size_t room = rx_.free();
+    const std::uint32_t room = receive_window();
     if (!p.empty() && off < room) {
       p = p.first(std::min<std::size_t>(p.size(), room - off));
       // CLOSE discarded the application's read side: report accepted data loss
@@ -665,38 +620,33 @@ void connection::process_data(const segment& s, time::instant now) noexcept {
         abort();
         return;
       }
+      const seq arrived = sq + static_cast<std::uint32_t>(p.size());
       if (off == 0) {
-        if (rx_.size() == 0 && range_count_ == 0 && !sink_.empty()) {
+        if (rx_.empty() && !sink_.empty()) {
           const std::size_t n = std::min(p.size(), sink_.size());
           std::memcpy(sink_.data(), p.data(), n);
           sink_ = sink_.subspan(n);
           sunk_ += n;
           stats_.direct_bytes += n;
-          rcv_nxt_ += static_cast<std::uint32_t>(n);
+          rx_.pass(static_cast<std::uint32_t>(n));
+          note_read();
           p = p.subspan(n);
         }
-        rcv_nxt_ += static_cast<std::uint32_t>(rx_.push(p));
+        rx_.append(p);
+        rcv_nxt_ = rx_.end();
       } else {
         ++stats_.out_of_order;
-        rx_.write_at(rx_.size() + off, p);
-        track_range({sq, sq + static_cast<std::uint32_t>(p.size())});
+        // With SACK every range has been reported: forgetting one would be reneging (RFC 2018
+        // 8), and the sender, which keeps SACKed data SACKed, would resend it only after its
+        // RTO. The new data is forgotten instead: never SACKed, it is resent as a hole.
+        bool keeps_all = false;
+#if VTR_TCP_SACK
+        keeps_all = sack_on_;
+#endif
+        if (!rx_.put(sq, p, keeps_all))
+          ++stats_.ranges_dropped;
       }
-      // Pull in buffered out-of-order ranges that are now contiguous.
-      for (bool progress = true; progress;) {
-        progress = false;
-        for (unsigned i = 0; i < range_count_; ++i) {
-          if (ranges_[i].begin <= rcv_nxt_) {
-            if (ranges_[i].end > rcv_nxt_) {
-              const auto extra = static_cast<std::uint32_t>(ranges_[i].end - rcv_nxt_);
-              rx_.grow(extra);
-              rcv_nxt_ += extra;
-            }
-            erase_range(i);
-            progress = true;
-            break;
-          }
-        }
-      }
+      window_.arrived(arrived.v, rcv_nxt_.v, now);
     }
   }
   if (s.has(flag::fin)) {

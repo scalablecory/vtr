@@ -148,12 +148,11 @@ TEST_CASE("m1-sim: /stats reports every library's counters") {
   if (got.find("tcp.retransmissions") == got.npos || std::getenv("SHOW"))
     std::printf("  /stats response:\n%s\n", got.c_str());
   REQUIRE(got.starts_with("HTTP/1.1 200 OK\r\n"));
-  // The app's 128 KiB receive buffer is advertised with a window scale (RFC 7323): its
-  // connections (those in TIME-WAIT now) scaled the windows they advertised. With the old
-  // 16 KiB buffer the shift was 0 and the scaling code never ran in a composition.
+  // The app sets no largest window, so its SYN-ACKs carry the largest scale (RFC 7323), and
+  // its connections (those in TIME-WAIT now) scaled the windows they advertised.
   unsigned scaled = 0, unscaled = 0;
   w.app->st->for_each_connection([&](const tcp::connection& conn, auto, auto) {
-    ++(conn.receive_shift() == 2 ? scaled : unscaled); // 131072 >> 2 fits in 16 bits
+    ++(conn.receive_shift() == 14 ? scaled : unscaled);
   });
   CHECK(scaled > 0u);
   CHECK_EQ(unscaled, 0u);

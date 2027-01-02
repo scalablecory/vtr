@@ -71,7 +71,7 @@ struct guest_core {
   fixed_buffer_pool<16384, http_connections> conn_pool;
   fixed_buffer_pool<4096, mq_http::response_buffers> resp_pool;
   fixed_buffer_pool<2048, 4> misc;
-  net::tcp_buffer_pools<> tcp{16384, 16384}; // the connections' buffers
+  net::tcp_buffer_pools<> tcp; // the connections' buffers
   std::unique_ptr<exec::executor> ex;
   std::unique_ptr<net::protocol_stack<>> st;
   std::optional<net::legacy::tcp_listener> listener;

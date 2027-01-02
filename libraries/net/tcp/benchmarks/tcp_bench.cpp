@@ -5,13 +5,15 @@
 #include <cstring>
 #include <vector>
 #include <vtr/bench/bench.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/tcp/tcp.hpp>
 
 using namespace vtr;
 
 namespace {
 struct pair {
-  std::vector<std::byte> mem = std::vector<std::byte>(4 * 65536);
+  std::vector<std::byte> mem = std::vector<std::byte>(2 * 65536); // the send rings
+  paged_buffer_pool<> received{16384};
   tcp::connection c[2];
   time::instant now{1'000'000'000};
   std::vector<std::byte> payload = std::vector<std::byte>(65536);
@@ -35,8 +37,8 @@ struct pair {
       cfg.sack = false;
 #endif
     }
-    c[0].reset({mem.data(), 65536}, {mem.data() + 65536, 65536}, cfg);
-    c[1].reset({mem.data() + 131072, 65536}, {mem.data() + 196608, 65536}, cfg);
+    c[0].reset(received, {mem.data(), 65536}, cfg);
+    c[1].reset(received, {mem.data() + 65536, 65536}, cfg);
     c[0].open_active(tcp::seq{1000}, now, 0);
     for (int i = 0; i < 4; ++i)
       exchange();

@@ -145,7 +145,7 @@ struct app_host {
   device_dma dma;
   std::vector<std::byte> dma_mem;
   nic_type nic;
-  net::tcp_buffer_pools<twin_pages> tcp_buffers{native_tcp_rx, native_tcp_tx, pages};
+  net::tcp_buffer_pools<twin_pages> tcp_buffers{native_tcp_tx, pages};
   std::optional<native_stack> st;
   std::optional<net::legacy::tcp_listener> listener;
   std::optional<net::legacy::udp_socket> mdns, dhcp_sock;

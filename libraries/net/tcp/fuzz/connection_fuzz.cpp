@@ -18,6 +18,7 @@
 #include <deque>
 #include <memory>
 #include <vector>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/tcp/tcp.hpp>
 
 using namespace vtr;
@@ -53,7 +54,10 @@ struct packet {
 constexpr unsigned lent_slots = 8;
 constexpr std::size_t lent_size = 700;
 
+constexpr std::uint32_t rx_buffer = 256; // small, so that segments lie across two or more
+
 struct side {
+  paged_buffer_pool<> received{rx_buffer};
   tcp::connection c;
   std::unique_ptr<std::byte[]> ring; // the send ring's memory, while `c` has it
   std::deque<packet> out;            // segments on the wire towards the other side
@@ -69,6 +73,15 @@ struct side {
 void check_queries(const tcp::connection& c) {
   (void)c.urgent_offset();
   if (c.next_deadline() != time::instant::max() && c.finished())
+    __builtin_trap();
+}
+
+// What nobody has read takes the buffers of one window and the two at its ends, whatever the
+// peer sends; and when nothing is unread, none.
+void check_received(const side& s, std::size_t largest_window) {
+  constexpr std::size_t in_each = rx_buffer - 4 * sizeof(void*);
+  const std::size_t held = s.received.stats().live_bytes / rx_buffer;
+  if (held > largest_window / in_each + 2 || (held != 0) != s.c.unread())
     __builtin_trap();
 }
 
@@ -119,8 +132,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const std::size_t tx0 = 128u << ((b2 & 0x7f) % 7), tx1 = 128u << ((b3 & 0x7f) % 7);
   const bool cookie = (b2 & 0x80) != 0;
   [[maybe_unused]] const bool pace = (b3 & 0x80) != 0;
-  std::vector<std::byte> mem(rx0 + rx1); // the receive rings; side::ring has the others
   tcp::config cfg[2];
+  cfg[0].largest_window = static_cast<std::uint32_t>(rx0);
+  cfg[1].largest_window = static_cast<std::uint32_t>(rx1);
   for (int i = 0; i < 2; ++i) {
     cfg[i].mss = static_cast<std::uint16_t>(16 + in.u16() % 1500);
     cfg[i].min_mss = static_cast<std::uint16_t>(in.u8());
@@ -149,8 +163,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
 #endif
   }
   tcp::challenge_limiter limiter;
-  s[0].c.reset({mem.data(), rx0}, tx0, cfg[0], &limiter);
-  s[1].c.reset({mem.data() + rx0, rx1}, tx1, cfg[1], &limiter);
+  s[0].c.reset(s[0].received, tx0, cfg[0], &limiter);
+  s[1].c.reset(s[1].received, tx1, cfg[1], &limiter);
   s[0].c.open_active(tcp::seq{in.u16() * 65537u}, now, 0);
   s[0].opened = true;
   const tcp::seq iss1{in.u16() * 40503u};
@@ -236,7 +250,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         cookie_index = tcp::cookie_mss_index(*seg);
         cookie_isn = seg->sequence;
         tcp::outgoing o;
-        o.seg = tcp::cookie_syn_ack(*seg, iss1, cfg[1], rx1, now, 0);
+        o.seg = tcp::cookie_syn_ack(*seg, iss1, cfg[1], now, 0);
         put(1, o);
         cookie_sent = true;
       } else if (syn) {
@@ -361,6 +375,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       take_back(x);
       check_queries(x.c);
     }
+    check_received(s[0], rx0);
+    check_received(s[1], rx1);
   }
   return 0;
 }

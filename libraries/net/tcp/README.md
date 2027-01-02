@@ -37,7 +37,7 @@ Compliance matrices (`research/protocols/compliance/`): `rfc9293.md`, `rfc2018.m
 
 ## Files
 
-- `include/vtr/tcp/tcp.hpp`: the whole interface: `seq`, `segment` and its header codec,
+- `include/vtr/tcp/tcp.hpp`: the whole interface: `segment` and its header codec,
   the `reno` congestion controller, `state` and `connection`, with the feature switches
   (`has_timestamps`, `has_sack`, ...).
 - `include/vtr/tcp/detail/cubic.hpp`: the `cubic` congestion controller, which `tcp.hpp`
@@ -46,8 +46,12 @@ Compliance matrices (`research/protocols/compliance/`): `rfc9293.md`, `rfc2018.m
   includes.
 - `include/vtr/tcp/detail/connection_stats.hpp`: `connection_stats`, a connection's
   counters, which `tcp.hpp` includes.
-- `include/vtr/tcp/detail/send_buffer.hpp`: `byte_ring` and `send_buffer`, the
-  connection's storage, which `tcp.hpp` includes.
+- `include/vtr/tcp/detail/send_buffer.hpp`: `byte_ring` and `send_buffer`, what is sent
+  and not acknowledged, which `tcp.hpp` includes.
+- `include/vtr/tcp/detail/receive_buffer.hpp`: `receive_buffer`, what was received and not
+  read, in buffers from a pool, which `tcp.hpp` includes; its bodies are in
+  `src/receive_buffer.cpp`.
+- `include/vtr/tcp/detail/seq.hpp`: `seq`, a sequence number, which `tcp.hpp` includes.
 - `include/vtr/tcp/challenge_limiter.hpp`: `challenge_limiter`, the budget of challenge
   ACKs that a stack's connections share (`tcp.hpp` includes it).
 - `include/vtr/tcp/detail/first_numbers_impl.hpp`: the keyed hash behind
@@ -68,25 +72,39 @@ Compliance matrices (`research/protocols/compliance/`): `rfc9293.md`, `rfc2018.m
 - `src/tcp_timers.cpp`: RTT and RTO, keepalive, and every timer's expiry (`on_timer`).
 
 ## Ownership, cancellation, allocation
-No allocation: each connection works in two caller-provided spans (receive and send
-rings), which are its independent memory budget. The send ring's memory may also come and
-go: `reset(rx, send_bytes, ...)` takes only its size, `lend_send_ring` its memory before a
+What a connection received and nobody has read lies in buffers of the `buffer_pool` that
+`reset` gets, which may serve many connections and must outlive them. A buffer is taken
+when a byte comes for which there is no place, and goes back once all in it is read, so a
+quiet connection holds none. Each is for a stretch of sequence numbers: a byte has its
+place however it comes, one at a time or behind a gap. So what a peer sends and nobody
+reads holds the window's bytes and a buffer or two more, and one more for each range
+behind a gap. The pool has to have a buffer: without one the program ends (decision 0295).
+A closed connection keeps what came before it ended; `drop_unread` gives it back when no
+reader can come, as do `reset` and the destructor.
+
+The window is `io::receive_window`'s (decision 0297): it begins at 64 KiB and follows what
+the program reads in a round trip, up to `config::largest_window`, by default TCP's own
+limit of 1 GiB. The window scale that is offered is the largest window's. Reading opens
+the window, and the next `next_output` says so to the peer when it is worth a segment.
+
+The send ring is the caller's memory, a span or one that comes and goes:
+`reset(rx, send_bytes, ...)` takes only its size, `lend_send_ring` its memory before a
 write copies something (`needs_send_ring`), and `return_send_ring` is true once all that
-was copied is acknowledged or the connection is closed. The receive ring bounds the
-advertised window and picks the window scale shift. A `challenge_limiter`, if given, is
-shared and must outlive the connections. `offer_sink` lends the connection a waiting
-reader's buffer: in-order data that arrives while the receive ring is empty is copied
-straight there (one copy instead of two; `connection_stats::direct_bytes`), and
-`take_sunk` withdraws it. On the send side, `write_external(span, token)` lends a span
-instead of copying it into the send ring: the send buffer (`send_buffer`) keeps copied and
-lent bytes in write order as a queue of at most eight ranges, frames are built from the
-lent memory (retransmissions too), and the token comes back from `take_released` once the
-peer acknowledged the span, or at once on abort or reset. `owned_room(n)` is the admission
-a caller holding a buffer for each write uses (decision 0117 amendment A1): a write of at
-most a segment that the ring can hold is copied (`copies_owned`), so its buffer goes back
-at once; a larger one is lent only when what waits unsent is less than a segment and part
-of the newest range (`lend_room`), so one writer holds one buffer unsent plus what the
-peer's window has in flight, whatever the reader's pace.
+was copied is acknowledged or the connection is closed. A `challenge_limiter`, if given,
+is shared and must outlive the connections. `offer_sink` lends the connection a waiting
+reader's buffer: in-order data that arrives while nothing else is unread is copied
+straight there (one copy instead of two, and no buffer taken;
+`connection_stats::direct_bytes`), and `take_sunk` withdraws it. On the send side,
+`write_external(span, token)` lends a span instead of copying it into the send ring: the
+send buffer (`send_buffer`) keeps copied and lent bytes in write order as a queue of at
+most eight ranges, frames are built from the lent memory (retransmissions too), and the
+token comes back from `take_released` once the peer acknowledged the span, or at once on
+abort or reset. `owned_room(n)` is the admission a caller holding a buffer for each write
+uses (decision 0117 amendment A1): a write of at most a segment that the ring can hold is
+copied (`copies_owned`), so its buffer goes back at once; a larger one is lent only when
+what waits unsent is less than a segment and part of the newest range (`lend_room`), so
+one writer holds one buffer unsent plus what the peer's window has in flight, whatever the
+reader's pace.
 
 Nothing waits, so there is nothing to cancel; `abort()` ends a connection at once, with a
 reset if the peer knows of it.
@@ -104,10 +122,11 @@ when nothing is there. `eof()` says that the peer has ended its side; data may s
 unread. A connection that was never opened is `finished()` too, without an error.
 
 ## Limits and frames
-The two rings' sizes (the composition's), 4 out-of-order ranges, 8 send ranges, a window
-shift of at most 14. No coroutines, no frames: a connection is a state machine the stack
-drives. `sizeof(connection)` is 1488 bytes by default on LP64, 848 with every per-build
-feature off. A `limited_connection` has 16 more.
+The send ring's size (the composition's), the largest window (`config::largest_window`), 4
+out-of-order ranges, 8 send ranges, a window shift of at most 14. With that shift a window
+is told in steps of 16 KiB, rounded down. No coroutines, no frames: a connection is a
+state machine the stack drives. `sizeof(connection)` is 1448 bytes by default on LP64, 944
+with every per-build feature off. A `limited_connection` has 16 more.
 
 ### Features chosen per build
 Decision 0042: `VTR_TCP_TIMESTAMPS`, `VTR_TCP_SACK`, `VTR_TCP_ECN`, `VTR_TCP_RACK`
@@ -296,14 +315,14 @@ Without timestamps the connection has none of those options.
   it, it resets the connection (RFC 9293 3.6.1), and what was written and not yet
   delivered is dropped. A server whose client may still be sending reads and discards
   until `eof()` instead, with a time limit.
-- **Window scaling without PAWS.** With `window_scaling` on and a receive buffer above
-  64 KiB, the shift is above 0. At 300 to 400 MB/s the sequence space then wraps in about
-  10 s, and without timestamps an old duplicate segment from a previous wrap can be
-  accepted as new data. That takes a path where segments live that long, which the local
-  link is not. A user of `tcp::connection` sets `scaled_window_needs_timestamps` for
-  peers off the local link, as the netstack does. Then a window above 64 KiB is used
-  only with PAWS. In a build without timestamps, it must not negotiate scaling with
-  those peers at all.
+- **Window scaling without PAWS.** With `window_scaling` on, which is the default, a
+  window grows over 64 KiB for a reader that keeps up. At 300 to 400 MB/s the sequence
+  space then wraps in about 10 s, and without timestamps an old duplicate segment from a
+  previous wrap can be accepted as new data. That takes a path where segments live that
+  long, which the local link is not. A user of `tcp::connection` sets
+  `scaled_window_needs_timestamps` for peers off the local link, as the netstack does.
+  Then a window above 64 KiB is used only with PAWS. In a build without timestamps, it
+  must not negotiate scaling with those peers at all.
 - **Four out-of-order ranges.** The receiver tracks at most four ranges of out-of-order
   data. Without SACK it keeps those nearest RCV.NXT, forgetting the farthest; with SACK it
   never forgets a range it has reported (RFC 2018 8: the sender keeps SACKed data SACKed
@@ -346,8 +365,9 @@ play the peer of every exchange the connection starts: a peer that accepts, refu
 answers late, twice or never. `tests/tcp_test_packets.cpp` has the whole packets, the
 first numbers and `limited_connection`, and `tests/tcp_test_held.cpp` what a writer
 promised to follow with more. `tests/tcp_test_shut_window.cpp` has one direction's
-acknowledgments and resets while the other's window is shut, and
-`tests/tcp_test_send_ring.cpp` a send ring whose memory comes and goes.
+acknowledgments and resets while the other's window is shut,
+`tests/tcp_test_send_ring.cpp` a send ring whose memory comes and goes, and
+`tests/tcp_test_received.cpp` the buffers of what nobody has read, and the window.
 `tcp_differential_netns` sends the same segments to Linux's TCP over TAP and to this stack
 and compares the answers; in `tcp_with_linux_netns` the two are each other's peer, with
 either window shut. `tcp_web_runs` has `curl` visit the guide's server through a TUN

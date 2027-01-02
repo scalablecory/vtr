@@ -199,9 +199,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   fixed_buffer_pool<2048, 48> tx, rx, app_pool, reasm;
   net::stack_config cfg{.secret = random::key{1, 2}};
   cfg.mac = our_mac;
-  cfg.tcp_rx_buffer = 4096;
+  cfg.tcp.largest_window = 4096;
   cfg.tcp_tx_buffer = 4096;
-  paged_buffer_pool<> tcp_rx(cfg.tcp_rx_buffer), tcp_tx(cfg.tcp_tx_buffer);
+  paged_buffer_pool<> tcp_rx(1024), tcp_tx(cfg.tcp_tx_buffer);
   wire w;
   {
     net::protocol_stack<net::protocols_of(limits)> st(

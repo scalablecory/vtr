@@ -146,6 +146,7 @@ packets and gives back others, for one visitor at a time:
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/tcp/limited_connection.hpp>
 #include <vtr/tcp/packet.hpp>
 
@@ -179,7 +180,7 @@ public:
         return; // the place is taken: no answer, and the visitor's TCP soon asks again
       who_ = in->from;
       ended_ = 0;
-      visitor_.reset(received_, sending_, {}, &few_objections_);
+      visitor_.reset(received_, sending_, {.largest_window = 4096}, &few_objections_);
       visitor_.open_passive(in->segment, secret_, me_, who_, now);
       visitor_.give_up_at(now + seconds(20)); // too slow, or gone: the next one, please
     } else if (const auto no = tcp::refusal(in->segment)) {
@@ -216,7 +217,8 @@ private:
   ipv4_endpoint me_, who_;
   std::string_view page_; // it has to fit into sending_
   vtr::random::key secret_;
-  std::array<std::byte, 4096> received_, sending_;
+  vtr::paged_buffer_pool<> received_{4096}; // holds what came and is not read yet
+  std::array<std::byte, 4096> sending_;
   std::array<std::byte, 1500> room_;
   tcp::challenge_limiter few_objections_; // ten answers a second to forged resets
   tcp::limited_connection visitor_;
@@ -337,21 +339,23 @@ buffer that is too small. Then `not_sent` gives the segment back to the connecti
 
 ## What it costs
 
-- **Memory:** 1488 bytes for a `tcp::connection` on a 64-bit machine, 16 more for a
-  `limited_connection`, and the two buffers that you give to `reset`, which must outlive
-  it. The first is for what arrived and is not read yet, the second for what is sent and
-  not confirmed yet. Nothing is allocated.
-- **Speed over distance:** at most one buffer's worth in each round trip, and the smaller
-  buffer counts, the sender's or the receiver's. With 4 KB and 40 ms
-  that is 100 KB a second, on any line. So a buffer should hold the speed that you want
-  times the round trip. A connection also starts slowly and speeds up, so a short transfer
-  stays below that.
+- **Memory:** 1448 bytes for a `tcp::connection` on a 64-bit machine, 16 more for a
+  `limited_connection`, and what you give to `reset`, which must outlive it: a pool and a
+  buffer. From the pool it takes buffers for what arrived and is not read yet, and gives
+  them back as you read. The buffer is for what is sent and not confirmed yet.
+  `largest_window` bounds the first; without it a visitor whose bytes nobody reads can
+  fill 64 KiB, and one whose bytes you read quickly more once you stop.
+- **Speed over distance:** at most one buffer's worth in each round trip when you send.
+  With 4 KB and 40 ms that is 100 KB a second, on any line. So the buffer should hold the
+  speed that you want times the round trip. What you receive needs no such number: the
+  window grows with the speed at which you read, up to `largest_window`. A connection also
+  starts slowly and speeds up, so a short transfer stays below that.
 - **Coroutines:** none.
 
-The size of a `connection` falls to 848 bytes when everything optional is left out, when
-you configure the build: `-DVTR_TCP_SACK=0`, and `TIMESTAMPS`, `ECN` and `RACK` in the same
-way. The price is slower repair after losses. [The README](README.md#limits-and-frames)
-says what each of them is for.
+The size of a `connection` falls to 944 bytes when everything optional is left out, when
+you configure the build: `-DVTR_TCP_SACK=0`, and `TIMESTAMPS`, `ECN` and `RACK` in the
+same way. The price is slower repair after losses. [The
+README](README.md#limits-and-frames) says what each of them is for.
 
 ## Testing your program
 
@@ -428,7 +432,7 @@ int main() {
 ```text
 lost  fastest   middle  slowest
  0 %    0.4 s    0.4 s    0.4 s
- 1 %    0.5 s    2.7 s    4.0 s
+ 1 %    0.4 s    2.6 s    4.0 s
  3 %    4.3 s    5.7 s    8.1 s
 10 %   13.0 s   39.3 s   79.6 s
 ```

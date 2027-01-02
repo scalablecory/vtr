@@ -209,8 +209,8 @@ void stack::send_cookie6(const ip::v6::parsed& pk, const tcp::segment& syn) noex
   const tcp::seq cookie = make_cookie6(local, syn.destination_port, remote, syn.source_port,
                                        syn.sequence, tcp::cookie_mss_index(syn), period);
   const std::uint64_t h = isn_hash6(local, syn.destination_port, remote, syn.source_port);
-  tcp::segment r = tcp::cookie_syn_ack(syn, cookie, tc, cfg_.tcp_rx_buffer, clock_.now(),
-                                       static_cast<std::uint32_t>(h >> 32));
+  tcp::segment r =
+      tcp::cookie_syn_ack(syn, cookie, tc, clock_.now(), static_cast<std::uint32_t>(h >> 32));
   r.source_port = syn.destination_port;
   r.destination_port = syn.source_port;
   const auto n = static_cast<std::uint32_t>(tcp::header_length(r));

@@ -186,8 +186,8 @@ struct world_cfg {
   // twin) HTTPS ones beside them. A scenario that proves a claim with fewer takes fewer.
   unsigned clients_per_host = 100;
   unsigned tls_clients_per_host = 4;
-  unsigned attacker_hosts = 0;          // hosts .100 and up, for the exhaustion scenario
-  std::uint32_t attacker_rx_buffer = 0; // their TCP receive buffer (0: the default)
+  unsigned attacker_hosts = 0;       // hosts .100 and up, for the exhaustion scenario
+  std::uint32_t attacker_window = 0; // their largest receive window (0: the default)
 };
 
 constexpr std::uint8_t first_attacker_octet = 100;
@@ -212,8 +212,8 @@ struct sim_world {
     n->add_host(resolver_octet);
     for (unsigned i = 0; i < client_hosts; ++i)
       n->add_host(static_cast<std::uint8_t>(first_client_octet + i));
-    if (c.attacker_rx_buffer)
-      n->tcp_rx_buffer = c.attacker_rx_buffer;
+    if (c.attacker_window)
+      n->tcp_largest_window = c.attacker_window;
     for (unsigned i = 0; i < c.attacker_hosts; ++i) {
       n->add_host(static_cast<std::uint8_t>(first_attacker_octet + i));
       attacker_pools.push_back(std::make_unique<fixed_buffer_pool<2048, 64>>());

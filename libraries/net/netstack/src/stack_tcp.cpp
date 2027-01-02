@@ -53,15 +53,7 @@ std::optional<std::uint32_t> stack::free_conn(const tcp::config& tc) noexcept {
   if (!taken)
     return std::nullopt;
   const std::uint32_t i = *taken;
-  lease rx = tcp_pools_.rx->try_acquire();
-  if (!rx) {
-    // No trim to arrange: the chunk is as it was, or the new one taken for this slot, a
-    // spare, is the only chunk this leaves wholly free.
-    conns_.release(i);
-    return std::nullopt;
-  }
   auto& c = conns_[i];
-  c.rx_buffer.take(std::move(rx));
   c.index = i;
   c.in_use = true;
   c.attached = false;
@@ -70,8 +62,7 @@ std::optional<std::uint32_t> stack::free_conn(const tcp::config& tc) noexcept {
   c.ttl = 0;
   c.v6 = false;
   c.listener = -1;
-  c.c.reset({c.rx_buffer.storage, cfg_.tcp_rx_buffer}, std::size_t{cfg_.tcp_tx_buffer}, tc,
-            &challenge_);
+  c.c.reset(*tcp_pools_.rx, std::size_t{cfg_.tcp_tx_buffer}, tc, &challenge_);
   c.opened = clock_.now();
   return i;
 }
@@ -583,7 +574,7 @@ void stack::release_conn(conn_slot& c) noexcept {
   leave_output_list(c);
   for (auto& l : c.lent)
     l.reset();
-  c.rx_buffer.reset(); // back to the pools: a slot not in use reads neither
+  c.c.drop_unread();   // of a connection that ended before its reader came
   c.tx_buffer.reset(); // after_change had it back with the last byte, or as the connection ended
   add_tcp(closed_tcp_, c.c.stats());
   ++stats_.tcp_closed;

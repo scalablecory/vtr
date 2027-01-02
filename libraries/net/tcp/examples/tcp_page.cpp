@@ -10,7 +10,8 @@ constexpr ipv4_endpoint server{{0xc000'0202}, 80}; // 192.0.2.2
 struct visit {
   page_server& page;
   ipv4_endpoint me;
-  std::array<std::byte, 4096> received, sending;
+  vtr::paged_buffer_pool<> received{4096};
+  std::array<std::byte, 4096> sending;
   std::array<std::byte, 1500> room;
   tcp::connection browser;
 

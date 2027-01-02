@@ -50,7 +50,7 @@ net::stack_config tables_config() {
   net::stack_config c{.secret = random::key{7, 8}};
   c.mac = io::mac_address{{0x02, 0, 0, 0, 0, 0x02}};
   c.ip = {addr(2), 24, {}};
-  c.tcp_rx_buffer = c.tcp_tx_buffer = 1024;
+  c.tcp_tx_buffer = 1024;
   return c;
 }
 
@@ -60,7 +60,7 @@ void build_logged(page_log* log, const net::stack_limits* limits) {
   fixed_clock clock;
   fixed_buffer_pool<2048, 4> tx;
   const net::stack_config cfg = tables_config();
-  paged_buffer_pool<> tcp_rx(cfg.tcp_rx_buffer), tcp_tx(cfg.tcp_tx_buffer);
+  paged_buffer_pool<> tcp_rx(1024), tcp_tx(cfg.tcp_tx_buffer);
   net::protocol_stack<net::stack_protocols{}, logged_pages> st(
       cfg, *limits, time::clock_ref(clock), tx, {tcp_rx, tcp_tx}, logged_pages{log});
 }
@@ -89,7 +89,7 @@ struct logged_stack {
   fixed_clock clock;
   fixed_buffer_pool<2048, 16> tx, rx;
   net::stack_config cfg = tables_config();
-  paged_buffer_pool<> tcp_rx{cfg.tcp_rx_buffer}, tcp_tx{cfg.tcp_tx_buffer};
+  paged_buffer_pool<> tcp_rx{1024}, tcp_tx{cfg.tcp_tx_buffer};
   capture_sink out;
   std::optional<net::protocol_stack<net::stack_protocols{}, logged_pages>> st;
   std::optional<net::tcp_listener> listener;
@@ -129,7 +129,7 @@ TEST_CASE("netstack: a stack's tables are one run from its page source, given ba
     fixed_clock clock;
     fixed_buffer_pool<2048, 16> tx, rx;
     const net::stack_config cfg = tables_config();
-    paged_buffer_pool<> tcp_rx(cfg.tcp_rx_buffer), tcp_tx(cfg.tcp_tx_buffer);
+    paged_buffer_pool<> tcp_rx(1024), tcp_tx(cfg.tcp_tx_buffer);
     net::protocol_stack<net::stack_protocols{}, logged_pages> st(
         cfg, limits, time::clock_ref(clock), tx, {tcp_rx, tcp_tx}, logged_pages{&log});
     CHECK_EQ(log.taken, 1u); // the run, and no connection chunk yet
@@ -385,7 +385,7 @@ void use_guarded(guard_log& log) {
   fixed_clock clock;
   fixed_buffer_pool<2048, 16> tx, rx, reassembly;
   const net::stack_config cfg = tables_config();
-  paged_buffer_pool<> tcp_rx(cfg.tcp_rx_buffer), tcp_tx(cfg.tcp_tx_buffer);
+  paged_buffer_pool<> tcp_rx(1024), tcp_tx(cfg.tcp_tx_buffer);
   std::optional<net::protocol_stack<P, guarded_pages>> st;
   if constexpr (P.ipv6)
     st.emplace(cfg, every_table,
@@ -552,7 +552,7 @@ TEST_CASE("netstack: limits() is what the stack was built with, a protocol not l
                                  .ipv6_routers = 3,
                                  .ipv6_prefixes = 4,
                                  .ipv6_destinations = 7};
-  paged_buffer_pool<> tcp_rx(cfg.tcp_rx_buffer), tcp_tx(cfg.tcp_tx_buffer);
+  paged_buffer_pool<> tcp_rx(1024), tcp_tx(cfg.tcp_tx_buffer);
   {
     net::protocol_stack<net::testing::with_ipv6> st(
         cfg, limits, net::ipv6_config{.stable_secret = random::key{1, 2}, .reassembly = reasm},

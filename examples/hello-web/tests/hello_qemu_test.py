@@ -1089,10 +1089,11 @@ def check_limits_line(console, secure):
     # Each part rounds up to a KiB on its own; so does the total.
     if not parts - 6 <= total <= parts:
         problems.append('a worst case of %d KiB from parts of %d KiB' % (total, parts))
-    # Each connection's TCP buffers (128 KiB and 16 KiB), its HTTP buffers and head (28 KiB).
-    if tcp_buffers != tcp_connections * 144 or http != connections * 28:
+    # Each connection's first window and TCP send buffer (64 and 16 KiB), its HTTP buffers and
+    # head (28 KiB).
+    if tcp_buffers != tcp_connections * 80 or http != connections * 28:
         problems.append('TCP buffers %d KiB and HTTP %d KiB, wanted %d and %d' %
-                        (tcp_buffers, http, tcp_connections * 144, connections * 28))
+                        (tcp_buffers, http, tcp_connections * 80, connections * 28))
     # A body at http's max_body (64 KiB), four times over (web_host::pulled_body_bytes).
     if bodies != connections * 256:
         problems.append('bodies %d KiB, wanted %d' % (bodies, connections * 256))

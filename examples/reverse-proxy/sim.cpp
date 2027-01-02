@@ -85,7 +85,7 @@ task<void> raw_origin_until_closed(net::legacy::tcp_listener& l, buffer_pool& po
 // Three hosts: the origin (10.0.0.1), the proxy (.2) and a client (.3).
 struct twin {
   explicit twin(std::uint64_t seed, sim::link_config link = {}) : n(seed, link) {
-    n.tcp_rx_buffer = n.tcp_tx_buffer = 65536;
+    n.tcp_largest_window = n.tcp_tx_buffer = 65536;
     origin_host = &n.add_host(1);
     proxy_host = &n.add_host(2);
     client_host = &n.add_host(3);

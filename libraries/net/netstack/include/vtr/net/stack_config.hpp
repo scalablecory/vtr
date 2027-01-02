@@ -14,6 +14,7 @@
 
 namespace vtr::net {
 
+// A send ring, and each buffer that received bytes lie in.
 inline constexpr std::uint32_t default_tcp_buffer = 16 * 1024;
 
 // What one interface's stack is built with: its secret, addresses and protocol settings.
@@ -26,9 +27,10 @@ struct stack_config {
   random::key secret;
   io::mac_address mac{};
   ip::interface_config ip{}; // may start unconfigured (DHCP)
+  // Its `largest_window` bounds what a connection receives ahead of its reader; there is no
+  // bound by default.
   tcp::config tcp{};
-  std::uint32_t tcp_rx_buffer = default_tcp_buffer;
-  std::uint32_t tcp_tx_buffer = default_tcp_buffer;
+  std::uint32_t tcp_tx_buffer = default_tcp_buffer; // the most copied and not acknowledged
   bool verify_checksums = true;
   // IP header fields of what the stack sends (RFC 1122 3.2.1.7: the TTL is configurable;
   // RFC 9293 MUST-48: the application chooses the Diffserv field, passed unchanged).
@@ -36,6 +38,9 @@ struct stack_config {
   // sets its own (mDNS sets 255, RFC 6762 11).
   std::uint8_t ttl = 64;
   std::uint8_t tos = 0; // DSCP and ECN bits of TCP and UDP datagrams
+  // Challenge ACKs (RFC 5961) across all connections: at most this many in each
+  // `challenge_ack_window` (below).
+  unsigned challenge_acks_per_window = 10;
   // ICMP errors we generate (port and protocol unreachable, reassembly time exceeded) are
   // limited by a token bucket (decision 0022).
   unsigned icmp_errors_per_second = 10;
@@ -60,8 +65,6 @@ struct stack_config {
   // Neighbor (ARP) cache: how long an entry is reachable, the request interval and how
   // many requests before giving up (RFC 1122 2.3.2.1: the timeout is configurable).
   ethernet::neighbor_cache<16>::config neighbors{};
-  // Challenge ACKs (RFC 5961) across all connections: at most this many per window.
-  unsigned challenge_acks_per_window = 10;
   time::duration challenge_ack_window = time::seconds(1);
   // Fragments of one datagram must all arrive within this time (decision 0022).
   time::duration reassembly_timeout = time::seconds(30);
@@ -73,13 +76,15 @@ struct stack_config {
 
 // The pools a stack with TCP leases each connection's buffers from (decisions 0113 item 8 and
 // 0297), `paged_buffer_pool`s over the page source, so memory follows the traffic:
-// - from `rx` a receive buffer of stack_config::tcp_rx_buffer bytes while the connection's
-//   slot is taken;
+// - from `rx` buffers for what came and is not read, as many as it fills (tcp's
+//   receive_buffer), and given back as it is read. What comes while a read waits goes to the
+//   reader's lease, and takes none. A quiet connection holds none;
 // - from `tx` a send buffer of tcp_tx_buffer bytes from the first byte that a write copies
 //   until all that was copied is acknowledged, or the connection has ended. A connection that
 //   has nothing to send holds none, nor does a lent write (write_owned of over a segment).
-// Without memory the program ends (decision 0295). Both pools must outlive the stack, and
-// their buffers be at least those sizes (asserted). None (`{}`) for a stack without TCP.
+// Without memory the program ends (decision 0295). Both pools must outlive the stack. A buffer
+// of `rx` may have any size over its 32 bytes of bookkeeping; one of `tx` has tcp_tx_buffer
+// bytes at least (asserted). None (`{}`) for a stack without TCP.
 struct tcp_pools {
   tcp_pools() noexcept = default;
   tcp_pools(buffer_pool& receive, buffer_pool& send) noexcept : rx(&receive), tx(&send) {}

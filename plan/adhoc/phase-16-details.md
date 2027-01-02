@@ -152,17 +152,14 @@ for the length of a stop and for its cost at full load.
 **Part of one concept for receiving in every layer, and that comes first:**
 [the owner's words and what is to be decided](phase-16-receiving.md).
 
-Each connection of a stack has a receive buffer of the same size, 16 KiB, from one pool
-(`stack_config::tcp_rx_buffer`). No connection and no listener can have another one, and
-`net-config` does not offer the setting. The shop's few connections to its databases carry
-everybody's answers, and the sender of one stood with 16,353 bytes under way, so at a
-round trip of 53 to 93 ms it gets some 300 KB a second at most. 64 KiB for all is no
-answer: 10,000 connections would take 640 MB.
+Done in the native TCP with decision 0297's step 2: the window begins at 64 KiB and
+follows the reader, and memory is held for unread bytes alone. Before it, each connection
+of a stack had a receive buffer of 16 KiB. The shop's few connections to its databases
+carry everybody's answers, and the sender of one stood with 16,353 bytes under way, so at
+a round trip of 53 to 93 ms it got some 300 KB a second at most.
 
-Wanted: a window that grows while the reader keeps up and the window is what limits the
-sender, up to a bound, and goes back when the memory is wanted. The smaller step is a size
-for each listener and each connect. First a trial with a larger size for the whole stack,
-to see what it is worth.
+- [ ] The shop measured again with it (`conformance.py` and the load tool's rows), on a
+      quiet machine.
 
 Going back must not move the right edge of a window that was offered (RFC 9293 3.8.6): the
 buffer shrinks by what has been read, or what was offered is first used up. With both

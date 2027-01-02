@@ -50,6 +50,15 @@ with it; it goes back with the last acknowledgment, other memory serves the next
 lent write doesn't hold it, a reset connection gives it back; and a write without it
 panics.
 
+`tcp_test_received.cpp` (11 cases) holds the buffers of what nobody has read, and the
+window. 300 random runs of segments in any order, overlapping, beside and behind each
+other, with reads in between, give the stream that was sent, never more buffers than the
+window and two more hold, and none when nothing is unread. Single bytes are packed, one
+byte in each buffer's stretch holds four buffers, and a waiting reader's bytes none. Each
+end of a connection gives them back, and keeps what can still be read. The window grows to
+over 1 MB for a reader that keeps up at 50 ms, and stays at 64 KiB for one that stops; a
+pool without memory ends the program.
+
 `tcp_test_packets.cpp` holds the cases of `packet.hpp`, `make_first_numbers` and
 `limited_connection` (decision 0240): two connections that talk through whole packets of
 either family, with data that lies in the buffer already and with a device's checksums, and

@@ -1,5 +1,6 @@
 // TCP (RFC 9293) as a sans-I/O state machine: the caller feeds parsed segments and time in,
-// and pulls segments to transmit out. No allocation; buffers are caller-provided spans.
+// and pulls segments to transmit out. What was received and not read lies in buffers of the
+// caller's pool; the send ring is the caller's memory.
 //
 // Scope (decisions 0019, 0022, 0042): MSS and window scale (RFC 7323 section 2) options;
 // timestamps with PAWS and RTT measurement (RFC 7323 3 to 5) when built with
@@ -13,7 +14,8 @@
 // 4.2.3.2, RFC 5681 4.2); zero-window probing; RFC 5961 challenge ACKs with a shared
 // rate limiter; urgent data delivered inline with the urgent mark reported (RFC 9293
 // 3.8.5, RFC 6093); keep-alive (RFC 1122 4.2.3.6, off by default); out-of-order
-// reassembly into the receive ring with a bounded range set.
+// reassembly with a bounded range set; a receive window that follows what is read in a round
+// trip (io::receive_window, decision 0297).
 #pragma once
 
 #include <algorithm>
@@ -27,6 +29,8 @@
 #include <vtr/core/endian.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/error.hpp>
+#include <vtr/io/receive_window.hpp>
+#include <vtr/pools/buffer_pool.hpp>
 #include <vtr/random/siphash.hpp>
 #include <vtr/tcp/challenge_limiter.hpp> // IWYU pragma: export
 #include <vtr/time/time.hpp>
@@ -81,7 +85,9 @@
 #include <vtr/tcp/detail/config.hpp>           // IWYU pragma: export (config)
 #include <vtr/tcp/detail/connection_stats.hpp> // IWYU pragma: export (connection_stats)
 #include <vtr/tcp/detail/cubic.hpp>            // IWYU pragma: export (cubic)
+#include <vtr/tcp/detail/receive_buffer.hpp>   // IWYU pragma: export (receive_buffer)
 #include <vtr/tcp/detail/send_buffer.hpp>      // IWYU pragma: export (byte_ring, send_buffer)
+#include <vtr/tcp/detail/seq.hpp>              // IWYU pragma: export (seq)
 
 namespace vtr::tcp {
 inline namespace VTR_TCP_ABI {
@@ -92,27 +98,6 @@ inline constexpr bool has_ecn = VTR_TCP_ECN != 0;
 inline constexpr bool has_rack = VTR_TCP_RACK != 0;
 inline constexpr bool has_cubic = VTR_TCP_CUBIC != 0;
 inline constexpr bool has_pacing = VTR_TCP_PACING != 0;
-
-// 32-bit sequence number with wrapping comparison (RFC 1982 style).
-struct seq {
-  std::uint32_t v = 0;
-  friend constexpr seq operator+(seq a, std::uint32_t n) noexcept { return {a.v + n}; }
-  friend constexpr seq operator-(seq a, std::uint32_t n) noexcept { return {a.v - n}; }
-  friend constexpr std::int32_t operator-(seq a, seq b) noexcept {
-    return static_cast<std::int32_t>(a.v - b.v);
-  }
-  friend constexpr bool operator==(seq a, seq b) noexcept = default;
-  friend constexpr bool operator<(seq a, seq b) noexcept { return (a - b) < 0; }
-  friend constexpr bool operator<=(seq a, seq b) noexcept { return (a - b) <= 0; }
-  friend constexpr bool operator>(seq a, seq b) noexcept { return (a - b) > 0; }
-  friend constexpr bool operator>=(seq a, seq b) noexcept { return (a - b) >= 0; }
-  seq& operator+=(std::uint32_t n) noexcept {
-    v += n;
-    return *this;
-  }
-};
-// a <= x < b, modulo 2^32.
-constexpr bool in_range(seq x, seq a, seq b) noexcept { return a <= x && x < b; }
 
 namespace flag {
 inline constexpr std::uint8_t fin = 0x01, syn = 0x02, rst = 0x04, psh = 0x08, ack = 0x10,
@@ -324,18 +309,21 @@ public:
   connection(const connection&) = delete;
   connection& operator=(const connection&) = delete;
 
-  // Buffers must outlive the connection; `rx` bounds the advertised window. `limiter`, if
-  // given, is shared by the stack's connections and must outlive them. Everything of a
-  // previous connection is forgotten, including the tokens of memory it was lent (released
-  // or not): the lender reclaims those itself before reusing the connection.
-  void reset(std::span<std::byte> rx, std::span<std::byte> tx, const config& cfg,
+  // `rx` gives a buffer when bytes come that no reader waits for, and has it back once they are
+  // read, or at the latest when the connection is reset or destroyed (drop_unread()): it must
+  // outlive the connection, and may be many connections' pool. When it has none, the program
+  // ends (decision 0295). `tx` must outlive the connection too. `limiter`, if given, is shared
+  // by the stack's connections and must outlive them. Everything of a previous connection is
+  // forgotten, including the tokens of memory it was lent (released or not): the lender
+  // reclaims those itself before reusing the connection.
+  void reset(buffer_pool& rx, std::span<std::byte> tx, const config& cfg,
              challenge_limiter* limiter = nullptr) noexcept {
     start_over(rx, byte_ring(tx), cfg, limiter);
   }
   // With a send ring of `send_bytes` bytes that has no memory yet: a connection that sends
   // nothing needs none. What can be written is said as if it were there, and before the
   // first byte of a write() the caller lends it (lend_send_ring, needs_send_ring).
-  void reset(std::span<std::byte> rx, std::size_t send_bytes, const config& cfg,
+  void reset(buffer_pool& rx, std::size_t send_bytes, const config& cfg,
              challenge_limiter* limiter = nullptr) noexcept {
     start_over(rx, byte_ring(send_bytes), cfg, limiter);
   }
@@ -458,9 +446,11 @@ public:
   void not_sent(const outgoing& o, bool probes_count = false) noexcept;
 
   // Application side.
+  // Takes what came in order, as much as `out` has room for, and returns how much. The window
+  // opens with the next next_output(), which the caller asks for after each read.
   std::size_t read(std::span<std::byte> out) noexcept;
-  // A waiting reader's buffer: in-order data that arrives while the receive ring is empty
-  // is copied straight into it instead of through the ring (one copy instead of two).
+  // A waiting reader's memory: in-order data that arrives while nothing else waits to be read
+  // is copied straight into it, and no buffer is taken (one copy instead of two).
   // `take_sunk` returns how many bytes went there and withdraws the buffer; the buffer
   // must stay valid until then. `reset` withdraws it too.
   void offer_sink(std::span<std::byte> out) noexcept {
@@ -565,7 +555,10 @@ public:
   [[nodiscard]] bool established_once() const noexcept { return established_once_; }
   [[nodiscard]] std::size_t readable_bytes() const noexcept { return rx_.size(); }
   // Whether the peer sent what nobody has read, also behind a gap: orphan() then resets.
-  [[nodiscard]] bool unread() const noexcept { return rx_.size() > 0 || range_count_ > 0; }
+  [[nodiscard]] bool unread() const noexcept { return !rx_.empty(); }
+  // Gives the buffers of what nobody has read back to their pool, the bytes lost: for a closed
+  // connection that no reader can reach any more, and that stays as an object.
+  void drop_unread() noexcept { rx_.clear(); }
   [[nodiscard]] bool eof() const noexcept { return fin_received_; }
   [[nodiscard]] std::size_t writable_bytes() const noexcept {
     return can_write() ? tx_.ring_free() : 0;
@@ -603,8 +596,15 @@ public:
   [[nodiscard]] time::instant persist_deadline() const noexcept { return persist_deadline_; }
 
 private:
+  // What the peer may still send after RCV.NXT: up to the edge that our last segment gave it.
   std::uint32_t receive_window() const noexcept;
   std::uint16_t window_field() const noexcept; // receive_window() >> rcv_shift_, capped
+  // The largest window that the program's limit and what was negotiated allow.
+  std::uint32_t largest_window() const noexcept;
+  // The peer's first byte has this number: the window begins, as both SYNs settled it.
+  void start_receiving(seq first, time::instant now) noexcept;
+  void note_read() noexcept; // after bytes went to the reader
+  void open_window(time::instant now) noexcept;
   void on_data_received(bool full_sized, bool immediate, time::instant now) noexcept;
   void note_activity(time::instant now) noexcept;
   bool acceptable(const segment& s) const noexcept;
@@ -656,7 +656,6 @@ private:
   std::optional<outgoing> output_window_probe(seq end, time::instant now) noexcept;
   std::optional<outgoing> output_fin(seq end, time::instant now) noexcept;
   void challenge(time::instant now) noexcept;
-  std::uint8_t wanted_shift() const noexcept;
   // mss_ from the negotiated and path values, less the per-segment options (RFC 6691).
   void update_mss() noexcept;
   void on_mss_limit_changed() noexcept; // set_path_mtu, set_link_mtu
@@ -721,12 +720,13 @@ private:
   void tlp_arm(time::instant now) noexcept;
 #endif
 
-  void start_over(std::span<std::byte> rx, byte_ring tx, const config& cfg,
+  void start_over(buffer_pool& rx, byte_ring tx, const config& cfg,
                   challenge_limiter* limiter) noexcept; // reset()'s body
 
   config cfg_{};
   state state_ = state::closed;
-  byte_ring rx_;
+  receive_buffer rx_;
+  io::receive_window window_{0, {}, 0}; // start_receiving() makes the real one
   send_buffer tx_;
   std::span<std::byte> sink_{};
   std::size_t sunk_ = 0;
@@ -748,11 +748,10 @@ private:
 #if VTR_TCP_TIMESTAMPS
   // RFC 7323: whether both SYNs carried timestamps, whether ours did, the clock offset,
   // TS.Recent and when it was set (it goes stale after 24 days, 5.5), Last.ACK.sent,
-  // the highest sequence an RTT sample from TSecr covered (one sample a window), and the
-  // time of the next_output call that make() stamps segments with.
+  // the highest sequence an RTT sample from TSecr covered (one sample a window).
   bool ts_on_ = false, ts_offered_ = false;
   std::uint32_t ts_offset_ = 0, ts_recent_ = 0;
-  time::instant ts_recent_at_{}, ts_now_{};
+  time::instant ts_recent_at_{};
   seq last_ack_sent_{}, ts_rtt_seq_{};
 #endif
 #if VTR_TCP_SACK
@@ -776,9 +775,13 @@ private:
   // whether reordering was seen, and the reordering timer. TLP: the probe timer, a probe
   // outstanding up to `tlp_end_` (a retransmission or new data), one owed now.
   struct xmit_record {
+    xmit_record() noexcept = default;
+    xmit_record(seq first, seq past, time::instant sent, bool again) noexcept
+        : begin(first), end(past), stamp(sent.ns * 2 + (again ? 1 : 0)) {}
+    [[nodiscard]] time::instant at() const noexcept { return {stamp >> 1}; }
+    [[nodiscard]] bool retx() const noexcept { return (stamp & 1) != 0; }
     seq begin, end;
-    time::instant at;
-    bool retx;
+    std::int64_t stamp; // when it was sent, times two, and 1 more for a retransmission
   };
   static constexpr unsigned max_xmit = 16;
   xmit_record xmit_[max_xmit]{};
@@ -829,20 +832,15 @@ private:
   std::uint16_t promised_ = 0;
   std::uint16_t rcv_mss_ = 536; // the peer's sending MSS, estimated (delayed ACKs)
   seq rcv_up_{};                // receive urgent pointer (end of urgent data)
-  seq rcv_read_{};              // sequence number of the next byte read() returns
+  bool was_read_ = false;       // since the last next_output(), which tells window_
   bool rcv_urgent_ = false;
   bool fin_received_ = false;
   bool ooo_fin_ = false;
   seq ooo_fin_seq_{};
+#if VTR_TCP_SACK
   struct range {
     seq begin, end;
   };
-  // Out-of-order ranges, least recently updated first (the last holds the latest
-  // out-of-order segment: the first SACK block, RFC 2018 4).
-  static constexpr unsigned max_ranges = 4;
-  range ranges_[max_ranges]{};
-  unsigned range_count_ = 0;
-#if VTR_TCP_SACK
   // A duplicate received (RFC 2883 D-SACK): the first block of the next ACK, once; empty
   // when there is none.
   range dsack_{};
@@ -850,8 +848,6 @@ private:
   void note_old_duplicate(const segment& s) noexcept;
   [[nodiscard]] unsigned sack_blocks() const noexcept;
 #endif
-  void track_range(range r) noexcept;
-  void erase_range(unsigned i) noexcept;
   // The most payload a data segment carries: the MSS, less the SACK option it carries.
   [[nodiscard]] std::uint32_t payload_max() const noexcept;
 
@@ -879,6 +875,8 @@ private:
   unsigned retries_ = 0;
   unsigned persist_backoff_ = 0;
   unsigned probes_unanswered_ = 0; // zero-window probes since the peer last sent an ACK
+
+  time::instant now_{}; // of the next_output() call that makes a segment
 
   // pending output
   bool ack_now_ = false;
@@ -909,14 +907,13 @@ inline constexpr std::uint16_t cookie_mss_values[8] = {64, 536, 1200, 1300, 1360
 // The largest value not above the SYN's MSS (536 without one; 64, the default
 // `config::min_mss`, below 536, which the connection then raises to its own `min_mss`).
 [[nodiscard]] std::uint8_t cookie_mss_index(const segment& syn) noexcept;
-// The window shift a connection with `rx_capacity` bytes of receive buffer offers.
-[[nodiscard]] std::uint8_t window_shift_for(std::size_t rx_capacity) noexcept;
-// The SYN-ACK for `syn` with ISN `cookie`, as a connection with `cfg` and `rx_capacity`
-// would answer it (`open_passive`) but for the TSval, which carries the options. `ts_offset`
-// as for `open_passive`.
+// The window shift that a connection offers whose window may grow to `largest` bytes.
+[[nodiscard]] std::uint8_t window_shift_for(std::size_t largest) noexcept;
+// The SYN-ACK for `syn` with ISN `cookie`, as a connection with `cfg` would answer it
+// (`open_passive`) but for the TSval, which carries the options. `ts_offset` as for
+// `open_passive`.
 [[nodiscard]] segment cookie_syn_ack(const segment& syn, seq cookie, const config& cfg,
-                                     std::size_t rx_capacity, time::instant now,
-                                     std::uint32_t ts_offset) noexcept;
+                                     time::instant now, std::uint32_t ts_offset) noexcept;
 // The client's SYN as `open_from_cookie` needs it, from the ACK and the cookie's MSS index.
 [[nodiscard]] segment cookie_syn(const segment& ack, std::uint8_t mss_index) noexcept;
 

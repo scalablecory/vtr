@@ -217,7 +217,7 @@ struct app_host {
   // slabs back when destroyed.
   host_pages pages;
   net::tcp_buffer_pools<twin_pages> tcp_buffers{
-      native_tcp_rx, native_tcp_tx, pages}; // before the composition, whose stack leases
+      native_tcp_tx, pages}; // before the composition, whose stack leases
   composition c;
 #if defined(VTR_WEB_APP_BOARD_RPI_3B)
   // The SD slot: the card model (an SDSC card of 8192 blocks, as the QEMU test's) on the

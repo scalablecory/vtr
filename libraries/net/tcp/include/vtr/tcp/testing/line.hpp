@@ -13,6 +13,7 @@
 #include <vector>
 #include <vtr/core/panic.hpp>
 #include <vtr/io/address.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/tcp/packet.hpp>
 #include <vtr/tcp/tcp.hpp>
 #include <vtr/time/time.hpp>
@@ -50,7 +51,7 @@ class line {
 public:
   // What a line is made with; `trouble` changes the last three later.
   struct settings {
-    std::size_t buffer = 256 * 1024; // for each direction, at each end
+    std::size_t buffer = 256 * 1024; // the send ring and the largest window, at each end
     config client{}, server{};
     double loss = 0;
     time::duration latency = time::milliseconds(20); // for each way
@@ -108,8 +109,11 @@ public:
   static constexpr io::ipv4_endpoint client_address{{0x0a00'0001}, 1000},
       server_address{{0x0a00'0002}, 80};
 
+  // What both ends received and nobody has read lies in these.
+  paged_buffer_pool<> buffers{4096};
+
 private:
-  std::vector<std::byte> memory_; // the four buffers
+  std::vector<std::byte> memory_; // the two send rings
   connection ends_[2];
 
 public:
@@ -120,20 +124,16 @@ public:
   bool refuses = false;   // no program listens at the server: each segment gets a reset
 
 protected:
-  // Connections with buffers, and nothing sent.
-  line(const config& client_options, const config& server_options, std::size_t client_receives,
+  // Connections with memory to send from, and nothing sent. The windows grow to `..._receives`
+  // bytes at most.
+  line(config client_options, config server_options, std::size_t client_receives,
        std::size_t server_receives, std::size_t sends, challenge_limiter* limiter)
-      : memory_(client_receives + server_receives + 2 * sends) {
-    std::span<std::byte> rest = memory_;
-    const auto take = [&](std::size_t n) {
-      const auto part = rest.first(n);
-      rest = rest.subspan(n);
-      return part;
-    };
-    const auto rx0 = take(client_receives), tx0 = take(sends);
-    const auto rx1 = take(server_receives), tx1 = take(sends);
-    ends_[0].reset(rx0, tx0, client_options, limiter);
-    ends_[1].reset(rx1, tx1, server_options, limiter);
+      : memory_(2 * sends) {
+    client_options.largest_window = static_cast<std::uint32_t>(client_receives);
+    server_options.largest_window = static_cast<std::uint32_t>(server_receives);
+    const std::span<std::byte> memory = memory_;
+    ends_[0].reset(buffers, memory.first(sends), client_options, limiter);
+    ends_[1].reset(buffers, memory.subspan(sends), server_options, limiter);
   }
   connection (&ends() noexcept)[2] { return ends_; }
 

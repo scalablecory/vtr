@@ -10,11 +10,11 @@ constexpr std::size_t ring_bytes = 8192;
 
 // End 0 has a send ring of `ring_bytes` without memory; `ring` is what it can be lent.
 struct late_ring : harness {
-  explicit late_ring(std::size_t bytes = ring_bytes) : memory(4096), ring(ring_bytes) {
-    c[0].reset(std::span(memory), bytes, test_config());
+  explicit late_ring(std::size_t bytes = ring_bytes) : ring(ring_bytes) {
+    c[0].reset(buffers, bytes, receiving(4096));
     connect();
   }
-  std::vector<std::byte> memory, ring;
+  std::vector<std::byte> ring;
 };
 
 } // namespace

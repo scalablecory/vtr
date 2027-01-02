@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstdint>
+#include <vtr/io/receive_window.hpp>
 #include <vtr/time/time.hpp>
 
 namespace vtr::tcp {
@@ -40,10 +41,16 @@ struct config {
   // Delayed ACKs (RFC 1122 4.2.3.2) unless `quickack`: at most `delayed_ack` late, and an
   // ACK for at least every second full-sized segment.
   bool quickack = false;
+  // The most that a peer may send before the reader has taken it, in bytes. By default TCP's
+  // own limit: the window begins at 64 KiB and follows what is read in a round trip
+  // (io::receive_window), and what nobody has read takes memory. The scale that our SYN offers
+  // is for this size, and a window is rounded down to the scale's steps (16 KiB at most).
+  std::uint32_t largest_window = io::receive_window::most;
   // 40 ms (Linux's minimum), well under `rto_min`: a 200 ms delay would let a peer with a
   // 200 ms RTO floor time out on a lone tail segment before our ACK leaves.
   time::duration delayed_ack = time::milliseconds(40);
-  // Window scaling is offered on SYNs and used if the peer offers it too (RFC 7323).
+  // Window scaling is offered on SYNs and used if the peer offers it too (RFC 7323). Without
+  // it no window is over 65,535 bytes.
   bool window_scaling = true;
 #if VTR_TCP_TIMESTAMPS
   bool timestamps = true; // offer and accept the timestamps option (RFC 7323)

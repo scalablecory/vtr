@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: `tcp_rx_buffer` of `net::testing::sim_network` is `tcp_largest_window`: a
+  simulated host holds received bytes in buffers of a pool (decision 0297).
+  Usage guide unchanged: no example sets it.
 - Added: `net::testing::full_card`, a network card with few places in front of a simulated
   host's, which refuses frames with `no_buffer_space`. The simulated ports say whether they
   have room (`io::bounded_packet_device`).

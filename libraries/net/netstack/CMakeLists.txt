@@ -45,6 +45,7 @@ foreach(t IN ITEMS ipv4 ipv6)
     ${VTR_ROOT}/libraries/net/tcp/src/tcp.cpp ${VTR_ROOT}/libraries/net/tcp/src/tcp_input.cpp
     ${VTR_ROOT}/libraries/net/tcp/src/tcp_output.cpp ${VTR_ROOT}/libraries/net/tcp/src/tcp_timers.cpp
     ${VTR_ROOT}/libraries/net/tcp/src/tcp_recovery.cpp
+    ${VTR_ROOT}/libraries/net/tcp/src/receive_buffer.cpp
     DEPS core random coro time buffer pools allocators async-io ethernet ip udp executor simulation TIMEOUT 300)
   if(TARGET netstack_${t}_test_minimal_cubic)
     target_include_directories(netstack_${t}_test_minimal_cubic PRIVATE include

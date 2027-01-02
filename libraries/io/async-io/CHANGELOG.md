@@ -4,9 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: a parameter of `io::receive_window` is `until`, not `end`, a name that programs
+  have at global scope.
+  Usage guide unchanged: callers pass it by place.
 - Added: `io::receive_window` (`receive_window.hpp`), the calculation of a receive window
-  that follows what its reader consumes in a round trip, for TCP, HTTP/2 and QUIC. No
-  protocol uses it yet. `tests/README.md` has what it is worth beside fixed windows.
+  that follows what its reader consumes in a round trip, for TCP, HTTP/2 and QUIC. tcp
+  uses it. `tests/README.md` has what it is worth beside fixed windows.
   Usage guide unchanged: a protocol asks for it, no program does.
 - Added: `io::whole_datagram_socket` (`whole_datagrams.hpp`), a datagram socket with
   `never_fragment()`: each datagram then goes whole or not at all. The datagram suite has

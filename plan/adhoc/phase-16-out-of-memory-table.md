@@ -125,7 +125,7 @@ A stranger can fill each of these, and none grows without a limit.
 | A UDP socket's datagrams | 8, or `hold_datagrams(most)`; sockets by `stack_limits::udp_sockets` | the program |
 | Frames that wait for a neighbor's address | `stack_limits::arp_pending` | the composition |
 | Datagrams being put together | `stack_limits::reassembly`, `ipv6_reassembly`, and `reassembly_timeout` | the composition |
-| A connection's received bytes | `tcp_rx_buffer`, a ring of its own | the composition |
+| A connection's received bytes | the window, 64 KiB at first; `tcp::config::largest_window` if it is set | the reader, by reading |
 | Connections, half open ones too | `stack_limits::connections` | the composition |
 | Frames passed between cores | 256 to each core (`crew_ring` in `crew.hpp`) | a constant |
 

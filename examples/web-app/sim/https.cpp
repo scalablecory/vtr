@@ -309,7 +309,7 @@ TEST_CASE("m1-sim https: peers that read the server's flight slowly after it clo
   world_cfg c;
   c.seed = 53;
   c.attacker_hosts = peers_n;
-  c.attacker_rx_buffer = 32;
+  c.attacker_window = 32;
   c.lease_seconds = 3600;
   c.resolve_every = seconds(30);
   c.clients = {minutes(1), minutes(3), instant{seconds(30).ns}};
@@ -523,7 +523,7 @@ task<void> key_update_flooder(network& n, net::stack& st, client_slot& sl,
   if (shaken) {
     ++*connected;
     // 1,100, or until nothing has left for a second. The answers, 26 bytes each, must be
-    // more than the client's receive window (512 bytes, attacker_rx_buffer), the server's
+    // more than the client's receive window (512 bytes, attacker_window), the server's
     // send ring (16 KiB) and its `out` (8 KiB) hold: about 965. At 600 the server's read
     // never waits and the mutation dropping P10T-1's token survives; at 1,100 it is killed.
     for (int i = 0, stuck = 0; i < 1100 && stuck < 100 && !stop.requested();) {
@@ -561,7 +561,7 @@ TEST_CASE("m1-sim https: clients that request KeyUpdates and never read do not h
   // Every HTTPS slot (24); under ASan, where a KeyUpdate costs about five times as much,
   // 3 of them (the same read waiting for room in `out`, in fewer connections).
   c.attacker_hosts = sanitized ? 3 : web_app::max_https_connections;
-  c.attacker_rx_buffer = 512; // a small window: fewer KeyUpdates fill the path
+  c.attacker_window = 512; // a small window: fewer KeyUpdates fill the path
   c.resolve_every = seconds(30);
   c.clients = {minutes(1), minutes(3), instant{seconds(30).ns}};
   // Plain clients beside the flood (100; 20 under ASan), HTTPS ones after it (40; 30).

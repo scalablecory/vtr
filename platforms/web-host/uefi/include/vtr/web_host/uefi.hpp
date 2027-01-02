@@ -90,16 +90,15 @@ struct limits_report; // <vtr/web_host/limits_report.hpp>
 
 namespace vtr::web::uefi_host {
 
-// The stack's tables when the services name none; the TCP buffers below are every
-// machine's. Mirrored in examples/web-app/native.hpp (native_limits, native_tcp_rx,
-// native_tcp_tx, native_orphan_drain_limit): change both.
+// The stack's tables when the services name none; the TCP send buffer below is every
+// machine's. Mirrored in examples/web-app/native.hpp (native_limits, native_tcp_tx,
+// native_orphan_drain_limit): change both.
 inline constexpr net::stack_limits default_limits{.connections = 32,
                                                   .listeners = 4,
                                                   .udp_sockets = 4,
                                                   .arp_pending = 16,
                                                   .reassembly = 4,
                                                   .path_mtus = 8};
-inline constexpr std::uint32_t tcp_rx = 128 * 1024;
 inline constexpr std::uint32_t tcp_tx = net::default_tcp_buffer;
 // Each connection's input and response buffers (conn_pool, resp_pool).
 inline constexpr std::uint32_t conn_buffer_bytes = 16384;
@@ -324,10 +323,10 @@ void attach_nic(net::stack& st, Device& device) noexcept {
 // Installs the running service set's hooks (run_loop), and tells it of a carrier change.
 void use_hooks(const service_hooks& hooks) noexcept;
 void tell_link(bool up) noexcept;
-// The connections' buffers, leased from the pages as connections open (decision 0113): the
+// The connections' buffers, leased from the pages as bytes come and go (decision 0297): the
 // stack's (start, the first call), and with web::metrics the set's list of pools.
 inline net::tcp_buffer_pools<>& tcp_pools() noexcept {
-  static net::tcp_buffer_pools<> pools(tcp_rx, tcp_tx);
+  static net::tcp_buffer_pools<> pools(tcp_tx);
   return pools;
 }
 

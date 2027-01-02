@@ -384,7 +384,8 @@ struct fixed_clock {
 inline std::vector<std::byte> tcp_frame(io::mac_address to_mac, io::ipv4_address to,
                                         std::uint16_t sport, std::uint32_t seq, std::uint32_t ack,
                                         std::uint8_t flags, std::uint16_t window = 8192,
-                                        std::uint16_t dport = 80) {
+                                        std::uint16_t dport = 80,
+                                        std::span<const std::byte> data = {}) {
   tcp::segment s;
   s.source_port = sport;
   s.destination_port = dport;
@@ -392,7 +393,8 @@ inline std::vector<std::byte> tcp_frame(io::mac_address to_mac, io::ipv4_address
   s.acknowledgment = tcp::seq{ack};
   s.flags = flags;
   s.window = window;
-  std::vector<std::byte> seg(tcp::header_length(s));
+  s.payload = data;
+  std::vector<std::byte> seg(tcp::header_length(s) + data.size());
   tcp::write(seg, s, addr(99), to);
   return ipv4_frame(to_mac, to, ip::proto::tcp, seg, sport);
 }
