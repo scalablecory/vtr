@@ -48,7 +48,10 @@ The real adapter (TLS 1.3 client and server driven through `tls_session`, carryi
 `quic_transport_parameters`, extension 0x39) lands when the TLS branch does; it is a plan
 sub-item.
 
-Storage and limits:
+Storage and limits (of this, the numbers of stream slots and of sent-packet records hold
+no longer: each record comes from a pool, as many as there are, `connection_storage`
+counts rings alone, and a peer's credit grows with its use, [the
+plan](../../plan/adhoc/phase-16-quic-streams.md)):
 - **A. A non-template `connection` over `connection_storage<Streams, StreamBuffer,
   CryptoBuffer, SentPackets, ...>`:** fixed stream slots, each with a send ring and a
   receive reassembly ring of fixed size (the receive ring is the stream window, so data

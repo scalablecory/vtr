@@ -113,11 +113,17 @@ or built; the decision record comes first (the next free number), with an
 - [ ] 0297 step 3: the contract, its suite, and the adapter.
 - [ ] 0297 steps 4 to 6: TLS and HTTP/1.1; HTTP/2, QUIC and HTTP/3; PostgreSQL's column as
       a stream, memcached, DNS and the clients, and the old reads go.
-- [ ] QUIC and HTTP/3: each stream takes its record from a pool when it opens, any number of
-      them, as HTTP/2's do (`plan/rules-memory.md`, "Inside a connection too"; the work on
-      HTTP/2 is in `phase-16-kept-read.md`). Today `lean_connection_storage<Streams, Sent>`
-      reserves the records of the streams and of the sent packets in each connection, and
-      QUIC's `max_streams_bidi` is 8 by default. Before step 5, since that builds on it.
+- [x] QUIC and HTTP/3: each stream takes its record from a pool when it opens, any number of
+      them, as HTTP/2's do (`plan/rules-memory.md`, "Inside a connection too"). The design,
+      its table of walks and the numbers: [the streams](phase-16-quic-streams.md).
+  - [ ] QUIC's receive windows, a stream's and the connection's, stay fixed until 0297's
+        step 5, which gives them `io::receive_window`.
+  - [ ] Bytes that are not read, or wait behind a gap, hold a whole ring of their stream: a
+        client that sends one byte on each of 100 streams holds 100. What bounds it is the
+        number of connections and `max_streams_bidi`.
+  - [ ] web-host still lets a connection have 8 requests at once over HTTP/3 and 16 over
+        HTTP/2 (`h3_request_streams`, `h2_streams`). They reserve nothing. Without them its
+        boot report of the memory at worst has no number to count with.
 - [ ] A search of the whole tree for the same: arrays and template numbers that reserve "the
       most at once" for a connection, a client or a server. Those that the protocol itself
       bounds (the routes of one DHCP answer) may stay. Seen so far: `x509`'s `MaxPeerCerts`,

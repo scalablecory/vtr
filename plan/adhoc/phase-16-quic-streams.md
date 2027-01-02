@@ -12,6 +12,17 @@ of 280, 64 send times), beside 14,832 of its own, idle or not. 100 requests at o
 the most. A GET alone costs server and client 1,110,942 instructions (with the portable
 AES), a hundred at once 3,980,198 (with the processor's; `http3_bench`).
 
+## After
+
+| | before | after |
+|---|---|---|
+| records of an idle connection of `web::h3` | 95,120 B | 0 |
+| resident memory of each of 1,000 connections, GCC 14 | 125 KiB | 32 KiB |
+| each open request in HTTP/3's core, and its stream in QUIC's | the handlers' places, 696 B | 1,544 B + 760 B |
+| requests at once on a connection | 100 | as many as come (10,000 tested) |
+| a GET alone, instructions (linux-gcc) | 1,113,639 | 1,107,048 |
+| 100 GETs at once | 4,010,675 | 3,041,827 |
+
 ## The design
 
 - **A stream's record** comes from `alloc::default_pool` when the stream opens, and goes
