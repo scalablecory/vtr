@@ -111,7 +111,8 @@ Advice, but for the bullets that name their check.
   a table of silences: each way in which the program can stand still, for how long, and
   what says so. A line for something scarce has a row for what the others in it want: one
   that can't use it yet takes the wake of one that can. A bound on what a peer makes us hold
-  counts memory (whole buffers), not bytes.
+  counts memory (whole buffers), not bytes. The first case for a shared pool has as many
+  silent peers, with one byte each, as it has buffers.
 - What a library changes for the whole process (a signal mask, a handler, the standard
   streams, `exit()`, `fork()`) has an answer to who inherits it: blocked signals made a
   job's child process deaf to Ctrl-C.
